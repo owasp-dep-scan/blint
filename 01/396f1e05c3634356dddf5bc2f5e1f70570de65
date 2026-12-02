@@ -1,0 +1,24 @@
+.github/workflows/pytests.yml
+  s_4103536ba0bfe0::t_f6a543a75e4c21 50
+  s_4103536ba0bfe0::t_7ffc1751e44081 23-36
+.github/workflows/bintests.yml
+  s_4103536ba0bfe0::t_168754898aa02d 19-21
+.github/workflows/mac.yml
+  s_4103536ba0bfe0::t_39a16b820a3bf4 10-12,14-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "01396f1e05c3634356dddf5bc2f5e1f70570de65",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
