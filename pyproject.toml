@@ -60,7 +60,9 @@ dev = [
     "pylint>=4.0.5",
     "pyrefly~=1.5.0",
     "pytest-cov>=7.1.0",
-    "pyinstaller>=6.20.0"
+    "pyinstaller>=6.20.0",
+    # Validates the SARIF output against the official schema in the tests.
+    "jsonschema>=4.26.0",
 ]
 
 [tool.ruff]

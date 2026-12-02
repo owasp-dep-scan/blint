@@ -13,12 +13,10 @@ from blint.lib.finding_ids import (
 )
 from blint.lib.memsafe import registry as registry_module
 from blint.lib.memsafe.model import (
-    BinaryRef,
     BudgetUse,
     Confidence,
     CoverageRecord,
     Finding,
-    FunctionRef,
     InvalidRecordError,
     NotAssessed,
     NotAssessedReason,
@@ -37,34 +35,7 @@ from blint.lib.memsafe.registry import (
     register_rule,
     select_rules,
 )
-
-SHA = "ab" * 32
-OTHER_SHA = "cd" * 32
-
-
-def make_binary(sha=SHA, path="/work/lib.so", slice_ref=None):
-    return BinaryRef(path=path, sha256=sha, format="elf", architecture="x86_64", slice=slice_ref)
-
-
-def make_finding(base=0x1000, name="copy_name", shape="f" * 16, sha=SHA, **overrides):
-    """A finding with a three-step trace; ``base`` moves the whole function."""
-    fields = {
-        "rule_id": "BLINT-MS-COPY-001",
-        "cwe": 121,
-        "title": "Copy larger than its destination",
-        "severity": "high",
-        "confidence": "high",
-        "binary": make_binary(sha),
-        "function": FunctionRef(start=base, name=name, shape=shape),
-        "address": base + 0x24,
-        "trace": [
-            TraceStep(base + 0x04, base, "buffer-origin", "lea rdi, [rsp + 0x10]"),
-            TraceStep(base + 0x0F, base, "length", "mov edx, 0x40"),
-            TraceStep(base + 0x24, base, "sink", "call memcpy"),
-        ],
-    }
-    fields.update(overrides)
-    return Finding(**fields)
+from tests.memsafe_fixtures import OTHER_SHA, SHA, make_binary, make_finding
 
 
 def test_finding_without_a_trace_is_rejected():

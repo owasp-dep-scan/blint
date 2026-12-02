@@ -2569,9 +2569,9 @@ files = [
 dev = ["pytest (>=9.0.3)", "pytest-cov (>=7.1.0)"]
 
 [extras]
-dev = ["flake8", "pyinstaller", "pylint", "pyrefly", "pytest", "pytest-cov", "ruff"]
+dev = ["flake8", "jsonschema", "pyinstaller", "pylint", "pyrefly", "pytest", "pytest-cov", "ruff"]
 
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.10,<3.16"
-content-hash = "b0f6eb99be884a051c42fc9ab31052b7a7ef5d2ca73ef9c14d57a1d39ca60e3a"
+content-hash = "e8d59f50d5138895e724a95ca2e10f12b1a522e1a7dd1568f0a72fb1c3bebd06"
