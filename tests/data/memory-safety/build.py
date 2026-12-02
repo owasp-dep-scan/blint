@@ -197,6 +197,12 @@ ZIG_CACHE = "/tmp/blint-memsafe-zig-cache"
 # The linker derives a Mach-O UUID from its inputs, object path included.
 OBJ_DIR = Path("/tmp/blint-memsafe-obj")
 OBJ_MTIME = 1_700_000_000
+# Everything is built here and copied to the output directory afterwards. The
+# linkers and dsymutil take the path of their output into account (the PE
+# timestamp is a hash that includes it, and dsymutil looks for an Info.plist in
+# the directories above the binary), so a fixed path keeps the bytes the same
+# wherever the output goes.
+BUILD_DIR = Path("/tmp/blint-memsafe-build")
 
 
 def job_env(job: dict) -> dict:
@@ -351,11 +357,16 @@ def main() -> int:
     if args.check:
         return check(args.check.resolve(), HERE)
     out = args.out.resolve()
-    jobs = build_jobs(out, args.target, args.opt, args.fixture, args.full)
+    shutil.rmtree(BUILD_DIR, ignore_errors=True)
+    jobs = build_jobs(BUILD_DIR, args.target, args.opt, args.fixture, args.full)
     workers = int(os.environ.get("JOBS", os.cpu_count() or 4))
     with ThreadPoolExecutor(max_workers=workers) as pool:
         results = list(pool.map(run_job, jobs))
     shutil.rmtree(OBJ_DIR, ignore_errors=True)
+    for top in ("bin", "stripped"):
+        if (BUILD_DIR / top).is_dir():
+            shutil.copytree(BUILD_DIR / top, out / top, dirs_exist_ok=True)
+    shutil.rmtree(BUILD_DIR, ignore_errors=True)
     failed = [r for r in results if not r["ok"]]
     for r in failed:
         print(f"not built: {r['target']}/{r['opt']}/{r['fixture']}: {r.get('error')}", file=sys.stderr)

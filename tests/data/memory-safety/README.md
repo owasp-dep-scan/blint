@@ -83,15 +83,20 @@ on `PATH`. `--check` compares every file of the unstripped builds in this
 directory with the same file under another one: equal bytes, or for an object
 file, equal line-table rows.
 
-The build is reproducible, and the details that make it so are in the
-script. zig's global cache and the directory of the Mach-O object files are
-fixed (`/tmp/blint-memsafe-zig-cache` and `/tmp/blint-memsafe-obj`), because
-zig records its cache path in the debug information of the runtime pieces it
-builds and the Mach-O linker derives the UUID from the object path and
+The build is reproducible: building into two different directories gives
+byte-identical files, and the script's details are what make it so. It builds
+in a fixed directory (`/tmp/blint-memsafe-build`) and copies the result to
+`--out`, because the PE linker hashes the output path into the file's
+timestamp and `dsymutil` looks for an `Info.plist` above the binary. zig's
+global cache and the directory of the Mach-O object files are fixed too
+(`/tmp/blint-memsafe-zig-cache` and `/tmp/blint-memsafe-obj`), because zig
+records its cache path in the debug information of the runtime pieces it
+builds, and the Mach-O linker derives the UUID from the object path and
 modification time. Mach-O builds get an `@rpath` install name and padded load
 commands, so the code sits at the same addresses wherever the directory is.
 Each `.dSYM` has its `Relocations` directory removed, and the dylib's debug map
 is stripped after `dsymutil` has used it, because both name absolute paths.
+Two builds cannot run at the same time.
 
 ## How truth is derived
 
