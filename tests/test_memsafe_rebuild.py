@@ -20,7 +20,6 @@ ORIGINAL = (
 )
 PADDED = DATA / "memsafe-rebuild/padded/binary__bin01_libc_call_sizes.so"
 
-pytestmark = pytest.mark.slow
 
 
 def function_record(metadata, name):
@@ -63,6 +62,7 @@ def hand_made_finding(path, name="bad_memcpy_large_const", named=True):
     return finding, record
 
 
+@pytest.mark.needs_disassembler
 def test_the_rebuild_moves_the_function_and_keeps_its_code():
     first, first_record = hand_made_finding(ORIGINAL)
     second, second_record = hand_made_finding(PADDED)
@@ -73,6 +73,7 @@ def test_the_rebuild_moves_the_function_and_keeps_its_code():
     assert [s.instruction for s in first.trace] == [s.instruction for s in second.trace]
 
 
+@pytest.mark.needs_disassembler
 def test_same_defect_in_the_rebuild_has_the_same_fingerprint_and_a_different_id():
     first, _ = hand_made_finding(ORIGINAL)
     second, _ = hand_made_finding(PADDED)
@@ -81,6 +82,7 @@ def test_same_defect_in_the_rebuild_has_the_same_fingerprint_and_a_different_id(
     assert first.function.identity == second.function.identity == "sym:bad_memcpy_large_const"
 
 
+@pytest.mark.needs_disassembler
 def test_a_stripped_function_is_identified_by_its_shape_across_the_rebuild():
     first, _ = hand_made_finding(ORIGINAL, named=False)
     second, _ = hand_made_finding(PADDED, named=False)
@@ -90,6 +92,7 @@ def test_a_stripped_function_is_identified_by_its_shape_across_the_rebuild():
     assert named.fingerprint != first.fingerprint
 
 
+@pytest.mark.needs_disassembler
 def test_another_function_gets_another_fingerprint_even_at_the_same_offsets():
     # good_memcpy_exact has the same shape of code at other offsets; the
     # fingerprint follows the function's identity and the offsets.

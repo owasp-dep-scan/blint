@@ -36,7 +36,6 @@ WASM = SUBSET / "bin/zig/wasm32-wasi/plain-O2/binary__bin01_libc_call_sizes.wasm
 # An i386 library: a decoder exists for it, but the analysis has no model.
 I386_ELF = DATA / "android/liba10_gap_x86.so"
 
-pytestmark = pytest.mark.slow
 
 
 @pytest.fixture(scope="module")
@@ -96,6 +95,7 @@ def toy_rule(rule_id="BLINT-MS-COPY-001", cwe=121, default=True, confidence="hig
     return meta
 
 
+@pytest.mark.needs_disassembler
 def test_no_rule_enabled_gives_no_findings_and_a_complete_coverage_record(parsed, clean_registry):
     metadata = parsed(X86_ELF)
     before = copy.deepcopy(metadata)
@@ -154,6 +154,7 @@ def test_wasm_has_no_model_and_says_so(parsed, clean_registry):
     assert record.not_assessed[0].reason is NotAssessedReason.UNKNOWN_ARCHITECTURE
 
 
+@pytest.mark.needs_disassembler
 def test_pe_and_macho_cover_every_function_they_found(parsed, clean_registry):
     pe = parsed(PE_DLL)
     report = analyze_binary(str(PE_DLL), pe)
@@ -174,6 +175,7 @@ def test_pe_and_macho_cover_every_function_they_found(parsed, clean_registry):
     assert record.functions_analysed == 22 and record.complete
 
 
+@pytest.mark.needs_disassembler
 def test_known_function_not_disassembled_is_listed_with_its_address(parsed, clean_registry):
     metadata = copy.deepcopy(parsed(X86_ELF))
     dropped_key = next(iter(metadata["disassembled_functions"]))
@@ -200,6 +202,7 @@ def test_a_binary_with_no_disassembly_gets_one_binary_level_entry(parsed, clean_
     assert record.not_assessed[0].detail == "fairplay_encrypted"
 
 
+@pytest.mark.needs_disassembler
 def test_function_without_a_cfg_is_not_assessed(parsed, clean_registry):
     metadata = copy.deepcopy(parsed(X86_ELF))
     key = next(iter(metadata["disassembled_functions"]))
@@ -210,6 +213,7 @@ def test_function_without_a_cfg_is_not_assessed(parsed, clean_registry):
     assert record.functions_analysed == 20
 
 
+@pytest.mark.needs_disassembler
 def test_findings_are_collected_sorted_and_filtered_by_confidence(parsed, clean_registry):
     toy_rule(confidence="medium")
     toy_rule("BLINT-MS-HEAP-001", 416, confidence="low")
@@ -228,6 +232,7 @@ def test_findings_are_collected_sorted_and_filtered_by_confidence(parsed, clean_
     assert high.findings == () and high.findings_below_min_confidence == 42
 
 
+@pytest.mark.needs_disassembler
 def test_rules_off_by_default_run_only_when_selected(parsed, clean_registry):
     toy_rule(default=False)
     metadata = parsed(X86_ELF)
@@ -235,6 +240,7 @@ def test_rules_off_by_default_run_only_when_selected(parsed, clean_registry):
     assert len(analyze_binary(str(X86_ELF), metadata, rules="BLINT-MS-COPY-001").findings) == 21
 
 
+@pytest.mark.needs_disassembler
 def test_function_budget_lists_the_large_functions_and_runs_the_rest(parsed, clean_registry):
     toy_rule()
     metadata = parsed(X86_ELF)
@@ -252,6 +258,7 @@ def test_function_budget_lists_the_large_functions_and_runs_the_rest(parsed, cle
     assert record.budget.max_function_instructions == limit
 
 
+@pytest.mark.needs_disassembler
 def test_binary_budget_stops_in_address_order_and_never_aborts(parsed, clean_registry):
     metadata = parsed(X86_ELF)
     ordered = sorted(
@@ -273,6 +280,7 @@ def test_binary_budget_stops_in_address_order_and_never_aborts(parsed, clean_reg
     assert record.complete
 
 
+@pytest.mark.needs_disassembler
 def test_detector_failures_are_recorded_and_the_run_goes_on(parsed, clean_registry):
     calls = {"n": 0}
 
@@ -293,6 +301,7 @@ def test_detector_failures_are_recorded_and_the_run_goes_on(parsed, clean_regist
     assert record.functions_analysed == 19
 
 
+@pytest.mark.needs_disassembler
 def test_a_detector_that_reports_the_wrong_rule_or_cwe_is_an_analysis_error(
     parsed, clean_registry
 ):
@@ -319,6 +328,7 @@ def test_a_detector_that_reports_the_wrong_rule_or_cwe_is_an_analysis_error(
     assert report.coverage[0].not_assessed_counts["analysis-error"] == 21
 
 
+@pytest.mark.needs_disassembler
 def test_stripped_binary_functions_keep_a_usable_identity(parsed, clean_registry):
     toy_rule()
     report = analyze_binary(str(X86_ELF_STRIPPED), parsed(X86_ELF_STRIPPED))
@@ -385,6 +395,7 @@ def test_arm64ec_is_not_taken_for_aarch64():
     assert architecture_of({}) == "unknown"
 
 
+@pytest.mark.needs_disassembler
 def test_aarch64_is_modelled_like_x86_64(parsed, clean_registry):
     (record,) = analyze_binary(str(AARCH64_ELF), parsed(AARCH64_ELF)).coverage
     assert record.binary.architecture == "aarch64"
@@ -407,6 +418,7 @@ def test_dalvik_files_are_reported_as_dex_without_a_model(clean_registry):
     assert "Dalvik" in record.not_assessed[0].detail
 
 
+@pytest.mark.needs_disassembler
 def test_a_function_without_a_cfg_spends_nothing_from_the_binary_budget(parsed, clean_registry):
     metadata = copy.deepcopy(parsed(X86_ELF))
     ordered = sorted(
@@ -426,6 +438,7 @@ def test_a_function_without_a_cfg_spends_nothing_from_the_binary_budget(parsed, 
     assert record.budget.binary_instructions_used == limit
 
 
+@pytest.mark.needs_disassembler
 def test_unnamed_functions_that_share_a_shape_get_distinct_identities(parsed, clean_registry):
     toy_rule()
     metadata = copy.deepcopy(parsed(X86_ELF))

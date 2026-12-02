@@ -32,7 +32,6 @@ WASM = SUBSET / "bin/zig/wasm32-wasi/plain-O2/binary__bin01_libc_call_sizes.wasm
 I386_ELF = DATA / "android/liba10_gap_x86.so"
 SCHEMA_PATH = DATA / "sarif" / "sarif-schema-2.1.0.json"
 
-pytestmark = pytest.mark.slow
 
 
 @pytest.fixture(scope="module")
@@ -101,6 +100,7 @@ def memory_safety_file(reports: Path, binary: Path) -> Path:
         (WASM, "wasm", "wasm32", False),
     ],
 )
+@pytest.mark.needs_disassembler
 def test_no_rule_enabled_writes_an_empty_result_and_a_coverage_record(
     tmp_path, validator, clean_registry, binary, fmt, arch, assessed
 ):
@@ -168,6 +168,7 @@ def test_sarif_with_only_the_existing_checks_validates(tmp_path, validator):
     )
 
 
+@pytest.mark.needs_disassembler
 def test_sarif_with_reviews_validates(tmp_path, validator):
     run_default_mode(
         BlintOptions(
@@ -234,6 +235,7 @@ def toy_detector_rule():
     register_rule(meta, detector)
 
 
+@pytest.mark.needs_disassembler
 def test_a_finding_round_trips_through_the_file_sarif_and_the_api(
     tmp_path, validator, clean_registry
 ):
@@ -274,6 +276,7 @@ def test_a_finding_round_trips_through_the_file_sarif_and_the_api(
     assert from_api.function.name == "bad_memcpy_large_const"
 
 
+@pytest.mark.needs_disassembler
 def test_api_result_is_typed_and_serialises(clean_registry):
     toy_detector_rule()
     plain = analyze(X86_ELF)
@@ -292,6 +295,7 @@ def test_api_result_is_typed_and_serialises(clean_registry):
     assert result.metadata == analyze(X86_ELF, disassemble=True).metadata
 
 
+@pytest.mark.needs_disassembler
 def test_api_options_select_rules_confidence_and_budgets(clean_registry):
     toy_detector_rule()
     off = analyze(X86_ELF, memory_safety=True, memory_safety_rules="BLINT-MS-COPY-001")
@@ -306,6 +310,7 @@ def test_api_options_select_rules_confidence_and_budgets(clean_registry):
         analyze(X86_ELF, memory_safety=True, min_confidence="certain")
 
 
+@pytest.mark.needs_disassembler
 def test_budget_exhaustion_is_recorded_and_the_run_finishes(tmp_path, clean_registry):
     scan(
         tmp_path,
@@ -443,6 +448,7 @@ def test_api_refuses_negative_budgets_before_reading_a_file(clean_registry):
         analyze_many([str(X86_ELF)], memory_safety=True, memory_safety_max_binary_instructions=-3)
 
 
+@pytest.mark.needs_disassembler
 def test_analyze_many_returns_each_units_memory_safety_result(clean_registry):
     toy_detector_rule()
     batch = analyze_many([str(X86_ELF), str(PE_DLL)], memory_safety=True)
