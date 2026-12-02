@@ -15,6 +15,7 @@ from blint.lib.memsafe.model import (
 )
 from blint.lib.memsafe.registry import FunctionNotAssessed, register_rule
 from blint.lib.memsafe.runner import (
+    analysis_error_report,
     analyze_binary,
     architecture_of,
     binary_refs,
@@ -404,3 +405,54 @@ def test_dalvik_files_are_reported_as_dex_without_a_model(clean_registry):
     assert record.binary.format == "dex"
     assert record.not_assessed[0].reason is NotAssessedReason.UNKNOWN_ARCHITECTURE
     assert "Dalvik" in record.not_assessed[0].detail
+
+
+def test_a_function_without_a_cfg_spends_nothing_from_the_binary_budget(parsed, clean_registry):
+    metadata = copy.deepcopy(parsed(X86_ELF))
+    ordered = sorted(
+        metadata["disassembled_functions"].values(), key=lambda f: int(f["address"], 16)
+    )
+    first, second = ordered[0], ordered[1]
+    first.pop("cfg")
+    # Room for the second function only: the first, which has no graph, must
+    # not use it up.
+    limit = second["instruction_count"]
+    (record,) = analyze_binary(
+        str(X86_ELF), metadata, max_function_instructions=0, max_binary_instructions=limit
+    ).coverage
+    reasons = {e.address: e.reason for e in record.not_assessed}
+    assert reasons[int(first["address"], 16)] is NotAssessedReason.NO_CFG
+    assert int(second["address"], 16) not in reasons
+    assert record.budget.binary_instructions_used == limit
+
+
+def test_unnamed_functions_that_share_a_shape_get_distinct_identities(parsed, clean_registry):
+    toy_rule()
+    metadata = copy.deepcopy(parsed(X86_ELF))
+    records = sorted(
+        metadata["disassembled_functions"].values(), key=lambda f: int(f["address"], 16)
+    )
+    for record in records:
+        record["name"] = f"sub_{int(record['address'], 16):x}"
+    # Two functions with one mnemonic sequence, as linker-duplicated helpers have.
+    records[3]["fuzzy_hash"] = records[1]["fuzzy_hash"]
+    report = analyze_binary(str(X86_ELF), metadata)
+    by_start = {f.function.start: f for f in report.findings}
+    one = by_start[int(records[1]["address"], 16)]
+    two = by_start[int(records[3]["address"], 16)]
+    assert one.function.identity == f"shape:{records[1]['fuzzy_hash']}#0"
+    assert two.function.identity == f"shape:{records[1]['fuzzy_hash']}#1"
+    assert one.fingerprint != two.fingerprint
+    assert len({f.fingerprint for f in report.findings}) == len(report.findings)
+
+
+def test_analysis_error_report_marks_the_binary_not_assessed(parsed, clean_registry):
+    report = analysis_error_report(str(X86_ELF), parsed(X86_ELF), RuntimeError("boom"))
+    (record,) = report.coverage
+    (entry,) = record.not_assessed
+    assert entry.scope == "binary"
+    assert entry.reason is NotAssessedReason.ANALYSIS_ERROR
+    assert entry.detail == "RuntimeError: boom"
+    assert not report.findings
+    # Without a readable file or a recorded digest there is nothing to name.
+    assert analysis_error_report("/no/such/file", {"binary_type": "ELF"}, ValueError()) is None
