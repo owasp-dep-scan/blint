@@ -727,7 +727,7 @@ def read_debug_info(
     for the file (a lief.ELF.Binary, a slice of a Mach-O fat binary, or a
     lief.PE.Binary); it is reused so a scan parses each binary once. For a
     Mach-O fat binary that is the slice blint analyses, the fat image's
-    first slice: slices beyond the primary are another deliverable.
+    first slice; the other slices are not read.
 
     debug_dirs are extra directories searched for separate debug files,
     after the binary's own directory. budgets default to the environment

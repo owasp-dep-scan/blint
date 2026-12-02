@@ -198,6 +198,7 @@ def analyze(
     min_confidence: str = "medium",
     memory_safety_max_function_instructions: int | None = None,
     memory_safety_max_binary_instructions: int | None = None,
+    debug_dirs: list[str] | None = None,
     quiet: bool = True,
 ) -> AnalysisResult:
     """Analyze one binary file and return the findings for it.
@@ -233,6 +234,10 @@ def analyze(
             default and 0 switches the limit off.
         memory_safety_max_binary_instructions: the same per binary
             (``BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS``).
+        debug_dirs: directories searched for separate debug files
+            (``--debug-dir``), after the binary's own directory. Used for the
+            ``compile_units`` metadata with ``disassemble`` and for the source
+            positions of memory-safety findings.
         quiet: suppress blint's logging and progress output (default). Pass
             ``False`` to let log records through to the configured handler.
 
@@ -287,6 +292,7 @@ def analyze(
             if memory_safety_max_binary_instructions is None
             else max(0, memory_safety_max_binary_instructions)
         ),
+        debug_dirs=[os.fspath(d) for d in debug_dirs or []],
     )
     with _ANALYSIS_LOCK, _QuietLogs(quiet):
         runner = AnalysisRunner(

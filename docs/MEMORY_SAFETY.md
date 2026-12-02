@@ -80,7 +80,11 @@ A finding is a defect the machine code proves. It has:
 - `address`: the instruction the finding is about. Addresses are `0x` strings,
   and are virtual addresses for ELF, Mach-O and PE.
 - `source`: `{"file", "line", "column"}` when debug information gives a
-  position, otherwise null.
+  position, otherwise null. The position is the line-table answer for the
+  finding's address, read with the reader described in the
+  [debug information guide](./DEBUG_INFO.md) (so `--debug-dir` applies);
+  `column` is null when the line table gives none. Debug information is read
+  only for a binary that has findings.
 - `trace`: at least one step. A finding without a trace is rejected when it is
   built and never reaches the output. Each step has `address`,
   `function_start`, `function_name` and `function_shape` (set for a step in a

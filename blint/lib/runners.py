@@ -59,6 +59,7 @@ from blint.lib.macos_bundle import (
 from blint.lib.memsafe.model import MemorySafetyReport
 from blint.lib.memsafe.output import write_memory_safety_report
 from blint.lib.memsafe.runner import analyze_binary as analyze_memory_safety
+from blint.lib.memsafe.source import attach_source_positions
 from blint.lib.msi import parse_msi
 from blint.lib.msix import (
     collect_msix_detailed,
@@ -1479,6 +1480,7 @@ class AnalysisRunner:
         )
         if report is None:
             return
+        report = attach_source_positions(report, f, debug_dirs=blint_options.debug_dirs)
         self.memory_safety_reports.append(report)
         for record in report.coverage:
             if not record.complete:
