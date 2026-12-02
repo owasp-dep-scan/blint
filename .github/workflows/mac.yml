@@ -7,7 +7,16 @@ on:
       - release/*
     tags:
       - 'v*'
+  # The frozen macOS binaries break when dependencies or the PyInstaller
+  # settings change, so pull requests build them only then; every push to
+  # main and every tag still builds both.
   pull_request:
+    paths:
+      - 'pyproject.toml'
+      - 'poetry.lock'
+      - 'blint/cli.py'
+      - 'blint.icns'
+      - '.github/workflows/mac.yml'
   workflow_dispatch:
 permissions: {}
 jobs:

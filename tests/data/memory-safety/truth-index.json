@@ -1,0 +1,1568 @@
+[
+ {
+  "binary": "bin/apple/macos-arm64/plain-O0/binary__bin01_libc_call_sizes.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O0/binary__bin01_libc_call_sizes.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O0/binary__bin01_libc_call_sizes.json",
+  "expected_present": 12,
+  "expected_total": 12,
+  "negatives_present": 8,
+  "negatives_total": 8
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O0/binary__bin02_format_strings.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O0/binary__bin02_format_strings.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O0/binary__bin02_format_strings.json",
+  "expected_present": 5,
+  "expected_total": 5,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O0/binary__bin04_heap_state.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O0/binary__bin04_heap_state.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O0/binary__bin04_heap_state.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O0/binary__bin05_index_bounds.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O0/binary__bin05_index_bounds.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O0/binary__bin05_index_bounds.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O0/binary__bin06_wrappers_alloca.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O0/binary__bin06_wrappers_alloca.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O0/binary__bin06_wrappers_alloca.json",
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O0/binary__bin08_cpp_families.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O0/binary__bin08_cpp_families.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O0/binary__bin08_cpp_families.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 2,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O2/binary__bin01_libc_call_sizes.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/binary__bin01_libc_call_sizes.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/binary__bin01_libc_call_sizes.json",
+  "expected_present": 12,
+  "expected_total": 12,
+  "negatives_present": 7,
+  "negatives_total": 8
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O2/binary__bin02_format_strings.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/binary__bin02_format_strings.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/binary__bin02_format_strings.json",
+  "expected_present": 5,
+  "expected_total": 5,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O2/binary__bin03_integer_sizes.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/binary__bin03_integer_sizes.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/binary__bin03_integer_sizes.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O2/binary__bin04_heap_state.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/binary__bin04_heap_state.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/binary__bin04_heap_state.json",
+  "expected_present": 3,
+  "expected_total": 6,
+  "negatives_present": 3,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O2/binary__bin05_index_bounds.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/binary__bin05_index_bounds.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/binary__bin05_index_bounds.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O2/binary__bin06_wrappers_alloca.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/binary__bin06_wrappers_alloca.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/binary__bin06_wrappers_alloca.json",
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O2/binary__bin07_compiler_idioms.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/binary__bin07_compiler_idioms.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/binary__bin07_compiler_idioms.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 6,
+  "negatives_total": 7
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O2/binary__bin08_cpp_families.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/binary__bin08_cpp_families.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/binary__bin08_cpp_families.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 2,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O2/binary__bin09_sizes_and_termination.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/binary__bin09_sizes_and_termination.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/binary__bin09_sizes_and_termination.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O2/binary__bin10_returns_and_lifetimes.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/binary__bin10_returns_and_lifetimes.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/binary__bin10_returns_and_lifetimes.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O2/binary__bin11_descriptors_and_pointers.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/binary__bin11_descriptors_and_pointers.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/binary__bin11_descriptors_and_pointers.json",
+  "expected_present": 4,
+  "expected_total": 5,
+  "negatives_present": 3,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O2/binary__bin12_contracts_and_input.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/binary__bin12_contracts_and_input.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/binary__bin12_contracts_and_input.json",
+  "expected_present": 9,
+  "expected_total": 11,
+  "negatives_present": 8,
+  "negatives_total": 10
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O2/c__cwe122_heap_buffer_overflow.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/c__cwe122_heap_buffer_overflow.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/c__cwe122_heap_buffer_overflow.json",
+  "expected_present": 0,
+  "expected_total": 4,
+  "negatives_present": 0,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O2/c__cwe134_format_string.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/c__cwe134_format_string.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/c__cwe134_format_string.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 1,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O2/c__cwe415_double_free.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/c__cwe415_double_free.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/c__cwe415_double_free.json",
+  "expected_present": 0,
+  "expected_total": 4,
+  "negatives_present": 0,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O2/c__cwe415_scope_cleanup.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/c__cwe415_scope_cleanup.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/c__cwe415_scope_cleanup.json",
+  "expected_present": 0,
+  "expected_total": 5,
+  "negatives_present": 6,
+  "negatives_total": 16
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O2/c__cwe416_destroy_function.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/c__cwe416_destroy_function.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/c__cwe416_destroy_function.json",
+  "expected_present": 0,
+  "expected_total": 4,
+  "negatives_present": 0,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O2/c__cwe416_reference_release.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/c__cwe416_reference_release.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/c__cwe416_reference_release.json",
+  "expected_present": 0,
+  "expected_total": 3,
+  "negatives_present": 1,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O2/c__cwe416_use_after_free.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/c__cwe416_use_after_free.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/c__cwe416_use_after_free.json",
+  "expected_present": 2,
+  "expected_total": 5,
+  "negatives_present": 0,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O2/c__cwe562_return_stack_address.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/c__cwe562_return_stack_address.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/c__cwe562_return_stack_address.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 0,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O2/c__cwe590_free_stack_storage.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/c__cwe590_free_stack_storage.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/c__cwe590_free_stack_storage.json",
+  "expected_present": 2,
+  "expected_total": 3,
+  "negatives_present": 0,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O2/c__cwe761_free_mid_pointer.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/c__cwe761_free_mid_pointer.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/c__cwe761_free_mid_pointer.json",
+  "expected_present": 3,
+  "expected_total": 4,
+  "negatives_present": 0,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O2/c__cwe761_header_prefixed_allocator.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/c__cwe761_header_prefixed_allocator.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/c__cwe761_header_prefixed_allocator.json",
+  "expected_present": 0,
+  "expected_total": 4,
+  "negatives_present": 2,
+  "negatives_total": 7
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O2/cpp__cwe762_mismatched_family.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/cpp__cwe762_mismatched_family.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/cpp__cwe762_mismatched_family.json",
+  "expected_present": 2,
+  "expected_total": 2,
+  "negatives_present": 0,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin01_libc_call_sizes.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin01_libc_call_sizes.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O0/binary__bin01_libc_call_sizes.json",
+  "expected_present": 12,
+  "expected_total": 12,
+  "negatives_present": 8,
+  "negatives_total": 8
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin02_format_strings.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin02_format_strings.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O0/binary__bin02_format_strings.json",
+  "expected_present": 5,
+  "expected_total": 5,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin03_integer_sizes.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin03_integer_sizes.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O0/binary__bin03_integer_sizes.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin04_heap_state.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin04_heap_state.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O0/binary__bin04_heap_state.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin05_index_bounds.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin05_index_bounds.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O0/binary__bin05_index_bounds.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin06_wrappers_alloca.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin06_wrappers_alloca.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O0/binary__bin06_wrappers_alloca.json",
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin07_compiler_idioms.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin07_compiler_idioms.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O0/binary__bin07_compiler_idioms.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 7,
+  "negatives_total": 7
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin09_sizes_and_termination.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin09_sizes_and_termination.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O0/binary__bin09_sizes_and_termination.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin10_returns_and_lifetimes.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin10_returns_and_lifetimes.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O0/binary__bin10_returns_and_lifetimes.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin11_descriptors_and_pointers.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin11_descriptors_and_pointers.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O0/binary__bin11_descriptors_and_pointers.json",
+  "expected_present": 5,
+  "expected_total": 5,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin12_contracts_and_input.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin12_contracts_and_input.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O0/binary__bin12_contracts_and_input.json",
+  "expected_present": 11,
+  "expected_total": 11,
+  "negatives_present": 10,
+  "negatives_total": 10
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O0/c__cwe122_heap_buffer_overflow.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/c__cwe122_heap_buffer_overflow.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O0/c__cwe122_heap_buffer_overflow.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 2,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O0/c__cwe134_format_string.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/c__cwe134_format_string.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O0/c__cwe134_format_string.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 1,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O0/c__cwe415_double_free.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/c__cwe415_double_free.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O0/c__cwe415_double_free.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 1,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O0/c__cwe415_scope_cleanup.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/c__cwe415_scope_cleanup.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O0/c__cwe415_scope_cleanup.json",
+  "expected_present": 4,
+  "expected_total": 5,
+  "negatives_present": 16,
+  "negatives_total": 16
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O0/c__cwe416_destroy_function.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/c__cwe416_destroy_function.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O0/c__cwe416_destroy_function.json",
+  "expected_present": 0,
+  "expected_total": 4,
+  "negatives_present": 1,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O0/c__cwe416_reference_release.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/c__cwe416_reference_release.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O0/c__cwe416_reference_release.json",
+  "expected_present": 0,
+  "expected_total": 3,
+  "negatives_present": 2,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O0/c__cwe416_use_after_free.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/c__cwe416_use_after_free.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O0/c__cwe416_use_after_free.json",
+  "expected_present": 5,
+  "expected_total": 5,
+  "negatives_present": 1,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O0/c__cwe562_return_stack_address.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/c__cwe562_return_stack_address.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O0/c__cwe562_return_stack_address.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 1,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O0/c__cwe590_free_stack_storage.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/c__cwe590_free_stack_storage.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O0/c__cwe590_free_stack_storage.json",
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 2,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O0/c__cwe761_free_mid_pointer.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/c__cwe761_free_mid_pointer.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O0/c__cwe761_free_mid_pointer.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 1,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O0/c__cwe761_header_prefixed_allocator.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/c__cwe761_header_prefixed_allocator.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O0/c__cwe761_header_prefixed_allocator.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 7,
+  "negatives_total": 7
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin01_libc_call_sizes.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin01_libc_call_sizes.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O2/binary__bin01_libc_call_sizes.json",
+  "expected_present": 12,
+  "expected_total": 12,
+  "negatives_present": 7,
+  "negatives_total": 8
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin02_format_strings.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin02_format_strings.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O2/binary__bin02_format_strings.json",
+  "expected_present": 5,
+  "expected_total": 5,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin03_integer_sizes.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin03_integer_sizes.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O2/binary__bin03_integer_sizes.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin04_heap_state.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin04_heap_state.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O2/binary__bin04_heap_state.json",
+  "expected_present": 3,
+  "expected_total": 6,
+  "negatives_present": 3,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin05_index_bounds.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin05_index_bounds.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O2/binary__bin05_index_bounds.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin06_wrappers_alloca.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin06_wrappers_alloca.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O2/binary__bin06_wrappers_alloca.json",
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin07_compiler_idioms.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin07_compiler_idioms.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O2/binary__bin07_compiler_idioms.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 6,
+  "negatives_total": 7
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin09_sizes_and_termination.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin09_sizes_and_termination.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O2/binary__bin09_sizes_and_termination.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin10_returns_and_lifetimes.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin10_returns_and_lifetimes.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O2/binary__bin10_returns_and_lifetimes.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin11_descriptors_and_pointers.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin11_descriptors_and_pointers.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O2/binary__bin11_descriptors_and_pointers.json",
+  "expected_present": 4,
+  "expected_total": 5,
+  "negatives_present": 3,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin12_contracts_and_input.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin12_contracts_and_input.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O2/binary__bin12_contracts_and_input.json",
+  "expected_present": 9,
+  "expected_total": 11,
+  "negatives_present": 8,
+  "negatives_total": 10
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O2/c__cwe122_heap_buffer_overflow.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/c__cwe122_heap_buffer_overflow.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O2/c__cwe122_heap_buffer_overflow.json",
+  "expected_present": 0,
+  "expected_total": 4,
+  "negatives_present": 0,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O2/c__cwe134_format_string.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/c__cwe134_format_string.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O2/c__cwe134_format_string.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 1,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O2/c__cwe415_double_free.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/c__cwe415_double_free.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O2/c__cwe415_double_free.json",
+  "expected_present": 0,
+  "expected_total": 4,
+  "negatives_present": 0,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O2/c__cwe415_scope_cleanup.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/c__cwe415_scope_cleanup.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O2/c__cwe415_scope_cleanup.json",
+  "expected_present": 0,
+  "expected_total": 5,
+  "negatives_present": 6,
+  "negatives_total": 16
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O2/c__cwe416_destroy_function.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/c__cwe416_destroy_function.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O2/c__cwe416_destroy_function.json",
+  "expected_present": 0,
+  "expected_total": 4,
+  "negatives_present": 0,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O2/c__cwe416_reference_release.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/c__cwe416_reference_release.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O2/c__cwe416_reference_release.json",
+  "expected_present": 0,
+  "expected_total": 3,
+  "negatives_present": 1,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O2/c__cwe416_use_after_free.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/c__cwe416_use_after_free.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O2/c__cwe416_use_after_free.json",
+  "expected_present": 2,
+  "expected_total": 5,
+  "negatives_present": 0,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O2/c__cwe562_return_stack_address.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/c__cwe562_return_stack_address.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O2/c__cwe562_return_stack_address.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 0,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O2/c__cwe590_free_stack_storage.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/c__cwe590_free_stack_storage.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O2/c__cwe590_free_stack_storage.json",
+  "expected_present": 2,
+  "expected_total": 3,
+  "negatives_present": 0,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O2/c__cwe761_free_mid_pointer.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/c__cwe761_free_mid_pointer.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O2/c__cwe761_free_mid_pointer.json",
+  "expected_present": 3,
+  "expected_total": 4,
+  "negatives_present": 0,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O2/c__cwe761_header_prefixed_allocator.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/c__cwe761_header_prefixed_allocator.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O2/c__cwe761_header_prefixed_allocator.json",
+  "expected_present": 0,
+  "expected_total": 4,
+  "negatives_present": 2,
+  "negatives_total": 7
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin01_libc_call_sizes.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin01_libc_call_sizes.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O0/binary__bin01_libc_call_sizes.json",
+  "expected_present": 12,
+  "expected_total": 12,
+  "negatives_present": 8,
+  "negatives_total": 8
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin02_format_strings.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin02_format_strings.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O0/binary__bin02_format_strings.json",
+  "expected_present": 5,
+  "expected_total": 5,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin03_integer_sizes.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin03_integer_sizes.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O0/binary__bin03_integer_sizes.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin04_heap_state.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin04_heap_state.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O0/binary__bin04_heap_state.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin05_index_bounds.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin05_index_bounds.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O0/binary__bin05_index_bounds.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin06_wrappers_alloca.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin06_wrappers_alloca.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O0/binary__bin06_wrappers_alloca.json",
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin07_compiler_idioms.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin07_compiler_idioms.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O0/binary__bin07_compiler_idioms.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 7,
+  "negatives_total": 7
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin09_sizes_and_termination.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin09_sizes_and_termination.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O0/binary__bin09_sizes_and_termination.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin10_returns_and_lifetimes.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin10_returns_and_lifetimes.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O0/binary__bin10_returns_and_lifetimes.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin11_descriptors_and_pointers.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin11_descriptors_and_pointers.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O0/binary__bin11_descriptors_and_pointers.json",
+  "expected_present": 5,
+  "expected_total": 5,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin12_contracts_and_input.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin12_contracts_and_input.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O0/binary__bin12_contracts_and_input.json",
+  "expected_present": 11,
+  "expected_total": 11,
+  "negatives_present": 10,
+  "negatives_total": 10
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O0/c__cwe122_heap_buffer_overflow.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/c__cwe122_heap_buffer_overflow.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O0/c__cwe122_heap_buffer_overflow.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 2,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O0/c__cwe134_format_string.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/c__cwe134_format_string.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O0/c__cwe134_format_string.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 1,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O0/c__cwe415_double_free.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/c__cwe415_double_free.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O0/c__cwe415_double_free.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 1,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O0/c__cwe415_scope_cleanup.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/c__cwe415_scope_cleanup.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O0/c__cwe415_scope_cleanup.json",
+  "expected_present": 4,
+  "expected_total": 5,
+  "negatives_present": 16,
+  "negatives_total": 16
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O0/c__cwe416_destroy_function.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/c__cwe416_destroy_function.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O0/c__cwe416_destroy_function.json",
+  "expected_present": 0,
+  "expected_total": 4,
+  "negatives_present": 1,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O0/c__cwe416_reference_release.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/c__cwe416_reference_release.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O0/c__cwe416_reference_release.json",
+  "expected_present": 0,
+  "expected_total": 3,
+  "negatives_present": 2,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O0/c__cwe416_use_after_free.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/c__cwe416_use_after_free.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O0/c__cwe416_use_after_free.json",
+  "expected_present": 5,
+  "expected_total": 5,
+  "negatives_present": 1,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O0/c__cwe562_return_stack_address.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/c__cwe562_return_stack_address.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O0/c__cwe562_return_stack_address.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 1,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O0/c__cwe590_free_stack_storage.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/c__cwe590_free_stack_storage.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O0/c__cwe590_free_stack_storage.json",
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 2,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O0/c__cwe761_free_mid_pointer.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/c__cwe761_free_mid_pointer.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O0/c__cwe761_free_mid_pointer.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 1,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O0/c__cwe761_header_prefixed_allocator.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/c__cwe761_header_prefixed_allocator.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O0/c__cwe761_header_prefixed_allocator.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 7,
+  "negatives_total": 7
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin01_libc_call_sizes.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin01_libc_call_sizes.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/binary__bin01_libc_call_sizes.json",
+  "expected_present": 12,
+  "expected_total": 12,
+  "negatives_present": 8,
+  "negatives_total": 8
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin02_format_strings.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin02_format_strings.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/binary__bin02_format_strings.json",
+  "expected_present": 5,
+  "expected_total": 5,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin03_integer_sizes.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin03_integer_sizes.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/binary__bin03_integer_sizes.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin04_heap_state.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin04_heap_state.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/binary__bin04_heap_state.json",
+  "expected_present": 3,
+  "expected_total": 6,
+  "negatives_present": 3,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin05_index_bounds.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin05_index_bounds.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/binary__bin05_index_bounds.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin06_wrappers_alloca.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin06_wrappers_alloca.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/binary__bin06_wrappers_alloca.json",
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin07_compiler_idioms.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin07_compiler_idioms.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/binary__bin07_compiler_idioms.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 6,
+  "negatives_total": 7
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin08_cpp_families.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin08_cpp_families.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/binary__bin08_cpp_families.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 2,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin09_sizes_and_termination.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin09_sizes_and_termination.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/binary__bin09_sizes_and_termination.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin10_returns_and_lifetimes.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin10_returns_and_lifetimes.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/binary__bin10_returns_and_lifetimes.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin11_descriptors_and_pointers.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin11_descriptors_and_pointers.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/binary__bin11_descriptors_and_pointers.json",
+  "expected_present": 4,
+  "expected_total": 5,
+  "negatives_present": 3,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin12_contracts_and_input.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin12_contracts_and_input.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/binary__bin12_contracts_and_input.json",
+  "expected_present": 9,
+  "expected_total": 11,
+  "negatives_present": 8,
+  "negatives_total": 10
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/c__cwe122_heap_buffer_overflow.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/c__cwe122_heap_buffer_overflow.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/c__cwe122_heap_buffer_overflow.json",
+  "expected_present": 0,
+  "expected_total": 4,
+  "negatives_present": 0,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/c__cwe134_format_string.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/c__cwe134_format_string.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/c__cwe134_format_string.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 1,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/c__cwe415_double_free.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/c__cwe415_double_free.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/c__cwe415_double_free.json",
+  "expected_present": 0,
+  "expected_total": 4,
+  "negatives_present": 0,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/c__cwe415_scope_cleanup.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/c__cwe415_scope_cleanup.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/c__cwe415_scope_cleanup.json",
+  "expected_present": 0,
+  "expected_total": 5,
+  "negatives_present": 6,
+  "negatives_total": 16
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/c__cwe416_destroy_function.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/c__cwe416_destroy_function.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/c__cwe416_destroy_function.json",
+  "expected_present": 0,
+  "expected_total": 4,
+  "negatives_present": 0,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/c__cwe416_reference_release.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/c__cwe416_reference_release.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/c__cwe416_reference_release.json",
+  "expected_present": 0,
+  "expected_total": 3,
+  "negatives_present": 1,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/c__cwe416_use_after_free.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/c__cwe416_use_after_free.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/c__cwe416_use_after_free.json",
+  "expected_present": 2,
+  "expected_total": 5,
+  "negatives_present": 0,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/c__cwe562_return_stack_address.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/c__cwe562_return_stack_address.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/c__cwe562_return_stack_address.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 0,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/c__cwe590_free_stack_storage.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/c__cwe590_free_stack_storage.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/c__cwe590_free_stack_storage.json",
+  "expected_present": 2,
+  "expected_total": 3,
+  "negatives_present": 0,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/c__cwe761_free_mid_pointer.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/c__cwe761_free_mid_pointer.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/c__cwe761_free_mid_pointer.json",
+  "expected_present": 3,
+  "expected_total": 4,
+  "negatives_present": 0,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/c__cwe761_header_prefixed_allocator.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/c__cwe761_header_prefixed_allocator.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/c__cwe761_header_prefixed_allocator.json",
+  "expected_present": 0,
+  "expected_total": 4,
+  "negatives_present": 2,
+  "negatives_total": 7
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/cpp__cwe762_mismatched_family.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/cpp__cwe762_mismatched_family.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/cpp__cwe762_mismatched_family.json",
+  "expected_present": 2,
+  "expected_total": 2,
+  "negatives_present": 0,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/binary__bin01_libc_call_sizes.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/binary__bin01_libc_call_sizes.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/binary__bin01_libc_call_sizes.json",
+  "expected_present": 12,
+  "expected_total": 12,
+  "negatives_present": 8,
+  "negatives_total": 8
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/binary__bin02_format_strings.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/binary__bin02_format_strings.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/binary__bin02_format_strings.json",
+  "expected_present": 5,
+  "expected_total": 5,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/binary__bin03_integer_sizes.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/binary__bin03_integer_sizes.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/binary__bin03_integer_sizes.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/binary__bin04_heap_state.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/binary__bin04_heap_state.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/binary__bin04_heap_state.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/binary__bin05_index_bounds.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/binary__bin05_index_bounds.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/binary__bin05_index_bounds.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/binary__bin06_wrappers_alloca.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/binary__bin06_wrappers_alloca.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/binary__bin06_wrappers_alloca.json",
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/binary__bin07_compiler_idioms.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/binary__bin07_compiler_idioms.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/binary__bin07_compiler_idioms.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 7,
+  "negatives_total": 7
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/binary__bin08_cpp_families.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/binary__bin08_cpp_families.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/binary__bin08_cpp_families.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 2,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/binary__bin09_sizes_and_termination.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/binary__bin09_sizes_and_termination.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/binary__bin09_sizes_and_termination.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/binary__bin10_returns_and_lifetimes.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/binary__bin10_returns_and_lifetimes.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/binary__bin10_returns_and_lifetimes.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/binary__bin11_descriptors_and_pointers.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/binary__bin11_descriptors_and_pointers.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/binary__bin11_descriptors_and_pointers.json",
+  "expected_present": 5,
+  "expected_total": 5,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/binary__bin12_contracts_and_input.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/binary__bin12_contracts_and_input.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/binary__bin12_contracts_and_input.json",
+  "expected_present": 9,
+  "expected_total": 11,
+  "negatives_present": 8,
+  "negatives_total": 10
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/c__cwe122_heap_buffer_overflow.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/c__cwe122_heap_buffer_overflow.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/c__cwe122_heap_buffer_overflow.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 2,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/c__cwe134_format_string.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/c__cwe134_format_string.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/c__cwe134_format_string.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 1,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/c__cwe415_double_free.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/c__cwe415_double_free.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/c__cwe415_double_free.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 1,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/c__cwe415_scope_cleanup.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/c__cwe415_scope_cleanup.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/c__cwe415_scope_cleanup.json",
+  "expected_present": 4,
+  "expected_total": 5,
+  "negatives_present": 16,
+  "negatives_total": 16
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/c__cwe416_destroy_function.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/c__cwe416_destroy_function.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/c__cwe416_destroy_function.json",
+  "expected_present": 0,
+  "expected_total": 4,
+  "negatives_present": 1,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/c__cwe416_reference_release.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/c__cwe416_reference_release.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/c__cwe416_reference_release.json",
+  "expected_present": 0,
+  "expected_total": 3,
+  "negatives_present": 2,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/c__cwe416_use_after_free.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/c__cwe416_use_after_free.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/c__cwe416_use_after_free.json",
+  "expected_present": 5,
+  "expected_total": 5,
+  "negatives_present": 1,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/c__cwe562_return_stack_address.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/c__cwe562_return_stack_address.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/c__cwe562_return_stack_address.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 1,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/c__cwe590_free_stack_storage.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/c__cwe590_free_stack_storage.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/c__cwe590_free_stack_storage.json",
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 2,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/c__cwe761_free_mid_pointer.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/c__cwe761_free_mid_pointer.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/c__cwe761_free_mid_pointer.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 1,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/c__cwe761_header_prefixed_allocator.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/c__cwe761_header_prefixed_allocator.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/c__cwe761_header_prefixed_allocator.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 7,
+  "negatives_total": 7
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/cpp__cwe762_mismatched_family.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/cpp__cwe762_mismatched_family.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/cpp__cwe762_mismatched_family.json",
+  "expected_present": 2,
+  "expected_total": 2,
+  "negatives_present": 2,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/binary__bin01_libc_call_sizes.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/binary__bin01_libc_call_sizes.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/binary__bin01_libc_call_sizes.json",
+  "expected_present": 12,
+  "expected_total": 12,
+  "negatives_present": 8,
+  "negatives_total": 8
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/binary__bin02_format_strings.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/binary__bin02_format_strings.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/binary__bin02_format_strings.json",
+  "expected_present": 5,
+  "expected_total": 5,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/binary__bin03_integer_sizes.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/binary__bin03_integer_sizes.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/binary__bin03_integer_sizes.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/binary__bin04_heap_state.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/binary__bin04_heap_state.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/binary__bin04_heap_state.json",
+  "expected_present": 3,
+  "expected_total": 6,
+  "negatives_present": 3,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/binary__bin05_index_bounds.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/binary__bin05_index_bounds.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/binary__bin05_index_bounds.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/binary__bin06_wrappers_alloca.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/binary__bin06_wrappers_alloca.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/binary__bin06_wrappers_alloca.json",
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/binary__bin07_compiler_idioms.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/binary__bin07_compiler_idioms.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/binary__bin07_compiler_idioms.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 6,
+  "negatives_total": 7
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/binary__bin08_cpp_families.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/binary__bin08_cpp_families.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/binary__bin08_cpp_families.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 2,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/binary__bin09_sizes_and_termination.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/binary__bin09_sizes_and_termination.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/binary__bin09_sizes_and_termination.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/binary__bin10_returns_and_lifetimes.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/binary__bin10_returns_and_lifetimes.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/binary__bin10_returns_and_lifetimes.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/binary__bin11_descriptors_and_pointers.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/binary__bin11_descriptors_and_pointers.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/binary__bin11_descriptors_and_pointers.json",
+  "expected_present": 4,
+  "expected_total": 5,
+  "negatives_present": 3,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/binary__bin12_contracts_and_input.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/binary__bin12_contracts_and_input.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/binary__bin12_contracts_and_input.json",
+  "expected_present": 7,
+  "expected_total": 11,
+  "negatives_present": 6,
+  "negatives_total": 10
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/c__cwe122_heap_buffer_overflow.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/c__cwe122_heap_buffer_overflow.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/c__cwe122_heap_buffer_overflow.json",
+  "expected_present": 0,
+  "expected_total": 4,
+  "negatives_present": 0,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/c__cwe134_format_string.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/c__cwe134_format_string.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/c__cwe134_format_string.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 1,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/c__cwe415_double_free.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/c__cwe415_double_free.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/c__cwe415_double_free.json",
+  "expected_present": 0,
+  "expected_total": 4,
+  "negatives_present": 0,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/c__cwe415_scope_cleanup.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/c__cwe415_scope_cleanup.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/c__cwe415_scope_cleanup.json",
+  "expected_present": 0,
+  "expected_total": 5,
+  "negatives_present": 6,
+  "negatives_total": 16
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/c__cwe416_destroy_function.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/c__cwe416_destroy_function.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/c__cwe416_destroy_function.json",
+  "expected_present": 0,
+  "expected_total": 4,
+  "negatives_present": 0,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/c__cwe416_reference_release.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/c__cwe416_reference_release.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/c__cwe416_reference_release.json",
+  "expected_present": 0,
+  "expected_total": 3,
+  "negatives_present": 1,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/c__cwe416_use_after_free.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/c__cwe416_use_after_free.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/c__cwe416_use_after_free.json",
+  "expected_present": 2,
+  "expected_total": 5,
+  "negatives_present": 0,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/c__cwe562_return_stack_address.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/c__cwe562_return_stack_address.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/c__cwe562_return_stack_address.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 0,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/c__cwe590_free_stack_storage.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/c__cwe590_free_stack_storage.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/c__cwe590_free_stack_storage.json",
+  "expected_present": 2,
+  "expected_total": 3,
+  "negatives_present": 0,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/c__cwe761_free_mid_pointer.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/c__cwe761_free_mid_pointer.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/c__cwe761_free_mid_pointer.json",
+  "expected_present": 3,
+  "expected_total": 4,
+  "negatives_present": 0,
+  "negatives_total": 1
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/c__cwe761_header_prefixed_allocator.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/c__cwe761_header_prefixed_allocator.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/c__cwe761_header_prefixed_allocator.json",
+  "expected_present": 0,
+  "expected_total": 4,
+  "negatives_present": 2,
+  "negatives_total": 7
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/cpp__cwe762_mismatched_family.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/cpp__cwe762_mismatched_family.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/cpp__cwe762_mismatched_family.json",
+  "expected_present": 2,
+  "expected_total": 2,
+  "negatives_present": 0,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/windows-x86_64-gnu/plain-O2/binary__bin01_libc_call_sizes.dll",
+  "stripped": "stripped/zig/windows-x86_64-gnu/plain-O2/binary__bin01_libc_call_sizes.dll",
+  "truth": "truth/zig/windows-x86_64-gnu/plain-O2/binary__bin01_libc_call_sizes.json",
+  "expected_present": 12,
+  "expected_total": 12,
+  "negatives_present": 8,
+  "negatives_total": 8
+ },
+ {
+  "binary": "bin/zig/windows-x86_64-gnu/plain-O2/binary__bin02_format_strings.dll",
+  "stripped": "stripped/zig/windows-x86_64-gnu/plain-O2/binary__bin02_format_strings.dll",
+  "truth": "truth/zig/windows-x86_64-gnu/plain-O2/binary__bin02_format_strings.json",
+  "expected_present": 5,
+  "expected_total": 5,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/windows-x86_64-gnu/plain-O2/binary__bin04_heap_state.dll",
+  "stripped": "stripped/zig/windows-x86_64-gnu/plain-O2/binary__bin04_heap_state.dll",
+  "truth": "truth/zig/windows-x86_64-gnu/plain-O2/binary__bin04_heap_state.json",
+  "expected_present": 3,
+  "expected_total": 6,
+  "negatives_present": 3,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/windows-x86_64-gnu/plain-O2/binary__bin05_index_bounds.dll",
+  "stripped": "stripped/zig/windows-x86_64-gnu/plain-O2/binary__bin05_index_bounds.dll",
+  "truth": "truth/zig/windows-x86_64-gnu/plain-O2/binary__bin05_index_bounds.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/zig/windows-x86_64-gnu/plain-O2/binary__bin06_wrappers_alloca.dll",
+  "stripped": "stripped/zig/windows-x86_64-gnu/plain-O2/binary__bin06_wrappers_alloca.dll",
+  "truth": "truth/zig/windows-x86_64-gnu/plain-O2/binary__bin06_wrappers_alloca.json",
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/zig/windows-x86_64-gnu/plain-O2/binary__bin08_cpp_families.dll",
+  "stripped": "stripped/zig/windows-x86_64-gnu/plain-O2/binary__bin08_cpp_families.dll",
+  "truth": "truth/zig/windows-x86_64-gnu/plain-O2/binary__bin08_cpp_families.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 2,
+  "negatives_total": 2
+ }
+]

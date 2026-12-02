@@ -16,7 +16,9 @@ jobs:
     timeout-minutes: 60
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # The binaries scanned here are the same on every host, so one Linux
+        # job is enough; the macOS pytest job covers the platform.
+        os: [ubuntu-latest]
         python-version: ['3.12']
       fail-fast: false
     steps:
@@ -28,11 +30,6 @@ jobs:
         sudo apt-get update
         sudo apt-get install zlib1g-dev libzstd-dev llvm-18 llvm-18-dev
       if: runner.os == 'Linux'
-    - name: Packages
-      run: |
-        brew install llvm@18
-        echo /opt/homebrew/opt/llvm@18/bin >> $GITHUB_PATH
-      if: runner.os == 'macOS'
     - name: Set up Python
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
       with:
@@ -48,18 +45,6 @@ jobs:
       if: runner.os == 'Linux'
       env:
         NYXSTONE_LLVM_PREFIX: /usr/lib/llvm-18
-    - name: Install all
-      run: |        
-        poetry install --all-groups --all-extras
-      if: runner.os == 'macOS'
-      env:
-        NYXSTONE_LLVM_PREFIX: /opt/homebrew/opt/llvm@18
-        LDFLAGS: "-L/opt/homebrew/lib"
-        CPPFLAGS: "-I/opt/homebrew/include"
-    - name: Install all
-      run: |        
-        poetry install --without=extended --all-extras
-      if: runner.os == 'Windows'
     - name: Test binaries
       run: |
         mkdir -p bintests gobintests rusttests

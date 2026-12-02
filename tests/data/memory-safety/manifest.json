@@ -1,0 +1,1645 @@
+{
+ "description": "SHA-256 and size of every file under bin/ and stripped/, and the builds a target could not produce, written by build.py.",
+ "tools": {
+  "zig": "0.17.1",
+  "apple clang": "Apple clang version 21.0.0 (clang-2100.4.1.1)",
+  "dsymutil": "Apple LLVM version 21.0.0",
+  "llvm-strip": "llvm-strip, compatible with GNU strip",
+  "wasm-ld": "Homebrew LLD 23.1.6"
+ },
+ "not_built": [],
+ "files": {
+  "bin/apple/macos-arm64/plain-O0/binary__bin01_libc_call_sizes.dylib": {
+   "sha256": "d6975ff712dbe2442da2861286603c5d5bf548980409b658b509ad91e0df6110",
+   "size": 51664
+  },
+  "bin/apple/macos-arm64/plain-O0/binary__bin01_libc_call_sizes.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "69ec1551a15cc4f1326e198e118b738e9dff1112d46ded8e92b9edfb70a72052",
+   "size": 664
+  },
+  "bin/apple/macos-arm64/plain-O0/binary__bin01_libc_call_sizes.dylib.dSYM/Contents/Resources/DWARF/binary__bin01_libc_call_sizes.dylib": {
+   "sha256": "ab516d7168c674355a6471af792b9bd9fa33af876b66fd7cdaf9f3227093fded",
+   "size": 13168
+  },
+  "bin/apple/macos-arm64/plain-O0/binary__bin02_format_strings.dylib": {
+   "sha256": "b5b691805abf1ebba75fa34efdff9212c9addd6bc5dc687a55c465b5e010b7a4",
+   "size": 50768
+  },
+  "bin/apple/macos-arm64/plain-O0/binary__bin02_format_strings.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "b40471fb18aeb92e2ec3c79e9775e6c24830a802b91922ea7a9ad859158d8071",
+   "size": 663
+  },
+  "bin/apple/macos-arm64/plain-O0/binary__bin02_format_strings.dylib.dSYM/Contents/Resources/DWARF/binary__bin02_format_strings.dylib": {
+   "sha256": "47ffa11ecd1e92f2ffbabefb1655e00050bd28fa0a1008c14a91af7cfcb24c15",
+   "size": 12208
+  },
+  "bin/apple/macos-arm64/plain-O0/binary__bin04_heap_state.dylib": {
+   "sha256": "5e12e19dc31ecd0d53fc8841b8cae03520a14b4e2540e123d20448c13c5a9cf2",
+   "size": 50896
+  },
+  "bin/apple/macos-arm64/plain-O0/binary__bin04_heap_state.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "02c2a3299d61b8565019ef33c420267c245fcade6a0b68bcd47e43cc5fd67e26",
+   "size": 659
+  },
+  "bin/apple/macos-arm64/plain-O0/binary__bin04_heap_state.dylib.dSYM/Contents/Resources/DWARF/binary__bin04_heap_state.dylib": {
+   "sha256": "d63bd760fdfbe0164650abcf10340be82884a8fbc03db631b06c810bb34beffa",
+   "size": 11664
+  },
+  "bin/apple/macos-arm64/plain-O0/binary__bin05_index_bounds.dylib": {
+   "sha256": "32fabd40f33bc9216486790d75218ac9d1e0a03337ea83dbd1ba59dc365aa907",
+   "size": 50448
+  },
+  "bin/apple/macos-arm64/plain-O0/binary__bin05_index_bounds.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "fffe83decf8226c1baffea1927d269a8a376e975fd9b5d9d8d4681ee2c64cb27",
+   "size": 661
+  },
+  "bin/apple/macos-arm64/plain-O0/binary__bin05_index_bounds.dylib.dSYM/Contents/Resources/DWARF/binary__bin05_index_bounds.dylib": {
+   "sha256": "ce9063c701bfbaea52e526711f1a82adc9db91859efbe33e720585373ff90371",
+   "size": 10952
+  },
+  "bin/apple/macos-arm64/plain-O0/binary__bin06_wrappers_alloca.dylib": {
+   "sha256": "171019daae31d42c7d6e7907825a20c9387dc8250df6f228797356a7dbfe642a",
+   "size": 50416
+  },
+  "bin/apple/macos-arm64/plain-O0/binary__bin06_wrappers_alloca.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "3e1d2fb68364868e4e2022d72ee97c67632f2f89fa68bb8eaaaa4a0d25edb60a",
+   "size": 664
+  },
+  "bin/apple/macos-arm64/plain-O0/binary__bin06_wrappers_alloca.dylib.dSYM/Contents/Resources/DWARF/binary__bin06_wrappers_alloca.dylib": {
+   "sha256": "2f2d4809865875c9b3a833a98335cc49a8fc3b921fd78f3a6e2355c7407f1b93",
+   "size": 10596
+  },
+  "bin/apple/macos-arm64/plain-O0/binary__bin08_cpp_families.dylib": {
+   "sha256": "b032634ab4fc6707746e964231cef2817331c1ede1a23b896abf51b54b367064",
+   "size": 51344
+  },
+  "bin/apple/macos-arm64/plain-O0/binary__bin08_cpp_families.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "bdd8fdc6b99da2a3db561d12b17328c08a84369c4467fe92d7b2d6a9d0240229",
+   "size": 661
+  },
+  "bin/apple/macos-arm64/plain-O0/binary__bin08_cpp_families.dylib.dSYM/Contents/Resources/DWARF/binary__bin08_cpp_families.dylib": {
+   "sha256": "44010f80c2a6ef44379182e28bd570695afeb864f626ff58cbd1c7cf23189050",
+   "size": 36628
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin01_libc_call_sizes.dylib": {
+   "sha256": "a3066084fe8e22225543d0474d2d40202bad7e7435926340ab3326c8a47bac8e",
+   "size": 51632
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin01_libc_call_sizes.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "69ec1551a15cc4f1326e198e118b738e9dff1112d46ded8e92b9edfb70a72052",
+   "size": 664
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin01_libc_call_sizes.dylib.dSYM/Contents/Resources/DWARF/binary__bin01_libc_call_sizes.dylib": {
+   "sha256": "889a434223002e737b357a7e2d455bf2ecb8ef10dced71f921b6e4068a27c1e1",
+   "size": 15004
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin02_format_strings.dylib": {
+   "sha256": "6426d0399ffd9959b70fcd6d81d04ff3e370d94ac008dbf60df3430a462c6bf8",
+   "size": 50768
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin02_format_strings.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "b40471fb18aeb92e2ec3c79e9775e6c24830a802b91922ea7a9ad859158d8071",
+   "size": 663
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin02_format_strings.dylib.dSYM/Contents/Resources/DWARF/binary__bin02_format_strings.dylib": {
+   "sha256": "3eccb52aedf58312b2d7e44ff427ef6fd72910d746b1a3785629fd3f9a951c5e",
+   "size": 13076
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin03_integer_sizes.dylib": {
+   "sha256": "547da5218014b11fe8b5f5bd0070eadfb935fe398f87353b32e2753793cc3220",
+   "size": 50608
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin03_integer_sizes.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "d8ceecb42d24a87570c0ed7b18de5f2d5be590ec689e94947a64677e1e668f44",
+   "size": 662
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin03_integer_sizes.dylib.dSYM/Contents/Resources/DWARF/binary__bin03_integer_sizes.dylib": {
+   "sha256": "c1c6777a2a7d6cd1370fd4ed675b2e0a999cf675905a23a18f2c462fc95b0471",
+   "size": 12500
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin04_heap_state.dylib": {
+   "sha256": "d502402e0db1f62c6fdbb5ef8f9891bc4df06744889ee05f2ed3a581c9d9c4eb",
+   "size": 50896
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin04_heap_state.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "02c2a3299d61b8565019ef33c420267c245fcade6a0b68bcd47e43cc5fd67e26",
+   "size": 659
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin04_heap_state.dylib.dSYM/Contents/Resources/DWARF/binary__bin04_heap_state.dylib": {
+   "sha256": "6208a30d31e19dd7e2d73cc6906f304c600c00695a8b477e13e090555f9fcb6c",
+   "size": 12288
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin05_index_bounds.dylib": {
+   "sha256": "458a4df656bdf6aaeab864bdbdfea0039fb02c7a2e1bd20b1fb4bf4fcafc070a",
+   "size": 50448
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin05_index_bounds.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "fffe83decf8226c1baffea1927d269a8a376e975fd9b5d9d8d4681ee2c64cb27",
+   "size": 661
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin05_index_bounds.dylib.dSYM/Contents/Resources/DWARF/binary__bin05_index_bounds.dylib": {
+   "sha256": "c054226bfeafba480291a56c1114a5bc22b6f80b97b0da8972030215dd0c68c0",
+   "size": 11072
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin06_wrappers_alloca.dylib": {
+   "sha256": "20dfd6c2f274a1aa8ba79d15580f39e368a42069cd55d08c04c069c935caaa4a",
+   "size": 50416
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin06_wrappers_alloca.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "3e1d2fb68364868e4e2022d72ee97c67632f2f89fa68bb8eaaaa4a0d25edb60a",
+   "size": 664
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin06_wrappers_alloca.dylib.dSYM/Contents/Resources/DWARF/binary__bin06_wrappers_alloca.dylib": {
+   "sha256": "20d51447ec93373175d825e1f7665eb7c194eb64dc7636627d5f09ecefdeef71",
+   "size": 10884
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin07_compiler_idioms.dylib": {
+   "sha256": "c9e36709ad225ca1d645c7b9487f484832ffaf15b458cb61311c691942b8f1cf",
+   "size": 50448
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin07_compiler_idioms.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "db80015d7681472562f596217f9a18321391da760b04260aa970184c05bb33b3",
+   "size": 664
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin07_compiler_idioms.dylib.dSYM/Contents/Resources/DWARF/binary__bin07_compiler_idioms.dylib": {
+   "sha256": "ffe7bb16c481de17049358e4aa7d4dd83d41091878ce2730d5c129564decac0c",
+   "size": 11800
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin08_cpp_families.dylib": {
+   "sha256": "8bedffd6e9a8f1193f694b372f4909b79a8ea888604c8d78b8050e271267b42d",
+   "size": 50688
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin08_cpp_families.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "bdd8fdc6b99da2a3db561d12b17328c08a84369c4467fe92d7b2d6a9d0240229",
+   "size": 661
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin08_cpp_families.dylib.dSYM/Contents/Resources/DWARF/binary__bin08_cpp_families.dylib": {
+   "sha256": "9993d7df1459dfe30342ea9f55c3dd98fc7a2ce5cc12597d3ded4138e5eaebce",
+   "size": 36204
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin09_sizes_and_termination.dylib": {
+   "sha256": "a9e585a8aad3a2cfa50ea3bb9275418f051829333b9b0c4f0b95be18aa37c669",
+   "size": 51192
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin09_sizes_and_termination.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "1c05d550ac117742d2d029e8c992f901ef5ca7b80161f82855f8e15a84ad1643",
+   "size": 670
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin09_sizes_and_termination.dylib.dSYM/Contents/Resources/DWARF/binary__bin09_sizes_and_termination.dylib": {
+   "sha256": "ae400ab3ab05ea74b17cfdd58b02a6e5af9785c2d7c538512d72968e53980759",
+   "size": 13244
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin10_returns_and_lifetimes.dylib": {
+   "sha256": "2479bb2c95d5fbbea41079ddc35ec99da245e794d32b67f72c53565f83f8f99d",
+   "size": 51080
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin10_returns_and_lifetimes.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "4e7e7f24f816d46901504a572ec1fc8761cec4bab11385e05ae9d867abba9ff6",
+   "size": 670
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin10_returns_and_lifetimes.dylib.dSYM/Contents/Resources/DWARF/binary__bin10_returns_and_lifetimes.dylib": {
+   "sha256": "7e062ed4ecc536157d0b8b6488c6f83f167c733e0ce7dda363e2206cec0de494",
+   "size": 13484
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin11_descriptors_and_pointers.dylib": {
+   "sha256": "07745e04ae250ade5d9517afa823bc9c2a22b8b7b70516694d1f082eb0e19d72",
+   "size": 50752
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin11_descriptors_and_pointers.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "565f922aa98a941aab5e3a4de96f92ef8d54aa2c8e2b3c39af9294a7a93f6595",
+   "size": 673
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin11_descriptors_and_pointers.dylib.dSYM/Contents/Resources/DWARF/binary__bin11_descriptors_and_pointers.dylib": {
+   "sha256": "e4e850d615889b71a094f3970d0b04959772e891186408e51829539bf522f353",
+   "size": 13008
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin12_contracts_and_input.dylib": {
+   "sha256": "99bc9971aa2850a3d48b7b78d4e4ad7fa9faa0456537140e5483bf3f287a4d7d",
+   "size": 51912
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin12_contracts_and_input.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "9563a26a9686f931aaaf655348b725727e3f6ab6c7bcabdf653b1352236de6d7",
+   "size": 668
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin12_contracts_and_input.dylib.dSYM/Contents/Resources/DWARF/binary__bin12_contracts_and_input.dylib": {
+   "sha256": "999f67a9220c73e8b34e61357a9e6fcd400cca53de046d7c392ee3325bc3d924",
+   "size": 16304
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe122_heap_buffer_overflow.dylib": {
+   "sha256": "f1fe0d55a88f4f9ab33d1b69a27447a57353a4fd714abc864c91fc82b9e8a5de",
+   "size": 17112
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe122_heap_buffer_overflow.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "a7dca9b2e45d782f3af3f1f94f1502b8da04645ce04c43a483a9ae66760eed6a",
+   "size": 665
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe122_heap_buffer_overflow.dylib.dSYM/Contents/Resources/DWARF/c__cwe122_heap_buffer_overflow.dylib": {
+   "sha256": "e92eb34a7fe809ee0ed743aa8d82a95244252746b3cccf4703fa97ff730d4bc1",
+   "size": 10192
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe134_format_string.dylib": {
+   "sha256": "fb9262910296ab1f5b1fe84772a1405b2f1e092385de3861b13915ddb643b9af",
+   "size": 50432
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe134_format_string.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "2cc64a045c409c16e1ec7e89f129f1149ddee8ea27a0c4f41a75535581ee80e4",
+   "size": 658
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe134_format_string.dylib.dSYM/Contents/Resources/DWARF/c__cwe134_format_string.dylib": {
+   "sha256": "8657af748e0b620727ec3e486c3153496c70c10f64961236a2fc6e074eae2c6a",
+   "size": 12328
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe415_double_free.dylib": {
+   "sha256": "86461c7e225bdc08d69702c54a90129bb639bffd2ee1f7340cfc2284881aec3a",
+   "size": 17000
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe415_double_free.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "f9d99512ac1fe533dc46f6cfde4ac03b49a6368567e1a1410c45cb552eb9dafe",
+   "size": 656
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe415_double_free.dylib.dSYM/Contents/Resources/DWARF/c__cwe415_double_free.dylib": {
+   "sha256": "1947c547179301355f610c6f7b52d6680eb9cefe8c8d57b0e3c69a725e288ca1",
+   "size": 9448
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe415_scope_cleanup.dylib": {
+   "sha256": "8a5689b387ae3ce5877573267845e9ff94a4bde3f2802b2645b8bb30bcac702c",
+   "size": 52096
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe415_scope_cleanup.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "7b7b3c3c7631783d1172a0ade54bb3f3188ba1674e1aef59f8aa6299c598b27e",
+   "size": 658
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe415_scope_cleanup.dylib.dSYM/Contents/Resources/DWARF/c__cwe415_scope_cleanup.dylib": {
+   "sha256": "32e1c03956458dca7982f2f1951e83441d89dd8abfa070a629caccf0e117240d",
+   "size": 20304
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe416_destroy_function.dylib": {
+   "sha256": "c5fd24b5ca0d2d93cbe30978d5ce2187eb49e1c9f710fe30d7569f900246935e",
+   "size": 50816
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe416_destroy_function.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "1cbfed2a49dddc2a24aadfbd5133039fc6f765f89ffe9e3cfc4cb53ed45517c9",
+   "size": 661
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe416_destroy_function.dylib.dSYM/Contents/Resources/DWARF/c__cwe416_destroy_function.dylib": {
+   "sha256": "b66cf11e804bd0fc59caa80728abdf580c6d0a3822c8ebe3addabc1b9f4cdeae",
+   "size": 13808
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe416_reference_release.dylib": {
+   "sha256": "de96260360554a78b955d3c469e55a8dc59c7d2b78924884d75a1512d00257e8",
+   "size": 50640
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe416_reference_release.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "4fd699013be482f2ebfc6a913036ecbe1429f556c01e55db2e95e0194b992a0c",
+   "size": 662
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe416_reference_release.dylib.dSYM/Contents/Resources/DWARF/c__cwe416_reference_release.dylib": {
+   "sha256": "b6d584ce4b0331825b2334b2b787371f63fbbd51f793c287b73efc890003f23e",
+   "size": 12328
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe416_use_after_free.dylib": {
+   "sha256": "376221abf12ebf8374bc7a84bbb9998bcf6359d67adc0c690dbe87c42a275bda",
+   "size": 50304
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe416_use_after_free.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "1ef6bf0f4b7c46e12a2c756a5334e678a3436862518345d049fcaf48d300f3b4",
+   "size": 659
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe416_use_after_free.dylib.dSYM/Contents/Resources/DWARF/c__cwe416_use_after_free.dylib": {
+   "sha256": "8eda578320c5d17543b04798e844811539c4ccffa6c40485f011fa4ffce4adfd",
+   "size": 10656
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe562_return_stack_address.dylib": {
+   "sha256": "01286ae0228e338b43f9a5625e869ca6902c7687ca95d5a49f615fc94e8d3089",
+   "size": 50360
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe562_return_stack_address.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "3ccd8f5791c710ba3f7580258ba7ac062f2eec1ae947de143bf5d5f9665342f9",
+   "size": 665
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe562_return_stack_address.dylib.dSYM/Contents/Resources/DWARF/c__cwe562_return_stack_address.dylib": {
+   "sha256": "176cf3e1e49eaa8cbca5ffcb4f6fdfc7768fde129f8bd347bb3c14b1855abc6d",
+   "size": 10956
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe590_free_stack_storage.dylib": {
+   "sha256": "2f0d748bb3a8409bb6bee8eaa857b21cc0304928cb95944a9e50f6efbc2c5012",
+   "size": 50240
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe590_free_stack_storage.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "2d9b59beac0c0ced31a4d3d1931f308f78e29fc894e64ce850d894d00a69ad08",
+   "size": 663
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe590_free_stack_storage.dylib.dSYM/Contents/Resources/DWARF/c__cwe590_free_stack_storage.dylib": {
+   "sha256": "7a1f18aa2e47f010b138c0a795d4a9aa2ecc673de10dfbbe6a147de63ec7fc25",
+   "size": 9984
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe761_free_mid_pointer.dylib": {
+   "sha256": "8954be07d0a0b78c6a93d8b565ff27eceaa0410b18e3c1b3883588445e38ab46",
+   "size": 50336
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe761_free_mid_pointer.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "23296d87d4e1bcc37e229e4ece09ac656daadd379d84f62b1692faee457ec15a",
+   "size": 661
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe761_free_mid_pointer.dylib.dSYM/Contents/Resources/DWARF/c__cwe761_free_mid_pointer.dylib": {
+   "sha256": "2be55de369eb32b2614af6c22914dd8fc44f434852d1cf293e4925d631ce6e0f",
+   "size": 12116
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe761_header_prefixed_allocator.dylib": {
+   "sha256": "6b9164d7d79cfc786e455d403ab5f37a8b1b6bebef45c08f830bc891f234f22f",
+   "size": 50744
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe761_header_prefixed_allocator.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "f50ca305bd1dff2f25460d555005fcccff15b983b70eac4d50cbafb05f5e5459",
+   "size": 670
+  },
+  "bin/apple/macos-arm64/plain-O2/c__cwe761_header_prefixed_allocator.dylib.dSYM/Contents/Resources/DWARF/c__cwe761_header_prefixed_allocator.dylib": {
+   "sha256": "a8a8d154992ad49b07100f8a169037fce3d3c02a38f7d6552bd6e51533f72c70",
+   "size": 10956
+  },
+  "bin/apple/macos-arm64/plain-O2/cpp__cwe762_mismatched_family.dylib": {
+   "sha256": "195b70a5a3b10b13f93608094976342a8df508259acfcec71da128f2d88144ab",
+   "size": 50304
+  },
+  "bin/apple/macos-arm64/plain-O2/cpp__cwe762_mismatched_family.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "9d377190befed3c42a35c0c0e309eefba6b7c36974be401a9f0529eba7bd4642",
+   "size": 664
+  },
+  "bin/apple/macos-arm64/plain-O2/cpp__cwe762_mismatched_family.dylib.dSYM/Contents/Resources/DWARF/cpp__cwe762_mismatched_family.dylib": {
+   "sha256": "447632149fe51b02e7ebd0267724b03aef72d404b604878b1a81db2fe5912147",
+   "size": 13880
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin01_libc_call_sizes.so": {
+   "sha256": "b0ea51727109d63f534252ac2670291b2112476872d9d57d74dc0788f1f098fd",
+   "size": 11376
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin02_format_strings.so": {
+   "sha256": "f8a1fa7c5d804585bee6f339a5b40ebbca70ac1ab61a368f4ecabbeaf0516dab",
+   "size": 8504
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin03_integer_sizes.so": {
+   "sha256": "c8042cc35dbae5b7573071e701a7e72979f2b6ca8b10781abd68f1f4e12adcc8",
+   "size": 7376
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin04_heap_state.so": {
+   "sha256": "6a8f1b6b8a4ba85e1961cfe5310c85680166042f1bc4c0d6afeb994448cf3523",
+   "size": 8440
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin05_index_bounds.so": {
+   "sha256": "6b97d7b3fb48b606920611ac681a520ecfab40724fa2c8b035789bf3ec3f1f2d",
+   "size": 6560
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin06_wrappers_alloca.so": {
+   "sha256": "16c72c0fb433bc771935398a4235c5955dc2f61c714bada6ea554de7888dedb1",
+   "size": 6432
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin07_compiler_idioms.so": {
+   "sha256": "24c235638effb7f7830da3c175b7b50a3b9a0f5680b546ae0be27960f0f249f5",
+   "size": 7592
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin09_sizes_and_termination.so": {
+   "sha256": "d76032571e9db380ff074aa9170535217f82a5a7b1c615ab28cfe280132721e9",
+   "size": 8880
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin10_returns_and_lifetimes.so": {
+   "sha256": "2a59116e56af5e456c6ce242d4554b30d2c6278495e5094c0aa3f4a694a4dd0b",
+   "size": 9416
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin11_descriptors_and_pointers.so": {
+   "sha256": "9476c2059bdf019b3bcf0c9116bdbed4ef215997eeef0650132136bc5173f75a",
+   "size": 7544
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin12_contracts_and_input.so": {
+   "sha256": "bc5ff7f13f1b643933e7767c9ef97a76d297970a387085c3fba84e57d9054a5f",
+   "size": 13024
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/c__cwe122_heap_buffer_overflow.so": {
+   "sha256": "900f72498f908c5bd04cc2983e6353e0f0c7234895f722464dd484c0bf894969",
+   "size": 6776
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/c__cwe134_format_string.so": {
+   "sha256": "01e5ff065a342beb1a7476bb877082b781c6def7c50d5836f82687255d0cd8e5",
+   "size": 6048
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/c__cwe415_double_free.so": {
+   "sha256": "cdd5522eca67164f47726e74d49e99a74c5956a8080f05a46f8fbb7578f3fb59",
+   "size": 5656
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/c__cwe415_scope_cleanup.so": {
+   "sha256": "c7148010eebad3cec047b5a55667e143370a44d728b9f9058ad4df038cac77c7",
+   "size": 16416
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/c__cwe416_destroy_function.so": {
+   "sha256": "fce08c8799b0baac822e535b8898520ae592cc253fd986da5f0cfeb5f965c8da",
+   "size": 8856
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/c__cwe416_reference_release.so": {
+   "sha256": "44352d14a1ff9b9b2293f9e140cbc5a9f79c8e2f610226afa04dd3065705561a",
+   "size": 8240
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/c__cwe416_use_after_free.so": {
+   "sha256": "70ed0153f14e7b75dc9850500e33a4140853818abd6e986e24269ea604717600",
+   "size": 6224
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/c__cwe562_return_stack_address.so": {
+   "sha256": "ad8a3dfd63efb6d08bd865114c095dfaec7d12cc8888e4d34f5477ebfa7bf144",
+   "size": 6016
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/c__cwe590_free_stack_storage.so": {
+   "sha256": "205041a60fa25194e85ee939969e0bc04df86fddccfd7f7271584e9620d54f33",
+   "size": 5424
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/c__cwe761_free_mid_pointer.so": {
+   "sha256": "52971329ed1a6a6d478984eeb638f7ad5eaa734ee38f7f5072983176f910ea3e",
+   "size": 7088
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/c__cwe761_header_prefixed_allocator.so": {
+   "sha256": "89ba298154eaccda35de06d2cd116d64c08c44aa80e26e145b11c5da9dc01647",
+   "size": 8544
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin01_libc_call_sizes.so": {
+   "sha256": "35b78c4a52e4364122b0e12e58e061aa52505c635b3b6e1be7ab3b7904745760",
+   "size": 11952
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin02_format_strings.so": {
+   "sha256": "f9573d116c9b0af634c86d58fe796c12f4ceb2c02b46f722d3cabe1ce62d5355",
+   "size": 8520
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin03_integer_sizes.so": {
+   "sha256": "57e83857e90913000ca9ada69f31bb3befa8d9244ca9bdb1840a093aa48d48ad",
+   "size": 7640
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin04_heap_state.so": {
+   "sha256": "7322cff998dc44f842a8911ef88a018e32de4bfbadaeafd0c4c327abe30e075a",
+   "size": 7928
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin05_index_bounds.so": {
+   "sha256": "254f44cae04e37e4dfb288c8ba4c7e09d044ef86286163813af9e8f133bc1cb4",
+   "size": 6424
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin06_wrappers_alloca.so": {
+   "sha256": "f535b084ac5012167b63d8930ffd1e5d1035dd01bddf522e3fe629a00dc60f0f",
+   "size": 6408
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin07_compiler_idioms.so": {
+   "sha256": "a95f698b8956228f0e7696855f54b838227f46bf8f0a439ac5f9f311c7d9ecad",
+   "size": 7272
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin09_sizes_and_termination.so": {
+   "sha256": "add5361b8f08abc309376ad4193e9a8cac38fc7abed19f2948e891438321192d",
+   "size": 9168
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin10_returns_and_lifetimes.so": {
+   "sha256": "527177074c96a7732cdc87103630da64aad6cc864d35867c74c373f6b7171e98",
+   "size": 9656
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin11_descriptors_and_pointers.so": {
+   "sha256": "af0c1bee39a2d9f5790e04fc9fdc0f18ada43bb8010aef5155a7d55f296813d3",
+   "size": 7824
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin12_contracts_and_input.so": {
+   "sha256": "f50a895cc67858c83e2ba65b9049c10c00ec0b0eb136c074d801d408ed960a64",
+   "size": 13056
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O2/c__cwe122_heap_buffer_overflow.so": {
+   "sha256": "aa64e087d4b04e37c20e4498f912dcd91e75a3883cb28e36b3fb3629ae0231eb",
+   "size": 4272
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O2/c__cwe134_format_string.so": {
+   "sha256": "39e7129fb6efc5f0849aafce6779cee08e2bc75714ff383b9bf257fedf4a34e6",
+   "size": 7176
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O2/c__cwe415_double_free.so": {
+   "sha256": "764000f4fca4173c51b5009c93b274dd69866fe0a71444d2fe911e4e65e72302",
+   "size": 3736
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O2/c__cwe415_scope_cleanup.so": {
+   "sha256": "7ea19601345cce35447ba87379dea82c133805331eb71205b29ecb385a4fd487",
+   "size": 15816
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O2/c__cwe416_destroy_function.so": {
+   "sha256": "ac7720cb1b20433131f5f22a1186370a14f2cd51d1627fad1f08bfa2130e2101",
+   "size": 9008
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O2/c__cwe416_reference_release.so": {
+   "sha256": "59cd5a0aa62faac5435e23e66ea184d90461356ac2957a96e8c476e6fedee450",
+   "size": 7512
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O2/c__cwe416_use_after_free.so": {
+   "sha256": "c89aa0ac4c25b1273b0a53294e33bf52461d5e85f2e4aa1bafba24396634379c",
+   "size": 5752
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O2/c__cwe562_return_stack_address.so": {
+   "sha256": "4179c1daf5e5049d22d05fe76c579a3cddb1ceed8ad09e2e8e9f73e03f1e80fa",
+   "size": 6280
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O2/c__cwe590_free_stack_storage.so": {
+   "sha256": "71242ce97f0fab1c722897e8087a027715316e3435ded696a1aea0c068fb205a",
+   "size": 5168
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O2/c__cwe761_free_mid_pointer.so": {
+   "sha256": "4f4321b98cd417233bf1b48875323ac0249ccb81ab18484f11414a9135300a78",
+   "size": 6720
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O2/c__cwe761_header_prefixed_allocator.so": {
+   "sha256": "9d3bb2b1d2336b7a2058ed83f7fb5d136b29199bd0fce2b2ecc8e4540926487d",
+   "size": 6416
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin01_libc_call_sizes.so": {
+   "sha256": "8e4d5568b23ddbad76f391e324b9778184cba5578af8e3b181e75bfcf074f92c",
+   "size": 11128
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin02_format_strings.so": {
+   "sha256": "795cd7498d50eb72108c39355d6b32cdd593c76af237f6cb5070e5f3f3b1a2c0",
+   "size": 8184
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin03_integer_sizes.so": {
+   "sha256": "4096e279c4d9fc1a675d719805013825c6d42ef88166bc763485116be8c8c972",
+   "size": 7016
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin04_heap_state.so": {
+   "sha256": "b4bd599cf740ff547d602c6bedd662a317d1f796dad9637681584949e7271f7d",
+   "size": 8056
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin05_index_bounds.so": {
+   "sha256": "14c49c3756b494c1656ad58991031040a88f5cd9c73cac8ab50f16f88f5abbf5",
+   "size": 6192
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin06_wrappers_alloca.so": {
+   "sha256": "ac26b58c1c5700d304418f452b97404f297c06ec6b289347d310b13e4f55ef30",
+   "size": 6072
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin07_compiler_idioms.so": {
+   "sha256": "4875e305a7158299e183f020e28be27557d8dd0d1845d395991ec6de60bff902",
+   "size": 7248
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin09_sizes_and_termination.so": {
+   "sha256": "75655682dd3fb11eb5666f3862a19167cfee789648dea584b61d1abe1d6692de",
+   "size": 8592
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin10_returns_and_lifetimes.so": {
+   "sha256": "3ec68e0d2c076650e535c42c8ee479305184026a5cb5868a445858bf46034f5e",
+   "size": 9088
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin11_descriptors_and_pointers.so": {
+   "sha256": "e1d63f18eb7f7f4dd21395dcf4f21866e049efe541d4af2b93b9b4b262c43cf3",
+   "size": 7208
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin12_contracts_and_input.so": {
+   "sha256": "00a300386c42abb4a98f60321ec45cd466580d01f93bc8a06e25daf89882e5cb",
+   "size": 12600
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/c__cwe122_heap_buffer_overflow.so": {
+   "sha256": "327cb7a76093d2bb1bf7dcbaefe7b29f0469313a20a31a48e8971a203813d524",
+   "size": 6480
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/c__cwe134_format_string.so": {
+   "sha256": "f4425ce700d424aa9a7abafbbf49aa0bcff63d42f9bd376132635af25b78921e",
+   "size": 5808
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/c__cwe415_double_free.so": {
+   "sha256": "f00844401dbd65e065ea477d9c17ebbf37ff2cca7a5cea28e22c41f99e573eeb",
+   "size": 5312
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/c__cwe415_scope_cleanup.so": {
+   "sha256": "772a7ee6a07b089a6ae0385408b250a3e6be2182ad3637e207e19d41341fc4a9",
+   "size": 15656
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/c__cwe416_destroy_function.so": {
+   "sha256": "4eb29d43e3ff7d5d88fa1cf7c68c905d0a9c98ec77901e8d4394e8db14fc4a52",
+   "size": 8432
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/c__cwe416_reference_release.so": {
+   "sha256": "333007496695f7fbd792bec592ea00c342e6c4b57d98acca0320b171c6e5e729",
+   "size": 7856
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/c__cwe416_use_after_free.so": {
+   "sha256": "d4d2bf4beb2f2fda9041cd889fdab138cdd711ea4c31d9eabb131671513f1838",
+   "size": 5864
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/c__cwe562_return_stack_address.so": {
+   "sha256": "14012442d09d7774cab5b2e693a6c61859680e2345ef16502f50ce61eb9260b9",
+   "size": 5784
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/c__cwe590_free_stack_storage.so": {
+   "sha256": "7255f7eba49857ea2defd2e9c86ebe795e92c45642ce6ae0b81461654741de24",
+   "size": 5280
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/c__cwe761_free_mid_pointer.so": {
+   "sha256": "777a86ee8c67320adced938d0023bff0599cddcac0ec54255ae0a10d0f658632",
+   "size": 6800
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/c__cwe761_header_prefixed_allocator.so": {
+   "sha256": "93a821bc19b263cdeabb068eb0769f28d368f555ce4283c0b33a2e853246e9b0",
+   "size": 8040
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin01_libc_call_sizes.so": {
+   "sha256": "55262403db380010a1577c3c25a6ebd28602f27953540a5cb7e27c0569ceda0f",
+   "size": 11904
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin02_format_strings.so": {
+   "sha256": "94385a1b34fb686ed0f3b51d49c67348277c65be0a26247775a48719ef26ff9e",
+   "size": 8448
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin03_integer_sizes.so": {
+   "sha256": "c82a7675d3f35811cdc4c6a0142be946814611fef05aea84fe8b855671621f33",
+   "size": 7472
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin04_heap_state.so": {
+   "sha256": "38adbfeaa50a0ae923ab5ee8c99d2263a811436c1940f42e75b7b3cd74b70f2b",
+   "size": 7928
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin05_index_bounds.so": {
+   "sha256": "7ff06afba0691c24c8da1697fd5293d1153ca99be2eb9e9eaadc1c38dcd391f6",
+   "size": 6328
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin06_wrappers_alloca.so": {
+   "sha256": "4942aac78d797505e4ae0f96d0d78316cb93103461f04f39a59684f27af997ac",
+   "size": 6216
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin07_compiler_idioms.so": {
+   "sha256": "91bafde1d15b460c5d2cd518f5f0ea4bfef54cd7f9be3f9df9b18a83d3e93c3c",
+   "size": 7560
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin08_cpp_families.so": {
+   "sha256": "dfbbfbe3c7eb358ba3b172e7bc6e0c5988038289d7a004b1b071d8455ebba1da",
+   "size": 585024
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin09_sizes_and_termination.so": {
+   "sha256": "957044b64da845138e9ecb3826fa3b60ac18d89f330045341d18c634955092bf",
+   "size": 9144
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin10_returns_and_lifetimes.so": {
+   "sha256": "c6eee457453724487d8bbc5588ed7dee57980b77d6b0f2bba33ff9f12b94f332",
+   "size": 9464
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin11_descriptors_and_pointers.so": {
+   "sha256": "f1c4055b9b1db9de7a82f95dd96ceee086011068f91e6ff2fa0fd3020e1fa1ed",
+   "size": 7624
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin12_contracts_and_input.so": {
+   "sha256": "2b106fbba1b4e11b1ab69a9e0954cc4fc080b752a233e8e6888ccb2958de5774",
+   "size": 13000
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/c__cwe122_heap_buffer_overflow.so": {
+   "sha256": "d80e5e895ddedf1900563ccaaf3f01f90a5f2995e555c99b93a13b25ac9aafed",
+   "size": 4104
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/c__cwe134_format_string.so": {
+   "sha256": "4183c78b363aef9911d4aa97310f3135ddd312983c1c1249696f74909b4c0e52",
+   "size": 7024
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/c__cwe415_double_free.so": {
+   "sha256": "6ffcbe0da5cd757803781089ec39e861c86b270155b4072a1859f3c24a7a1efb",
+   "size": 3712
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/c__cwe415_scope_cleanup.so": {
+   "sha256": "6b565d3efd32807aabf7bf71f3a4b3c53f1b99172cf9ced0e63ec0d1ef639b94",
+   "size": 15744
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/c__cwe416_destroy_function.so": {
+   "sha256": "6d6d755fd1e6821e10b0e5a38ff592af1d4785a7ad3b59311d034e75e5590408",
+   "size": 8776
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/c__cwe416_reference_release.so": {
+   "sha256": "1dde22048d624da31930443dab06bab19f622d263e183b7594e023cee479191e",
+   "size": 7288
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/c__cwe416_use_after_free.so": {
+   "sha256": "0198419324d62840a90cd60994fb72b6587e0c984d4990c9daff2a6fc17f4f4b",
+   "size": 5616
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/c__cwe562_return_stack_address.so": {
+   "sha256": "f1d6344926ab7a854f1d120227aff2aaf6691fb71814caf9f59df3bb0506c844",
+   "size": 5856
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/c__cwe590_free_stack_storage.so": {
+   "sha256": "2a95c4d7ea2b617d298a3c0ca9177f9d2009d33d773ccec2d25040ff14928b5c",
+   "size": 5000
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/c__cwe761_free_mid_pointer.so": {
+   "sha256": "e50fad221d688bbedd6d868b0db2f71b8142e70eecb348b8981eaa088a765831",
+   "size": 6592
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/c__cwe761_header_prefixed_allocator.so": {
+   "sha256": "37fd316cdb47825aaa6f455a332e6998349f1a2cc3734e1f7b52e7e0ddfaa062",
+   "size": 6536
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/cpp__cwe762_mismatched_family.so": {
+   "sha256": "17e9e4fe7662886a6fef2396f2e10b798344b669c73f63b43a3a9c510348d707",
+   "size": 577240
+  },
+  "bin/zig/wasm32-wasi/plain-O0/binary__bin01_libc_call_sizes.wasm": {
+   "sha256": "0a0e84bcb9fee7f87f43b65f7db8fbc21a14b12f07a6a9c386bba625f27ba45d",
+   "size": 7432
+  },
+  "bin/zig/wasm32-wasi/plain-O0/binary__bin02_format_strings.wasm": {
+   "sha256": "3b768972dbdf553ac78ec47f1221375129675379e4cdc4ae62720ef8ee4667dd",
+   "size": 4279
+  },
+  "bin/zig/wasm32-wasi/plain-O0/binary__bin03_integer_sizes.wasm": {
+   "sha256": "4ee54214f46b164c358d3bc303b1a4d2307d1cd1483c66ca75e9c6b3a83affa1",
+   "size": 5716
+  },
+  "bin/zig/wasm32-wasi/plain-O0/binary__bin04_heap_state.wasm": {
+   "sha256": "f59e0e706e29b52e7ebf5b21b020dc9c783258f5f8013c7d932cdc35667f122b",
+   "size": 5974
+  },
+  "bin/zig/wasm32-wasi/plain-O0/binary__bin05_index_bounds.wasm": {
+   "sha256": "dcb0506b0db0b8667cd832b2dabef55c97b9da6bb898ade37fc2dc68abfadfe3",
+   "size": 4221
+  },
+  "bin/zig/wasm32-wasi/plain-O0/binary__bin06_wrappers_alloca.wasm": {
+   "sha256": "b4109ef213c23ca1088ff12793b28d995ab2d033b1438ede11391dae99d59f58",
+   "size": 4098
+  },
+  "bin/zig/wasm32-wasi/plain-O0/binary__bin07_compiler_idioms.wasm": {
+   "sha256": "9c83459705c2b5aebdd25f827322cf03ce12f858dd59228cc7615bc9692b5e78",
+   "size": 4898
+  },
+  "bin/zig/wasm32-wasi/plain-O0/binary__bin08_cpp_families.wasm": {
+   "sha256": "22c5a5df6a2b8b3a329f30b3bdee9c487789e1f6e8a3b3484a465656923ca106",
+   "size": 24790
+  },
+  "bin/zig/wasm32-wasi/plain-O0/binary__bin09_sizes_and_termination.wasm": {
+   "sha256": "055214d8b702f719559df1a2c985b89bf1eb330bbfef578ae0cd9443cdf262ef",
+   "size": 5925
+  },
+  "bin/zig/wasm32-wasi/plain-O0/binary__bin10_returns_and_lifetimes.wasm": {
+   "sha256": "65af8203005eb402902c0d7cb8da51e1ff5c8fb1ab246f64c152c99b3827b474",
+   "size": 6733
+  },
+  "bin/zig/wasm32-wasi/plain-O0/binary__bin11_descriptors_and_pointers.wasm": {
+   "sha256": "f363a02f5c5d49cc67fb8c0c875f3f83f1749674f396f3a24dbe32f6acdc0ff8",
+   "size": 4977
+  },
+  "bin/zig/wasm32-wasi/plain-O0/binary__bin12_contracts_and_input.wasm": {
+   "sha256": "fb3a75498f6eaad91cd94ad55c5527847fc57fb617214622175dae1999f40a57",
+   "size": 7835
+  },
+  "bin/zig/wasm32-wasi/plain-O0/c__cwe122_heap_buffer_overflow.wasm": {
+   "sha256": "f791550299e5388050c33fb3300260b8624a56f30d7810d465fbaf022e8a672e",
+   "size": 4038
+  },
+  "bin/zig/wasm32-wasi/plain-O0/c__cwe134_format_string.wasm": {
+   "sha256": "75cd8e534c8a84edec50ad2e914b0049f6c25907f5e7c93b4acf866aa44abe8c",
+   "size": 2698
+  },
+  "bin/zig/wasm32-wasi/plain-O0/c__cwe415_double_free.wasm": {
+   "sha256": "8758dd2561e094f085afbdddcdc3c47c751d94e55d4ae216a502657ca39e7ca1",
+   "size": 2948
+  },
+  "bin/zig/wasm32-wasi/plain-O0/c__cwe415_scope_cleanup.wasm": {
+   "sha256": "b92afe5e987132a00ea4d6c9f5c8f19495abe8296ff61685ff7bc9b1dd3f32dc",
+   "size": 12907
+  },
+  "bin/zig/wasm32-wasi/plain-O0/c__cwe416_destroy_function.wasm": {
+   "sha256": "b222200d6e2126d374c2d4f91f61051fcb7971f90ddc74aee68548e3336ec672",
+   "size": 6117
+  },
+  "bin/zig/wasm32-wasi/plain-O0/c__cwe416_reference_release.wasm": {
+   "sha256": "09d40988be9c7f228547f83f5d986a33a42251e4a21a2ada1ec320ea7af1b31b",
+   "size": 5297
+  },
+  "bin/zig/wasm32-wasi/plain-O0/c__cwe416_use_after_free.wasm": {
+   "sha256": "e707d536e6616e00f048f6f818dcdffc3d6bd344909abae742bda7d807d7c6f2",
+   "size": 3288
+  },
+  "bin/zig/wasm32-wasi/plain-O0/c__cwe562_return_stack_address.wasm": {
+   "sha256": "27a60d3031d61c3e31dfb24811763e28e18331349802513b8805a8947f4dbc48",
+   "size": 2775
+  },
+  "bin/zig/wasm32-wasi/plain-O0/c__cwe590_free_stack_storage.wasm": {
+   "sha256": "3ae1afe168b5cf97138dd2eed5869f8a48f51ab91dd78aa25621336357649311",
+   "size": 2504
+  },
+  "bin/zig/wasm32-wasi/plain-O0/c__cwe761_free_mid_pointer.wasm": {
+   "sha256": "857f819a72e08fe02a4ad124feae8976b544a361da214de58e81fe3bae1f52d6",
+   "size": 3251
+  },
+  "bin/zig/wasm32-wasi/plain-O0/c__cwe761_header_prefixed_allocator.wasm": {
+   "sha256": "24068d3427d692e55ee9b08a8a51c5b3799d1f9381a4e8f8d7b0f95fe928f90d",
+   "size": 6009
+  },
+  "bin/zig/wasm32-wasi/plain-O0/cpp__cwe762_mismatched_family.wasm": {
+   "sha256": "efebe8c8d12286b7e33301e58a987812b58e30ed36adf02088e4df4544237da8",
+   "size": 5608
+  },
+  "bin/zig/wasm32-wasi/plain-O2/binary__bin01_libc_call_sizes.wasm": {
+   "sha256": "84dc6abdf219d4c09682f1d886003d1e091ce37aab539ff28d077894d95a8c7e",
+   "size": 8018
+  },
+  "bin/zig/wasm32-wasi/plain-O2/binary__bin02_format_strings.wasm": {
+   "sha256": "b09bdb16cd5fb50ad80450c35aab359ea51dc0fd64084d80938d8843a48d4f53",
+   "size": 4571
+  },
+  "bin/zig/wasm32-wasi/plain-O2/binary__bin03_integer_sizes.wasm": {
+   "sha256": "a77a4f35fde682b925c8606e375ef2ad8c265fbcb106ba007bea6c8f58759b2f",
+   "size": 5022
+  },
+  "bin/zig/wasm32-wasi/plain-O2/binary__bin04_heap_state.wasm": {
+   "sha256": "6c95d6258d236bc9503ec187f815e65eb0d44d7f09eee1ffb9ee8c70c7a4ada6",
+   "size": 4944
+  },
+  "bin/zig/wasm32-wasi/plain-O2/binary__bin05_index_bounds.wasm": {
+   "sha256": "2d4b8e16ffa28aba7a67a3f4231bbee606d8df6b9d552c8e6ab606a25e03fb3f",
+   "size": 3848
+  },
+  "bin/zig/wasm32-wasi/plain-O2/binary__bin06_wrappers_alloca.wasm": {
+   "sha256": "75eede62a1cac3eec6a13fd6010d5c0f13f33db890c7a3cac094bee1404739de",
+   "size": 3670
+  },
+  "bin/zig/wasm32-wasi/plain-O2/binary__bin07_compiler_idioms.wasm": {
+   "sha256": "2a2c7f788467faab11e2870a821e32a37bf6891a4d907626336813bc344532ed",
+   "size": 4849
+  },
+  "bin/zig/wasm32-wasi/plain-O2/binary__bin08_cpp_families.wasm": {
+   "sha256": "8f976ad46356a2c83f025e4179be2fb7dcc0d66a426c3e6f0c6b09681315a1ee",
+   "size": 23027
+  },
+  "bin/zig/wasm32-wasi/plain-O2/binary__bin09_sizes_and_termination.wasm": {
+   "sha256": "f435e345e7b18398deed79719439d9996c547d391b88508d31a28e1040b49746",
+   "size": 6038
+  },
+  "bin/zig/wasm32-wasi/plain-O2/binary__bin10_returns_and_lifetimes.wasm": {
+   "sha256": "bad7744f3ee44201b3a42e8af32ddbb92e1b4b7428344033cc520cfa096b69cb",
+   "size": 7054
+  },
+  "bin/zig/wasm32-wasi/plain-O2/binary__bin11_descriptors_and_pointers.wasm": {
+   "sha256": "b0321c6f3c5dee5dc98be2f8b3afdd73993644675fbcbebbf4fabc37eb7646d3",
+   "size": 4930
+  },
+  "bin/zig/wasm32-wasi/plain-O2/binary__bin12_contracts_and_input.wasm": {
+   "sha256": "bcafe43d4a02da0e475e112d00f460a4a4274e257014b18984e067baa5aaf05c",
+   "size": 7777
+  },
+  "bin/zig/wasm32-wasi/plain-O2/c__cwe122_heap_buffer_overflow.wasm": {
+   "sha256": "0428af095cd6f780d003ccd01676a9d243200e94c65dd6c18644b23ea5445b39",
+   "size": 2305
+  },
+  "bin/zig/wasm32-wasi/plain-O2/c__cwe134_format_string.wasm": {
+   "sha256": "3491e471f1b0ee96da1362bf91048e3e5aa356473e7e2645862319753d44131b",
+   "size": 3615
+  },
+  "bin/zig/wasm32-wasi/plain-O2/c__cwe415_double_free.wasm": {
+   "sha256": "c4f7d5b23b85d8e6f1259c655c2dcdac5516e2f03ad6a480958e41fe67100235",
+   "size": 1908
+  },
+  "bin/zig/wasm32-wasi/plain-O2/c__cwe415_scope_cleanup.wasm": {
+   "sha256": "c99175cb4c085d7d23987e2cffcb5bcf24fb3b18dc0accef0bd61e6cda55636a",
+   "size": 15196
+  },
+  "bin/zig/wasm32-wasi/plain-O2/c__cwe416_destroy_function.wasm": {
+   "sha256": "99884fcefa880a73c8d03f4389869400a5d56795b437c51c3422436050a46dd5",
+   "size": 6890
+  },
+  "bin/zig/wasm32-wasi/plain-O2/c__cwe416_reference_release.wasm": {
+   "sha256": "d9c92d20bab7c6c643e33017db1a40b054b30d556149be50bf7fee7ae31989f5",
+   "size": 4753
+  },
+  "bin/zig/wasm32-wasi/plain-O2/c__cwe416_use_after_free.wasm": {
+   "sha256": "a57e0d0f2d0e62061050f4420740b8bfa74aa583cf893c084579864d39fe8897",
+   "size": 3071
+  },
+  "bin/zig/wasm32-wasi/plain-O2/c__cwe562_return_stack_address.wasm": {
+   "sha256": "0b1f83e022551a1ebcae600e28e7188e85647d87787a3519657732631b8a4035",
+   "size": 3216
+  },
+  "bin/zig/wasm32-wasi/plain-O2/c__cwe590_free_stack_storage.wasm": {
+   "sha256": "246badf97a1742e2df5dfb7ea44438911cb2e3f15c8a4eef89cb0c4b5f6f1929",
+   "size": 2398
+  },
+  "bin/zig/wasm32-wasi/plain-O2/c__cwe761_free_mid_pointer.wasm": {
+   "sha256": "f9f2181b4a19c0a88b1c0287e27d7660c7f22654cf589c758c208ee9fbcf446a",
+   "size": 3440
+  },
+  "bin/zig/wasm32-wasi/plain-O2/c__cwe761_header_prefixed_allocator.wasm": {
+   "sha256": "939e176fbab965a444614f7ab106fd6fa9fa0bb11c91e603928b9cb8d0d88a40",
+   "size": 3913
+  },
+  "bin/zig/wasm32-wasi/plain-O2/cpp__cwe762_mismatched_family.wasm": {
+   "sha256": "8920007c58fa3946f53b7c7b8afaf965b33ed41dbabca888f63e0743be7cdc90",
+   "size": 5543
+  },
+  "bin/zig/windows-x86_64-gnu/plain-O2/binary__bin01_libc_call_sizes.dll": {
+   "sha256": "7a1af1860f47a9f1c8e8d92fdf3bc5ed4ef5f91ae4f95cc06db8b36fa8b2d3c8",
+   "size": 227840
+  },
+  "bin/zig/windows-x86_64-gnu/plain-O2/binary__bin02_format_strings.dll": {
+   "sha256": "b09209c16c9db933e634292bff00094d0f673031594ac3f75f82a9d67c4b42e5",
+   "size": 224768
+  },
+  "bin/zig/windows-x86_64-gnu/plain-O2/binary__bin04_heap_state.dll": {
+   "sha256": "a829a760481c1aa4408d77e3a90d004c0e0ad38daf05d5e8872f6895abfaf407",
+   "size": 223744
+  },
+  "bin/zig/windows-x86_64-gnu/plain-O2/binary__bin05_index_bounds.dll": {
+   "sha256": "aaa961ce2cbed74eefcf2507beb6dad214fed3ad1ec66c9f0d179cf836c4097b",
+   "size": 222720
+  },
+  "bin/zig/windows-x86_64-gnu/plain-O2/binary__bin06_wrappers_alloca.dll": {
+   "sha256": "59b2dc0d7b43f790842c91df4374a2e3ee76a26177a63d5c60c68bf11c11025c",
+   "size": 222720
+  },
+  "bin/zig/windows-x86_64-gnu/plain-O2/binary__bin08_cpp_families.dll": {
+   "sha256": "ce2a8c48af37014f33e7f679f48731979c949f352b394be9e06d8ab19ed8924d",
+   "size": 417792
+  },
+  "stripped/apple/macos-arm64/plain-O0/binary__bin01_libc_call_sizes.dylib": {
+   "sha256": "3380429a40aa7ec0859b3c90d38945469c58664ef697dfe219628a6e05c99b51",
+   "size": 51664
+  },
+  "stripped/apple/macos-arm64/plain-O0/binary__bin02_format_strings.dylib": {
+   "sha256": "aad2122e7ceb2d1a1654cdcf38a69fabb4ebd8e473d4bc03910af2fe47bc2eb7",
+   "size": 50752
+  },
+  "stripped/apple/macos-arm64/plain-O0/binary__bin04_heap_state.dylib": {
+   "sha256": "e0aca54549ce5be526c8b680ce4e2471c427b7ebcd024a0d391f77b4f4c2a459",
+   "size": 50896
+  },
+  "stripped/apple/macos-arm64/plain-O0/binary__bin05_index_bounds.dylib": {
+   "sha256": "363bce6c34773ced84a6b3abac011d867f20fb88bd3392cb7a9e23d15d8ed38b",
+   "size": 50416
+  },
+  "stripped/apple/macos-arm64/plain-O0/binary__bin06_wrappers_alloca.dylib": {
+   "sha256": "8bc0f364c7d04551535bdd7586da74ad7ad29f21800879b99309171e9233df2a",
+   "size": 50416
+  },
+  "stripped/apple/macos-arm64/plain-O0/binary__bin08_cpp_families.dylib": {
+   "sha256": "8a794b28345f31be8ffb626ab3210b05c4a729fc95cb146aaa454e4bc9f15d29",
+   "size": 50688
+  },
+  "stripped/apple/macos-arm64/plain-O2/binary__bin01_libc_call_sizes.dylib": {
+   "sha256": "5f170bb2048ab91a0ca90b1a9115a3444c82beb8c885d59e7b5d5a90c2a8a548",
+   "size": 51632
+  },
+  "stripped/apple/macos-arm64/plain-O2/binary__bin02_format_strings.dylib": {
+   "sha256": "6a903494f30e32b9d7e525cbaad7e79072f7c26ba0110049f37ede01b80c2d85",
+   "size": 50752
+  },
+  "stripped/apple/macos-arm64/plain-O2/binary__bin03_integer_sizes.dylib": {
+   "sha256": "2abc89907a06819e493c8fb7faabb33eedcf411e5c8d62ab3cbe47642f00df53",
+   "size": 50608
+  },
+  "stripped/apple/macos-arm64/plain-O2/binary__bin04_heap_state.dylib": {
+   "sha256": "c8571cc7e23f6453a4bcb2da0f3c3aaa085846ef03dfd586b6ad28b7d074d7c8",
+   "size": 50896
+  },
+  "stripped/apple/macos-arm64/plain-O2/binary__bin05_index_bounds.dylib": {
+   "sha256": "d8cf6998587e2f45aba33252d59d5b79da17d3af520bb3e4ca486f3ff38e5ffd",
+   "size": 50416
+  },
+  "stripped/apple/macos-arm64/plain-O2/binary__bin06_wrappers_alloca.dylib": {
+   "sha256": "04639261eca1e5e90aab752e6f9cae70d6c2d413eee88671c8a4351b2f43295a",
+   "size": 50416
+  },
+  "stripped/apple/macos-arm64/plain-O2/binary__bin07_compiler_idioms.dylib": {
+   "sha256": "5dbb1f06c4339f47c66e3e9e61125524981d134d09ba646af87bb4dc1a7c18f2",
+   "size": 50416
+  },
+  "stripped/apple/macos-arm64/plain-O2/binary__bin08_cpp_families.dylib": {
+   "sha256": "086c2fdda41d3894dfbaff96633871aca2ced26e2855e225ac6d98c6b73a5b3e",
+   "size": 50688
+  },
+  "stripped/apple/macos-arm64/plain-O2/binary__bin09_sizes_and_termination.dylib": {
+   "sha256": "dc8369b2123bd3ee8854e16b3f251f3ad3b987b824ff78f99e56aaaf25f152d7",
+   "size": 51192
+  },
+  "stripped/apple/macos-arm64/plain-O2/binary__bin10_returns_and_lifetimes.dylib": {
+   "sha256": "7055aa12e3d86dde04c9f85e6c95780df920c00f4675e709b7d207ac0d67de16",
+   "size": 51064
+  },
+  "stripped/apple/macos-arm64/plain-O2/binary__bin11_descriptors_and_pointers.dylib": {
+   "sha256": "8972596388a3ed33361e719dfcfe2c7b77c8a9e28eab7b2cf02414f174f85610",
+   "size": 50752
+  },
+  "stripped/apple/macos-arm64/plain-O2/binary__bin12_contracts_and_input.dylib": {
+   "sha256": "d28b1f38cded557658b617facf65b39039af0bbfee70f03cc5e019cfcf08000c",
+   "size": 51912
+  },
+  "stripped/apple/macos-arm64/plain-O2/c__cwe122_heap_buffer_overflow.dylib": {
+   "sha256": "f1fe0d55a88f4f9ab33d1b69a27447a57353a4fd714abc864c91fc82b9e8a5de",
+   "size": 17112
+  },
+  "stripped/apple/macos-arm64/plain-O2/c__cwe134_format_string.dylib": {
+   "sha256": "2368d5e3fa85a1d5a7d8339d57dbe5d8a3f459cc0507baf214bcb934394fdc41",
+   "size": 50432
+  },
+  "stripped/apple/macos-arm64/plain-O2/c__cwe415_double_free.dylib": {
+   "sha256": "86461c7e225bdc08d69702c54a90129bb639bffd2ee1f7340cfc2284881aec3a",
+   "size": 17000
+  },
+  "stripped/apple/macos-arm64/plain-O2/c__cwe415_scope_cleanup.dylib": {
+   "sha256": "b9db9da9fafce7865d2bb21b38627e4de3517e70073c111dc86a4638aa5f9571",
+   "size": 52064
+  },
+  "stripped/apple/macos-arm64/plain-O2/c__cwe416_destroy_function.dylib": {
+   "sha256": "08575e202f316800fbaeff05cea9601b4f665fb4e7084b48d031b600a725cd43",
+   "size": 50816
+  },
+  "stripped/apple/macos-arm64/plain-O2/c__cwe416_reference_release.dylib": {
+   "sha256": "b4fc18f5ce20f286233e8ab040a9c780550ec5ab3ed8ca867ca49d97c2766fc6",
+   "size": 50640
+  },
+  "stripped/apple/macos-arm64/plain-O2/c__cwe416_use_after_free.dylib": {
+   "sha256": "c7b1814a118e96a1b3f9bcdd0fe83c4e45fe5b4a433fe0fe470de37003347a41",
+   "size": 50304
+  },
+  "stripped/apple/macos-arm64/plain-O2/c__cwe562_return_stack_address.dylib": {
+   "sha256": "cbda5bf1423420441a5a9b53d128e4d2c0cca02ca080d7ffb714158e7e942560",
+   "size": 50328
+  },
+  "stripped/apple/macos-arm64/plain-O2/c__cwe590_free_stack_storage.dylib": {
+   "sha256": "0f772657ef794b1172c1f09d67a6d1a46b216bd2611860c5c06159730bfa761b",
+   "size": 50208
+  },
+  "stripped/apple/macos-arm64/plain-O2/c__cwe761_free_mid_pointer.dylib": {
+   "sha256": "def9fbc8d8983a6e45e0ba13a663e14dee383e979b7e88cde3ebb3f09d750150",
+   "size": 50304
+  },
+  "stripped/apple/macos-arm64/plain-O2/c__cwe761_header_prefixed_allocator.dylib": {
+   "sha256": "b370a72fd09ee96f592dfef4133fe00328aee6d7d1559a8aadeff6243871eb4b",
+   "size": 50744
+  },
+  "stripped/apple/macos-arm64/plain-O2/cpp__cwe762_mismatched_family.dylib": {
+   "sha256": "4c388e23b89d58e5d29b5790d6d2d969f68b9386a4adf5cdbc98b2cf6e2c5eab",
+   "size": 50304
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin01_libc_call_sizes.so": {
+   "sha256": "5b48775842504ed748dd20fae66eb8096cff58279cd32e0512eaff2616011a4d",
+   "size": 7080
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin02_format_strings.so": {
+   "sha256": "197d1db01a9fa5c6f915adb32cb6230973b968400fd134f20a1a0180f3b3a334",
+   "size": 5040
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin03_integer_sizes.so": {
+   "sha256": "5a56475feb845cd8a88642abae040fa1765fdbf20caf9ea80f380518b076dc49",
+   "size": 4688
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin04_heap_state.so": {
+   "sha256": "157d19767aa22ec608eba77d149ff8ee660c6bacd62a9108049686772f4295a8",
+   "size": 5488
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin05_index_bounds.so": {
+   "sha256": "399e800e7b8b04a50ed0fd27f99575cb45fb9dc336129f9fb8c2e95ecc10c2b1",
+   "size": 4024
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin06_wrappers_alloca.so": {
+   "sha256": "016530628c2d69dd37eaf9a8e73812a790f247e511134877fbffcb7802e59a11",
+   "size": 3952
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin07_compiler_idioms.so": {
+   "sha256": "b26a7e6892ba8e720405006c7e1ab712ee70d95beacc47146249c19e6ec20aa4",
+   "size": 4712
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin09_sizes_and_termination.so": {
+   "sha256": "ee5b21c7d9faf1f8feae02f7a56008f00fc5f7454a23aa91ea4aa878d184715f",
+   "size": 5600
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin10_returns_and_lifetimes.so": {
+   "sha256": "a0cb7808770333696e8f42838eb4f4cd5494c831d99bb515f5ced53a3a4d3766",
+   "size": 5856
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin11_descriptors_and_pointers.so": {
+   "sha256": "72cdc5d1f11fe6b0c716c82ef943050a5483a2294395f8a29619e50fab3aac36",
+   "size": 4600
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin12_contracts_and_input.so": {
+   "sha256": "2594a7c0ad67258a4f431a996e2bb36a6cd1e8acae8df425f341cda49a2f3ce3",
+   "size": 8040
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/c__cwe122_heap_buffer_overflow.so": {
+   "sha256": "9f4615d2283c04e5b5a81b37b883fbacecf343e664929047b01e523269eadc4b",
+   "size": 4488
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/c__cwe134_format_string.so": {
+   "sha256": "57e2f3134fbb195e60af03478db120105070c4f304799554c99f75de3015f8ad",
+   "size": 4048
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/c__cwe415_double_free.so": {
+   "sha256": "91b6bfc01cda35151513884efb14d993bb8206d404a62830027fea252041bc5b",
+   "size": 3760
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/c__cwe415_scope_cleanup.so": {
+   "sha256": "8aec4e8cdf991d9d55ad12bbf7e357650e027cac1937cb2c97ca3e237ff62923",
+   "size": 10672
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/c__cwe416_destroy_function.so": {
+   "sha256": "d35dd40af6c37ed8c2c185829cbac31a204187f5310afee5305a51bcf2c6860b",
+   "size": 5736
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/c__cwe416_reference_release.so": {
+   "sha256": "009a73e324e764f1b3052b103e441820042c57138bfbf375a030d10b791f0a0e",
+   "size": 5264
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/c__cwe416_use_after_free.so": {
+   "sha256": "f9be52b19bc11254c42ae70875a980d2f2bb32a1015ada7371968d817e1270b4",
+   "size": 4104
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/c__cwe562_return_stack_address.so": {
+   "sha256": "f9c3e387b715e4262253186962e2b2c6f6f6ceadbba1e0dccf82a30fb68ffe6d",
+   "size": 3880
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/c__cwe590_free_stack_storage.so": {
+   "sha256": "4bfedea824c06be647c38a3694a5cda67be20872918b263c4d8232e858f5206c",
+   "size": 3392
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/c__cwe761_free_mid_pointer.so": {
+   "sha256": "7aa0759bb93268b45f0d11b294cb67081d394431da3d3055972e953d32e63f9e",
+   "size": 4144
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/c__cwe761_header_prefixed_allocator.so": {
+   "sha256": "7f31f4d799885f55b69d24bf7dc0942ba9c3f25399accca0e9e43e94e6a86b15",
+   "size": 5712
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin01_libc_call_sizes.so": {
+   "sha256": "d958bb4bda202e6f57760eb721fd57560566626a204d960a41e717981f998c03",
+   "size": 6752
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin02_format_strings.so": {
+   "sha256": "0e3bdf252370b66f0672fbea5619369b6e6ac79d250c76dd72565a4eeac64b0f",
+   "size": 4368
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin03_integer_sizes.so": {
+   "sha256": "7279bb2432af9f406a1f1aa0feed032be27ab7efd9ae7cb60eb11dc151709d08",
+   "size": 4240
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin04_heap_state.so": {
+   "sha256": "7ff1f5b2866e42efd292e6a309507678492a46ea5e6312979468c734f3e1a14b",
+   "size": 4408
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin05_index_bounds.so": {
+   "sha256": "5bde014e3ba50556824a6a3bb526c803378c25431083a5a8eca42b3e93039783",
+   "size": 3576
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin06_wrappers_alloca.so": {
+   "sha256": "0a77a2a19b8cfab2a34755b6c9a6779abbe59e8024410ac95466d951cf722938",
+   "size": 3712
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin07_compiler_idioms.so": {
+   "sha256": "c6dc4bf365c940f3974894258a60f6a5d63f46e9ca7bfd673a20f56a4cc62621",
+   "size": 4064
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin09_sizes_and_termination.so": {
+   "sha256": "a8d977630dd3818de07d5812685e71be132f791755485ea538568c5b9251239a",
+   "size": 5184
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin10_returns_and_lifetimes.so": {
+   "sha256": "a60e10bcfe2c7c9a203dd5f015ee2f04bce2ab5b36c67b11c9f2be437376a0fa",
+   "size": 5344
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin11_descriptors_and_pointers.so": {
+   "sha256": "a5a23de64fe71d4a5ccac52da9cc93d9d37a057726185ef933a8d71ece1f6909",
+   "size": 4200
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin12_contracts_and_input.so": {
+   "sha256": "06cd86810c73da9f6c491e8998eed1c1a9fbefa5ea005e116881b14064978971",
+   "size": 6976
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/c__cwe122_heap_buffer_overflow.so": {
+   "sha256": "891786e1b16d49637916631dad0136af54206c6d78f843a6fe4dd955c554fef0",
+   "size": 2168
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/c__cwe134_format_string.so": {
+   "sha256": "30e3d512b70b4c45ba90d4d8ba22934c80dd534e0c42f21bf03ea7d8fcbc9f51",
+   "size": 3624
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/c__cwe415_double_free.so": {
+   "sha256": "51794e6096caee04815db7402f620b7caa50635963e581bbe4cf32d73150234f",
+   "size": 2064
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/c__cwe415_scope_cleanup.so": {
+   "sha256": "0b12fa236e6c886574c39abfd270f7d9edf08777440714a4f19984516e4d593b",
+   "size": 7920
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/c__cwe416_destroy_function.so": {
+   "sha256": "b6f7036a8009c2b5662eb360e3ac6708ebd8f1e4e5a3acf7461b27c780575c02",
+   "size": 4880
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/c__cwe416_reference_release.so": {
+   "sha256": "2caafdce049032a23127443647f9e13cf5f1baf4bc8702adc823a54895d819d9",
+   "size": 4056
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/c__cwe416_use_after_free.so": {
+   "sha256": "a195c131363569a0c382fc03eca877526302db8eae47b967ebf195027aeaabd2",
+   "size": 3272
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/c__cwe562_return_stack_address.so": {
+   "sha256": "85518980f4bdb68c8a49e13d26f1c8afe37e90afcf8ad5c4355fab5e39b40b5f",
+   "size": 3520
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/c__cwe590_free_stack_storage.so": {
+   "sha256": "d591eb11ea9cf6fd5f61a6f0047fe32357da270988da16774bed6b2d449778bd",
+   "size": 2944
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/c__cwe761_free_mid_pointer.so": {
+   "sha256": "b73075178cc06e1b393d0e501cffbf70cdd020c7d405f7c54d0c59a5d34d495b",
+   "size": 3400
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/c__cwe761_header_prefixed_allocator.so": {
+   "sha256": "b9ea7578cca434f246f74be354abd08284f86c9968083ec857396919f94b68a3",
+   "size": 3624
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin01_libc_call_sizes.so": {
+   "sha256": "d60bc4a63a183226911f6033e881e6b1ecfa6b818e6597c1a4d7fe579631a4f2",
+   "size": 6968
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin02_format_strings.so": {
+   "sha256": "82d0f2dbc8211d1713d054a5fef0bfb9ad2863e72cfb6a4aa235195a27712044",
+   "size": 4896
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin03_integer_sizes.so": {
+   "sha256": "016399101316d2279a0428c16b5f4e7d7eb3f1fc39fc25322bc48ba7eba278be",
+   "size": 4496
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin04_heap_state.so": {
+   "sha256": "f56c351bc61591e3da1a28cacc5031af0985456287dd835c895708f2dfd22f8c",
+   "size": 5248
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin05_index_bounds.so": {
+   "sha256": "3224d777bc3d8f7d029f37c1a636859e68bd722bf0805f09056acf5417603a00",
+   "size": 3872
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin06_wrappers_alloca.so": {
+   "sha256": "523ac696ae28960ae903143dc41986006152cf720335a08c5bf9adcfe552ee3e",
+   "size": 3792
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin07_compiler_idioms.so": {
+   "sha256": "450fb96107e0b846a64561e8298d8932df6caaa727a41ca11200c346082258c2",
+   "size": 4560
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin09_sizes_and_termination.so": {
+   "sha256": "d3b591695acf88eba36e226278105c4ebcd445911b3570f61b61cb32f4ce0ef1",
+   "size": 5472
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin10_returns_and_lifetimes.so": {
+   "sha256": "f1c60a9a2675ccb4e1254fbc27ea9c7446e13bbd13cea5022d052b6de015c1df",
+   "size": 5720
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin11_descriptors_and_pointers.so": {
+   "sha256": "78c8426ff538817979a887ff8a2ae5b2b1c50cd689b415d36f4d44db7705d61f",
+   "size": 4424
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin12_contracts_and_input.so": {
+   "sha256": "0641b49ecd24cc51d5581a110a4f5761c8201aa897dd1068c0a0c25ad7fcf7af",
+   "size": 7744
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/c__cwe122_heap_buffer_overflow.so": {
+   "sha256": "3ac1848450a462d7391917090044569620d0aa39d048b68117954b5630e13a50",
+   "size": 4360
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/c__cwe134_format_string.so": {
+   "sha256": "0b6530d758b072b1a9e945a2d976bd02e32c51a28448fa55c8e3a80208180a7b",
+   "size": 4000
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/c__cwe415_double_free.so": {
+   "sha256": "1188b92639a66583f79c6a19483b6283746333e25c1306dddb7aedfde6fdf692",
+   "size": 3600
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/c__cwe415_scope_cleanup.so": {
+   "sha256": "4c540306dd3a2c030de21daacae3618428377e89f7e4452e5f109997df8c638d",
+   "size": 10144
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/c__cwe416_destroy_function.so": {
+   "sha256": "4650573074c930a9f6e7640ad4ea65cdbd8c8b15e87134418c5f1312d417a0aa",
+   "size": 5480
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/c__cwe416_reference_release.so": {
+   "sha256": "7278f7a6fad8be5296ad4289c9baa35178a9ceec7a6633c45ebf36b7a88a5181",
+   "size": 5040
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/c__cwe416_use_after_free.so": {
+   "sha256": "c1cacdf1eb1a098a59f9f42093e38ce90c1399ae9874ad77ddffb1b0efee57b8",
+   "size": 3928
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/c__cwe562_return_stack_address.so": {
+   "sha256": "86eec1c0f3cf93c628cf5c3a8b7853c8151682c9f4b434a0d9956d4b6f0a0ece",
+   "size": 3864
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/c__cwe590_free_stack_storage.so": {
+   "sha256": "f591f1c186ebda6ff1075b51894393d9459b91b86ad16cf7aec46cbb97e6f3a2",
+   "size": 3416
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/c__cwe761_free_mid_pointer.so": {
+   "sha256": "886a7eeefed274f1581cca41d07e5bffebd74155bc320470d1d337486d3c95fa",
+   "size": 4072
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/c__cwe761_header_prefixed_allocator.so": {
+   "sha256": "5b6f9875e4f1a0652d7d7a8039d0452bf99b5b8357f864f6b8c1f7afe1b42ee9",
+   "size": 5360
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin01_libc_call_sizes.so": {
+   "sha256": "c0fc6a4db66633c80bf530a1987a8b404452563915094a49914cea14e1126069",
+   "size": 6760
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin02_format_strings.so": {
+   "sha256": "df2f46d0c5bfaaa9c5fb95131e45b0369872abccb376793ce7679361934a9d4d",
+   "size": 4544
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin03_integer_sizes.so": {
+   "sha256": "a33e3a2bc3fa0517b512b73653915e5ff7ab55e0271eef11e95ba3a194fc3f84",
+   "size": 4176
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin04_heap_state.so": {
+   "sha256": "7af35ee1ff7558ba419ff0a024b6f2628093ad43bb84a16660111f02760f4100",
+   "size": 4568
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin05_index_bounds.so": {
+   "sha256": "22eaa621ff32ea9ac5217ece62af7703cd5bfe33afdc5bdbe2166662e6bcfcc2",
+   "size": 3712
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin06_wrappers_alloca.so": {
+   "sha256": "2de40bb6391c6db4cdb384d4c2770028b2638351894140d0a2edd41b9f94f155",
+   "size": 3664
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin07_compiler_idioms.so": {
+   "sha256": "06bffc6b583ccf773106c2be9e11b571282b9bdea78e8fb3a0d14d7aae25107d",
+   "size": 4296
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin08_cpp_families.so": {
+   "sha256": "c814796cdc8b92818d24a1e34ce28d6de58f71c80bd686fb2c8da7a60650a7ab",
+   "size": 212152
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin09_sizes_and_termination.so": {
+   "sha256": "495d327d2993988423efa5d2acae806825774dc7372b42cc853703a686028b0f",
+   "size": 5232
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin10_returns_and_lifetimes.so": {
+   "sha256": "3872bdf76931752f46f284a8dd621becb42d09f6681917c3268f9506f9f07007",
+   "size": 5312
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin11_descriptors_and_pointers.so": {
+   "sha256": "b960be592922b257cbd34f7f3ee7c713ed26ccf994e004db5d5cae2f515a63c0",
+   "size": 4184
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin12_contracts_and_input.so": {
+   "sha256": "2fa05312e1bcd487c37c3d1d68d2195ff180696aed57cc01f99cfbf814664ee2",
+   "size": 6992
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/c__cwe122_heap_buffer_overflow.so": {
+   "sha256": "a18948a4ef9ddbf37286446909a4fc30f6e2c92b8fad6f6eb9b46695135e76ed",
+   "size": 2328
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/c__cwe134_format_string.so": {
+   "sha256": "edae689f723473f8b917f626421eeb3c1aaad944235901887972d444407fef60",
+   "size": 3704
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/c__cwe415_double_free.so": {
+   "sha256": "277709bc787058659c7d6bf5c31985ca7a07b08d27d11803f41d09e234f8afdc",
+   "size": 2200
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/c__cwe415_scope_cleanup.so": {
+   "sha256": "1a288f33308de741b70e134c58141c9b94d3744a0e654c5de630705016e6b82a",
+   "size": 7920
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/c__cwe416_destroy_function.so": {
+   "sha256": "5d4a4572d451b5d2133dcd21b03dc8903a773959f9d0f3ec8df150b99d5c592d",
+   "size": 4832
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/c__cwe416_reference_release.so": {
+   "sha256": "84251a1f8b0e451117260ac36f54762b80b551e2f6275188ff4d01053fce6cef",
+   "size": 4040
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/c__cwe416_use_after_free.so": {
+   "sha256": "da4b64b77a7aa7d0d219b566daf25a06b0bfa7af17c013a0baad3867235ce697",
+   "size": 3304
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/c__cwe562_return_stack_address.so": {
+   "sha256": "1c91e0914d6c57dc44679d3085bcaa3cc24a91d80404f349e967e02670a63508",
+   "size": 3488
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/c__cwe590_free_stack_storage.so": {
+   "sha256": "fe41d571348cfbf873c9691e81bf6727748c02db030180f88c3a3e09ad6faea5",
+   "size": 2992
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/c__cwe761_free_mid_pointer.so": {
+   "sha256": "55dc393b1fd69098b831ad572898f05ca69caf679e295983a925f7215ae8da31",
+   "size": 3480
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/c__cwe761_header_prefixed_allocator.so": {
+   "sha256": "3a40cc5c0de0a76f8045f177f3238c617a1ddebe5ccf32483b662d18f6646de1",
+   "size": 3912
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/cpp__cwe762_mismatched_family.so": {
+   "sha256": "85d14144c84f471741002ae76bc3b799c996277106e01415106d89d64bac7ce4",
+   "size": 210976
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/binary__bin01_libc_call_sizes.wasm": {
+   "sha256": "c719f8e44ae51456bd775942690dae09c037d7a9896aea695c277314b052b168",
+   "size": 3104
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/binary__bin02_format_strings.wasm": {
+   "sha256": "e8533e587ffad2c132907ece4a5a9d2255d0f3c17019339b693e6083d62fc676",
+   "size": 1547
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/binary__bin03_integer_sizes.wasm": {
+   "sha256": "d70c7098835d7e2878eb908bf4f95317f9b5482e0ec980344748a039e72a90b6",
+   "size": 2323
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/binary__bin04_heap_state.wasm": {
+   "sha256": "92cb43a8cbe44b615074490f7edaa4dbcc8a5d1a33ef38f863adba5c81c11eb8",
+   "size": 2410
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/binary__bin05_index_bounds.wasm": {
+   "sha256": "04d146255c412f42f8e482ee4fd25e6a230c0e08e870c37f71b48095797d0240",
+   "size": 1571
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/binary__bin06_wrappers_alloca.wasm": {
+   "sha256": "b495ab8a76312ba078056f2612206629be97bb67848d1fac35a79ed206ace370",
+   "size": 1573
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/binary__bin07_compiler_idioms.wasm": {
+   "sha256": "2e35c5133e1dd284b28dbe6e63260123e42329457eaa083712f56dd8f49f6a01",
+   "size": 1866
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/binary__bin08_cpp_families.wasm": {
+   "sha256": "dd5b5609a6d0576176cc34c3a480ae4fffe28bf968d575e114e4ecf2bdeb7577",
+   "size": 2735
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/binary__bin09_sizes_and_termination.wasm": {
+   "sha256": "3068f87dcc855bdf441e261a9068dfbfbd3b9d839ca3177b396027a3bee9e358",
+   "size": 2314
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/binary__bin10_returns_and_lifetimes.wasm": {
+   "sha256": "3676c045cc07307095960cca6faf7cf087f5142ca9589dd7b9378215200d7c56",
+   "size": 2717
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/binary__bin11_descriptors_and_pointers.wasm": {
+   "sha256": "8973b0e4e0dd479758e0aac7a8d3b0bf3820bb369215cf14caae296e4d913506",
+   "size": 1796
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/binary__bin12_contracts_and_input.wasm": {
+   "sha256": "2989bbe0081b69d21f75c4c59ee0835451803929cdc719d397eb790c75df1d7a",
+   "size": 3201
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/c__cwe122_heap_buffer_overflow.wasm": {
+   "sha256": "b588aafbe644f84997b3accff2e281307a56889dfdcf9f5d0a6992842243a2c1",
+   "size": 1703
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/c__cwe134_format_string.wasm": {
+   "sha256": "10539b0279dbf59748e61a1e7f34ef4ab1cc9301d92c51bf1fe66fc9bea1ef92",
+   "size": 1065
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/c__cwe415_double_free.wasm": {
+   "sha256": "14cc108c56224fecc8577a4390d7c1c7d49e66fd52bdb439cef4be0a8faac2a3",
+   "size": 1243
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/c__cwe415_scope_cleanup.wasm": {
+   "sha256": "760867f08a18bdf518a2d48eb8ed00a0f297125325fc3a6fbccf305cb9220ad8",
+   "size": 5497
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/c__cwe416_destroy_function.wasm": {
+   "sha256": "b0908e59e9982c2102967a4baa75541cba3aa9b7489217521faa80d04ed8c3ee",
+   "size": 2356
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/c__cwe416_reference_release.wasm": {
+   "sha256": "d6e749b6775a9c2d31009efb405e3ed145fa4161c142b7061072bf65fcb34c92",
+   "size": 2049
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/c__cwe416_use_after_free.wasm": {
+   "sha256": "f7cf9d6f89a1317272fc360b8c1f0d4ba0fe6bf9324d19ee53f77d78684411be",
+   "size": 1383
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/c__cwe562_return_stack_address.wasm": {
+   "sha256": "5efc08277771848193373dd44c5adc3cb45b367ad51ea40e35151e45517d7093",
+   "size": 1067
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/c__cwe590_free_stack_storage.wasm": {
+   "sha256": "2e43d8287fe230119a5c32bc38a1544cbc59066e9a0d1c8f8cf38808188d2e78",
+   "size": 935
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/c__cwe761_free_mid_pointer.wasm": {
+   "sha256": "485528347dbf4241642c63b46a196a22ffd9e0ef0001eaceb4f0de4efea1ea0c",
+   "size": 1186
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/c__cwe761_header_prefixed_allocator.wasm": {
+   "sha256": "7afba25511fc4b5ca89b3b2fb1fd3853466b2ad7423639295863019da6e2cccd",
+   "size": 2472
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/cpp__cwe762_mismatched_family.wasm": {
+   "sha256": "b89386c35406ad042045a9d022f9242b60b82ddea4ed8f36fc26c1e114859bda",
+   "size": 860
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/binary__bin01_libc_call_sizes.wasm": {
+   "sha256": "e286462a19696fb8deda849684f3bc3d1d3c4ad2e4f00e2bccbce0063e174430",
+   "size": 2673
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/binary__bin02_format_strings.wasm": {
+   "sha256": "417f4b4549f13d623c23b087b02410c87443dc51a3cee5e469e1aea7acf5e235",
+   "size": 1160
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/binary__bin03_integer_sizes.wasm": {
+   "sha256": "b1285e49add38bc96134720ced6be0d50497b60ceb7d96b799ac3ba2db3c4480",
+   "size": 1146
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/binary__bin04_heap_state.wasm": {
+   "sha256": "83ee291412174768828afc62806ee85d0a9003d918cacb10a748564bd60c372e",
+   "size": 1066
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/binary__bin05_index_bounds.wasm": {
+   "sha256": "4a188c65a34134bb94c5d46596496a38a9d5de69bae9c31f70e8aad60e02825f",
+   "size": 1070
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/binary__bin06_wrappers_alloca.wasm": {
+   "sha256": "388dfe0d93ec45f644b9ac84a5c1fcc3906d1b42ad942b2afb69fe6574c32983",
+   "size": 1076
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/binary__bin07_compiler_idioms.wasm": {
+   "sha256": "088474ec3bd5edfbb8ccc8975904650844d99a5b302d8e708dce96bd8eb3385b",
+   "size": 1387
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/binary__bin08_cpp_families.wasm": {
+   "sha256": "3008eca2ac45fc49861783810bfc8d00287862383ab86505012a2b4fbb173035",
+   "size": 1231
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/binary__bin09_sizes_and_termination.wasm": {
+   "sha256": "4c7dcb8d2ff65c597d26b756bb3c71e862750196513bac399895e17f22775a7f",
+   "size": 1523
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/binary__bin10_returns_and_lifetimes.wasm": {
+   "sha256": "eba46e0c3166551e299d4f5e2cffeb48c0218ae5c1813fc34c7d1195d25c4cfd",
+   "size": 1773
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/binary__bin11_descriptors_and_pointers.wasm": {
+   "sha256": "d28b67ef6d1ada0bc8ac04f80e7c74914937448c2bd8a64ba8d15236db07e5d0",
+   "size": 1019
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/binary__bin12_contracts_and_input.wasm": {
+   "sha256": "04b7b9631bcf5b4ae493668efe1ecf8ba9e7fdda6bf541bb50fbd3c71501322c",
+   "size": 2006
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/c__cwe122_heap_buffer_overflow.wasm": {
+   "sha256": "4827179a0fe432263fd5325652dcc11a4fe1d70586532e8322d19e3a964c753f",
+   "size": 547
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/c__cwe134_format_string.wasm": {
+   "sha256": "a180dec824191863dbd2141746c1f9cb82804ba30e099734fe8c2417eb5ceeaa",
+   "size": 825
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/c__cwe415_double_free.wasm": {
+   "sha256": "1fef9911bf747292f7fbed2fb442b4dbed43715a506c39420ecc36645e198f7e",
+   "size": 574
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/c__cwe415_scope_cleanup.wasm": {
+   "sha256": "c9bafd31c926dd2679ebe31381e3dda3a4de6ee75d86e2f8fb5df688351dd833",
+   "size": 3011
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/c__cwe416_destroy_function.wasm": {
+   "sha256": "16eb8f6d5655f44ba67899793d6045c202d672780f8821993e9200e523b33376",
+   "size": 1560
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/c__cwe416_reference_release.wasm": {
+   "sha256": "81983e4f6fc5713b8af31d0997faf51e0f69b4f354546960cca6368b61fc0c01",
+   "size": 1055
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/c__cwe416_use_after_free.wasm": {
+   "sha256": "11d1f466a92ad125d6d892a4cd87eb1c31e6ab4e45aca525a7a0f2f9d85a4e41",
+   "size": 755
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/c__cwe562_return_stack_address.wasm": {
+   "sha256": "b1262812cad51d48a72799f714fb33d28e5821e5ad8946c3cfdc52261b3e2a66",
+   "size": 880
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/c__cwe590_free_stack_storage.wasm": {
+   "sha256": "c96b59277da1fcbd6ab3638bce38c809743ccaca08fac9bc2df0677af607dc95",
+   "size": 610
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/c__cwe761_free_mid_pointer.wasm": {
+   "sha256": "f2cffeab755f3e597b02f8a898d0937d92482ac70680a590ddeba6f0be8a101c",
+   "size": 735
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/c__cwe761_header_prefixed_allocator.wasm": {
+   "sha256": "6b8cf4cf398eb3f92f739210339c60d40a359940fa1093611ab2481352c42598",
+   "size": 893
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/cpp__cwe762_mismatched_family.wasm": {
+   "sha256": "fc6d8af660da8dc24a10e0ccd375aeb5c325ecb866ac9e983ee38d19bd852e6f",
+   "size": 594
+  },
+  "stripped/zig/windows-x86_64-gnu/plain-O2/binary__bin01_libc_call_sizes.dll": {
+   "sha256": "99aa2c345481012416bc5488496662a38559361fbc1ffa970520676280b9eb22",
+   "size": 220672
+  },
+  "stripped/zig/windows-x86_64-gnu/plain-O2/binary__bin02_format_strings.dll": {
+   "sha256": "cf22abc0eb5014914e864241014ad5e40f2961c17dfdbed4d7432fe18cea5cea",
+   "size": 219136
+  },
+  "stripped/zig/windows-x86_64-gnu/plain-O2/binary__bin04_heap_state.dll": {
+   "sha256": "daddd4524efc8819d93594eade0912fd6f862e52a4d92fb816350c272c84a5e1",
+   "size": 219136
+  },
+  "stripped/zig/windows-x86_64-gnu/plain-O2/binary__bin05_index_bounds.dll": {
+   "sha256": "889434252c0f875360673f944942d09ab8ceb5818cbbad77fbca1e41e0ae5f0f",
+   "size": 218624
+  },
+  "stripped/zig/windows-x86_64-gnu/plain-O2/binary__bin06_wrappers_alloca.dll": {
+   "sha256": "103fa4641f04befa23b41d2331792c96bb22c576a202008c5c8bda36e91a7ef9",
+   "size": 218624
+  },
+  "stripped/zig/windows-x86_64-gnu/plain-O2/binary__bin08_cpp_families.dll": {
+   "sha256": "c55d5d97636517d8fdce15c838f94f364a2ce3f7ac1e3e154913c4a6b2b4182d",
+   "size": 393728
+  }
+ }
+}

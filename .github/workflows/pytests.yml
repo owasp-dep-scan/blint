@@ -20,6 +20,20 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         python-version: ['3.10', '3.11', '3.12', '3.13', '3.14', '3.15']
+        # macOS runners are scarce and slow to start. One macOS job, the
+        # required one, covers the platform; Linux and Windows cover every
+        # Python version.
+        exclude:
+          - os: macos-latest
+            python-version: '3.10'
+          - os: macos-latest
+            python-version: '3.11'
+          - os: macos-latest
+            python-version: '3.12'
+          - os: macos-latest
+            python-version: '3.14'
+          - os: macos-latest
+            python-version: '3.15'
       fail-fast: false
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -33,7 +47,7 @@ jobs:
     - name: Packages
       run: |
         brew install llvm@18
-        echo /opt/homebrew/opt/llvm@18/bin >> $GITHUB_PATH
+        echo /opt/homebrew/opt/llvm@18/bin >> "$GITHUB_PATH"
       if: runner.os == 'macOS'
     - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30  # v2.0.1
       with:
