@@ -56,7 +56,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from build import HERE, TARGETS, llvm_tool
+from build import HERE, TARGETS, llvm_tool  # pyrefly: ignore[missing-import]
 
 BIN = HERE / "bin"
 TRUTH = HERE / "truth"
@@ -299,8 +299,8 @@ def truth_for(entry: dict) -> dict:
         kept.append((addr, line))
         if line > 0:
             by_line[line].append(addr)
-    for line, spans in inlined.items():
-        by_line[line].extend(lo for lo, _hi in spans)
+    for line, call_ranges in inlined.items():
+        by_line[line].extend(lo for lo, _hi in call_ranges)
     expected, negatives = markers(source)
 
     def locate(item: dict) -> dict:

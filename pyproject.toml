@@ -111,6 +111,7 @@ build-backend = "poetry.core.masonry.api"
 addopts = "--verbose --cov-append --cov-report term --cov blint"
 markers = [
     "slow: spawns subprocesses or re-runs whole scans; run locally, deselected in CI with -m 'not slow'",
+    "memsafe_corpus: scores the memory-safety fixtures under tests/data/memory-safety and checks them against their truth files; select with -m memsafe_corpus",
 ]
 
 [tool.pylint]
