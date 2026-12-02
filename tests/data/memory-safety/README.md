@@ -4,7 +4,8 @@ Small C and C++ programs with labelled defects, compiled for the formats and
 architectures blint reads, with the labels carried to machine addresses
 through each build's own debug information. `tests/scripts/memsafe_score.py`
 scores a detector's findings against them, and `tests/test_memsafe_corpus.py`
-keeps the files consistent.
+keeps the files consistent. CI does not run those tests; run them with
+`BLINT_MEMSAFE_CORPUS_TESTS=1 pytest -m memsafe_corpus --no-cov`.
 
 ## What each directory holds
 

@@ -111,4 +111,5 @@ binaries a run analysed, so the ones it skipped do not count as misses.
 and fails the run.
 
 `tests/test_memsafe_corpus.py` runs the self-test over every build in the
-subset and checks the files against each other (`pytest -m memsafe_corpus`).
+subset and checks the files against each other. CI does not run it:
+`BLINT_MEMSAFE_CORPUS_TESTS=1 pytest -m memsafe_corpus --no-cov`.

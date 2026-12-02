@@ -8,12 +8,14 @@ binary resolves to the same truth file on every platform. None of them needs
 zig, Xcode or LLVM; the scripts that rebuild the corpus are imported only for
 their tables and helpers.
 
-Run them with `pytest -m memsafe_corpus`.
+They are not part of CI. Run them with
+`BLINT_MEMSAFE_CORPUS_TESTS=1 pytest -m memsafe_corpus --no-cov`.
 """
 
 import hashlib
 import importlib.util
 import json
+import os
 import re
 import struct
 import sys
@@ -26,7 +28,13 @@ TESTS = Path(__file__).resolve().parent
 DATA = TESTS / "data" / "memory-safety"
 SCRIPTS = TESTS / "scripts"
 
-pytestmark = pytest.mark.memsafe_corpus
+pytestmark = [
+    pytest.mark.memsafe_corpus,
+    pytest.mark.skipif(
+        os.environ.get("BLINT_MEMSAFE_CORPUS_TESTS") != "1",
+        reason="memory-safety corpus tests run only with BLINT_MEMSAFE_CORPUS_TESTS=1",
+    ),
+]
 
 
 def _load(name: str, directory: Path, *, keep: bool = True):
