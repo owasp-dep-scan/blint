@@ -1,0 +1,3 @@
+# Fixtures, binaries and truth files are compared byte for byte.
+* -text
+* -diff
