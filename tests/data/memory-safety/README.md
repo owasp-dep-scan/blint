@@ -50,7 +50,7 @@ about 600 KB, and every DLL carries the mingw-w64 runtime, which makes each
 about 200 KB. To keep this directory near 10 MB, the table above leaves out
 the builds below. They are not missing from the matrix: `./build.py --full
 --out DIR` builds every fixture for every target and level in `TARGETS`, and
-the full corpus (see `contrib/memsafe-corpus`) carries them.
+the full corpus, which is kept outside the repository, has them too.
 
 - i386 and ARM32 (Thumb) ELF. The ARM32 builds also embed zig's `compiler_rt`
   with its own debug information, which makes an unstripped build several

@@ -90,7 +90,7 @@ python tests/scripts/memsafe_score.py findings.json --scanned scanned.txt --by t
 python tests/scripts/memsafe_score.py findings.json --by cwe --by needs --verbose
 python tests/scripts/memsafe_score.py findings.json --min-recall 0.5 --min-precision 0.9
 
-# The full corpus, after fetching it with contrib/memsafe-corpus/fetch.sh.
+# A checkout of the full corpus, which is kept outside the repository.
 python tests/scripts/memsafe_score.py findings.json --index CORPUS/manifests/truth-index.json
 
 python tests/scripts/memsafe_selftest.py                                   # every build in the subset
