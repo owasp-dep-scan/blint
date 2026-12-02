@@ -388,3 +388,19 @@ def test_aarch64_is_modelled_like_x86_64(parsed, clean_registry):
     (record,) = analyze_binary(str(AARCH64_ELF), parsed(AARCH64_ELF)).coverage
     assert record.binary.architecture == "aarch64"
     assert record.functions_analysed == record.functions_known == 21
+
+
+def test_thumb_bit_is_dropped_only_for_32_bit_arm():
+    metadata = {"functions": [{"name": "f", "address": "0x1001", "size": 4}]}
+    assert list(known_functions(metadata, "arm")) == [0x1000]
+    assert list(known_functions(metadata, "armv7")) == [0x1000]
+    assert list(known_functions(metadata, "arm64ec")) == [0x1001]
+    assert list(known_functions(metadata, "aarch64")) == [0x1001]
+
+
+def test_dalvik_files_are_reported_as_dex_without_a_model(clean_registry):
+    metadata = {"exe_type": "dexbinary", "hashes": {"sha256": "a" * 64}}
+    (record,) = analyze_binary("classes.dex", metadata).coverage
+    assert record.binary.format == "dex"
+    assert record.not_assessed[0].reason is NotAssessedReason.UNKNOWN_ARCHITECTURE
+    assert "Dalvik" in record.not_assessed[0].detail

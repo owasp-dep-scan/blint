@@ -1469,6 +1469,14 @@ class AnalysisRunner:
         if report is None:
             return
         self.memory_safety_reports.append(report)
+        for record in report.coverage:
+            if not record.complete:
+                reasons = ", ".join(f"{n} {r}" for r, n in record.not_assessed_counts.items() if n)
+                LOG.info(
+                    f"Memory-safety coverage of {os.path.basename(f)}: "
+                    f"{record.functions_analysed} of {record.functions_known} functions analysed; "
+                    f"not assessed: {reasons}"
+                )
         if self.export_artifacts:
             write_memory_safety_report(blint_options.reports_dir, exe_name, report)
 

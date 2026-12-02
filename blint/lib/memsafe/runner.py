@@ -23,6 +23,7 @@ disassembled today, so each other slice gets a record with a binary-level
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -61,7 +62,8 @@ _FUNCTION_LISTS = (
     "exception_functions",
     "unwind_functions",
 )
-_ARM32 = ("arm", "armv7", "thumb")
+# 32-bit ARM target names: arm, armv7, thumb, thumbv7 (not arm64, arm64ec or arm64x).
+_ARM32_RE = re.compile(r"^(arm|thumb)(v[0-9][a-z0-9]*)?$")
 
 
 def architecture_of(metadata: Mapping[str, Any]) -> str:
@@ -80,6 +82,8 @@ def architecture_of(metadata: Mapping[str, Any]) -> str:
 
 
 def binary_format(metadata: Mapping[str, Any]) -> str:
+    if metadata.get("exe_type") == "dexbinary":
+        return "dex"
     kind = str(metadata.get("binary_type") or "")
     return _FORMATS.get(kind.upper(), kind.lower() or "unknown")
 
@@ -166,7 +170,7 @@ def _virtual_address(value: Any, metadata: Mapping[str, Any], arch: str) -> int 
         base = int(metadata.get("imagebase") or 0)
         if base and address < base:
             address += base
-    return address & ~1 if arch.startswith(_ARM32) else address
+    return address & ~1 if _ARM32_RE.match(arch) else address
 
 
 def known_functions(metadata: Mapping[str, Any], arch: str) -> dict[int, str | None]:
