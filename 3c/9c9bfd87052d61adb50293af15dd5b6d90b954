@@ -1,0 +1,22 @@
+blint/lib/memsafe/model.py
+  h_6a4cc5cdf68def 230-232,514-516,522-524
+blint/lib/memsafe/output.py
+  h_6a4cc5cdf68def 1-61
+blint/lib/memsafe/runner.py
+  h_6a4cc5cdf68def 1-425
+tests/test_memsafe_model.py
+  h_6a4cc5cdf68def 1-393
+tests/test_memsafe_run.py
+  h_6a4cc5cdf68def 1-390
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3c9c9bfd87052d61adb50293af15dd5b6d90b954",
+  "prompts": {},
+  "humans": {
+    "h_6a4cc5cdf68def": {
+      "author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
