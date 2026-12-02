@@ -1,0 +1,22 @@
+contrib/memsafe-corpus/README.md
+  h_6a4cc5cdf68def 1-92
+contrib/memsafe-corpus/corpus_pack.py
+  h_6a4cc5cdf68def 1-371
+contrib/memsafe-corpus/fetch.sh
+  h_6a4cc5cdf68def 1-97
+contrib/memsafe-corpus/publish.sh
+  h_6a4cc5cdf68def 1-102
+tests/test_memsafe_corpus_pack.py
+  h_6a4cc5cdf68def 1-194
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "807d4930ae5fc1fed0217897efafd2c8b30aa0ed",
+  "prompts": {},
+  "humans": {
+    "h_6a4cc5cdf68def": {
+      "author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
