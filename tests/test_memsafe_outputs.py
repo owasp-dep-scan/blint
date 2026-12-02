@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from blint import analyze, cli
+from blint.api import analyze_many
 from blint.config import (
     BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS,
     BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS,
@@ -376,3 +377,93 @@ def test_budget_environment_variables_set_the_defaults():
         [sys.executable, "-c", probe], capture_output=True, text=True, env=env, cwd=str(REPO)
     )
     assert proc.stdout.split() == ["123", "4567"], proc.stderr
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-5", "1.5", "lots"])
+def test_bad_budget_environment_values_fall_back_with_a_warning(value):
+    env = dict(os.environ)
+    env.update({"BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS": value, "PYTHONPATH": str(REPO)})
+    probe = (
+        "from blint import cli\n"
+        "print(cli.build_parser().parse_args([]).memory_safety_max_function_instructions)"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", probe], capture_output=True, text=True, env=env, cwd=str(REPO)
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.split() == ["20000"]
+    assert "Ignoring BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS" in proc.stderr
+
+
+def test_non_finite_numbers_in_other_environment_settings_take_the_default(monkeypatch):
+    from blint.config import get_float_from_env, get_int_from_env
+
+    for value in ("nan", "inf", "-inf"):
+        monkeypatch.setenv("BLINT_TEST_NUMBER", value)
+        assert get_float_from_env("BLINT_TEST_NUMBER", 1.5) == 1.5
+        assert get_int_from_env("BLINT_TEST_NUMBER", 7) == 7
+
+
+@pytest.mark.parametrize("value", ["-1", "x", "2.5"])
+def test_negative_or_non_numeric_budget_options_are_refused(value):
+    parser = cli.build_parser()
+    for option in (
+        "--memory-safety-max-function-instructions",
+        "--memory-safety-max-binary-instructions",
+    ):
+        with pytest.raises(SystemExit):
+            parser.parse_args([option, value])
+
+
+def test_api_refuses_negative_budgets_before_reading_a_file(clean_registry):
+    with pytest.raises(ValueError, match="whole number of 0 or more"):
+        analyze(X86_ELF, memory_safety=True, memory_safety_max_function_instructions=-1)
+    with pytest.raises(ValueError, match="whole number of 0 or more"):
+        analyze_many([str(X86_ELF)], memory_safety=True, memory_safety_max_binary_instructions=-3)
+
+
+def test_analyze_many_returns_each_units_memory_safety_result(clean_registry):
+    toy_detector_rule()
+    batch = analyze_many([str(X86_ELF), str(PE_DLL)], memory_safety=True)
+    assert len(batch.results) == 2
+    found = {}
+    for unit in batch.results:
+        report = unit.memory_safety
+        assert report is not None and len(report.coverage) == 1
+        assert report.coverage[0].binary.path == unit.metadata["file_path"]
+        found[Path(unit.metadata["file_path"]).name] = len(report.findings)
+    # The toy rule reports one finding in the ELF build and none in the DLL.
+    assert found == {X86_ELF.name: 1, PE_DLL.name: 0}
+    assert all(r.memory_safety is None for r in analyze_many([str(X86_ELF)]).results)
+
+
+def test_a_failing_memory_safety_pass_is_recorded_and_reviews_still_run(
+    tmp_path, monkeypatch, clean_registry
+):
+    from blint.lib import runners
+
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("detector exploded")
+
+    monkeypatch.setattr(runners, "analyze_memory_safety", broken)
+    reviewed = []
+    original = runners.AnalysisRunner.do_review
+
+    def counting(self, *args, **kwargs):
+        reviewed.append(args[1])
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(runners.AnalysisRunner, "do_review", counting)
+    run_default_mode(
+        BlintOptions(
+            src_dir_image=[str(X86_ELF)],
+            reports_dir=str(tmp_path),
+            quiet_mode=True,
+            memory_safety=True,
+        )
+    )
+    assert reviewed == [str(X86_ELF)]
+    (record,) = load(memory_safety_file(tmp_path, X86_ELF))["coverage"]
+    (entry,) = record["not_assessed"]
+    assert entry["scope"] == "binary" and entry["reason"] == "analysis-error"
+    assert "detector exploded" in entry["detail"]

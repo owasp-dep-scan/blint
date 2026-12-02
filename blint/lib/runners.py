@@ -58,6 +58,7 @@ from blint.lib.macos_bundle import (
 )
 from blint.lib.memsafe.model import MemorySafetyReport
 from blint.lib.memsafe.output import write_memory_safety_report
+from blint.lib.memsafe.runner import analysis_error_report
 from blint.lib.memsafe.runner import analyze_binary as analyze_memory_safety
 from blint.lib.memsafe.source import attach_source_positions
 from blint.lib.msi import parse_msi
@@ -1447,7 +1448,7 @@ class AnalysisRunner:
         # findings exist but before they join the run-wide list.
         attach_finding_ids(f, metadata, unit_findings)
         self.findings += unit_findings
-        if blint_options.sarif or blint_options.memory_safety:
+        if blint_options.sarif:
             self.artifacts.append(sarif_artifact(f, metadata))
         if blint_options.memory_safety:
             self._run_memory_safety(f, exe_name, metadata, blint_options)
@@ -1468,19 +1469,29 @@ class AnalysisRunner:
         """Run the memory-safety rules over one parsed unit and write its report.
 
         The metadata is only read, so the metadata JSON written earlier is the
-        same with or without ``--memory-safety``.
+        same with or without ``--memory-safety``. An error here is recorded
+        as the binary not being assessed (``analysis-error``) and never stops
+        the unit's reviews or the rest of the scan.
         """
-        report = analyze_memory_safety(
-            f,
-            metadata,
-            rules=blint_options.memory_safety_rules,
-            min_confidence=blint_options.min_confidence,
-            max_function_instructions=blint_options.memory_safety_max_function_instructions,
-            max_binary_instructions=blint_options.memory_safety_max_binary_instructions,
-        )
-        if report is None:
-            return
-        report = attach_source_positions(report, f, debug_dirs=blint_options.debug_dirs)
+        try:
+            report = analyze_memory_safety(
+                f,
+                metadata,
+                rules=blint_options.memory_safety_rules,
+                min_confidence=blint_options.min_confidence,
+                max_function_instructions=blint_options.memory_safety_max_function_instructions,
+                max_binary_instructions=blint_options.memory_safety_max_binary_instructions,
+            )
+            if report is None:
+                return
+            report = attach_source_positions(report, f, debug_dirs=blint_options.debug_dirs)
+        except Exception as error:  # one binary's analysis must not end the unit
+            LOG.warning(
+                f"Memory-safety analysis failed on {f}: {type(error).__name__}: {error}"
+            )
+            report = analysis_error_report(f, metadata, error, blint_options.min_confidence)
+            if report is None:
+                return
         self.memory_safety_reports.append(report)
         for record in report.coverage:
             if not record.complete:
@@ -1491,7 +1502,10 @@ class AnalysisRunner:
                     f"not assessed: {reasons}"
                 )
         if self.export_artifacts:
-            write_memory_safety_report(blint_options.reports_dir, exe_name, report)
+            try:
+                write_memory_safety_report(blint_options.reports_dir, exe_name, report)
+            except OSError as error:
+                LOG.warning(f"Could not write the memory-safety report for {f}: {error}")
 
     def _process_android_app(
         self, f: str, blint_options: BlintOptions, wants_callgraph_outputs: bool

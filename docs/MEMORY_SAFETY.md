@@ -27,11 +27,15 @@ The two limits are also read from the environment variables
 `BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS`; an option on the command line wins. A
 limit of 0 switches that limit off. Both count instructions, not seconds, so the
 same input is assessed in the same way on every machine and every run. A
-function whose instruction count is over the first limit, and every function
-reached after the binary has used up the second (functions are taken in address
-order), is recorded as not assessed with the reason `budget-exhausted`. The run
-goes on, and the metadata and the other binaries are not affected. The defaults
-have not been calibrated on large real binaries yet.
+function whose instruction count is over the first limit is recorded as not
+assessed with the reason `budget-exhausted`. Functions are taken in address
+order, and the first function that would take the binary past the second limit
+is recorded the same way, as is every function after it. A function without a
+control-flow graph is not analysed (`no-cfg`) and spends nothing. A negative or
+non-numeric limit is refused: on the command line it is an error, and in the
+environment it is ignored with a warning and the default is used. The run goes
+on, and the metadata and the other binaries are not affected. The defaults have
+not been calibrated on large real binaries yet.
 
 `blint.analyze(path, memory_safety=True, ...)` takes the same settings; see the
 [API reference](./API.md).
@@ -116,9 +120,11 @@ describes.
 
 `finding_id` names one finding in one build. It is the existing stable-id hash
 of `blint.lib.finding_ids` over the rule id, the sha256 of the file (plus the
-slice index for a universal Mach-O) and the trace's `(address, role)` pairs in
-order. Rendered prose, the path, severity, confidence, the source position and
-the instruction text are not hashed.
+slice index for a universal Mach-O), the CWE, the address the finding reports
+and the trace's `(address, role)` pairs in order. The reported address is
+always one of the trace's addresses; a finding built otherwise is rejected.
+Rendered prose, the path, severity, confidence, the source position and the
+instruction text are not hashed.
 
 `fingerprint` names the defect across rebuilds. It hashes the rule id, the
 identity of the function the finding is in, and for each trace step its role,
@@ -126,8 +132,10 @@ the identity of its function and its offset in bytes from that function's
 start. No file digest and no absolute address is hashed, so a rebuild that
 moves the function, or a link order that changes where it lands, keeps the
 fingerprint as long as the function's code and the trace's offsets stay the
-same. Baselines and diffs pair findings on the fingerprint, never on the
-`finding_id`.
+same. A tool that pairs findings across builds (a baseline, a code-scanning
+service reading the SARIF) should pair on the fingerprint, never on the
+`finding_id`. blint itself does not pair memory-safety findings yet: `blint
+diff` does not read them.
 
 A function's identity is:
 
@@ -138,13 +146,17 @@ A function's identity is:
    gives an unnamed function. The digest is the hash of the function's mnemonic
    sequence (the `fuzzy_hash` that `--disassemble` already writes), so it does
    not change when the function moves and does change when its code changes.
+   Small functions often share a shape, so when several unnamed functions of
+   one binary do, each gets its position among them in address order as a
+   suffix (`shape:<digest>#0`, `shape:<digest>#1`). A rebuild that keeps their
+   order keeps the suffixes.
 3. `addr:<start>` when neither exists. This names the function in this build
    only, and the fingerprint does not survive a rebuild.
 
 Two consequences. The same code has different fingerprints in a build with
-symbols and in its stripped twin, because the identity kind differs. Two
-byte-identical copies of a function (code folded by the linker, or the same
-helper twice) share a shape, so a defect in both has one fingerprint twice.
+symbols and in its stripped twin, because the identity kind differs. And a
+rebuild that reorders unnamed functions of the same shape swaps their suffixes,
+so their findings can trade fingerprints.
 
 ## The coverage record
 
