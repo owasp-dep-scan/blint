@@ -16,6 +16,7 @@ For a pass-by-pass explanation of callgraph computation and analyst triage workf
 - Use `--export-callgraph-mermaid` to additionally emit per-binary Mermaid files (`*-callgraph.mmd`) and embed diagrams in `blint-output.html`.
 - Use `--export-callgraph-graphml` to emit GraphML files (`*-callgraph.graphml`) for tools like Gephi/Cytoscape.
 - Use `--export-callgraph-gexf` to emit GEXF files (`*-callgraph.gexf`) for Gephi-focused workflows.
+- `--memory-safety` turns on disassembly and runs the memory-safety rules over the disassembled functions; see [`docs/MEMORY_SAFETY.md`](./MEMORY_SAFETY.md).
 
 ## Structure
 

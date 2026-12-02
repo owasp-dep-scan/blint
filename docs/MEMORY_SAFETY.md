@@ -1,0 +1,231 @@
+# Memory-safety findings, coverage and SARIF
+
+`--memory-safety` runs blint's memory-safety rules over the disassembled
+functions of a binary and writes what they found and what they could not look
+at. This page describes the options, the output file, the coverage record, the
+finding and its two identities, and the SARIF file. The rules themselves are
+added one at a time: the registry is empty today, so a run produces no
+findings and a coverage record. That is a complete, valid result, and the
+coverage record says which functions the empty rule set was run over.
+
+The metadata JSON does not carry any of this. `<name>-metadata.json` is the same
+with and without `--memory-safety`, and the same as with `--disassemble` alone.
+
+## Options
+
+| Option | Meaning |
+| ------ | ------- |
+| `--memory-safety` | Turn on the analysis. It turns on `--disassemble`, which it needs. |
+| `--memory-safety-rules default\|all\|<ids>` | The rules to run. `default` is the rules that are on by default, `all` is every registered rule, and a comma-separated list of ids such as `BLINT-MS-COPY-001,BLINT-MS-HEAP-001` runs those. `default` and `all` can be listed with ids. An id that is not registered is an error that names it, before any file is read. |
+| `--min-confidence high\|medium\|low` | The lowest confidence a finding needs to be reported. The default is `medium`. Findings below it are dropped and counted in `findings_below_min_confidence`. |
+| `--memory-safety-max-function-instructions N` | Work limit for one function. Default 20000. |
+| `--memory-safety-max-binary-instructions N` | Work limit for one binary. Default 2000000. |
+| `--sarif` | Also write `blint.sarif`. It does not need `--memory-safety`. |
+
+The two limits are also read from the environment variables
+`BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS` and
+`BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS`; an option on the command line wins. A
+limit of 0 switches that limit off. Both count instructions, not seconds, so the
+same input is assessed in the same way on every machine and every run. A
+function whose instruction count is over the first limit, and every function
+reached after the binary has used up the second (functions are taken in address
+order), is recorded as not assessed with the reason `budget-exhausted`. The run
+goes on, and the metadata and the other binaries are not affected. The defaults
+are starting values; they will be tuned when the analysis exists and can be
+measured on large binaries.
+
+`blint.analyze(path, memory_safety=True, ...)` takes the same settings; see the
+[API reference](./API.md).
+
+## The output file
+
+`<name>-memory-safety.json` is written next to `<name>-metadata.json`, with the
+same naming (lower-cased, the file's base name). Two inputs with the same base
+name in one run overwrite each other's file, as they do for the metadata JSON;
+run them into separate reports directories.
+
+```json
+{
+  "format_version": "1",
+  "blint_version": "4.1.1",
+  "binary": {"path": "...", "sha256": "...", "format": "elf", "architecture": "x86_64", "slice": null},
+  "min_confidence": "medium",
+  "rules": [{"id": "BLINT-MS-COPY-001", "cwe": [121, 122, 787], "family": "COPY",
+             "title": "...", "default_enabled": true, "precision_note": ""}],
+  "findings": [],
+  "findings_below_min_confidence": 0,
+  "coverage": [{"binary": {"...": "..."}, "complete": true, "functions_known": 21,
+                "functions_analysed": 21, "not_assessed_counts": {"...": 0},
+                "not_assessed": [], "rules_run": [], "budget": {"...": 0}}]
+}
+```
+
+`rules` holds the metadata of the rules that ran. `findings` holds every
+finding, ordered by address and then rule, with no cap per rule. `coverage`
+holds one record per binary, or per slice of a universal Mach-O.
+
+## The finding
+
+A finding is a defect the machine code proves. It has:
+
+- `rule_id` (`BLINT-MS-<FAMILY>-<NNN>`), `cwe` (an integer), `title`,
+  `severity` (`critical`, `high`, `medium`, `low`, `info`) and `confidence`
+  (`high`, `medium`, `low`).
+- `binary`: `path` as blint was given it, `sha256` of the file, `format`
+  (`elf`, `pe`, `macho`, `wasm`), `architecture` (`x86_64`, `aarch64`, `i386`,
+  `arm`, `wasm32`, and so on) and `slice`, which is `null` for a
+  single-architecture file and `{"index", "architecture"}` for one slice of a
+  universal Mach-O.
+- `function`: `name` (null when the binary has none), `start` address, `shape`
+  and `identity` (see below).
+- `address`: the instruction the finding is about. Addresses are `0x` strings,
+  and are virtual addresses for ELF, Mach-O and PE.
+- `source`: `{"file", "line", "column"}` when debug information gives a
+  position, otherwise null.
+- `trace`: at least one step. A finding without a trace is rejected when it is
+  built and never reaches the output. Each step has `address`,
+  `function_start`, `function_name` and `function_shape` (set for a step in a
+  function other than the finding's), `role` and `instruction` (the
+  disassembly text).
+- `finding_id` and `fingerprint`.
+
+### Trace roles
+
+| Role | The step is |
+| ---- | ----------- |
+| `buffer-origin` | where the object a pointer addresses comes from |
+| `extent` | where that object's size comes from |
+| `length` | where the count or size in play comes from |
+| `sink` | the store, copy or call that goes wrong |
+| `alloc`, `free`, `use` | the heap events |
+| `check` | a branch that tests a value |
+| `call`, `return` | the transitions of an interprocedural trace |
+| `source` | the data a copy reads from |
+| `index` | where an index value comes from |
+| `format` | where a format string comes from |
+| `input` | a value from a known input source, such as `read` or a parameter of an exported function |
+
+`source`, `index`, `format` and `input` exist because the copy, index,
+format-string and integer rules have steps that none of the other roles
+describes.
+
+### Identities
+
+`finding_id` names one finding in one build. It is the existing stable-id hash
+of `blint.lib.finding_ids` over the rule id, the sha256 of the file (plus the
+slice index for a universal Mach-O) and the trace's `(address, role)` pairs in
+order. Rendered prose, the path, severity, confidence, the source position and
+the instruction text are not hashed.
+
+`fingerprint` names the defect across rebuilds. It hashes the rule id, the
+identity of the function the finding is in, and for each trace step its role,
+the identity of its function and its offset in bytes from that function's
+start. No file digest and no absolute address is hashed, so a rebuild that
+moves the function, or a link order that changes where it lands, keeps the
+fingerprint as long as the function's code and the trace's offsets stay the
+same. Baselines and diffs pair findings on the fingerprint, never on the
+`finding_id`.
+
+A function's identity is:
+
+1. `sym:<name>` when it has a name from the symbol table or from debug
+   information. That name says which function it is; no rule reads it as
+   evidence of what the function does.
+2. `shape:<digest>` when it has none, or only the `sub_<address>` name blint
+   gives an unnamed function. The digest is the hash of the function's mnemonic
+   sequence (the `fuzzy_hash` that `--disassemble` already writes), so it does
+   not change when the function moves and does change when its code changes.
+3. `addr:<start>` when neither exists. This names the function in this build
+   only, and the fingerprint does not survive a rebuild.
+
+Two consequences. The same code has different fingerprints in a build with
+symbols and in its stripped twin, because the identity kind differs. Two
+byte-identical copies of a function (code folded by the linker, or the same
+helper twice) share a shape, so a defect in both has one fingerprint twice.
+
+## The coverage record
+
+The coverage record is what makes "no findings" mean something. It says which
+parts of the binary the rules were run over and which they could not be.
+
+| Field | Meaning |
+| ----- | ------- |
+| `binary` | The same object as in a finding, with the slice for a universal Mach-O. |
+| `functions_known` | Functions blint found: those with an address in `functions`, `discovered_functions` and the constructor, destructor, exception and unwind lists. |
+| `functions_analysed` | Functions the selected rules ran over to the end. With no rule selected that is every function that was disassembled and within budget, and `rules_run` is empty; read `rules_run` before taking a high number as a clean result. |
+| `not_assessed` | One entry per thing not analysed: `scope` (`function` or `binary`), `reason`, `address` and `name` for a function, and `detail`. |
+| `not_assessed_counts` | Entries per reason. Every reason is present, with 0 when unused. |
+| `complete` | True when `not_assessed` is empty. |
+| `rules_run` | The ids of the rules run on this binary. Empty when no rule was selected or the binary was not assessed. |
+| `budget` | The two limits and the instructions the binary used. |
+
+Reasons:
+
+| Reason | Meaning |
+| ------ | ------- |
+| `unknown-architecture` | The binary has no instruction model. One binary-level entry, no analysed functions. This covers every architecture outside `MODELLED_ARCHITECTURES` (x86-64 and AArch64 today), WebAssembly, ARM64EC and ARM64X images (their x64 code is not AArch64), managed .NET images and Dalvik files. No architecture borrows another's model. |
+| `not-disassembled` | A function that was found but not disassembled, or, as one binary-level entry, a binary with no disassembly (nyxstone missing, a FairPlay-encrypted slice, or a slice of a universal Mach-O other than the first, which is the only one disassembled today). |
+| `no-cfg` | The function has no control-flow graph. |
+| `budget-exhausted` | A work limit was reached. |
+| `decoder-disagreement` | Two decoders disagree on the function's instructions. Reserved for the structured decoder. |
+| `unsupported-instruction` | A rule met an instruction it cannot model. Reserved for the rules. |
+| `analysis-error` | A rule raised an error on the function. The error is in `detail` and in the log; the function is not counted as clean. |
+
+When the binary as a whole is not assessed, a binary-level entry replaces the
+per-function entries and `functions_analysed` is 0. Such an entry counts once
+under its reason in `not_assessed_counts`. Otherwise `functions_analysed` plus
+the function-level entries equals `functions_known`.
+
+## SARIF
+
+`--sarif` writes `blint.sarif`, one SARIF 2.1.0 log for the whole run. It is
+validated in the tests against the official schema committed under
+`tests/data/sarif/`. The option works without `--memory-safety` and then holds
+only the checks and reviews.
+
+- **Rules** (`tool.driver.rules`) are those that appear in the results. A
+  memory-safety rule has `defaultConfiguration.enabled` set to its default
+  enablement, `properties.precisionNote` (why a rule is off by default),
+  `properties.family`, `properties.cwe`, GitHub-style `external/cwe/cwe-N` tags
+  and a `relationships` entry into the `CWE` taxonomy (`run.taxonomies`) for each
+  CWE.
+- **Artifacts** list every analysed binary with its `sha-256`. URIs come from
+  the path as given, whichever host wrote it: `C:\build\x.dll` becomes
+  `file:///C:/build/x.dll`, a UNC path `file://server/share/x.dll`, a relative
+  path stays relative with forward slashes.
+- **Checks** (`CHECK_*` and the wasm checks) are results of kind `fail` on the
+  binary, with the level from the severity (`critical` and `high` are `error`,
+  `medium` is `warning`, `low` and `info` are `note`) and the finding id under
+  `partialFingerprints["blintFindingId/v1"]`. **Reviews** are results of kind
+  `review` and level `note`, with the review id under `blintReviewId/v1` and
+  their evidence in `properties`.
+- **Memory-safety findings** are results of kind `fail`. `locations[0]` has the
+  binary as `artifactLocation` and an `address` object: `absoluteAddress` of the
+  instruction, `kind` `instruction`, `offsetFromParent`, and `parentIndex` into
+  `run.addresses`, where the function is an address of kind `function`. When the
+  finding has a source position, `locations[1]` holds the source file and a
+  `region`. The trace is a `codeFlows` thread flow in order, each step with its
+  address, instruction text, `properties.role` and, for `alloc`, `free`, `call`,
+  `return` and `check`, SARIF's `kinds`. The fingerprint is under
+  `partialFingerprints["blintFingerprint/v1"]` and the `finding_id` under
+  `properties.findingId`.
+- **Coverage.** `run.properties.memorySafetyCoverage` holds the coverage
+  records. `invocations[0].toolExecutionNotifications` has one warning
+  (`BLINT-NOT-ASSESSED`) for each binary or slice that was not assessed as a
+  whole, and one note (`BLINT-PARTIAL-COVERAGE`) for each binary with functions
+  not assessed, with the counts per reason.
+
+## Scoring blint's output
+
+`tests/scripts/memsafe_score.py` reads the `<name>-memory-safety.json` files, or
+the directory that holds them, as well as its own findings format:
+
+```bash
+blint --memory-safety -i build/ -o reports/
+python tests/scripts/memsafe_score.py reports/ --by target --by opt
+```
+
+`tests/scripts/memsafe_convert.py` writes the scorer's format and the list of
+scanned binaries if another tool needs them. A binary with a binary-level
+not-assessed entry is not counted as scanned, so its labels are not counted as
+misses.

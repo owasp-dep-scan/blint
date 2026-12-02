@@ -8,6 +8,14 @@ The primary goal of blint's metadata generation is to act as a "Rosetta Stone" f
 
 This guide details the attributes found in the metadata, their purpose, and the methods blint uses to obtain them, including notable strengths and limitations.
 
+## Memory-safety findings are not in the metadata
+
+`blint --memory-safety` writes its findings and its coverage record to
+`<name>-memory-safety.json`, and nothing from them is added to the metadata
+JSON. The metadata of a run with `--memory-safety` is the same as with
+`--disassemble` alone; see [Memory-safety findings, coverage and
+SARIF](./MEMORY_SAFETY.md).
+
 ## CycloneDX SBOM output (W6.1)
 
 `blint sbom` emits a CycloneDX document generated from the official **1.7** schema ([specification](https://cyclonedx.org/specification/overview/)) (`blint/cyclonedx/spec.py`, regenerated with datamodel-codegen: the exact command and version are recorded in that file's header). `specVersion` is `1.7` by default and `1.6` remains selectable with `--sbom-spec-version 1.6` for consumers that have not caught up: **blint populates no CycloneDX 1.7-only field**, so a document declared 1.6 is exactly the 1.6 shape; the two emissions differ only in `specVersion` (and the per-run `serialNumber`/`timestamp`), and both validate against their respective official schemas. Emitted documents were validated against the official `bom-1.7.schema.json` and `bom-1.6.schema.json` (jsonschema) and ingested by Dependency-Track 4.14.4 (both declarations parsed, identical component counts); cdxgen 12.8.4 emits 1.7 itself and its output validates against the same schema files.
