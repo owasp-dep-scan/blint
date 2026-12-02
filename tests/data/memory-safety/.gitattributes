@@ -1,3 +1,6 @@
-# Fixtures, binaries and truth files are compared byte for byte.
+# Fixtures, binaries and truth files are compared byte for byte, so no
+# platform may rewrite line endings.
 * -text
-* -diff
+bin/** binary
+stripped/** binary
+truth/** -diff
