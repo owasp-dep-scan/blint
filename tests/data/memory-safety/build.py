@@ -278,6 +278,11 @@ def tool_version(cmd: list[str]) -> str:
     return (proc.stdout or proc.stderr).strip().splitlines()[0] if (proc.stdout or proc.stderr).strip() else "unknown"
 
 
+def clean(text: str) -> str:
+    """Compiler output with this directory and zig's cache shown as relative or fixed paths."""
+    return text.replace(str(HERE) + "/", "").replace(str(HERE), ".")
+
+
 def write_manifest(out: Path, failed: list[dict]) -> int:
     files = {}
     for top in ("bin", "stripped"):
@@ -292,7 +297,7 @@ def write_manifest(out: Path, failed: list[dict]) -> int:
             "llvm-strip": tool_version([llvm_tool("llvm-strip"), "--version"]),
         },
         "not_built": [
-            {"target": r["target"], "opt": r["opt"], "fixture": r["fixture"], "error": r.get("error", "")}
+            {"target": r["target"], "opt": r["opt"], "fixture": r["fixture"], "error": clean(r.get("error", ""))}
             for r in sorted(failed, key=lambda r: (r["target"], r["opt"], r["fixture"]))
         ],
         "files": files,
