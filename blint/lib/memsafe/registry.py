@@ -55,20 +55,36 @@ class FunctionNotAssessed(Exception):
         super().__init__(f"{reason.value}: {detail}" if detail else reason.value)
 
 
+def validate_limit(value: Any, what: str) -> int:
+    """A work limit as an int: a whole number of 0 or more, 0 meaning no limit.
+
+    Raises ``ValueError`` for anything else, so a negative or non-numeric
+    limit is refused where it is given instead of quietly switching the
+    limit off.
+    """
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{what} must be a whole number of 0 or more, got {value!r}")
+    return value
+
+
 class Budget:
     """Counts work against a per-function and a per-binary limit.
 
     The unit is one instruction, so the same input always spends the same
     amount and the same function is assessed or not on every run. A limit of 0
     switches that limit off. ``charge`` raises ``FunctionNotAssessed`` with the
-    reason ``budget-exhausted`` when either limit is passed.
+    reason ``budget-exhausted`` when either limit is passed. Once a function
+    has gone past the binary limit, every later function of the binary is
+    refused too, so the functions not assessed for that reason are exactly
+    the ones from the first refusal on, in address order.
     """
 
     def __init__(self, max_function: int, max_binary: int):
-        self.max_function = max(0, int(max_function))
-        self.max_binary = max(0, int(max_binary))
+        self.max_function = validate_limit(max_function, "the per-function instruction limit")
+        self.max_binary = validate_limit(max_binary, "the per-binary instruction limit")
         self.binary_used = 0
         self.function_used = 0
+        self.binary_exhausted = False
 
     def start_function(self) -> None:
         self.function_used = 0
@@ -76,6 +92,11 @@ class Budget:
     def charge(self, instructions: int = 1) -> None:
         if instructions <= 0:
             return
+        if self.binary_exhausted:
+            raise FunctionNotAssessed(
+                NotAssessedReason.BUDGET_EXHAUSTED,
+                f"the per-binary limit of {self.max_binary} instructions was reached",
+            )
         if self.max_function and self.function_used + instructions > self.max_function:
             raise FunctionNotAssessed(
                 NotAssessedReason.BUDGET_EXHAUSTED,
@@ -83,6 +104,7 @@ class Budget:
                 f"per-function limit of {self.max_function} instructions",
             )
         if self.max_binary and self.binary_used + instructions > self.max_binary:
+            self.binary_exhausted = True
             raise FunctionNotAssessed(
                 NotAssessedReason.BUDGET_EXHAUSTED,
                 f"binary work {self.binary_used + instructions} exceeds the "

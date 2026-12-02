@@ -214,8 +214,9 @@ class SliceRef:
 class BinaryRef:
     """The binary a finding or a coverage record is about.
 
-    ``path`` is the path blint was given, kept as written. ``slice`` is ``None``
-    for a single-architecture file.
+    ``path`` is the path of the file as blint's runner opened it, which can
+    differ from what was typed: the command line resolves its inputs to
+    absolute paths. ``slice`` is ``None`` for a single-architecture file.
     """
 
     path: str
@@ -226,6 +227,10 @@ class BinaryRef:
 
     def __post_init__(self) -> None:
         _require_text(self.path, "binary path")
+        if isinstance(self.sha256, str):
+            # Digests from other tools are often upper case; one spelling keeps
+            # the finding id the same whichever tool computed the digest.
+            object.__setattr__(self, "sha256", self.sha256.strip().lower())
         if not isinstance(self.sha256, str) or not _SHA256_RE.match(self.sha256):
             raise InvalidRecordError(
                 f"binary sha256 must be 64 lowercase hex digits: {self.sha256!r}"
@@ -259,6 +264,11 @@ class BinaryRef:
         )
 
 
+def is_identity_name(name: str | None) -> bool:
+    """True for a function name that identifies the function across builds."""
+    return bool(name) and not _SYNTHETIC_NAME_RE.match(str(name))
+
+
 def function_identity(start: int, name: str | None, shape: str | None) -> str:
     """The identity of a function for fingerprints.
 
@@ -270,7 +280,7 @@ def function_identity(start: int, name: str | None, shape: str | None) -> str:
     change when its code changes. With neither, the identity is the start
     address, which names the function in this build only.
     """
-    if name and not _SYNTHETIC_NAME_RE.match(name):
+    if is_identity_name(name):
         return f"sym:{name}"
     if shape:
         return f"shape:{shape}"
@@ -414,6 +424,12 @@ class Finding:
     def __post_init__(self) -> None:
         validate_rule_id(self.rule_id)
         _validate_cwe(self.cwe)
+        if not isinstance(self.binary, BinaryRef):
+            raise InvalidRecordError("a finding's binary must be a BinaryRef")
+        if not isinstance(self.function, FunctionRef):
+            raise InvalidRecordError("a finding's function must be a FunctionRef")
+        if self.source is not None and not isinstance(self.source, SourcePosition):
+            raise InvalidRecordError("a finding's source must be a SourcePosition or None")
         _require_text(self.title, "finding title")
         object.__setattr__(self, "severity", _coerce_enum(Severity, self.severity, "severity"))
         object.__setattr__(
@@ -434,11 +450,22 @@ class Finding:
                 f"finding address {self.address:#x} lies before its function start "
                 f"{self.function.start:#x}"
             )
+        if all(step.address != self.address for step in trace):
+            # The instruction a finding names is part of its proof, so it is
+            # one of the trace's steps; this also keeps the finding id, which
+            # hashes the trace, tied to the address the finding reports.
+            raise InvalidRecordError(
+                f"finding address {self.address:#x} is not one of its trace's addresses"
+            )
         object.__setattr__(
             self,
             "finding_id",
             compute_memsafe_finding_id(
-                self.rule_id, self.binary.identity, [(s.address, s.role.value) for s in trace]
+                self.rule_id,
+                self.binary.identity,
+                [(s.address, s.role.value) for s in trace],
+                address=self.address,
+                cwe=self.cwe,
             ),
         )
         object.__setattr__(
@@ -597,10 +624,28 @@ class CoverageRecord:
     def __post_init__(self) -> None:
         object.__setattr__(self, "not_assessed", tuple(self.not_assessed))
         object.__setattr__(self, "rules_run", tuple(self.rules_run))
-        if self.functions_known < 0 or self.functions_analysed < 0:
-            raise InvalidRecordError("function counts must not be negative")
-        function_entries = sum(1 for item in self.not_assessed if item.scope == "function")
-        if any(item.scope == "binary" for item in self.not_assessed):
+        if not isinstance(self.binary, BinaryRef):
+            raise InvalidRecordError("a coverage record's binary must be a BinaryRef")
+        for count in (self.functions_known, self.functions_analysed):
+            if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+                raise InvalidRecordError(
+                    f"function counts must be whole numbers of 0 or more: {count!r}"
+                )
+        if not all(isinstance(item, NotAssessed) for item in self.not_assessed):
+            raise InvalidRecordError("every not-assessed entry must be a NotAssessed")
+        starts = [item.address for item in self.not_assessed if item.scope == "function"]
+        if len(starts) != len(set(starts)):
+            raise InvalidRecordError("a function is listed as not assessed more than once")
+        function_entries = len(starts)
+        binary_entries = sum(1 for item in self.not_assessed if item.scope == "binary")
+        if binary_entries:
+            # One binary-level entry stands for the whole binary, so the
+            # per-reason counts never add a binary to its functions.
+            if binary_entries > 1 or function_entries:
+                raise InvalidRecordError(
+                    "a binary that was not assessed as a whole has one entry and no "
+                    "function entries"
+                )
             if self.functions_analysed:
                 raise InvalidRecordError(
                     "a binary that was not assessed as a whole has no analysed functions"
@@ -613,7 +658,12 @@ class CoverageRecord:
 
     @property
     def not_assessed_counts(self) -> dict[str, int]:
-        """Entries per reason; every reason is present, with 0 when unused."""
+        """Entries per reason; every reason is present, with 0 when unused.
+
+        A record holds either function entries or the one binary-level entry,
+        never both, so the counts are of one kind: functions, or 1 for the
+        binary.
+        """
         counts = {reason.value: 0 for reason in NotAssessedReason}
         for item in self.not_assessed:
             counts[item.reason.value] += 1
