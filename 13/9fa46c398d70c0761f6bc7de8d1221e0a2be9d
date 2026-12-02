@@ -1,0 +1,23 @@
+blint/lib/binary.py
+  s_4103536ba0bfe0::t_84686eada80bbb 1256-1258
+tests/test_debuginfo.py
+  s_4103536ba0bfe0::t_82bbec53591212 109-117
+blint/lib/debuginfo/reader.py
+  s_4103536ba0bfe0::t_84686eada80bbb 193-200,219,230,250-251,731,743-746,756,763,765,801,819,843
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "139fa46c398d70c0761f6bc7de8d1221e0a2be9d",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
