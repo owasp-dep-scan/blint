@@ -7,7 +7,15 @@ import os
 import re
 import sys
 
-from blint.config import BLINTDB_HOME, BLINTDB_IMAGE_URL, BLINTDB_LOC, BlintOptions
+from blint.config import (
+    BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS,
+    BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS,
+    BLINTDB_HOME,
+    BLINTDB_IMAGE_URL,
+    BLINTDB_LOC,
+    BlintOptions,
+)
+from blint.lib.memsafe.registry import select_rules
 from blint.lib.parallel import resolve_jobs
 from blint.lib.runners import run_default_mode, run_sbom_mode
 from blint.lib.utils import blintdb_setup
@@ -160,6 +168,65 @@ def build_parser() -> argparse.ArgumentParser:
         default=False,
         dest="disassemble",
         help="Disassemble functions and store the instructions in the metadata. Requires blint extended group to be installed.",
+    )
+    parser.add_argument(
+        "--memory-safety",
+        action="store_true",
+        default=False,
+        dest="memory_safety",
+        help="Run the memory-safety rules over the disassembled functions (turns on "
+        "--disassemble) and write <name>-memory-safety.json: the findings, each with a "
+        "trace, and a coverage record that lists every function and binary that could "
+        "not be assessed, with the reason.",
+    )
+    parser.add_argument(
+        "--memory-safety-rules",
+        dest="memory_safety_rules",
+        default="default",
+        metavar="RULES",
+        help="Memory-safety rules to run: 'default' (the rules that are on by default), "
+        "'all', or a comma-separated list of rule ids such as BLINT-MS-COPY-001. 'default' "
+        "and 'all' can be combined with ids. An unknown id is an error. Effective with "
+        "--memory-safety.",
+    )
+    parser.add_argument(
+        "--min-confidence",
+        choices=["high", "medium", "low"],
+        default="medium",
+        dest="min_confidence",
+        help="Lowest confidence a memory-safety finding needs to be reported. Defaults to "
+        "medium. Effective with --memory-safety.",
+    )
+    parser.add_argument(
+        "--memory-safety-max-function-instructions",
+        type=int,
+        default=BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS,
+        dest="memory_safety_max_function_instructions",
+        metavar="N",
+        help="Most instructions of work spent on one function; a function over it is listed "
+        "as not assessed (budget-exhausted). 0 switches the limit off. Defaults to "
+        f"{BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS}, or the "
+        "BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS environment variable.",
+    )
+    parser.add_argument(
+        "--memory-safety-max-binary-instructions",
+        type=int,
+        default=BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS,
+        dest="memory_safety_max_binary_instructions",
+        metavar="N",
+        help="Most instructions of work spent on one binary; the functions after the limit "
+        "are listed as not assessed (budget-exhausted). 0 switches the limit off. Defaults "
+        f"to {BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS}, or the "
+        "BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS environment variable.",
+    )
+    parser.add_argument(
+        "--sarif",
+        action="store_true",
+        default=False,
+        dest="sarif",
+        help="Also write blint.sarif, a SARIF 2.1.0 file with the findings and reviews of "
+        "every binary and, with --memory-safety, the memory-safety findings, their traces "
+        "and the coverage record.",
     )
     parser.add_argument(
         "--export-callgraph-mermaid",
@@ -726,6 +793,12 @@ def handle_args(args: argparse.Namespace | None = None) -> BlintOptions:
     # here so worker processes (see --jobs) inherit it too.
     if getattr(args, "glibc_baseline", None):
         os.environ["BLINT_GLIBC_BASELINE"] = args.glibc_baseline
+    # A rule id that is not registered is an error before any file is read.
+    try:
+        select_rules(getattr(args, "memory_safety_rules", "default"))
+    except ValueError as exc:
+        LOG.error(str(exc))
+        raise SystemExit(2) from exc
     blint_options = BlintOptions(
         deep_mode=args.deep_mode,
         exports_prefix=args.exports_prefix,
@@ -747,6 +820,26 @@ def handle_args(args: argparse.Namespace | None = None) -> BlintOptions:
         wasm_strings=args.wasm_strings,
         wasm_call_graph=args.wasm_call_graph,
         disassemble=args.disassemble,
+        memory_safety=getattr(args, "memory_safety", False),
+        memory_safety_rules=getattr(args, "memory_safety_rules", "default"),
+        min_confidence=getattr(args, "min_confidence", "medium"),
+        memory_safety_max_function_instructions=max(
+            0,
+            getattr(
+                args,
+                "memory_safety_max_function_instructions",
+                BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS,
+            ),
+        ),
+        memory_safety_max_binary_instructions=max(
+            0,
+            getattr(
+                args,
+                "memory_safety_max_binary_instructions",
+                BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS,
+            ),
+        ),
+        sarif=getattr(args, "sarif", False),
         android_abis=getattr(args, "android_abis", None) or [],
         render_mermaid_callgraph=args.render_mermaid_callgraph,
         export_callgraph_graphml=args.export_callgraph_graphml,

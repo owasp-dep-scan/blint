@@ -38,8 +38,21 @@ from typing import Any
 
 import orjson
 
-from blint.config import BLINTDB_IMAGE_URL, BlintOptions
+from blint.config import (
+    BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS,
+    BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS,
+    BLINTDB_IMAGE_URL,
+    BlintOptions,
+)
 from blint.lib.diff import DiffError, diff_binary_metadata
+from blint.lib.memsafe.model import (
+    Confidence,
+    CoverageRecord,
+    MemorySafetyReport,
+    RuleMetadata,
+)
+from blint.lib.memsafe.model import Finding as MemorySafetyFinding
+from blint.lib.memsafe.registry import select_rules
 from blint.lib.runners import (
     AnalysisRunner,
     discover_default_mode_inputs,
@@ -140,6 +153,13 @@ class AnalysisResult:
             The per-binary coverage block stays in
             ``metadata["analysis_coverage"]``; both are pre-existing
             shapes.
+        memory_safety: the memory-safety result when ``analyze`` was called
+            with ``memory_safety=True``, else ``None``: the findings (each
+            with its trace, ``finding_id`` and ``fingerprint``), one coverage
+            record per binary or slice, and the rules that ran. It holds the
+            same data the CLI writes to ``<name>-memory-safety.json``. An
+            empty ``findings`` list with a complete coverage record means the
+            rules found nothing; read ``coverage`` for what was not assessed.
 
     Everything on this dataclass is plain JSON types: it serializes with
     ``json.dumps`` without a custom encoder.
@@ -150,6 +170,7 @@ class AnalysisResult:
     reviews: list[dict[str, Any]] = field(default_factory=list)
     fuzzables: list[dict[str, Any]] = field(default_factory=list)
     coverage: dict[str, Any] = field(default_factory=dict)
+    memory_safety: MemorySafetyReport | None = None
 
 
 def _json_safe(metadata: dict[str, Any]) -> dict[str, Any]:
@@ -172,6 +193,11 @@ def analyze(
     custom_rules_dir: str | None = None,
     use_cache: bool = False,
     sdk_path: str | None = None,
+    memory_safety: bool = False,
+    memory_safety_rules: str = "default",
+    min_confidence: str = "medium",
+    memory_safety_max_function_instructions: int | None = None,
+    memory_safety_max_binary_instructions: int | None = None,
     quiet: bool = True,
 ) -> AnalysisResult:
     """Analyze one binary file and return the findings for it.
@@ -194,6 +220,19 @@ def analyze(
         use_cache: use the content-addressed parse cache (``--cache``).
         sdk_path: Apple SDK root for .tbd import attribution
             (``--sdk-path``).
+        memory_safety: run the memory-safety rules (the CLI's
+            ``--memory-safety``), which turns on ``disassemble``. The result
+            is on ``AnalysisResult.memory_safety``; nothing goes into
+            ``metadata``.
+        memory_safety_rules: ``"default"``, ``"all"`` or comma-separated rule
+            ids (``--memory-safety-rules``).
+        min_confidence: ``"high"``, ``"medium"`` or ``"low"``: the lowest
+            confidence a memory-safety finding needs (``--min-confidence``).
+        memory_safety_max_function_instructions: work limit per function, in
+            instructions; ``None`` takes the ``BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS``
+            default and 0 switches the limit off.
+        memory_safety_max_binary_instructions: the same per binary
+            (``BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS``).
         quiet: suppress blint's logging and progress output (default). Pass
             ``False`` to let log records through to the configured handler.
 
@@ -202,7 +241,9 @@ def analyze(
 
     Raises:
         FileNotFoundError: ``path`` does not exist.
-        ValueError: ``path`` is a directory.
+        ValueError: ``path`` is a directory, or ``memory_safety_rules`` names
+            a rule that does not exist, or ``min_confidence`` is not one of
+            high, medium and low.
         NotABinaryError: the file is not a binary blint understands (or a
             recognized container with nothing analyzable in it).
         AnalysisFailedError: the analysis of the input itself failed; the
@@ -220,6 +261,10 @@ def analyze(
         )
     if not os.path.isfile(file_path):
         raise FileNotFoundError(f"not a regular file: {file_path}")
+    if memory_safety:
+        # Fail on a bad selection before any file is read.
+        select_rules(memory_safety_rules)
+        Confidence(min_confidence)
     options = BlintOptions(
         src_dir_image=[file_path],
         quiet_mode=bool(quiet),
@@ -229,6 +274,19 @@ def analyze(
         custom_rules_dir=custom_rules_dir,
         use_cache=use_cache,
         sdk_path=sdk_path,
+        memory_safety=memory_safety,
+        memory_safety_rules=memory_safety_rules,
+        min_confidence=min_confidence,
+        memory_safety_max_function_instructions=(
+            BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS
+            if memory_safety_max_function_instructions is None
+            else max(0, memory_safety_max_function_instructions)
+        ),
+        memory_safety_max_binary_instructions=(
+            BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS
+            if memory_safety_max_binary_instructions is None
+            else max(0, memory_safety_max_binary_instructions)
+        ),
     )
     with _ANALYSIS_LOCK, _QuietLogs(quiet):
         runner = AnalysisRunner(
@@ -259,12 +317,18 @@ def analyze(
             # findings and reviews are in the lists, their metadata went
             # nowhere (exports are off by design).
             metadata = None
+        report: MemorySafetyReport | None = None
+        if memory_safety:
+            report = MemorySafetyReport(min_confidence=Confidence(min_confidence))
+            for member in runner.memory_safety_reports:
+                report = report.merged(member)
         return AnalysisResult(
             metadata=metadata,
             findings=runner.findings,
             reviews=runner.reviews,
             fuzzables=runner.fuzzables,
             coverage=coverage,
+            memory_safety=report,
         )
 
 
@@ -302,9 +366,13 @@ __all__ = [
     "BatchAnalysisResult",
     "BlintApiError",
     "BlintdbUnavailableError",
+    "CoverageRecord",
     "DiffInputError",
     "DiffResult",
+    "MemorySafetyFinding",
+    "MemorySafetyReport",
     "NotABinaryError",
+    "RuleMetadata",
     "SbomResult",
     "analyze",
     "analyze_many",

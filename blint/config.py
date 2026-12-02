@@ -1264,6 +1264,18 @@ def get_int_from_env(name: str, default: int) -> int:
     return int(get_float_from_env(name, default))
 
 
+# Work limits for --memory-safety, counted in instructions so that the same
+# input is assessed or not assessed on every run. A function over the first
+# limit, or any function once the binary has used up the second, is listed as
+# not assessed with the reason budget-exhausted. 0 switches a limit off.
+BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS = max(
+    0, get_int_from_env("BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS", 20000)
+)
+BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS = max(
+    0, get_int_from_env("BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS", 2000000)
+)
+
+
 @dataclass
 class BlintOptions:
     """
@@ -1291,6 +1303,11 @@ class BlintOptions:
             wasm files.
         wasm_call_graph (bool): Flag indicating whether to build the
             wasm_tools call graph for wasm files.
+        memory_safety (bool): Run the memory-safety rules (implies disassemble).
+        memory_safety_rules (str): ``default``, ``all`` or comma-separated rule ids.
+        min_confidence (str): Lowest confidence a memory-safety finding needs
+            to be reported: ``high``, ``medium`` or ``low``.
+        sarif (bool): Write the checks, reviews and memory-safety findings as SARIF.
     """
 
     deep_mode: bool = False
@@ -1355,8 +1372,25 @@ class BlintOptions:
     # code_signature.scope "catalog"; without it the block keeps
     # catalog_lookup "not_performed" and never claims "unsigned".
     catalog_dir: str | None = None
+    # Memory-safety analysis (--memory-safety). It needs the disassembly, so
+    # turning it on turns disassembly on. The rule selection and the budgets
+    # have no effect without it.
+    memory_safety: bool = False
+    memory_safety_rules: str = "default"
+    min_confidence: str = "medium"
+    memory_safety_max_function_instructions: int = field(
+        default_factory=lambda: BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS
+    )
+    memory_safety_max_binary_instructions: int = field(
+        default_factory=lambda: BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS
+    )
+    # Write a SARIF 2.1.0 file with the checks, reviews and (with
+    # --memory-safety) the memory-safety findings and coverage.
+    sarif: bool = False
 
     def __post_init__(self) -> None:
+        if self.memory_safety:
+            self.disassemble = True
         if not self.src_dir_image and not (self.sbom_mode and self.src_dir_boms):
             self.sources = [os.getcwd()]
         if not self.reports_dir:
