@@ -16,6 +16,9 @@ For a pass-by-pass explanation of callgraph computation and analyst triage workf
 - Use `--export-callgraph-mermaid` to additionally emit per-binary Mermaid files (`*-callgraph.mmd`) and embed diagrams in `blint-output.html`.
 - Use `--export-callgraph-graphml` to emit GraphML files (`*-callgraph.graphml`) for tools like Gephi/Cytoscape.
 - Use `--export-callgraph-gexf` to emit GEXF files (`*-callgraph.gexf`) for Gephi-focused workflows.
+- `--disassemble` also reads the DWARF debug information and adds the `compile_units`
+  metadata; the source positions, function ranges and variable extents the debug-info
+  reader produces are described in the [debug information guide](./DEBUG_INFO.md).
 
 ## Structure
 
