@@ -1,0 +1,2 @@
+# The builds here are test data, not Python extensions.
+!*.so

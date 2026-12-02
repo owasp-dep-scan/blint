@@ -59,7 +59,7 @@
   "truth": "truth/apple/macos-arm64/plain-O2/binary__bin01_libc_call_sizes.json",
   "expected_present": 12,
   "expected_total": 12,
-  "negatives_present": 8,
+  "negatives_present": 7,
   "negatives_total": 8
  },
  {
@@ -113,7 +113,7 @@
   "truth": "truth/apple/macos-arm64/plain-O2/binary__bin07_compiler_idioms.json",
   "expected_present": 0,
   "expected_total": 0,
-  "negatives_present": 7,
+  "negatives_present": 6,
   "negatives_total": 7
  },
  {
@@ -219,7 +219,7 @@
   "binary": "bin/apple/macos-arm64/plain-O2/c__cwe416_use_after_free.dylib",
   "stripped": "stripped/apple/macos-arm64/plain-O2/c__cwe416_use_after_free.dylib",
   "truth": "truth/apple/macos-arm64/plain-O2/c__cwe416_use_after_free.json",
-  "expected_present": 3,
+  "expected_present": 2,
   "expected_total": 5,
   "negatives_present": 0,
   "negatives_total": 1
@@ -239,7 +239,7 @@
   "truth": "truth/apple/macos-arm64/plain-O2/c__cwe590_free_stack_storage.json",
   "expected_present": 2,
   "expected_total": 3,
-  "negatives_present": 1,
+  "negatives_present": 0,
   "negatives_total": 2
  },
  {

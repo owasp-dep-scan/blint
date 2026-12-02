@@ -210,8 +210,17 @@ BUILD_DIR = Path("/tmp/blint-memsafe-build")
 
 def job_env(job: dict) -> dict:
     """zig records the directory of its global cache in the debug information
-    of the runtime pieces it builds (compiler_rt on 32-bit ARM). A fixed
-    directory keeps the user's home out of the binaries."""
+    of the runtime pieces it builds (compiler_rt on 32-bit ARM, the mingw-w64
+    start files on Windows). A fixed directory keeps the user's home out of
+    the binaries.
+
+    The cache is kept between builds. zig names the runtime objects it
+    compiles into a new cache randomly, and those names feed the build ID and
+    timestamp of a DLL, so a PE build from a fresh cache differs from an
+    earlier one in about 20 bytes while its code and line table stay the same
+    (`--check` compares line tables for that reason). The cache key also
+    leaves out the working directory, so delete the cache if a build ever
+    shows a compilation directory other than the build directory."""
     env = dict(os.environ)
     if job["target"]["toolchain"] == "zig":
         env["ZIG_GLOBAL_CACHE_DIR"] = ZIG_CACHE
@@ -225,12 +234,15 @@ def run_job(job: dict) -> dict:
     if job.get("obj"):
         job["obj"].parent.mkdir(parents=True, exist_ok=True)
     env = job_env(job)
-    proc = subprocess.run(job["compile"], cwd=HERE, env=env, capture_output=True, text=True)
+    # zig compiles the C++ runtime it links statically with the working
+    # directory as the compilation directory of those units, which the prefix
+    # map does not cover, so every command runs in the fixed build directory.
+    proc = subprocess.run(job["compile"], cwd=BUILD_DIR, env=env, capture_output=True, text=True)
     if proc.returncode == 0 and job["link"]:
         # The debug map records the object's modification time, and the
         # linker derives the UUID from it.
         os.utime(job["obj"], (OBJ_MTIME, OBJ_MTIME))
-        proc = subprocess.run(job["link"], cwd=HERE, env=env, capture_output=True, text=True)
+        proc = subprocess.run(job["link"], cwd=BUILD_DIR, env=env, capture_output=True, text=True)
     if proc.returncode != 0 or not binary.exists():
         result["error"] = tail(proc.stderr or proc.stdout)
         return result
@@ -305,6 +317,7 @@ def write_manifest(out: Path, failed: list[dict]) -> int:
             "apple clang": tool_version(["xcrun", "clang", "--version"]),
             "dsymutil": tool_version([*DSYMUTIL, "--version"]),
             "llvm-strip": tool_version([llvm_tool("llvm-strip"), "--version"]),
+            "wasm-ld": tool_version(["wasm-ld", "--version"]),
         },
         "not_built": [
             {"target": r["target"], "opt": r["opt"], "fixture": r["fixture"], "error": clean(r.get("error", ""))}

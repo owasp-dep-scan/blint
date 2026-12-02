@@ -85,25 +85,36 @@ on `PATH`, and `DSYMUTIL` to a different `dsymutil` than `xcrun dsymutil`.
 directory with the same file under another one: equal bytes, or for an object
 file, equal line-table rows.
 
-The build is reproducible: building into two different directories gives
-byte-identical files, and the script's details are what make it so. It builds
-in a fixed directory (`/tmp/blint-memsafe-build`) and copies the result to
-`--out`, because the PE linker hashes the output path into the file's
-timestamp and `dsymutil` looks for an `Info.plist` above the binary. zig's
-global cache and the directory of the Mach-O object files are fixed too
-(`/tmp/blint-memsafe-zig-cache` and `/tmp/blint-memsafe-obj`), because zig
-records its cache path in the debug information of the runtime pieces it
-builds, and the Mach-O linker derives the UUID from the object path and
-modification time. Mach-O builds get an `@rpath` install name and padded load
-commands, so the code sits at the same addresses wherever the directory is.
-Each `.dSYM` has its `Relocations` directory removed, and the dylib's debug map
-is stripped after `dsymutil` has used it, because both name absolute paths.
+On one machine the build is reproducible: building into two different
+directories gives byte-identical files, and the script's details are what make
+it so. Every compiler and linker runs in a fixed directory
+(`/tmp/blint-memsafe-build`), and the result is copied to `--out`, because the
+PE linker hashes the output path into the file's timestamp, `dsymutil` looks
+for an `Info.plist` above the binary, and zig compiles the C++ runtime it links
+statically with the working directory as the compilation directory of those
+units. zig's global cache and the directory of the Mach-O object files are
+fixed too (`/tmp/blint-memsafe-zig-cache` and `/tmp/blint-memsafe-obj`),
+because zig records its cache path in the debug information of the runtime
+pieces it builds, and the Mach-O linker derives the UUID from the object path
+and modification time. Mach-O builds get an `@rpath` install name and padded
+load commands, so the code sits at the same addresses wherever the directory
+is. Each `.dSYM` has its `Relocations` directory removed, and the dylib's debug
+map is stripped after `dsymutil` has used it, because both name absolute paths.
 Two builds cannot run at the same time.
 
-`manifest.json` records the versions of zig, Xcode's clang, `dsymutil` and
-`llvm-strip` that built these files. Another zig or Xcode gives different code,
-most visibly in the Mach-O builds, and `--check` then reports the differences;
-rerun `truth.py` after such a rebuild.
+zig's cache is kept between builds. zig gives the runtime objects it compiles
+into a new cache random names, and those names feed the build ID and timestamp
+of a DLL, so on another machine (or after the cache is deleted) a PE build
+differs in about 20 bytes while its code and line table stay the same. The
+cache key also leaves out the working directory: if a build ever shows a
+compilation directory other than `/tmp/blint-memsafe-build`, delete the cache
+and build again.
+
+`manifest.json` records the versions of zig, Xcode's clang, `dsymutil`,
+`llvm-strip` and `wasm-ld` that built these files. Another zig, Xcode or LLVM
+gives different code, most visibly in the Mach-O builds, and `--check` then
+reports the differences; rerun `truth.py` after such a rebuild. `wasm-ld` is
+taken from `PATH`, so check which one comes first there.
 
 ## How truth is derived
 
