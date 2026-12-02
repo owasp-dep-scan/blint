@@ -283,7 +283,7 @@ def _read_compile_unit(dwarfinfo: DWARFInfo, cu: Any, state: _WalkState) -> None
                 for call in _read_inlined(die, range_lists, files, cu_unit):
                     info.inlined_calls.append(call)
             elif tag in ("DW_TAG_variable", "DW_TAG_formal_parameter"):
-                var = _read_variable(die, location_lists, expr_parser, cu, files)
+                var = _read_variable(die, location_lists, expr_parser, files)
                 if var is not None:
                     parent = _enclosing_subprogram(die)
                     if parent is not None:
@@ -541,7 +541,7 @@ def _enclosing_subprogram(die: Any) -> Any | None:
 
 
 def _read_variable(
-    die: Any, location_lists: Any, expr_parser: DWARFExprParser, cu: Any, files: dict[int, str]
+    die: Any, location_lists: Any, expr_parser: DWARFExprParser, files: dict[int, str]
 ) -> LocalVariable | None:
     """A local variable or parameter with location and type extent.
 
@@ -567,7 +567,6 @@ def _read_variable(
             var.type = _type_extent(die.get_DIE_from_attribute("DW_AT_type"), 0)
         except (DWARFError, KeyError, ValueError):
             pass
-    _ = cu
     return var
 
 
