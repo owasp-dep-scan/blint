@@ -18,6 +18,8 @@ their output.
 | `validate_funcdisc.py` | Runs the corpus assertions from `tests/corpus/manifest.json`; non-zero exit on any failure. |
 | `determinism_jobs.py` | Byte-identity of CLI output across `--jobs 1/2/4/8` and two `PYTHONHASHSEED`s. |
 | `ab_blintdb_v2_identity.py` | A/B byte-identity gate for the blintdb v2 path. |
+| `memsafe_score.py` | Scores memory-safety findings against the truth files of `tests/data/memory-safety` (or the full corpus with `--index`); exits non-zero on any negative-control hit and on `--min-recall` or `--min-precision`. |
+| `memsafe_selftest.py` | Checks the scorer against findings built from the truth files themselves (perfect detector, one finding per good line, function-only findings). |
 | `callgraph_match_kpi.py` | Stripped-recovery matching experiment using the binary itself as ground truth. |
 | `validate_blintdb_small_corpus.py` | blintdb component-identification validation over the small corpus manifest (also imported by `tests/test_blintdb_small_corpus_script.py`). |
 
@@ -66,3 +68,47 @@ poetry run python tests/scripts/callgraph_kpi_baseline.py \
 Deliberately-wrong invocations must exit 2 naming the real problem —
 point the precision gate at `--arch arm64` on `/bin/ls` (blint analyses
 the x86_64 slice) or the KPI gate at a directory to see it.
+
+## Scoring memory-safety findings
+
+`memsafe_score.py` and `memsafe_selftest.py` need only the Python standard
+library, so they run on every CI platform. The fixtures, the build script and
+the truth files are in `tests/data/memory-safety` (its `README.md` says what
+they hold and how to rebuild them).
+
+A findings file is a JSON list or JSON Lines (one finding per line), naming the binary (the unstripped or the stripped path) and an address
+or a function:
+
+```json
+{"binary": "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin01_libc_call_sizes.so",
+ "address": "0x1a2c", "cwe": "CWE-121", "rule": "BLINT-MS-COPY-001", "confidence": "high"}
+```
+
+```bash
+# The subset in the repository.
+python tests/scripts/memsafe_score.py findings.json --scanned scanned.txt --by target --by opt
+python tests/scripts/memsafe_score.py findings.json --by cwe --by needs --verbose
+python tests/scripts/memsafe_score.py findings.json --min-recall 0.5 --min-precision 0.9
+
+# The full corpus, after fetching it with contrib/memsafe-corpus/fetch.sh.
+python tests/scripts/memsafe_score.py findings.json --index CORPUS/manifests/truth-index.json
+
+python tests/scripts/memsafe_selftest.py                                   # every build in the subset
+python tests/scripts/memsafe_selftest.py zig/linux-x86_64-gnu/plain-O2     # one build
+```
+
+A path is matched by its trailing components, so `out\stripped\zig\...` and
+`C:\work\out\stripped\zig\...` find the same entry as
+`stripped/zig/...`. A finding matches a label when its address maps through
+the build's line table to the labelled line (exact matches are taken first,
+then a window of `--line-tolerance` lines, default 1, which never uses a
+finding on a `@nofinding` line) and its CWE, if given, is in the label's
+family. Function-level labels, which the full corpus's Juliet tier uses,
+match on the address range or the name of a function. `--scanned` names the
+binaries a run analysed, so the ones it skipped do not count as misses.
+`--by` slices by `target`, `toolchain`, `profile`, `opt`, `format`, `arch`,
+`cwe` or `needs`. A finding on a `@nofinding` line is a negative-control hit
+and fails the run.
+
+`tests/test_memsafe_corpus.py` runs the self-test over every build in the
+subset and checks the files against each other (`pytest -m memsafe_corpus`).
