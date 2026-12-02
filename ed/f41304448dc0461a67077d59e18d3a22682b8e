@@ -1,0 +1,22 @@
+blint/api.py
+  h_6a4cc5cdf68def 41-46,48-55,156-162,173,196-200,223-235,244-246,264-267,277-289,320-324,331,369,372-373,375
+blint/cli.py
+  h_6a4cc5cdf68def 10-18,172-230,796-801,823-842
+blint/config.py
+  h_6a4cc5cdf68def 1267-1278,1306-1310,1375-1389,1392-1393
+blint/lib/runners.py
+  h_6a4cc5cdf68def 59-61,84,361-369,411-415,757-758,1438-1441,1453-1474,1771-1772
+tests/test_memsafe_outputs.py
+  h_6a4cc5cdf68def 1-378
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "edf41304448dc0461a67077d59e18d3a22682b8e",
+  "prompts": {},
+  "humans": {
+    "h_6a4cc5cdf68def": {
+      "author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
