@@ -25,7 +25,7 @@ checkout's manifests/truth-index.json instead, and --toolchain to
 restrict it.
 
     python tests/scripts/debuginfo_truth_check.py
-    python tests/scripts/debuginfo_truth_check.py --corpus ~/sandbox/blint-memsafe-corpus --toolchain gcc
+    python tests/scripts/debuginfo_truth_check.py --corpus /path/to/corpus-checkout --toolchain gcc
 
 The script prints one line per failing build and a summary of counts and
 mismatch reasons; it exits nonzero when anything mismatched.

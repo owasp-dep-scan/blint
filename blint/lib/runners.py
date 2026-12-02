@@ -820,7 +820,7 @@ class AnalysisRunner:
         cache when the same bytes, blint version and options were parsed
         before. Only the parse is cached: checks, reviews and (for .ipa
         members) bundle enrichment always run on the returned metadata.
-        Parse failures are never cached — see blint.lib.cache.
+        Parse failures are never cached; see blint.lib.cache.
 
         The compile units (--debug-info, or --disassemble) are read after
         the cache, never stored in it: they can come from a .dSYM bundle or
