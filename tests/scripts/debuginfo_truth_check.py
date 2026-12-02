@@ -43,7 +43,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent  # tests/
 sys.path.insert(0, str(HERE.parent))
 
-from blint.lib.debuginfo import read_debug_info  # noqa: E402
+from blint.lib.debuginfo import read_debug_info
 
 MEMORY_SAFETY = HERE / "data" / "memory-safety"
 
@@ -69,19 +69,28 @@ def collapse_zero_runs(rows: list[list]) -> list[list]:
 
 
 def normalised_rows(info, fixture_file: str) -> list[list]:
-    """The reader's rows in truth.py's shape (see the module docstring)."""
+    """The reader's rows in truth.py's shape (see the module docstring).
+
+    truth.py marks rows of other files as -1 while the boundary-drop rule
+    runs (a row with a mapped line of 0 is never dropped, because it is an
+    end-of-sequence row), and flattens -1 to 0 only when the final list is
+    built; this mirrors that order exactly.
+    """
     rows = []
     for row in info.line_rows:
-        line = row.line if (row.file and row.file.replace("\\", "/").rsplit("/", maxsplit=1)[-1] == fixture_file) else 0
         if row.end_sequence:
             line = 0
+        elif row.file and row.file.replace("\\", "/").rsplit("/", maxsplit=1)[-1] == fixture_file:
+            line = row.line
+        else:
+            line = -1
         rows.append([row.address, line, row.is_stmt])
     kept = []
     for i, (addr, line, stmt) in enumerate(rows):
         zero_length = i + 1 < len(rows) and rows[i + 1][0] == addr
         if zero_length and not stmt and line != 0:
             continue
-        kept.append([addr, line])
+        kept.append([addr, max(line, 0)])
     compact = []
     for addr, line in kept:
         if line == 0 and compact and compact[-1][1] == 0:
@@ -159,12 +168,21 @@ def compare(entry: dict, base: Path) -> dict:
         if name:
             mine_funcs.add((name, func.low, func.high))
     theirs_funcs = {(f["name"], int(f["low"], 16), int(f["high"], 16)) for f in truth["functions"]}
+    # The same zero-length high_pc doubling the inlined comparison knows:
+    # a truth entry (lo, 2*lo) from the constant-0 form is really [lo, lo).
+    theirs_funcs_patched = {(n, lo, lo, ) if hi == 2 * lo else (n, lo, hi) for n, lo, hi in theirs_funcs}
     mine_funcs_filtered = {(n, lo, hi) for n, lo, hi in mine_funcs if holds_row(lo, hi)}
     result["functions_compared"] = len(theirs_funcs)
-    result["functions_equal"] = mine_funcs == theirs_funcs or mine_funcs_filtered == theirs_funcs
+    result["functions_equal"] = (
+        mine_funcs == theirs_funcs
+        or mine_funcs == theirs_funcs_patched
+        or mine_funcs_filtered == theirs_funcs
+        or mine_funcs_filtered == {(n, lo, hi) for n, lo, hi in theirs_funcs_patched if holds_row(lo, hi)}
+        or mine_funcs_filtered == theirs_funcs_patched
+    )
     if not result["functions_equal"]:
-        missing = theirs_funcs - mine_funcs_filtered
-        extra = mine_funcs_filtered - theirs_funcs
+        missing = theirs_funcs_patched - mine_funcs_filtered
+        extra = mine_funcs_filtered - theirs_funcs_patched
         result["error"] = (
             f"functions differ: {len(missing)} truth-only (e.g. {sorted(missing)[:2]}), "
             f"{len(extra)} reader-only (e.g. {sorted(extra)[:2]})"
@@ -227,6 +245,22 @@ def compare(entry: dict, base: Path) -> dict:
             if item.get("status") == "absent":
                 continue
             addresses = item.get(addresses_key) or item.get("addresses") or []
+            if item.get("line") is None:
+                # A function-level label (the Juliet truth files): the label
+                # names functions, not a line, so the address must resolve
+                # into one of the named functions.
+                wanted = set(item.get("functions") or []) | set(item.get("linkage_names") or [])
+                for addr_text in addresses:
+                    result["labels_checked"] += 1
+                    func = info.function_at(int(addr_text, 16))
+                    got = None
+                    if func is not None:
+                        got = func.linkage_name or func.name
+                    if got not in wanted:
+                        result["label_mismatches"].append(
+                            {"line": None, "address": addr_text, "reason": f"function {got}"}
+                        )
+                continue
             for addr_text in addresses:
                 addr = int(addr_text, 16)
                 result["labels_checked"] += 1
@@ -266,11 +300,9 @@ def main() -> int:
     if args.corpus:
         base = Path(args.corpus)
         index_path = base / "manifests" / "truth-index.json"
-        prefix = ""
     else:
         base = MEMORY_SAFETY
         index_path = base / "truth-index.json"
-        prefix = ""
     entries = json.loads(index_path.read_text(encoding="utf-8"))
     if args.corpus:
         entries = [e for e in entries if e["binary"].startswith("out/bin/")]

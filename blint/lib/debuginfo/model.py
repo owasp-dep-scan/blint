@@ -220,11 +220,13 @@ class DebugInfo:
         Inlined code turns one address into several honest answers: the row
         the compiler recorded there, and the call site of every inlined
         subroutine covering it. The call site in the compile unit's own
-        file is preferred when the row names another file, because
-        compilers record a header-file row inside inlined code from the
-        caller's file and the caller's line is the one a finding reports;
-        a boundary row always loses to a call site. lines_at gives every
-        position the address carries. None when nothing covers the address.
+        file wins over every row, because compilers record a header-file
+        row inside inlined code from the caller's file and start inline
+        ranges between rows, and the caller's line is the one a finding
+        reports. A boundary row loses to any call site; a call site from
+        another file loses to a statement row of the unit. lines_at gives
+        every position the address carries. None when nothing covers the
+        address.
         """
         row_position, row_is_statement = self._row_position(address)
         call = self._call_at(address)
@@ -235,11 +237,10 @@ class DebugInfo:
             # A row that only marks a boundary is not an answer; the call
             # site of the inlined code the address belongs to is better.
             return call_position
-        row_is_unit = _last_segment(row_position.file) == _last_segment(call.unit_file)
         call_is_unit = _last_segment(call.call_file or "") == _last_segment(call.unit_file)
-        if row_is_unit or not call_is_unit:
-            return row_position
-        return call_position
+        if call_is_unit:
+            return call_position
+        return row_position
 
     def lines_at(self, address: int) -> list[SourcePosition]:
         """Every source position an address carries: the covering line row
@@ -265,13 +266,16 @@ class DebugInfo:
     def _row_position(self, address: int) -> tuple[SourcePosition | None, bool]:
         """The covering line-table row as (position, is a statement row).
 
-        Rows of one sequence cover the half-open interval from their address
-        to the next row's address. When several rows share one address the
-        last statement row wins; with no statement row the last row is the
-        state the machine ended on, which is what llvm-symbolizer reports.
+        Rows of one sequence cover the interval from their address to the
+        sequence's end row, which the end_sequence row states and which an
+        address may touch exactly (llvm-symbolizer answers a row that sits
+        at the end address). When several rows share one address the last
+        statement row wins; with no statement row the last row is the state
+        the machine ended on, and an end_sequence row in that position means
+        the address carries no line at all.
         """
         for end, rows in self._sequences:
-            if not rows or address < rows[0].address or address >= end:
+            if not rows or address < rows[0].address or address > end:
                 continue
             i = bisect_right(rows, address, key=lambda r: r.address) - 1
             if i < 0:
@@ -288,7 +292,9 @@ class DebugInfo:
             if best is None:
                 best = rows[last_in_run]
                 if best.end_sequence:
-                    return None, False
+                    # This sequence ends at the address; another sequence
+                    # may begin exactly here, so let it answer.
+                    continue
             if best.file is None or best.line <= 0:
                 return None, False
             return SourcePosition(best.file, best.line, best.column), is_statement

@@ -184,19 +184,47 @@ def extract_elf(path: str, lief_obj: Any = None, want_links: bool = False) -> Ex
 
 
 def _elf_build_id(parsed_obj: lief.ELF.Binary) -> str | None:
-    """The GNU build id from the notes, as lowercase hex."""
+    """The GNU build id from the notes, as lowercase hex.
+
+    A file can carry the note outside a PT_NOTE (a .note.gnu.build-id
+    section a post-processing step added), so the note sections are read
+    directly when the parsed notes have none.
+    """
     try:
         notes = parsed_obj.notes
-        if isinstance(notes, lief.lief_errors):
-            return None
-        for note in notes:
-            if note.type == lief.ELF.Note.TYPE.GNU_BUILD_ID:
-                description = bytes(note.description)
-                if description:
-                    return description.hex()
+        if not isinstance(notes, lief.lief_errors):
+            for note in notes:
+                if note.type == lief.ELF.Note.TYPE.GNU_BUILD_ID:
+                    description = bytes(note.description)
+                    if description:
+                        return description.hex()
+    except (AttributeError, TypeError, ValueError):
+        pass
+    try:
+        for section in parsed_obj.sections:
+            if (section.name or "") == ".note.gnu.build-id":
+                return _parse_build_id_note(bytes(section.content))
     except (AttributeError, TypeError, ValueError):
         return None
     return None
+
+
+def _parse_build_id_note(data: bytes) -> str | None:
+    """The description of a GNU build-id note, given the raw section.
+
+    A note is three words (name size, description size, type), the name
+    padded to four bytes, then the description. The GNU build id is note
+    type 3 under the name "GNU".
+    """
+    if len(data) < 16:
+        return None
+    name_size, desc_size, note_type = struct.unpack_from("<III", data, 0)
+    if note_type != 3 or name_size != 4 or data[12:16] != b"GNU\x00":
+        return None
+    offset = 12 + ((name_size + 3) & ~3)
+    if offset + desc_size > len(data):
+        return None
+    return data[offset : offset + desc_size].hex()
 
 
 def _parse_gnu_debuglink(data: bytes) -> tuple[str, int] | None:

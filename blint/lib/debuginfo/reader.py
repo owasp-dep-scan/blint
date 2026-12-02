@@ -34,7 +34,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import lief
-from elftools.common.exceptions import DWARFError
+from elftools.common.exceptions import DWARFError, ELFError
 from elftools.common.utils import bytes2str
 from elftools.construct import ConstructError
 from elftools.dwarf.dwarf_expr import DWARFExprParser
@@ -69,9 +69,24 @@ _TYPE_QUALIFIER_TAGS = frozenset(
     }
 )
 
-# The exceptions a corrupt DWARF stream can raise at any step. Each is
-# caught where it happens, recorded, and never propagated.
-_DWARF_ERRORS = (DWARFError, ConstructError, EOFError, ValueError, NotImplementedError, struct.error)
+# The exceptions a corrupt DWARF stream can raise at any step. pyelftools
+# wraps its parser errors as ELFError subclasses, but a truncated section
+# can also surface as KeyError, IndexError or AttributeError from a lookup
+# on half-parsed data. Each is caught where it happens, recorded, and never
+# propagated: a malformed section costs its own information, not the run.
+_DWARF_ERRORS = (
+    DWARFError,
+    ELFError,
+    ConstructError,
+    EOFError,
+    ValueError,
+    KeyError,
+    IndexError,
+    AttributeError,
+    UnicodeDecodeError,
+    NotImplementedError,
+    struct.error,
+)
 
 
 @dataclass
