@@ -1,0 +1,21 @@
+blint/lib/memsafe/model.py
+  s_4103536ba0bfe0::t_66a6f4e1e4f0fd 482-486
+blint/lib/memsafe/output.py
+  s_4103536ba0bfe0::t_66a6f4e1e4f0fd 23,33-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "102f6bb5a44f089b395095034977102069702ae1",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
