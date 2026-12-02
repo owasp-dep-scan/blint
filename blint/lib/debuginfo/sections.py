@@ -11,6 +11,8 @@ custom sections are read straight from the module headers.
 
 from __future__ import annotations
 
+import io
+import os
 import struct
 import zlib
 from pathlib import Path
@@ -42,6 +44,46 @@ MACHO_SECTION_NAMES = {
 }
 
 DEBUG_SECTION_PREFIXES = (".debug_", ".zdebug_")
+
+
+def _max_section_bytes() -> int:
+    """The most bytes one debug section may decompress to.
+
+    The compression headers state the decompressed size, but a hostile file
+    can state anything, so the size is also capped. 0 means no cap beyond the
+    header's own size.
+    """
+    try:
+        value = int(os.getenv("BLINT_MAX_DEBUG_SECTION_BYTES", ""))
+    except ValueError:
+        return 1 << 30
+    return value if value >= 0 else 1 << 30
+
+
+def _inflate(name: str, body: bytes, declared: int, method: str) -> tuple[bytes, dict | None]:
+    """Decompress at most the declared size, within the section cap.
+
+    A stream that would produce more than the header says, or more than the
+    cap, is refused instead of being decompressed into memory.
+    """
+    cap = _max_section_bytes()
+    limit = min(declared, cap) if cap else declared
+    if declared > limit:
+        return b"", {"section": name, "error": f"declared size {declared} exceeds the {cap}-byte section cap"}
+    try:
+        if method == "zlib":
+            inflater = zlib.decompressobj()
+            data = inflater.decompress(body, limit + 1)
+        else:
+            with zstandard.ZstdDecompressor().stream_reader(io.BytesIO(body)) as reader:
+                data = reader.read(limit + 1)
+    except zlib.error as e:
+        return b"", {"section": name, "error": f"zlib: {e}"}
+    except Exception as e:  # zstandard.ZstdError, when the module is present
+        return b"", {"section": name, "error": f"{method}: {e}"}
+    if len(data) > declared:
+        return b"", {"section": name, "error": f"{method}: stream is larger than its declared size {declared}"}
+    return data, None
 
 
 def detect_format(path: str) -> str:
@@ -84,10 +126,11 @@ def decompress_section(
         # Legacy zlib-gnu style: "ZLIB", then the uncompressed size, big
         # endian, then the zlib stream.
         if len(data) >= 12 and data[:4] == b"ZLIB":
-            try:
-                return ".debug_" + name[len(".zdebug_"):], zlib.decompress(data[12:]), None
-            except zlib.error as e:
-                return name, b"", {"section": name, "error": f"zlib: {e}"}
+            declared = struct.unpack_from(">Q", data, 4)[0]
+            inflated, error = _inflate(name, data[12:], declared, "zlib")
+            if error:
+                return name, b"", error
+            return ".debug_" + name[len(".zdebug_"):], inflated, None
         return name, b"", {"section": name, "error": "zdebug magic missing"}
     if not compressed:
         return name, data, None
@@ -96,12 +139,12 @@ def decompress_section(
         return name, b"", {"section": name, "error": "compression header unreadable"}
     order = "<" if little_endian else ">"
     ch_type = struct.unpack_from(order + "I", data, 0)[0]
+    # Elf64_Chdr: type, reserved, size, alignment; Elf32_Chdr: type, size, alignment.
+    declared = struct.unpack_from(order + ("Q" if elf64 else "I"), data, 8 if elf64 else 4)[0]
     body = data[header_size:]
     if ch_type == ELFCOMPRESS_ZLIB:
-        try:
-            return name, zlib.decompress(body), None
-        except zlib.error as e:
-            return name, b"", {"section": name, "error": f"zlib: {e}"}
+        inflated, error = _inflate(name, body, declared, "zlib")
+        return (name, b"", error) if error else (name, inflated, None)
     # ELFCOMPRESS_ZSTD. The zstandard module is optional: a zstd section in
     # a binary the user scans is reported as not decoded instead of adding
     # a dependency to every install.
@@ -109,10 +152,8 @@ def decompress_section(
         return name, b"", {"section": name, "error": f"unknown compression type {ch_type}"}
     if zstandard is None:
         return name, b"", {"section": name, "error": "zstd section not decoded (zstandard module not installed)"}
-    try:
-        return name, zstandard.ZstdDecompressor().decompress(body, max_output_size=len(body) * 64), None
-    except zstandard.ZstdError as e:
-        return name, b"", {"section": name, "error": f"zstd: {e}"}
+    inflated, error = _inflate(name, body, declared, "zstd")
+    return (name, b"", error) if error else (name, inflated, None)
 
 
 class ExtractedSections:
@@ -169,6 +210,17 @@ def extract_elf(path: str, lief_obj: Any = None, want_links: bool = False) -> Ex
         return out
     header = parsed_obj.header
     try:
+        relocatable = header.file_type == lief.ELF.Header.FILE_TYPE.REL
+    except AttributeError:
+        relocatable = False
+    if relocatable:
+        # The debug sections of an object file still need their relocations
+        # applied; read without them, every string and address would be wrong.
+        out.errors.append(
+            {"section": ".debug_info", "error": "relocatable object: relocations are not applied, so it is not read"}
+        )
+        return out
+    try:
         identity = bytes(header.identity)
         out.address_size = 8 if identity[4] == 2 else 4
         out.little_endian = identity[5] == 1
@@ -191,17 +243,27 @@ def extract_elf(path: str, lief_obj: Any = None, want_links: bool = False) -> Ex
             continue
         out.add(name, content, compressed=bool(int(section.flags) & SHF_COMPRESSED))
     if want_links:
-        out.build_id = _elf_build_id(parsed_obj)
+        out.build_id = elf_build_id(parsed_obj)
     return out
 
 
-def _elf_build_id(parsed_obj: lief.ELF.Binary) -> str | None:
-    """The GNU build id from the notes, as lowercase hex.
+def elf_build_id(parsed_obj: lief.ELF.Binary) -> str | None:
+    """The GNU build id, as lowercase hex.
 
-    A file can carry the note outside a PT_NOTE (a .note.gnu.build-id
-    section a post-processing step added), so the note sections are read
-    directly when the parsed notes have none.
+    The .note.gnu.build-id section is read first, from its own bytes: lief
+    misplaces a note that sits outside a PT_NOTE segment (one a
+    post-processing step added). The parsed notes answer when the section
+    is missing, as in a file whose section headers were stripped.
     """
+    try:
+        little_endian = bytes(parsed_obj.header.identity)[5] == 1
+        for section in parsed_obj.sections:
+            if (section.name or "") == ".note.gnu.build-id":
+                found = _parse_build_id_note(bytes(section.content), little_endian)
+                if found:
+                    return found
+    except (AttributeError, TypeError, ValueError, IndexError):
+        pass
     try:
         notes = parsed_obj.notes
         if not isinstance(notes, lief.lief_errors):
@@ -212,15 +274,6 @@ def _elf_build_id(parsed_obj: lief.ELF.Binary) -> str | None:
                         return description.hex()
     except (AttributeError, TypeError, ValueError):
         pass
-    try:
-        little_endian = True
-        identity = bytes(parsed_obj.header.identity)
-        little_endian = identity[5] == 1
-        for section in parsed_obj.sections:
-            if (section.name or "") == ".note.gnu.build-id":
-                return _parse_build_id_note(bytes(section.content), little_endian)
-    except (AttributeError, TypeError, ValueError, IndexError):
-        return None
     return None
 
 
@@ -247,17 +300,18 @@ def _parse_build_id_note(data: bytes, little_endian: bool = True) -> str | None:
 def _parse_gnu_debuglink(data: bytes, little_endian: bool = True) -> tuple[str, int] | None:
     """The (name, crc32) pair a .gnu_debuglink section carries.
 
-    The CRC is stored in the file's byte order, the way the linker wrote
-    it.
+    The name is NUL-terminated and padded to a four-byte boundary; the CRC
+    follows in the file's byte order, the way the linker wrote it.
     """
     end = data.find(b"\x00")
     if end <= 0:
         return None
     name = data[:end].decode("utf-8", errors="replace")
-    if len(data) < end + 5:
+    crc_offset = (end + 4) & ~3
+    if len(data) < crc_offset + 4:
         return None
     order = "<" if little_endian else ">"
-    crc = struct.unpack_from(order + "I", data, end + 1)[0]
+    crc = struct.unpack_from(order + "I", data, crc_offset)[0]
     return name, crc
 
 

@@ -18,19 +18,21 @@ A binary without debug information yields an empty result: no error, no source p
 
 ## Where the bytes come from
 
-- **ELF**: the `.debug_*` sections. `SHF_COMPRESSED` sections are decompressed (zlib always; zstd when the optional `zstandard` module is installed, and reported as not decoded otherwise, without adding a dependency), and legacy `.zdebug_*` sections (`ZLIB` marker plus big-endian size) are decompressed too. A `.gnu_debuglink` section and the `.note.gnu.build-id` note are read when the caller asks for separate-debug-file following.
+- **ELF**: the `.debug_*` sections. `SHF_COMPRESSED` sections are decompressed (zlib always; zstd when the optional `zstandard` module is installed, and reported as not decoded otherwise, without adding a dependency), and legacy `.zdebug_*` sections (`ZLIB` marker plus big-endian size) are decompressed too. Decompression stops at the size the section's header declares and at `BLINT_MAX_DEBUG_SECTION_BYTES` (default 1 GiB per section); a stream that would produce more is recorded as an error instead of being decompressed. A `.gnu_debuglink` section and the `.note.gnu.build-id` note are read when the caller asks for separate-debug-file following.
 - **Mach-O**: the binary's own `__DWARF` segment when present, otherwise the `.dSYM` bundle beside it (`<name>.dSYM/Contents/Resources/DWARF/<name>`). The bundle's UUID must match the binary's `LC_UUID`; a mismatched bundle is ignored with a warning, because line numbers from another build are worse than no source positions. For a universal binary the reader reads the slice blint already analyses, the fat image's first slice; reading every slice is separate work.
 - **PE**: sections named `.debug_*`, including names longer than eight characters, which are resolved through the COFF string table (lief reports them as `/<offset>`). The CodeView record of the debug directory (signature, GUID, age, PDB path) is returned as-is; PDB contents are not read.
 - **WebAssembly**: the `.debug_*` custom sections, read from the module headers directly. DWARF addresses in a wasm module are code offsets, which is also what the line rows carry, so no translation applies.
 
 Separate debug files are followed only when the binary itself carries no debug information. The lookup searches the binary's own directory (and its `.debug` subdirectory) plus the directories given with `--debug-dir` or `BLINT_DEBUG_DIR`, and nowhere else:
 
-1. `<directory of the binary>/<debuglink name>`, then `<directory of the binary>/.debug/<debuglink name>`, then `<debug dir>/<debuglink name>` and `<debug dir>/<library directory>/<debuglink name>`, for each `.gnu_debuglink` candidate. The name is treated as a plain file name, so a link with separators in it is unusable, and the candidate file's CRC32 must match the one the section records.
-2. `<root>/.build-id/<first two hex digits>/<remaining digits>.debug` for each root, from the GNU build id note.
+1. `<directory of the binary>/<debuglink name>`, then `<directory of the binary>/.debug/<debuglink name>`, then `<debug dir>/<debuglink name>` and `<debug dir>/<absolute directory of the binary>/<debuglink name>` (the layout GDB and the distributions use, such as `/usr/lib/debug/usr/lib/x86_64-linux-gnu/libz.so.1.debug`). The name is treated as a plain file name, so a link with a separator or a colon (a Windows drive or stream) in it is unusable, and the candidate file's CRC32 must match the one the section records.
+2. `<root>/.build-id/<first two hex digits>/<remaining digits>.debug` for each root, from the GNU build id note. The file found there must carry the same build id.
+
+Every candidate, and the `.dSYM` bundle's DWARF file, is resolved with its symbolic links and must still lie inside one of the searched directories.
 
 ## Options, environment variables and budgets
 
-- `--debug-info`: read the compile units into the metadata under the `compile_units` key. Without it (or `--disassemble`, which implies it) the reader does not run and existing output is unchanged.
+- `--debug-info`: read the compile units into the metadata under the `compile_units` key. Only each unit's own attributes are read for this, not its line table or entries, and they are read after the parse cache (`--cache`), so a `.dSYM` bundle or debug file added later is seen by the next run. Without it (or `--disassemble`, which implies it) the reader does not run and existing output is unchanged.
 - `--debug-dir DIR` (repeatable), plus `BLINT_DEBUG_DIR` (`os.pathsep`-separated): directories searched for separate debug files, after the binary's own directory.
 - `BLINT_MAX_DEBUG_COMPILE_UNITS` (default 4096), `BLINT_MAX_DEBUG_DIES` (default 1000000) and `BLINT_MAX_DEBUG_LINE_ROWS` (default 2000000): per-binary caps. A limit of 0 means unlimited. Exceeding one stops that binary's read, keeps everything read so far, and records which budget stopped it and at what limit.
 
@@ -55,7 +57,7 @@ With `--debug-info` or `--disassemble`, the metadata JSON gains one key, `compil
 
 ## Known limits
 
-- Relocatable objects (`.o`, `ELF REL`) are not relocated before reading, so their DWARF stays as the compiler wrote it. blint's analyses run on linked binaries, and no fixture in the memory-safety corpus is relocatable; if one ever needs reading, relocation application is a change to make then.
+- Relocatable objects (`.o`, `ELF REL`) are not read: their DWARF needs relocations applied before its strings and addresses mean anything, and the reader records the object as not read instead of returning wrong names. blint's analyses run on linked binaries.
 - PDB contents are not read. The CodeView record that names the PDB (path, GUID, age) is returned on PE binaries so a later reader can find the file.
 - A zstd-compressed section on a machine without the optional `zstandard` module is reported as not decoded, with its name, in the reader's error list.
 - Split DWARF (`.dwo` files, `-gsplit-dwarf`) is not followed.

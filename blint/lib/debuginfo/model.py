@@ -16,12 +16,17 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from dataclasses import dataclass, field
+from typing import Any
 
-# A hard bound on the backward scan in function_at: identical-code-folding
-# can give many functions the same range, and a table with thousands of
-# entries must not make one lookup quadratic. 64 covers every folding group
-# a real linker produces.
-_MAX_FUNCTION_SCAN = 64
+
+def _running_max(values: Any) -> list[int]:
+    """The running maximum of a sequence of integers."""
+    out: list[int] = []
+    top: int | None = None
+    for value in values:
+        top = value if top is None or value > top else top
+        out.append(top)
+    return out
 
 
 def _last_segment(path: str | None) -> str:
@@ -182,6 +187,13 @@ class DebugInfo:
     _function_lows: list[int] = field(default_factory=list, repr=False, compare=False)
     _sorted_calls: list[InlinedCall] = field(default_factory=list, repr=False, compare=False)
     _call_lows: list[int] = field(default_factory=list, repr=False, compare=False)
+    # Running maxima of the end addresses, in the same order as the sorted
+    # lists: a backward scan stops once no earlier entry can reach the address.
+    _call_reach: list[int] = field(default_factory=list, repr=False, compare=False)
+    _function_reach: list[int] = field(default_factory=list, repr=False, compare=False)
+    _sequence_order: list[int] = field(default_factory=list, repr=False, compare=False)
+    _sequence_starts: list[int] = field(default_factory=list, repr=False, compare=False)
+    _sequence_reach: list[int] = field(default_factory=list, repr=False, compare=False)
 
     def finish(self) -> DebugInfo:
         """Build the lookup indexes. Call once after filling the lists."""
@@ -197,17 +209,40 @@ class DebugInfo:
             # sequence still covers up to just past its last row.
             sequences.append((current[-1].address + 1, current))
         self._sequences = sequences
+        self._sequence_order = sorted(
+            (i for i, (_end, rows) in enumerate(sequences) if rows), key=lambda i: sequences[i][1][0].address
+        )
+        self._sequence_starts = [sequences[i][1][0].address for i in self._sequence_order]
+        self._sequence_reach = _running_max(sequences[i][0] for i in self._sequence_order)
         self._sorted_functions = sorted(
             (f for f in self.functions if f.low is not None and f.high is not None),
             key=lambda f: (f.low, f.high),
         )
         self._function_lows = [f.low for f in self._sorted_functions]
+        self._function_reach = _running_max(f.high for f in self._sorted_functions)
         self._sorted_calls = sorted(
             (c for c in self.inlined_calls if c.call_file and c.call_line),
             key=lambda c: (c.low, c.high),
         )
         self._call_lows = [c.low for c in self._sorted_calls]
+        self._call_reach = _running_max(c.high for c in self._sorted_calls)
         return self
+
+    def _covering_calls(self, address: int) -> list[InlinedCall]:
+        """Every inlined call that starts at or contains the address.
+
+        A zero-length instance claims the address it starts at.
+        """
+        found: list[InlinedCall] = []
+        i = bisect_right(self._call_lows, address)
+        while i > 0:
+            i -= 1
+            call = self._sorted_calls[i]
+            if call.low < address and self._call_reach[i] <= address:
+                break
+            if call.low == address or address < call.high:
+                found.append(call)
+        return found
 
     def address_to_line(self, address: int) -> SourcePosition | None:
         """The source position the line table gives for an address.
@@ -253,14 +288,8 @@ class DebugInfo:
         row_position, _is_statement = self._row_position(address)
         if row_position is not None:
             positions.append(row_position)
-        i = bisect_right(self._call_lows, address)
-        scanned = 0
-        while i > 0 and scanned < _MAX_FUNCTION_SCAN * 4:
-            call = self._sorted_calls[i - 1]
-            i -= 1
-            scanned += 1
-            if call.low <= address and (call.low == address or address < call.high):
-                positions.append(SourcePosition(call.call_file or "", call.call_line or 0, call.call_column or 0))
+        for call in self._covering_calls(address):
+            positions.append(SourcePosition(call.call_file or "", call.call_line or 0, call.call_column or 0))
         return positions
 
     def _row_position(self, address: int) -> tuple[SourcePosition | None, bool]:
@@ -274,9 +303,19 @@ class DebugInfo:
         the machine ended on, and an end_sequence row in that position means
         the address carries no line at all.
         """
-        for end, rows in self._sequences:
-            if not rows or address < rows[0].address or address > end:
-                continue
+        candidates: list[int] = []
+        k = bisect_right(self._sequence_starts, address)
+        while k > 0:
+            k -= 1
+            if self._sequence_reach[k] < address:
+                break
+            index = self._sequence_order[k]
+            if self._sequences[index][0] >= address:
+                candidates.append(index)
+        # Overlapping sequences (code a linker discarded, left at address 0)
+        # answer in the order the line table lists them.
+        for index in sorted(candidates):
+            rows = self._sequences[index][1]
             i = bisect_right(rows, address, key=lambda r: r.address) - 1
             if i < 0:
                 continue
@@ -309,25 +348,17 @@ class DebugInfo:
         of library frames at one call site, and the outer frame's call site
         is the line in the code the user wrote.
         """
-        i = bisect_right(self._call_lows, address)
         best: InlinedCall | None = None
         best_is_unit = False
-        scanned = 0
-        while i > 0:
-            call = self._sorted_calls[i - 1]
-            i -= 1
-            scanned += 1
-            if call.low <= address and (call.low == address or address < call.high):
-                is_unit = _last_segment(call.call_file or "") == _last_segment(call.unit_file)
-                if (
-                    best is None
-                    or (is_unit and not best_is_unit)
-                    or (is_unit == best_is_unit and (call.high - call.low) <= (best.high - best.low))
-                ):
-                    best = call
-                    best_is_unit = is_unit
-            if scanned >= _MAX_FUNCTION_SCAN:
-                break
+        for call in self._covering_calls(address):
+            is_unit = _last_segment(call.call_file or "") == _last_segment(call.unit_file)
+            if (
+                best is None
+                or (is_unit and not best_is_unit)
+                or (is_unit == best_is_unit and (call.high - call.low) <= (best.high - best.low))
+            ):
+                best = call
+                best_is_unit = is_unit
         return best
 
     def _call_position(self, call: InlinedCall | None) -> SourcePosition | None:
@@ -342,22 +373,21 @@ class DebugInfo:
         address order wins a tie."""
         i = bisect_right(self._function_lows, address)
         best: Subprogram | None = None
-        scanned = 0
         while i > 0:
-            func = self._sorted_functions[i - 1]
             i -= 1
-            scanned += 1
-            # Entries further back have lower addresses, so their ranges are
-            # at least as long as the distance already covered; none of them
-            # can beat the best once that distance reaches its size.
-            if best is not None and func.low is not None:
-                if func.low <= address - (best.high - best.low):
-                    break
-            if func.low is not None and func.high is not None and func.low <= address < func.high:
+            func = self._sorted_functions[i]
+            # No earlier entry reaches the address once the running maximum
+            # of their ends stops short of it. Entries further back also
+            # have lower addresses, so their ranges are at least as long as
+            # the distance already covered; none of them can beat the best
+            # once that distance reaches its size.
+            if self._function_reach[i] <= address:
+                break
+            if best is not None and func.low <= address - (best.high - best.low):
+                break
+            if func.low <= address < func.high:
                 if best is None or (func.high - func.low) <= (best.high - best.low):
                     best = func
-            if scanned >= _MAX_FUNCTION_SCAN:
-                break
         return best
 
     def compile_units_as_dicts(self) -> list[dict]:

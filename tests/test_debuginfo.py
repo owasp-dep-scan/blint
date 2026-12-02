@@ -270,7 +270,14 @@ def test_build_id_path_followed_through_debug_dir(tmp_path):
     binary = tmp_path / "withid.so"
     shutil.copy2(ELF_O0, binary)
     proc = subprocess.run(
-        [LLVM_OBJCOPY, "--add-section", f".note.gnu.build-id={note_section}", str(binary)],
+        [
+            LLVM_OBJCOPY,
+            "--add-section",
+            f".note.gnu.build-id={note_section}",
+            "--set-section-alignment",
+            ".note.gnu.build-id=4",
+            str(binary),
+        ],
         capture_output=True,
         text=True,
     )
@@ -279,11 +286,16 @@ def test_build_id_path_followed_through_debug_dir(tmp_path):
     # build id; nothing else points at it.
     debug_file = tmp_path / "debugroot" / ".build-id" / build_id[:2] / f"{build_id[2:]}.debug"
     debug_file.parent.mkdir(parents=True)
-    shutil.copy2(ELF_O0, debug_file)
     stripped = tmp_path / "slim.so"
     shutil.copy2(binary, stripped)
     proc = subprocess.run([LLVM_OBJCOPY, "--strip-debug", str(stripped)], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
+    # A file filed under the id that carries another build (here none) is
+    # refused: its lines would describe different code.
+    shutil.copy2(ELF_O0, debug_file)
+    refused = read_debug_info(str(stripped), debug_dirs=[str(tmp_path / "debugroot")])
+    assert refused.status == "no_debug_info"
+    shutil.copy2(binary, debug_file)
     info = read_debug_info(str(stripped), debug_dirs=[str(tmp_path / "debugroot")])
     assert info.status == "ok"
     assert info.source_file == str(debug_file)
@@ -483,3 +495,211 @@ def test_parse_wasm_metadata_key_is_opt_in():
     with_info = parse(str(WASM_O0), debug_info=True)
     assert set(with_info) - set(base) == {"compile_units"}
     assert with_info["compile_units"][0]["language"] == "DW_LANG_C11"
+
+
+def _chdr64(size: int) -> bytes:
+    """An Elf64_Chdr for a zlib section: type, reserved, size, alignment."""
+    return struct.pack("<IIQQ", 1, 0, size, 1)
+
+
+def test_compressed_sections_stop_at_their_declared_size():
+    """A stream that inflates past the size its header states is refused
+    instead of being decompressed into memory, in both ELF layouts."""
+    payload = b"\0" * (1 << 20)
+    bomb = zlib.compress(payload)
+    name, data, error = di_sections.decompress_section(".debug_info", _chdr64(16) + bomb, compressed=True)
+    assert data == b"" and "larger than its declared size" in error["error"]
+    name, data, error = di_sections.decompress_section(".debug_info", _chdr64(len(payload)) + bomb, compressed=True)
+    assert error is None and data == payload
+    legacy = b"ZLIB" + struct.pack(">Q", 16) + bomb
+    name, data, error = di_sections.decompress_section(".zdebug_info", legacy)
+    assert data == b"" and "larger than its declared size" in error["error"]
+
+
+def test_section_size_cap(monkeypatch):
+    monkeypatch.setenv("BLINT_MAX_DEBUG_SECTION_BYTES", "1024")
+    payload = b"\1" * 4096
+    _name, data, error = di_sections.decompress_section(
+        ".debug_info", _chdr64(len(payload)) + zlib.compress(payload), compressed=True
+    )
+    assert data == b"" and "section cap" in error["error"]
+
+
+def test_missing_string_sections_are_recorded_not_raised():
+    """pyelftools asserts when a DWARF 5 form needs .debug_str_offsets or
+    .debug_line_str and the section is absent; the reader records it."""
+    from blint.lib.debuginfo.reader import read_dwarf_sections
+
+    dsym = MACHO_O0.with_name(MACHO_O0.name + ".dSYM") / "Contents" / "Resources" / "DWARF" / MACHO_O0.name
+    extracted = di_sections.extract_macho_slice(di_sections.lief.MachO.parse(str(dsym)).at(0))
+    assert ".debug_str_offsets" in extracted.sections
+    for dropped in (".debug_str_offsets", ".debug_line_str"):
+        extracted.sections.pop(dropped, None)
+    for units_only in (False, True):
+        info = DebugInfo(path=str(MACHO_O0))
+        read_dwarf_sections(extracted, info, Budgets(), units_only)
+        assert info.errors
+
+
+class _Attr:
+    def __init__(self, value, form):
+        self.value = value
+        self.form = form
+
+
+class _Die:
+    def __init__(self, **attributes):
+        self.attributes = {f"DW_AT_{k}": v for k, v in attributes.items()}
+
+
+def test_array_dimensions_need_constant_bounds():
+    from blint.lib.debuginfo.reader import _subrange_count
+
+    # A variable-length array: the count refers to the variable holding it.
+    assert _subrange_count(_Die(count=_Attr(0x5E, "DW_FORM_ref4"))) is None
+    assert _subrange_count(_Die(upper_bound=_Attr(0x5E, "DW_FORM_ref4"))) is None
+    assert _subrange_count(_Die(upper_bound=_Attr(b"\x91\x70", "DW_FORM_exprloc"))) is None
+    assert _subrange_count(_Die(count=_Attr(16, "DW_FORM_data1"))) == 16
+    assert _subrange_count(_Die(upper_bound=_Attr(15, "DW_FORM_data1"))) == 16
+    # Fortran-style arrays start at 1 when the lower bound is not stated.
+    assert _subrange_count(_Die(upper_bound=_Attr(10, "DW_FORM_data1")), default_lower=1) == 10
+    assert (
+        _subrange_count(
+            _Die(upper_bound=_Attr(10, "DW_FORM_data1"), lower_bound=_Attr(0, "DW_FORM_data1")), default_lower=1
+        )
+        == 11
+    )
+
+
+def test_high_pc_address_forms_name_the_end():
+    from blint.lib.debuginfo.reader import _die_ranges
+
+    for form in ("DW_FORM_addr", "DW_FORM_addrx", "DW_FORM_addrx1", "DW_FORM_addrx4"):
+        die = _Die(low_pc=_Attr(0x1000, "DW_FORM_addr"), high_pc=_Attr(0x1040, form))
+        assert _die_ranges(die, None)[0] == [(0x1000, 0x1040)]
+    die = _Die(low_pc=_Attr(0x1000, "DW_FORM_addr"), high_pc=_Attr(0x40, "DW_FORM_data4"))
+    assert _die_ranges(die, None)[0] == [(0x1000, 0x1040)]
+
+
+def test_lookups_find_outer_ranges_past_many_inner_ones():
+    """An outer inlined call or function stays found however many nested
+    ranges start between it and the address."""
+    from blint.lib.debuginfo.model import InlinedCall, Subprogram
+
+    info = DebugInfo(path="synthetic")
+    info.inlined_calls.append(InlinedCall("outer", None, 0x1000, 0x2000, "main.c", 165, 3, "main.c"))
+    for i in range(200):
+        low = 0x1010 + i * 8
+        info.inlined_calls.append(InlinedCall(f"h{i}", None, low, low + 4, "helpers.h", 10, 1, "main.c"))
+    info.functions.append(Subprogram("entry", None, 0x1000, 0x2000))
+    for i in range(200):
+        low = 0x1010 + i * 8
+        info.functions.append(Subprogram(f"f{i}", None, low, low + 4))
+    info.finish()
+    address = 0x1010 + 199 * 8 + 6  # past the last helper, still inside outer
+    assert info.address_to_line(address).line == 165
+    assert info.function_at(address).name == "entry"
+    assert info.function_at(0x1010 + 5 * 8 + 1).name == "f5"
+
+
+def test_overlapping_sequences_answer_in_table_order():
+    """Code a linker discarded keeps its line sequence at address 0; the
+    sequence listed first answers, as before the lookup was indexed."""
+    rows = [
+        LineRow(0x0, "kept.c", 3, 1, True, False),
+        LineRow(0x20, None, 0, 0, False, True),
+        LineRow(0x0, "dropped.c", 9, 1, True, False),
+        LineRow(0x10, None, 0, 0, False, True),
+        LineRow(0x100, "later.c", 5, 1, True, False),
+        LineRow(0x140, None, 0, 0, False, True),
+    ]
+    info = DebugInfo(path="synthetic", line_rows=rows).finish()
+    assert info.address_to_line(0x8).file == "kept.c"
+    assert info.address_to_line(0x18).file == "kept.c"
+    assert info.address_to_line(0x120).file == "later.c"
+    assert info.address_to_line(0x80) is None
+
+
+def test_debuglink_names_with_drives_or_streams_are_refused():
+    from blint.lib.debuginfo import debug_files
+
+    assert debug_files._plain_filename("D:x.debug") is None
+    assert debug_files._plain_filename("x.debug:stream") is None
+    assert debug_files._plain_filename("x\0.debug") is None
+
+
+def test_debuglink_found_at_the_mirrored_directory(tmp_path):
+    """GDB's layout: <debug-dir>/<the binary's absolute directory>/<name>."""
+    if not Path(LLVM_OBJCOPY).is_file():
+        pytest.skip("llvm-objcopy not available")
+    bindir = tmp_path / "usr" / "lib"
+    bindir.mkdir(parents=True)
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    debug_source = staging / "libv.so.debug"
+    shutil.copy2(ELF_O0, debug_source)
+    stripped = bindir / "libv.so"
+    shutil.copy2(ELF_O0, stripped)
+    proc = subprocess.run(
+        [LLVM_OBJCOPY, "--strip-debug", "--add-gnu-debuglink=" + str(debug_source), str(stripped)],
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, proc.stderr
+    debug_root = tmp_path / "dbg"
+    mirrored = debug_root / Path(*bindir.resolve().parts[1:])
+    mirrored.mkdir(parents=True)
+    debug_source.rename(mirrored / "libv.so.debug")
+    info = read_debug_info(str(stripped), debug_dirs=[str(debug_root)])
+    assert info.status == "ok"
+    assert info.address_to_line(0x1EEC).line == 24
+
+
+def test_debug_file_links_out_of_the_roots_are_not_followed(tmp_path):
+    if not Path(LLVM_OBJCOPY).is_file():
+        pytest.skip("llvm-objcopy not available")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    real = outside / "full.so"
+    shutil.copy2(ELF_O0, real)
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    stripped = bindir / "slim.so"
+    shutil.copy2(ELF_O0, stripped)
+    proc = subprocess.run(
+        [LLVM_OBJCOPY, "--strip-debug", "--add-gnu-debuglink=" + str(real), str(stripped)],
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, proc.stderr
+    try:
+        (bindir / "full.so").symlink_to(real)
+    except OSError:
+        pytest.skip("symbolic links not available")
+    assert read_debug_info(str(stripped)).status == "no_debug_info"
+    assert read_debug_info(str(stripped), debug_dirs=[str(outside)]).status == "ok"
+
+
+def test_relocatable_objects_are_recorded_not_misread(tmp_path):
+    clang = shutil.which("clang")
+    if not clang:
+        pytest.skip("clang not available")
+    source = tmp_path / "v.c"
+    source.write_text("int f(int n) { int a[n]; a[0] = n; return a[0]; }\n", encoding="utf-8")
+    obj = tmp_path / "v.o"
+    proc = subprocess.run(
+        [clang, "--target=x86_64-linux-gnu", "-g", "-c", str(source), "-o", str(obj)], capture_output=True, text=True
+    )
+    if proc.returncode != 0:
+        pytest.skip("clang cannot target x86_64-linux-gnu here")
+    info = read_debug_info(str(obj))
+    assert info.status == "no_debug_info"
+    assert not info.variables
+    assert any("relocatable" in e["error"] for e in info.errors)
+
+
+@pytest.mark.parametrize("name", ["a.debug", "ab.debug", "abc.debug", "full.so"])
+def test_debuglink_crc_follows_the_padded_name(name):
+    raw = name.encode() + b"\0"
+    raw += b"\0" * (-len(raw) % 4)
+    assert di_sections._parse_gnu_debuglink(raw + struct.pack("<I", 0x12345678)) == (name, 0x12345678)

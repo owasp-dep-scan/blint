@@ -72,7 +72,9 @@ _TYPE_QUALIFIER_TAGS = frozenset(
 # The exceptions a corrupt DWARF stream can raise at any step. pyelftools
 # wraps its parser errors as ELFError subclasses, but a truncated section
 # can also surface as KeyError, IndexError or AttributeError from a lookup
-# on half-parsed data. Each is caught where it happens, recorded, and never
+# on half-parsed data, TypeError from arithmetic on a missing value, and
+# AssertionError when a section an attribute form needs (such as
+# .debug_str_offsets or .debug_line_str) is absent. Each is caught where it happens, recorded, and never
 # propagated: a malformed section costs its own information, not the run.
 _DWARF_ERRORS = (
     DWARFError,
@@ -86,6 +88,31 @@ _DWARF_ERRORS = (
     UnicodeDecodeError,
     NotImplementedError,
     struct.error,
+    TypeError,
+    AssertionError,
+    OverflowError,
+)
+
+# Attribute forms of the constant class. Any other form of a count or bound
+# (a reference to a variable, an expression) describes a value only known
+# at run time.
+_CONSTANT_FORMS = frozenset(
+    {
+        "DW_FORM_data1",
+        "DW_FORM_data2",
+        "DW_FORM_data4",
+        "DW_FORM_data8",
+        "DW_FORM_data16",
+        "DW_FORM_sdata",
+        "DW_FORM_udata",
+        "DW_FORM_implicit_const",
+    }
+)
+
+# Languages whose arrays start at 1 when DW_AT_lower_bound is absent (DWARF 5,
+# table 7.17): Ada, Cobol, Fortran, Julia, Modula-2 and 3, Pascal and PL/I.
+_LOWER_BOUND_ONE_LANGUAGES = frozenset(
+    {0x03, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0D, 0x0E, 0x0F, 0x17, 0x1F, 0x22, 0x23, 0x2D, 0x2E, 0x2F}
 )
 
 
@@ -221,10 +248,27 @@ def read_dwarf_sections(
                 raise
             except _DWARF_ERRORS as e:  # one corrupt unit must not stop the file
                 state.record_error(".debug_info", e)
+            finally:
+                _release_dies(cu)
     except _BudgetStop:
         return
-    except (DWARFError, ConstructError, EOFError, ValueError) as e:
+    except _DWARF_ERRORS as e:
         state.record_error(".debug_info", e)
+
+
+def _release_dies(cu: Any) -> None:
+    """Drop the entries pyelftools cached for a unit, keeping its top entry.
+
+    pyelftools keeps every parsed entry of every unit alive for the life of
+    the DWARFInfo. Everything the reader needs from a unit is copied out by
+    the time the unit is done, and a later reference into the unit parses
+    the entry again, so releasing them bounds memory to one unit at a time.
+    """
+    dielist = getattr(cu, "_dielist", None)
+    diemap = getattr(cu, "_diemap", None)
+    if isinstance(dielist, list) and isinstance(diemap, list) and len(dielist) == len(diemap):
+        del dielist[1:]
+        del diemap[1:]
 
 
 def _read_compile_unit(dwarfinfo: DWARFInfo, cu: Any, state: _WalkState, units_only: bool = False) -> None:
@@ -299,7 +343,7 @@ def _read_compile_unit(dwarfinfo: DWARFInfo, cu: Any, state: _WalkState, units_o
                     info.variables.append(var)
     except _BudgetStop:
         raise
-    except (DWARFError, ConstructError, EOFError, ValueError) as e:
+    except _DWARF_ERRORS as e:
         state.record_error(".debug_info", e)
 
 
@@ -394,8 +438,14 @@ def _attr_string(die: Any, name: str) -> str | None:
 
 
 def _attr_int(die: Any, name: str) -> int | None:
+    """An attribute's value when it is a constant, else None.
+
+    A reference or expression form (a variable-length array's count points
+    at the variable that holds it) has no value at compile time, and its
+    raw value is an offset, not a number of anything.
+    """
     attr = die.attributes.get(name)
-    if attr is None:
+    if attr is None or attr.form not in _CONSTANT_FORMS:
         return None
     try:
         return int(attr.value)
@@ -412,7 +462,7 @@ def _die_linkage_or_name(die: Any, _depth: int = 0) -> tuple[str | None, str | N
     """
     if _depth > 8:
         return None, None
-    linkage = _attr_string(die, "DW_AT_linkage_name")
+    linkage = _attr_string(die, "DW_AT_linkage_name") or _attr_string(die, "DW_AT_MIPS_linkage_name")
     name = _attr_string(die, "DW_AT_name")
     if name is not None or linkage is not None:
         return name, linkage
@@ -420,7 +470,7 @@ def _die_linkage_or_name(die: Any, _depth: int = 0) -> tuple[str | None, str | N
         if ref in die.attributes:
             try:
                 origin = die.get_DIE_from_attribute(ref)
-            except (DWARFError, KeyError, ValueError):
+            except _DWARF_ERRORS:
                 continue
             name, linkage = _die_linkage_or_name(origin, _depth + 1)
             if name is not None or linkage is not None:
@@ -442,9 +492,12 @@ def _die_ranges(die: Any, range_lists: Any) -> tuple[list[tuple[int, int]], int 
     if high_attr is not None:
         try:
             value = int(high_attr.value)
-            # An address form names the end itself; a constant form names a
-            # size relative to the low address.
-            high = value if high_attr.form in ("DW_FORM_addr", "DW_FORM_addrx") else (low + value if low is not None else None)
+            # A constant form names a size relative to the low address; an
+            # address form (addr, addrx and addrx1 to addrx4) names the end.
+            if high_attr.form in _CONSTANT_FORMS:
+                high = low + value if low is not None else None
+            else:
+                high = value
         except (TypeError, ValueError):
             high = None
     if low is not None and high is not None:
@@ -573,7 +626,7 @@ def _read_variable(
     if type_attr is not None:
         try:
             var.type = _type_extent(die.get_DIE_from_attribute("DW_AT_type"), 0)
-        except (DWARFError, KeyError, ValueError):
+        except _DWARF_ERRORS:
             pass
     return var
 
@@ -592,7 +645,7 @@ def _frame_location(die: Any, location_attr: Any, location_lists: Any, expr_pars
     if form in ("DW_FORM_exprloc", "DW_FORM_block", "DW_FORM_block1", "DW_FORM_block2", "DW_FORM_block4"):
         try:
             ops = expr_parser.parse_expr(bytes(location_attr.value))
-        except (DWARFError, ConstructError, EOFError, ValueError, NotImplementedError):
+        except _DWARF_ERRORS:
             return FrameLocation(kind="not_decoded", opcodes=["unparseable"])
     elif location_lists is not None and form in ("DW_FORM_sec_offset", "DW_FORM_data4", "DW_FORM_data8", "DW_FORM_loclistx"):
         try:
@@ -604,7 +657,7 @@ def _frame_location(die: Any, location_attr: Any, location_lists: Any, expr_pars
             first_expr = next((e.loc_expr for e in entries if hasattr(e, "loc_expr")), None)
             if first_expr is not None:
                 ops = expr_parser.parse_expr(bytes(first_expr))
-        except (DWARFError, ConstructError, EOFError, ValueError, IndexError, NotImplementedError):
+        except _DWARF_ERRORS:
             return FrameLocation(kind="not_decoded", opcodes=["loclist_unreadable"])
     if not ops:
         return None
@@ -674,11 +727,15 @@ def _type_extent(type_die: Any, depth: int) -> TypeInfo | None:
             known = True
             for child in type_die.iter_children():
                 if child.tag == "DW_TAG_subrange_type":
-                    dimension = _subrange_count(child)
+                    dimension = _subrange_count(child, _default_lower_bound(type_die))
                     if dimension is None:
                         known = False
                     else:
                         count *= dimension
+                elif child.tag == "DW_TAG_enumeration_type":
+                    # An array indexed by an enumeration (Ada, Pascal): the
+                    # dimension is the enumeration's range, not read here.
+                    known = False
             element_size = None
             element_name = None
             if "DW_AT_type" in type_die.attributes:
@@ -704,21 +761,38 @@ def _type_extent(type_die: Any, depth: int) -> TypeInfo | None:
                 element_size=inner.byte_size if inner else None,
             )
         return TypeInfo(kind=str(tag), name=name, byte_size=byte_size)
-    except (DWARFError, KeyError, ValueError):
+    except _DWARF_ERRORS:
         return None
 
 
-def _subrange_count(subrange: Any) -> int | None:
-    """The element count of one array dimension, or None when unknown."""
-    count = _attr_int(subrange, "DW_AT_count")
-    if count is not None:
-        return count if count >= 0 else None
+def _default_lower_bound(die: Any) -> int:
+    """The lower bound an array dimension has when it names none."""
+    try:
+        lang = die.cu.get_top_DIE().attributes.get("DW_AT_language")
+        code = int(lang.value) if lang is not None else None
+    except _DWARF_ERRORS:
+        code = None
+    return 1 if code in _LOWER_BOUND_ONE_LANGUAGES else 0
+
+
+def _subrange_count(subrange: Any, default_lower: int = 0) -> int | None:
+    """The element count of one array dimension, or None when unknown.
+
+    The count, upper bound and lower bound must be constants; any other
+    form describes a variable-length dimension.
+    """
+    if "DW_AT_count" in subrange.attributes:
+        count = _attr_int(subrange, "DW_AT_count")
+        return count if count is not None and count >= 0 else None
     upper = _attr_int(subrange, "DW_AT_upper_bound")
     if upper is None:
         return None
-    lower = _attr_int(subrange, "DW_AT_lower_bound")
-    if lower is None:
-        lower = 0
+    if "DW_AT_lower_bound" in subrange.attributes:
+        lower = _attr_int(subrange, "DW_AT_lower_bound")
+        if lower is None:
+            return None
+    else:
+        lower = default_lower
     return upper - lower + 1 if upper >= lower else None
 
 
