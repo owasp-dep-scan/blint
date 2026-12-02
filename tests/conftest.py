@@ -7,7 +7,25 @@ instead of exercising the parse path. Each test gets a throwaway cache
 directory via BLINT_CACHE_DIR, which ParseCache reads at construction time.
 """
 
+import importlib.util
+
 import pytest
+
+_HAS_DISASSEMBLER = importlib.util.find_spec("nyxstone") is not None
+
+
+def pytest_collection_modifyitems(config, items):
+    """Skip tests marked needs_disassembler where nyxstone is not installed.
+
+    The Windows CI jobs install blint without the extended group, so nothing
+    there is disassembled; those tests still run everywhere nyxstone is.
+    """
+    if _HAS_DISASSEMBLER:
+        return
+    skip = pytest.mark.skip(reason="nyxstone is not installed, so nothing is disassembled")
+    for item in items:
+        if "needs_disassembler" in item.keywords:
+            item.add_marker(skip)
 
 
 @pytest.fixture(autouse=True)

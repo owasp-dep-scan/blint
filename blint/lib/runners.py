@@ -27,6 +27,7 @@ from blint.lib.analysis import (
 from blint.lib.android import analyze_android_app
 from blint.lib.android_native import LibraryReader, scan_android_native
 from blint.lib.binary import (
+    add_debug_info_metadata,
     attach_sibling_deps_json,
     build_wasm_callgraph,
     is_wasm_file,
@@ -56,6 +57,11 @@ from blint.lib.macos_bundle import (
     is_macos_bundle,
     path_inside_any_bundle,
 )
+from blint.lib.memsafe.model import MemorySafetyReport
+from blint.lib.memsafe.output import write_memory_safety_report
+from blint.lib.memsafe.runner import analysis_error_report
+from blint.lib.memsafe.runner import analyze_binary as analyze_memory_safety
+from blint.lib.memsafe.source import attach_source_positions
 from blint.lib.msi import parse_msi
 from blint.lib.msix import (
     collect_msix_detailed,
@@ -78,6 +84,7 @@ from blint.lib.parallel import (
 )
 from blint.lib.pe_catalog import apply_catalog_signature, build_catalog_index
 from blint.lib.review_runner import ReviewRunner
+from blint.lib.sarif import sarif_artifact, write_sarif
 from blint.lib.sbom import generate
 from blint.lib.sevenz import extract_sevenz_members
 from blint.lib.tbd_index import TbdSdkError, load_or_build_index
@@ -354,6 +361,16 @@ def run_default_mode(blint_options: BlintOptions) -> None:
         callgraphs,
         analysis_coverage=analyzer.analysis_coverage(),
     )
+    if blint_options.sarif:
+        sarif_path = write_sarif(
+            blint_options.reports_dir,
+            analyzer.artifacts,
+            findings,
+            reviews,
+            analyzer.memory_safety_reports,
+            analyzer.analysis_coverage(),
+        )
+        LOG.info(f"SARIF report written to {sarif_path}")
     truncation_count = get_hex_truncation_count()
     if truncation_count:
         LOG.info(
@@ -395,6 +412,11 @@ class AnalysisRunner:
         self.reviews: list[dict[str, Any]] = []
         self.fuzzables: list[dict[str, Any]] = []
         self.callgraphs: list[dict[str, Any]] = []
+        # One memory-safety report per analysed unit (--memory-safety) and
+        # one artifact record per unit (--sarif or --memory-safety), kept in
+        # the order the units finished.
+        self.memory_safety_reports: list[MemorySafetyReport] = []
+        self.artifacts: list[dict[str, Any]] = []
         self.export_artifacts = export_artifacts
         self.retain_metadata = retain_metadata
         self.metadata_records: list[dict[str, Any]] = []
@@ -736,6 +758,8 @@ class AnalysisRunner:
         self.reviews += envelope.get("reviews") or []
         self.fuzzables += envelope.get("fuzzables") or []
         self.callgraphs += envelope.get("callgraphs") or []
+        self.memory_safety_reports += envelope.get("memory_safety") or []
+        self.artifacts += envelope.get("artifacts") or []
         for event in envelope.get("events") or []:
             kind = event[0]
             if kind == "attempted":
@@ -796,7 +820,21 @@ class AnalysisRunner:
         cache when the same bytes, blint version and options were parsed
         before. Only the parse is cached: checks, reviews and (for .ipa
         members) bundle enrichment always run on the returned metadata.
-        Parse failures are never cached — see blint.lib.cache."""
+        Parse failures are never cached; see blint.lib.cache.
+
+        The compile units (--debug-info, or --disassemble) are read after
+        the cache, never stored in it: they can come from a .dSYM bundle or
+        a separate debug file whose appearance does not change the binary's
+        bytes, so a cached copy would go stale."""
+        metadata = self._parse_metadata(file_path, blint_options, unit_role)
+        if (blint_options.debug_info or blint_options.disassemble) and isinstance(metadata, dict):
+            add_debug_info_metadata(metadata, file_path, None, blint_options.debug_dirs)
+        return metadata
+
+    def _parse_metadata(
+        self, file_path: str, blint_options: BlintOptions, unit_role: str
+    ) -> dict[str, Any]:
+        """The cached part of _parse_with_cache."""
         cache = self.parse_cache
         should_disassemble = blint_options.disassemble and not is_wasm_file(file_path)
         if cache is None:
@@ -1415,6 +1453,10 @@ class AnalysisRunner:
         # findings exist but before they join the run-wide list.
         attach_finding_ids(f, metadata, unit_findings)
         self.findings += unit_findings
+        if blint_options.sarif:
+            self.artifacts.append(sarif_artifact(f, metadata))
+        if blint_options.memory_safety:
+            self._run_memory_safety(f, exe_name, metadata, blint_options)
         if not blint_options.no_reviews:
             self.do_review(exe_name, f, metadata)
         if blint_options.fuzzy and (fuzzdata := run_prefuzz(metadata)):
@@ -1425,6 +1467,50 @@ class AnalysisRunner:
                     "methods": fuzzdata,
                 }
             )
+
+    def _run_memory_safety(
+        self, f: str, exe_name: str, metadata: dict[str, Any], blint_options: BlintOptions
+    ) -> None:
+        """Run the memory-safety rules over one parsed unit and write its report.
+
+        The metadata is only read, so the metadata JSON written earlier is the
+        same with or without ``--memory-safety``. An error here is recorded
+        as the binary not being assessed (``analysis-error``) and never stops
+        the unit's reviews or the rest of the scan.
+        """
+        try:
+            report = analyze_memory_safety(
+                f,
+                metadata,
+                rules=blint_options.memory_safety_rules,
+                min_confidence=blint_options.min_confidence,
+                max_function_instructions=blint_options.memory_safety_max_function_instructions,
+                max_binary_instructions=blint_options.memory_safety_max_binary_instructions,
+            )
+            if report is None:
+                return
+            report = attach_source_positions(report, f, debug_dirs=blint_options.debug_dirs)
+        except Exception as error:  # one binary's analysis must not end the unit
+            LOG.warning(
+                f"Memory-safety analysis failed on {f}: {type(error).__name__}: {error}"
+            )
+            report = analysis_error_report(f, metadata, error, blint_options.min_confidence)
+            if report is None:
+                return
+        self.memory_safety_reports.append(report)
+        for record in report.coverage:
+            if not record.complete:
+                reasons = ", ".join(f"{n} {r}" for r, n in record.not_assessed_counts.items() if n)
+                LOG.info(
+                    f"Memory-safety coverage of {os.path.basename(f)}: "
+                    f"{record.functions_analysed} of {record.functions_known} functions analysed; "
+                    f"not assessed: {reasons}"
+                )
+        if self.export_artifacts:
+            try:
+                write_memory_safety_report(blint_options.reports_dir, exe_name, report)
+            except OSError as error:
+                LOG.warning(f"Could not write the memory-safety report for {f}: {error}")
 
     def _process_android_app(
         self, f: str, blint_options: BlintOptions, wants_callgraph_outputs: bool
@@ -1722,6 +1808,8 @@ def analyze_unit_default(file_path: str, state: dict[str, Any]) -> dict[str, Any
         "reviews": runner.reviews,
         "fuzzables": runner.fuzzables,
         "callgraphs": runner.callgraphs,
+        "memory_safety": runner.memory_safety_reports,
+        "artifacts": runner.artifacts,
         "events": runner.events,
         "logs": take_worker_logs(),
     }

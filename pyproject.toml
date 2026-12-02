@@ -23,6 +23,10 @@ dependencies = [
     "packageurl-python>=0.17.6",
     "oras>=0.2.41",
     "wasm-tools>=2.2.0",
+    # Reads the DWARF of every format from section bytes lief already returns.
+    # 0.31 is the first release that decodes DWARF 5 line headers, string
+    # indexes and range lists; 0.33 normalises the v5 file table for callers.
+    "pyelftools>=0.33",
 ]
 license = "MIT"
 readme = "README.md"
@@ -60,7 +64,9 @@ dev = [
     "pylint>=4.0.5",
     "pyrefly~=1.5.0",
     "pytest-cov>=7.1.0",
-    "pyinstaller>=6.20.0"
+    "pyinstaller>=6.20.0",
+    # Validates the SARIF output against the official schema in the tests.
+    "jsonschema>=4.26.0",
 ]
 
 [tool.ruff]
@@ -111,6 +117,7 @@ build-backend = "poetry.core.masonry.api"
 addopts = "--verbose --cov-append --cov-report term --cov blint"
 markers = [
     "slow: spawns subprocesses or re-runs whole scans; run locally, deselected in CI with -m 'not slow'",
+    "needs_disassembler: disassembles a binary with nyxstone; skipped where nyxstone is not installed",
     "memsafe_corpus: scores the memory-safety fixtures under tests/data/memory-safety and checks them against their truth files; run with BLINT_MEMSAFE_CORPUS_TESTS=1 -m memsafe_corpus",
 ]
 

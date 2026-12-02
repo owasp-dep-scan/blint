@@ -1,6 +1,7 @@
 # pylint: disable=too-many-lines
 from __future__ import annotations
 
+import math
 import os
 import platform
 import re
@@ -1247,9 +1248,10 @@ def get_float_from_env(name: str, default: float) -> float:
     value = os.getenv(name.upper(), default)
     try:
         value = float(value)
-    except ValueError:
-        value = default
-    return value
+    except (TypeError, ValueError):
+        return default
+    # nan and inf parse as floats but are no setting anyone means.
+    return value if math.isfinite(value) else default
 
 
 def get_int_from_env(name: str, default: int) -> int:
@@ -1262,6 +1264,45 @@ def get_int_from_env(name: str, default: int) -> int:
     :param default:
     """
     return int(get_float_from_env(name, default))
+
+
+def get_limit_from_env(name: str, default: int) -> int:
+    """
+    Reads a work limit (a non-negative integer, 0 meaning no limit) from an
+    environment variable. A value that is not a whole non-negative number is
+    refused with a warning on stderr and the default is used, so a typo can
+    neither switch a limit off nor stop blint from starting.
+
+    :param name:
+    :param default:
+    """
+    raw = os.getenv(name.upper())
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw.strip())
+    except ValueError:
+        value = -1
+    if value < 0:
+        sys.stderr.write(
+            f"Ignoring {name.upper()}={raw!r}: expected a whole number of 0 or more; "
+            f"using {default}.\n"
+        )
+        return default
+    return value
+
+
+# Work limits for --memory-safety, counted in instructions so that the same
+# input is assessed or not assessed on every run. A function over the first
+# limit is listed as not assessed with the reason budget-exhausted, and once
+# the binary has used up the second every function after it is too. 0
+# switches a limit off.
+BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS = get_limit_from_env(
+    "BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS", 20000
+)
+BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS = get_limit_from_env(
+    "BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS", 2000000
+)
 
 
 @dataclass
@@ -1291,6 +1332,11 @@ class BlintOptions:
             wasm files.
         wasm_call_graph (bool): Flag indicating whether to build the
             wasm_tools call graph for wasm files.
+        memory_safety (bool): Run the memory-safety rules (implies disassemble).
+        memory_safety_rules (str): ``default``, ``all`` or comma-separated rule ids.
+        min_confidence (str): Lowest confidence a memory-safety finding needs
+            to be reported: ``high``, ``medium`` or ``low``.
+        sarif (bool): Write the checks, reviews and memory-safety findings as SARIF.
     """
 
     deep_mode: bool = False
@@ -1321,6 +1367,14 @@ class BlintOptions:
     stdout_mode: bool = False
     use_blintdb: bool = False
     disassemble: bool = False
+    # Read the DWARF compile units into the metadata (--debug-info). Also
+    # implied by --disassemble in default mode; never on without one of
+    # the two, so existing output is unchanged by default.
+    debug_info: bool = False
+    # Directories searched for separate debug files (--debug-dir,
+    # repeatable, after the binary's own directory). The BLINT_DEBUG_DIR
+    # environment variable contributes the same way, os.pathsep-separated.
+    debug_dirs: list[str] = field(default_factory=list)
     # Android native-library ABIs to analyze (--android-abi, repeatable).
     # Empty means every ABI the app ships.
     android_abis: list[str] = field(default_factory=list)
@@ -1355,8 +1409,25 @@ class BlintOptions:
     # code_signature.scope "catalog"; without it the block keeps
     # catalog_lookup "not_performed" and never claims "unsigned".
     catalog_dir: str | None = None
+    # Memory-safety analysis (--memory-safety). It needs the disassembly, so
+    # turning it on turns disassembly on. The rule selection and the budgets
+    # have no effect without it.
+    memory_safety: bool = False
+    memory_safety_rules: str = "default"
+    min_confidence: str = "medium"
+    memory_safety_max_function_instructions: int = field(
+        default_factory=lambda: BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS
+    )
+    memory_safety_max_binary_instructions: int = field(
+        default_factory=lambda: BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS
+    )
+    # Write a SARIF 2.1.0 file with the checks, reviews and (with
+    # --memory-safety) the memory-safety findings and coverage.
+    sarif: bool = False
 
     def __post_init__(self) -> None:
+        if self.memory_safety:
+            self.disassemble = True
         if not self.src_dir_image and not (self.sbom_mode and self.src_dir_boms):
             self.sources = [os.getcwd()]
         if not self.reports_dir:

@@ -18,7 +18,8 @@ their output.
 | `validate_funcdisc.py` | Runs the corpus assertions from `tests/corpus/manifest.json`; non-zero exit on any failure. |
 | `determinism_jobs.py` | Byte-identity of CLI output across `--jobs 1/2/4/8` and two `PYTHONHASHSEED`s. |
 | `ab_blintdb_v2_identity.py` | A/B byte-identity gate for the blintdb v2 path. |
-| `memsafe_score.py` | Scores memory-safety findings against the truth files of `tests/data/memory-safety` (or the full corpus with `--index`); exits non-zero on any negative-control hit and on `--min-recall` or `--min-precision`. |
+| `memsafe_score.py` | Scores memory-safety findings (a findings file or blint's own memory-safety documents) against the truth files of `tests/data/memory-safety` (or the full corpus with `--index`); exits non-zero on any negative-control hit and on `--min-recall` or `--min-precision`. |
+| `memsafe_convert.py` | Converts blint's `<name>-memory-safety.json` documents to the scorer's finding format and a scanned list; `memsafe_score.py` also reads the documents (or the directories that hold them) directly. |
 | `memsafe_selftest.py` | Checks the scorer against findings built from the truth files themselves (perfect detector, one finding per good line, function-only findings). |
 | `callgraph_match_kpi.py` | Stripped-recovery matching experiment using the binary itself as ground truth. |
 | `validate_blintdb_small_corpus.py` | blintdb component-identification validation over the small corpus manifest (also imported by `tests/test_blintdb_small_corpus_script.py`). |

@@ -197,6 +197,7 @@ from blint.lib.codesign_macho import (  # noqa: F401
     signature_summary,
 )
 from blint.lib.crypto_constants import CRYPTO_SCAN_SECTIONS, analyze_crypto_material
+from blint.lib.debuginfo import read_debug_info
 from blint.lib.disassembler import disassemble_functions
 from blint.lib.driver_ioctl import (  # noqa: F401
     IOCTL_TABLE_SECTIONS,
@@ -1241,12 +1242,35 @@ def build_disassembly_callgraph_metadata(metadata: dict) -> dict:
     }
 
 
+def add_debug_info_metadata(metadata: dict, exe_file: str, parsed_obj, debug_dirs: list[str] | None) -> None:
+    """Read the DWARF compile units into the metadata.
+
+    Only callers that asked for debug information get here, so the key is
+    absent from the metadata otherwise and existing output is unchanged.
+    The list holds the language (name and raw code), the producer and the
+    DWARF version of every compile unit; an empty list means the binary
+    carries none. The reader records its own malformed-section errors, so
+    a damaged debug section costs nothing here.
+    """
+    try:
+        info = read_debug_info(
+            exe_file, lief_obj=parsed_obj, debug_dirs=debug_dirs or [], units_only=True
+        )
+    except Exception as e:
+        LOG.debug(f"Debug information not read for {exe_file}: {type(e).__name__}: {e}")
+        metadata["compile_units"] = []
+        return
+    metadata["compile_units"] = info.compile_units_as_dicts()
+
+
 def parse(
     exe_file: str,
     disassemble: bool = False,
     wasm_strings: bool = True,
     wasm_call_graph: bool = True,
     sdk_path: str | None = None,
+    debug_info: bool = False,
+    debug_dirs: list[str] | None = None,
 ) -> dict:  # pylint: disable=too-many-locals,too-many-branches,too-many-statements
     """
     Parse the executable using lief and capture the metadata
@@ -1259,6 +1283,12 @@ def parse(
         attribute and confirm Mach-O imports. Opt-in: reads an environment
         the user names, so it defaults to off and is recorded in metadata
         under the distinct `sdk_tbd` attribution source when given.
+    :param: debug_info Whether to read the DWARF compile units (languages
+        and producers) into the metadata. The CLI turns it on for
+        `--debug-info` and `--disassemble`; the analysis runner reads them
+        itself, after its parse cache, rather than through this parameter.
+    :param: debug_dirs Directories searched for separate debug files, after
+        the binary's own directory.
     :return Metadata dict
     """
     metadata: dict = {"file_path": exe_file}
@@ -1274,6 +1304,8 @@ def parse(
             metadata["import_dependencies"] = analyze_import_deps(metadata)
             metadata["llvm_target_tuple"] = construct_llvm_target_tuple(metadata)
             metadata = add_derived_attributes(metadata, None)
+            if debug_info:
+                add_debug_info_metadata(metadata, exe_file, None, debug_dirs)
             return cleanup_dict_lief_errors(metadata)
         if lief.is_oat(exe_file):
             parsed_obj = lief.OAT.parse(exe_file)
@@ -1570,6 +1602,8 @@ def parse(
     # and both are plain-metadata transforms that cannot raise.
     metadata["toolchain"] = infer_toolchain(metadata)
     metadata["analysis_coverage"] = _build_analysis_coverage(metadata, disassemble)
+    if debug_info:
+        add_debug_info_metadata(metadata, exe_file, parsed_obj, debug_dirs)
     return cleanup_dict_lief_errors(metadata)
 
 

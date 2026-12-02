@@ -24,15 +24,56 @@ Analyze one binary file: the API twin of `blint -i <file>`.
 
 Args: `path` (one file); keyword-only `disassemble`, `no_reviews`,
 `suggest_fuzzable`, `custom_rules_dir`, `use_cache`, `sdk_path`, `quiet`
-(defaults `False` except `quiet=True`); see the docstring for each.
+(defaults `False` except `quiet=True`), and the memory-safety options
+`memory_safety` (default `False`), `memory_safety_rules` (`"default"`),
+`min_confidence` (`"medium"`), `memory_safety_max_function_instructions` and
+`memory_safety_max_binary_instructions` (`None`, which takes the
+`BLINT_MAX_MEMSAFE_*` defaults; 0 switches a limit off, and a negative limit is
+a `ValueError`), and `debug_dirs` (directories searched for separate debug
+files, as `--debug-dir`); see the docstring for each. An error inside the
+memory-safety pass does not raise: the binary's coverage record says it was
+not assessed, with the reason `analysis-error`.
 
 Returns `AnalysisResult` with `metadata` (the exported
 `*-metadata.json` content), `findings` (each with a stable `finding_id`),
-`reviews` (each with a stable `review_id`), `fuzzables`, and `coverage`
-(the run-level `analysis_coverage` block). All values are plain JSON
-types.
+`reviews` (each with a stable `review_id`), `fuzzables`, `coverage`
+(the run-level `analysis_coverage` block) and `memory_safety`. All values are
+plain JSON types or dataclasses of them, so `dataclasses.asdict(result)`
+serialises with `json.dumps`.
 
-Raises `FileNotFoundError` (missing path), `ValueError` (directory),
+`memory_safety` is `None` unless `memory_safety=True` was passed, so a result
+that was not asked for cannot be mistaken for an empty one. With it, the value
+is a `MemorySafetyReport`:
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `findings` | tuple of `MemorySafetyFinding` | The findings, ordered by address then rule, with no cap per rule. |
+| `coverage` | tuple of `CoverageRecord` | One record per binary, or per slice of a universal Mach-O. |
+| `rules` | tuple of `RuleMetadata` | The rules that ran: `rule_id`, `cwe` (a tuple), `family`, `title`, `default_enabled`, `precision_note`. |
+| `min_confidence` | `str` | The confidence threshold the findings passed. |
+| `findings_below_min_confidence` | `int` | Findings the rules produced that the threshold dropped. |
+
+A `MemorySafetyFinding` has `rule_id`, `cwe` (an integer), `title`, `severity`,
+`confidence`, `binary` (`path`, `sha256`, `format`, `architecture`, `slice`),
+`function` (`start`, `name`, `shape`, `identity`), `address` (an integer),
+`source` (`file`, `line`, `column`, or `None`), `trace` (a tuple of steps with
+`address`, `function_start`, `function_name`, `function_shape`, `role` and
+`instruction`), `finding_id` and `fingerprint`. It is built with a non-empty
+trace or not at all, and `to_dict()` gives the JSON form that
+`<name>-memory-safety.json` holds, with `0x` strings for addresses.
+
+A `CoverageRecord` has `binary`, `functions_known`, `functions_analysed`,
+`not_assessed` (entries with `scope`, `reason`, `address`, `name` and
+`detail`), `not_assessed_counts`, `complete`, `rules_run` and `budget`. An
+empty `findings` tuple together with a complete record means the rules found
+nothing; a record with `not_assessed` entries means some functions, or the
+whole binary, were not looked at. The reasons, the trace roles and the two
+identities are described in [Memory-safety findings, coverage and
+SARIF](./MEMORY_SAFETY.md).
+
+Raises `FileNotFoundError` (missing path), `ValueError` (directory, a
+`memory_safety_rules` id that is not a rule, a `min_confidence` that is not
+`high`, `medium` or `low`, or a negative limit),
 `NotABinaryError` (not a format blint understands, or a container with
 nothing analyzable), `AnalysisFailedError` (the analysis itself failed;
 the structured record is on `.record`), and `BlintApiError` (run-level
@@ -51,7 +92,8 @@ directory, `**/test/**` every `test` directory; forward-slash matching on
 every OS). A file named directly is never excluded.
 
 Returns `BatchAnalysisResult` with `results` (one `AnalysisResult` per
-unit, input order), `coverage` (the run-level block) and `unmatched`
+unit, input order, each with its own `memory_safety` report when
+`memory_safety=True`), `coverage` (the run-level block) and `unmatched`
 (findings or reviews whose file matched no unit; normally empty, reported
 rather than dropped). Inputs where nothing analyzable is discovered
 return empty `results` with the reason in `coverage["notes"]`, a stated
@@ -130,6 +172,20 @@ evidence, not on these ids; `blint diff` does that internally.
 Review ids carry an extra marker in the hash input, so a rule id that
 fires as both a check and a review can never make a finding id and a
 review id collide.
+
+Memory-safety findings use the same hash with a different locator: the
+`finding_id` hashes the rule id, the file's sha256 (and the slice index for a
+universal Mach-O) and the `(address, role)` pairs of the trace, in order. They
+also carry a `fingerprint` that leaves out the sha256 and the absolute
+addresses and keeps the rule, the identity of each function in the trace and
+each step's offset in its function, so the same defect in a rebuilt binary has
+the same fingerprint and a different `finding_id`. Pair findings across two
+versions of a binary on the fingerprint.
+
+## Exports
+
+`blint.api.__all__` also exports the memory-safety types: `MemorySafetyReport`,
+`MemorySafetyFinding`, `CoverageRecord` and `RuleMetadata`.
 
 ## Exceptions
 

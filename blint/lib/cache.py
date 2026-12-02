@@ -192,7 +192,10 @@ def compute_options_digest(
         binary_parse.__globals__.get("RESOLVE_LINK_CLOSURE")
     )
     for name, param in inspect.signature(parse_fn).parameters.items():
-        if name == "exe_file":
+        # debug_info and debug_dirs never reach cached metadata: the runner
+        # reads the compile units after the cache, because a .dSYM bundle
+        # or separate debug file can appear without the binary changing.
+        if name in ("exe_file", "debug_info", "debug_dirs"):
             continue
         if param.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD):
             raise CacheKeyError(

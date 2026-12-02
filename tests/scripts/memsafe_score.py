@@ -35,12 +35,19 @@ inside an inlined bad helper matches the helper and the bad function around
 it. A finding that matches no expected label and lies in, or names, a
 function of a negative function label is a negative-control hit.
 
+blint's own output can be scored directly: pass the `<name>-memory-safety.json`
+documents blint writes, or the directories that hold them, in place of a
+findings file. They are converted as memsafe_convert.py converts them, and the
+binaries they cover become the scanned set (a binary blint could not assess is
+not scored).
+
 By default the index is the subset under tests/data/memory-safety. Pass
 --index with the full corpus's manifests/truth-index.json to score that
 instead; the paths inside an index are relative to --root, which defaults to
 the index's directory, or its parent when the truth files are not found there.
 
     memsafe_score.py findings.json
+    memsafe_score.py reports/ --by target --by opt
     memsafe_score.py findings.json --by target --by cwe --verbose
     memsafe_score.py findings.json --min-recall 0.5 --min-precision 0.9
     memsafe_score.py findings.json --index /path/to/corpus/manifests/truth-index.json --scanned scanned.txt
@@ -50,6 +57,7 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import importlib.util
 import json
 import sys
 from collections import defaultdict
@@ -81,12 +89,50 @@ def same_weakness(found: str | None, expected: str) -> bool:
     return any(found in fam and expected in fam for fam in CWE_FAMILIES)
 
 
+def _converter():
+    """The blint-document converter that sits beside this script."""
+    spec = importlib.util.spec_from_file_location(
+        "memsafe_convert", Path(__file__).with_name("memsafe_convert.py")
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def load_findings(path: Path) -> list[dict]:
     text = path.read_text(encoding="utf-8")
     stripped = text.lstrip()
     if stripped.startswith("["):
         return json.loads(text)
     return [json.loads(line) for line in text.splitlines() if line.strip()]
+
+
+def load_inputs(paths: list[Path]) -> tuple[list[dict], list[str] | None]:
+    """Findings from findings files and blint documents, and the binaries the
+    documents say were scanned (``None`` when no document was given, which is
+    different from a document set that scanned nothing)."""
+    convert = _converter()
+    findings: list[dict] = []
+    scanned: list[str] | None = None
+    documents: list[Path] = []
+    for path in paths:
+        if path.is_dir():
+            documents.append(path)
+            continue
+        text = path.read_text(encoding="utf-8")
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError:
+            data = None
+        if convert.is_blint_document(data):
+            documents.append(path)
+        else:
+            findings.extend(load_findings(path))
+    if documents:
+        more, seen = convert.convert_paths(documents)
+        findings.extend(more)
+        scanned = seen
+    return findings, scanned
 
 
 def norm_fn(name: str | None) -> str | None:
@@ -157,7 +203,7 @@ class Truth:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("findings", type=Path)
+    ap.add_argument("findings", type=Path, nargs="+", help="findings files, blint memory-safety documents or directories that hold them")
     ap.add_argument("--index", type=Path, default=DATA / "truth-index.json", help="truth index (default: the subset under tests/data/memory-safety)")
     ap.add_argument("--root", type=Path, help="directory the paths in the index are relative to (default: the index's directory or its parent)")
     ap.add_argument("--line-tolerance", type=int, default=1, help="lines a finding may sit from its label once exact matches are taken (default 1)")
@@ -222,7 +268,7 @@ def run(args: argparse.Namespace) -> tuple[int, list[str]]:
     index = Index(items)
     resolve = index.resolve
 
-    findings = load_findings(args.findings)
+    findings, document_scanned = load_inputs(args.findings)
     per_truth: dict[str, list[dict]] = defaultdict(list)
     unknown = 0
     for f in findings:
@@ -233,9 +279,10 @@ def run(args: argparse.Namespace) -> tuple[int, list[str]]:
         per_truth[item["truth"]].append(f)
 
     scanned: set[str] | None = None
-    if args.scanned:
+    if args.scanned or document_scanned is not None:
         scanned = set()
-        for line in args.scanned.read_text(encoding="utf-8").splitlines():
+        listed = args.scanned.read_text(encoding="utf-8").splitlines() if args.scanned else []
+        for line in [*listed, *(document_scanned or [])]:
             item = resolve(line) if line.strip() else None
             if item:
                 scanned.add(item["truth"])

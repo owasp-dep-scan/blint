@@ -10,7 +10,13 @@ A finding is identified by three inputs and nothing else:
 - ``evidence locator`` — a canonical serialization of the finding's
   ``evidence`` field when it carries one (the wasm-tools findings do; the
   YAML-driven checks emit at most one finding per rule per binary, so for
-  them the binary itself is the locator and the input is empty).
+  them the binary itself is the locator and the input is empty). A
+  memory-safety finding's locator is its CWE, the instruction it reports and
+  its trace: the address and role of each step, in order
+  (``compute_memsafe_finding_id``). The addresses are
+  evidence, not prose, and they are what tells two findings of one rule in
+  one binary apart. A universal Mach-O names its slice in the binary
+  identity, because two slices can place different code at one address.
 
 Deliberately NOT fed into the hash:
 
@@ -21,6 +27,15 @@ Deliberately NOT fed into the hash:
 - ``scan_id``, timestamps, the blint version and the analysis options: the
   ID describes the finding, not the run that produced it. A finding that
   only fires under ``--disassemble`` keeps the ID it would have without it.
+
+A memory-safety finding also has a ``fingerprint``, which is deliberately not
+a stable ID: it leaves the file bytes and the absolute addresses out and keeps
+the rule, the identity of each function the trace passes through and each
+step's offset inside its function, so the same defect in a rebuilt binary
+keeps it (``compute_memsafe_fingerprint``). A tool that pairs memory-safety
+findings across builds (a baseline, a code-scanning service reading SARIF)
+should pair on the fingerprint; the ``finding_id`` names one finding in one
+build.
 
 Consequence of choosing whole-file bytes as the identity, stated plainly:
 any byte change mints new IDs for every finding of that binary, including a
@@ -35,6 +50,7 @@ matching, which is the fuzzy-hash layer's domain, not the ID's.
 
 import hashlib
 import json
+from collections.abc import Iterable
 from typing import Any
 
 from blint.logger import LOG
@@ -127,6 +143,68 @@ def attach_pairing_keys(items: list[dict[str, Any]]) -> dict[str, dict[str, Any]
 def compute_finding_id(rule_id: Any, identity: str, locator: str) -> str:
     """Compute the stable ID for one finding from its three inputs."""
     payload = "\x00".join((_ID_SCHEME, str(rule_id or ""), identity, locator))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:_ID_LENGTH]
+
+
+def trace_locator(steps: Iterable[tuple[int, str]]) -> str:
+    """Canonical locator for a memory-safety trace: ``address:role`` per step.
+
+    Addresses are rendered as lowercase hex without padding, so the locator
+    does not depend on how a caller spelled the number.
+    """
+    return ";".join(f"{address:#x}:{role}" for address, role in steps)
+
+
+def memsafe_identity(sha256: str, slice_index: int | None = None) -> str:
+    """The binary identity a memory-safety finding hashes.
+
+    The whole-file sha256 for a single-architecture file; for one slice of a
+    universal Mach-O the sha256 plus the slice index, since the slices share
+    the file's digest and may hold different code at the same address.
+    """
+    return sha256 if slice_index is None else f"{sha256}#slice{slice_index}"
+
+
+def compute_memsafe_finding_id(
+    rule_id: Any,
+    identity: str,
+    steps: Iterable[tuple[int, str]],
+    *,
+    address: int,
+    cwe: int,
+) -> str:
+    """Compute the stable ID of one memory-safety finding.
+
+    The same hash and scheme as every other finding id. The evidence locator
+    is the CWE, the address the finding reports and the trace's
+    ``(address, role)`` pairs, so two findings of one rule that share a trace
+    but report another instruction or another weakness keep apart. The
+    ``memsafe:`` marker keeps these ids apart from ids built from an
+    ``evidence`` field.
+    """
+    locator = f"memsafe:cwe={int(cwe)};at={int(address):#x};" + trace_locator(steps)
+    return compute_finding_id(rule_id, identity, locator)
+
+
+# Bumped only when the fingerprint scheme itself must change semantics; part
+# of the hash input so a fingerprint can never be mistaken for another id.
+_FINGERPRINT_SCHEME = "blint-finding-fingerprint-v1"
+
+
+def compute_memsafe_fingerprint(
+    rule_id: Any, function_identity: str, steps: Iterable[tuple[str, int, str]]
+) -> str:
+    """Compute the line-free fingerprint of one memory-safety finding.
+
+    ``function_identity`` names the function the finding is in and each step
+    is ``(function identity, offset from that function's start, role)``. No
+    absolute address, source line, path or file digest is hashed, so a
+    rebuild that moves the function keeps the fingerprint as long as the
+    function's identity and the trace's offsets stay the same.
+    """
+    parts = [_FINGERPRINT_SCHEME, str(rule_id or ""), function_identity]
+    parts.extend(f"{role}@{identity}+{offset}" for identity, offset, role in steps)
+    payload = "\x00".join(parts)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:_ID_LENGTH]
 
 
