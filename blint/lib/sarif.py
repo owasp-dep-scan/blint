@@ -19,7 +19,8 @@ One run per blint scan, with one SARIF ``run`` that holds:
 - ``run.properties.memorySafetyCoverage``: the coverage record of each binary,
   and in ``invocations[].toolExecutionNotifications`` one notification for
   every binary that was not assessed, so a binary with no findings can be told
-  from one blint could not look at.
+  from one blint could not look at. An input that failed or was skipped is a
+  notification too, and a failure makes the invocation unsuccessful.
 
 Artifact URIs are built from the path blint was given on any host: forward
 and back slashes, drive letters and UNC paths all become valid URIs.
@@ -62,6 +63,8 @@ REVIEW_ID_KEY = "blintReviewId/v1"
 
 NOT_ASSESSED_ID = "BLINT-NOT-ASSESSED"
 PARTIAL_COVERAGE_ID = "BLINT-PARTIAL-COVERAGE"
+UNIT_FAILED_ID = "BLINT-UNIT-FAILED"
+UNIT_SKIPPED_ID = "BLINT-UNIT-SKIPPED"
 
 _WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
 _SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+")
@@ -431,17 +434,52 @@ def _coverage_notifications(record: CoverageRecord, builder: _Builder) -> list[d
     return notifications
 
 
+def _unit_notifications(
+    analysis_coverage: Mapping[str, Any] | None, builder: _Builder
+) -> tuple[list[dict[str, Any]], bool]:
+    """Notifications for units that failed or were skipped, and whether the run
+    succeeded. A scan that could not analyse an input must not read as clean."""
+    notifications: list[dict[str, Any]] = []
+    if not analysis_coverage:
+        return notifications, True
+    for record, level, descriptor in (
+        *((r, "error", UNIT_FAILED_ID) for r in analysis_coverage.get("failures") or ()),
+        *((r, "note", UNIT_SKIPPED_ID) for r in analysis_coverage.get("skipped") or ()),
+    ):
+        path = str(record.get("file_path") or "")
+        what = (
+            f"{record.get('exception_type')}: {record.get('message')}"
+            if descriptor == UNIT_FAILED_ID
+            else str(record.get("reason"))
+        )
+        notification: dict[str, Any] = {
+            "descriptor": {"id": descriptor},
+            "level": level,
+            "message": _text(f"{path} was not analysed ({record.get('unit_role')}): {what}"),
+            "properties": {k: v for k, v in record.items() if k != "file_path"},
+        }
+        if path:
+            notification["locations"] = [
+                {"physicalLocation": {"artifactLocation": builder.artifact_location(path)}}
+            ]
+        notifications.append(notification)
+    return notifications, not (analysis_coverage.get("failures") or ())
+
+
 def build_sarif(
     artifacts: Iterable[Mapping[str, Any]],
     findings: Iterable[Mapping[str, Any]] = (),
     reviews: Iterable[Mapping[str, Any]] = (),
     memory_safety: Sequence[MemorySafetyReport] = (),
+    analysis_coverage: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build the SARIF log for one scan.
 
     ``artifacts`` are the records from ``sarif_artifact``; ``findings`` and
     ``reviews`` are blint's check and review dicts; ``memory_safety`` holds
-    one report per analysed binary.
+    one report per analysed binary; ``analysis_coverage`` is the run-level
+    block, whose failed and skipped units become notifications (a failure makes
+    the invocation unsuccessful).
     """
     builder = _Builder()
     for artifact in artifacts:
@@ -486,6 +524,8 @@ def build_sarif(
         )
         builder.results.append(_unit_result(item, "review", index, builder))
 
+    unit_notes, succeeded = _unit_notifications(analysis_coverage, builder)
+    notifications.extend(unit_notes)
     version = get_version()
     driver: dict[str, Any] = {
         "name": "blint",
@@ -496,25 +536,34 @@ def build_sarif(
     }
     if _SEMVER_RE.match(version):
         driver["semanticVersion"] = version
-    if memory_safety:
-        driver["notifications"] = [
-            {
-                "id": NOT_ASSESSED_ID,
-                "name": "NotAssessed",
-                "shortDescription": _text("A binary the memory-safety analysis could not assess"),
-            },
-            {
-                "id": PARTIAL_COVERAGE_ID,
-                "name": "PartialCoverage",
-                "shortDescription": _text("Functions of a binary that were not assessed"),
-            },
-        ]
+    driver["notifications"] = [
+        {
+            "id": NOT_ASSESSED_ID,
+            "name": "NotAssessed",
+            "shortDescription": _text("A binary the memory-safety analysis could not assess"),
+        },
+        {
+            "id": PARTIAL_COVERAGE_ID,
+            "name": "PartialCoverage",
+            "shortDescription": _text("Functions of a binary that were not assessed"),
+        },
+        {
+            "id": UNIT_FAILED_ID,
+            "name": "UnitFailed",
+            "shortDescription": _text("An input blint tried to analyse and could not"),
+        },
+        {
+            "id": UNIT_SKIPPED_ID,
+            "name": "UnitSkipped",
+            "shortDescription": _text("An input blint recognised and did not analyse"),
+        },
+    ]
     run: dict[str, Any] = {
         "tool": {"driver": driver},
         "columnKind": "utf16CodeUnits",
         "artifacts": builder.artifacts,
         "invocations": [
-            {"executionSuccessful": True, "toolExecutionNotifications": notifications}
+            {"executionSuccessful": succeeded, "toolExecutionNotifications": notifications}
         ],
         "results": builder.results,
     }
@@ -579,9 +628,10 @@ def write_sarif(
     findings: Iterable[Mapping[str, Any]] = (),
     reviews: Iterable[Mapping[str, Any]] = (),
     memory_safety: Sequence[MemorySafetyReport] = (),
+    analysis_coverage: Mapping[str, Any] | None = None,
 ) -> str:
     """Write ``blint.sarif`` into ``reports_dir`` and return its path."""
-    document = build_sarif(artifacts, findings, reviews, memory_safety)
+    document = build_sarif(artifacts, findings, reviews, memory_safety, analysis_coverage)
     os.makedirs(reports_dir, exist_ok=True)
     out = str(Path(reports_dir) / SARIF_FILE_NAME)
     file_write(

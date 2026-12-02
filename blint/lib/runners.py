@@ -365,6 +365,7 @@ def run_default_mode(blint_options: BlintOptions) -> None:
             findings,
             reviews,
             analyzer.memory_safety_reports,
+            analyzer.analysis_coverage(),
         )
         LOG.info(f"SARIF report written to {sarif_path}")
     truncation_count = get_hex_truncation_count()

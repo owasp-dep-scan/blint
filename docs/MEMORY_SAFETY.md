@@ -212,7 +212,10 @@ only the checks and reviews.
   records. `invocations[0].toolExecutionNotifications` has one warning
   (`BLINT-NOT-ASSESSED`) for each binary or slice that was not assessed as a
   whole, and one note (`BLINT-PARTIAL-COVERAGE`) for each binary with functions
-  not assessed, with the counts per reason.
+  not assessed, with the counts per reason. An input that blint failed to
+  analyse is an `error` notification (`BLINT-UNIT-FAILED`) and makes
+  `executionSuccessful` false; one it recognised and skipped is a `note`
+  (`BLINT-UNIT-SKIPPED`).
 
 ## Scoring blint's output
 

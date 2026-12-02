@@ -329,3 +329,34 @@ def test_write_sarif_writes_the_file(tmp_path, validator):
     out = write_sarif(str(tmp_path / "reports"), [], [], [], [report_with(make_finding())])
     assert Path(out).name == "blint.sarif"
     assert_valid(validator, json.loads(Path(out).read_text(encoding="utf-8")))
+
+
+def test_failed_and_skipped_units_make_the_invocation_unsuccessful(validator):
+    coverage = {
+        "failures": [
+            {
+                "file_path": "C:\\in\\broken.dll",
+                "unit_role": "top-level",
+                "stage": "process",
+                "exception_type": "ValueError",
+                "message": "bad header",
+            }
+        ],
+        "skipped": [
+            {"file_path": "/in/empty.apk", "unit_role": "top-level", "reason": "no_dex_bytecode"}
+        ],
+    }
+    document = build_sarif([], analysis_coverage=coverage)
+    assert_valid(validator, document)
+    invocation = document["runs"][0]["invocations"][0]
+    assert invocation["executionSuccessful"] is False
+    failed, skipped = invocation["toolExecutionNotifications"]
+    assert (failed["descriptor"]["id"], failed["level"]) == ("BLINT-UNIT-FAILED", "error")
+    assert "ValueError: bad header" in failed["message"]["text"]
+    assert failed["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == (
+        "file:///C:/in/broken.dll"
+    )
+    assert (skipped["descriptor"]["id"], skipped["level"]) == ("BLINT-UNIT-SKIPPED", "note")
+    # A run with nothing wrong stays successful.
+    clean = build_sarif([], analysis_coverage={"failures": [], "skipped": []})
+    assert clean["runs"][0]["invocations"][0]["executionSuccessful"] is True
