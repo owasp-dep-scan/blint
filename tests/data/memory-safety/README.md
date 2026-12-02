@@ -79,7 +79,9 @@ cd tests/data/memory-safety
 last three on macOS only, for the Mach-O builds), and `llvm-strip` and
 `llvm-objcopy`. `truth.py` needs `llvm-dwarfdump`. Set `LLVM_BIN` to the
 directory of the LLVM tools if they are not in `/opt/homebrew/opt/llvm/bin` or
-on `PATH`. `--check` compares every file of the unstripped builds in this
+on `PATH`, and `DSYMUTIL` to a different `dsymutil` than `xcrun dsymutil`.
+
+`--check` compares every file of the unstripped builds in this
 directory with the same file under another one: equal bytes, or for an object
 file, equal line-table rows.
 
@@ -97,6 +99,11 @@ commands, so the code sits at the same addresses wherever the directory is.
 Each `.dSYM` has its `Relocations` directory removed, and the dylib's debug map
 is stripped after `dsymutil` has used it, because both name absolute paths.
 Two builds cannot run at the same time.
+
+`manifest.json` records the versions of zig, Xcode's clang, `dsymutil` and
+`llvm-strip` that built these files. Another zig or Xcode gives different code,
+most visibly in the Mach-O builds, and `--check` then reports the differences;
+rerun `truth.py` after such a rebuild.
 
 ## How truth is derived
 
