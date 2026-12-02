@@ -1,0 +1,22 @@
+tests/test_memsafe_corpus_pack.py
+  s_4103536ba0bfe0::t_3d363f745fb125 85,88,116-117,139-143
+  s_4103536ba0bfe0::t_43c92f6ba450ff 144-145
+contrib/memsafe-corpus/corpus_pack.py
+  s_4103536ba0bfe0::t_9ac0bb6f5f3d86 19-22,52-54,124,142-145
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "320e9be2864d9cc6073cd0fa5f7f2e6ad6dc43ef",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
