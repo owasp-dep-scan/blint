@@ -820,6 +820,10 @@ class AnalysisRunner:
         Parse failures are never cached — see blint.lib.cache."""
         cache = self.parse_cache
         should_disassemble = blint_options.disassemble and not is_wasm_file(file_path)
+        # Debug information rides along with disassembly, or on its own
+        # option; the compile-unit list it adds is part of the metadata the
+        # cache keys, so both go into the parse call and the digest.
+        want_debug_info = blint_options.debug_info or blint_options.disassemble
         if cache is None:
             return parse(
                 file_path,
@@ -827,6 +831,8 @@ class AnalysisRunner:
                 wasm_strings=blint_options.wasm_strings,
                 wasm_call_graph=blint_options.wasm_call_graph,
                 sdk_path=blint_options.sdk_path,
+                debug_info=want_debug_info,
+                debug_dirs=blint_options.debug_dirs,
             )
         file_sha = sha256_file(file_path)
         cached = cache.get(file_sha, file_path, self._parse_options_digest) if file_sha else None
@@ -872,6 +878,8 @@ class AnalysisRunner:
                     wasm_strings=blint_options.wasm_strings,
                     wasm_call_graph=blint_options.wasm_call_graph,
                     sdk_path=blint_options.sdk_path,
+                    debug_info=want_debug_info,
+                    debug_dirs=blint_options.debug_dirs,
                 )
             spool_sha = hasher.hexdigest()
             if spool_sha != file_sha:
@@ -888,6 +896,8 @@ class AnalysisRunner:
                 wasm_strings=blint_options.wasm_strings,
                 wasm_call_graph=blint_options.wasm_call_graph,
                 sdk_path=blint_options.sdk_path,
+                debug_info=want_debug_info,
+                debug_dirs=blint_options.debug_dirs,
             )
         finally:
             with contextlib.suppress(OSError):

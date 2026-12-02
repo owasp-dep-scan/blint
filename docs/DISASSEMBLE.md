@@ -17,6 +17,9 @@ For a pass-by-pass explanation of callgraph computation and analyst triage workf
 - Use `--export-callgraph-graphml` to emit GraphML files (`*-callgraph.graphml`) for tools like Gephi/Cytoscape.
 - Use `--export-callgraph-gexf` to emit GEXF files (`*-callgraph.gexf`) for Gephi-focused workflows.
 - `--memory-safety` turns on disassembly and runs the memory-safety rules over the disassembled functions; see [`docs/MEMORY_SAFETY.md`](./MEMORY_SAFETY.md).
+- `--disassemble` also reads the DWARF debug information and adds the `compile_units`
+  metadata; the source positions, function ranges and variable extents the debug-info
+  reader produces are described in the [debug information guide](./DEBUG_INFO.md).
 
 ## Structure
 

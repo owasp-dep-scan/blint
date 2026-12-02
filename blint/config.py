@@ -1338,6 +1338,14 @@ class BlintOptions:
     stdout_mode: bool = False
     use_blintdb: bool = False
     disassemble: bool = False
+    # Read the DWARF compile units into the metadata (--debug-info). Also
+    # implied by --disassemble in default mode; never on without one of
+    # the two, so existing output is unchanged by default.
+    debug_info: bool = False
+    # Directories searched for separate debug files (--debug-dir,
+    # repeatable, after the binary's own directory). The BLINT_DEBUG_DIR
+    # environment variable contributes the same way, os.pathsep-separated.
+    debug_dirs: list[str] = field(default_factory=list)
     # Android native-library ABIs to analyze (--android-abi, repeatable).
     # Empty means every ABI the app ships.
     android_abis: list[str] = field(default_factory=list)
