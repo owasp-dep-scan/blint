@@ -1,0 +1,22 @@
+README.md
+  h_6a4cc5cdf68def 50,165-166
+docs/API.md
+  h_6a4cc5cdf68def 27-32,36-73,172-185
+docs/DISASSEMBLE.md
+  h_6a4cc5cdf68def 19
+docs/MEMORY_SAFETY.md
+  h_6a4cc5cdf68def 1-231
+docs/METADATA.md
+  h_6a4cc5cdf68def 11-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a471e032b24315d419b4aab515c0b40ff51cb29c",
+  "prompts": {},
+  "humans": {
+    "h_6a4cc5cdf68def": {
+      "author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
