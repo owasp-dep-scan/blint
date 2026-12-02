@@ -1,0 +1,21 @@
+tests/data/memory-safety/README.md
+  s_4103536ba0bfe0::t_1055db2e45abe6 53
+tests/scripts/README.md
+  s_4103536ba0bfe0::t_1055db2e45abe6 93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "41649292c5ab482799f4ad604a1cc111cdd0ae98",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
