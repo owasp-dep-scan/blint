@@ -162,6 +162,25 @@ def build_parser() -> argparse.ArgumentParser:
         help="Disassemble functions and store the instructions in the metadata. Requires blint extended group to be installed.",
     )
     parser.add_argument(
+        "--debug-info",
+        action="store_true",
+        default=False,
+        dest="debug_info",
+        help="Read the DWARF compile units (language and producer) into the "
+        "metadata. Implied by --disassemble. Directories that hold separate "
+        "debug files are given with --debug-dir or BLINT_DEBUG_DIR.",
+    )
+    parser.add_argument(
+        "--debug-dir",
+        dest="debug_dirs",
+        action="append",
+        metavar="DIR",
+        help="Directory searched for separate debug files "
+        "(.gnu_debuglink and .build-id), after the binary's own directory. "
+        "Repeatable; BLINT_DEBUG_DIR contributes more entries, "
+        "os.pathsep-separated.",
+    )
+    parser.add_argument(
         "--export-callgraph-mermaid",
         action="store_true",
         default=False,
@@ -747,6 +766,9 @@ def handle_args(args: argparse.Namespace | None = None) -> BlintOptions:
         wasm_strings=args.wasm_strings,
         wasm_call_graph=args.wasm_call_graph,
         disassemble=args.disassemble,
+        debug_info=args.debug_info,
+        debug_dirs=(getattr(args, "debug_dirs", None) or [])
+        + [p for p in os.getenv("BLINT_DEBUG_DIR", "").split(os.pathsep) if p],
         android_abis=getattr(args, "android_abis", None) or [],
         render_mermaid_callgraph=args.render_mermaid_callgraph,
         export_callgraph_graphml=args.export_callgraph_graphml,

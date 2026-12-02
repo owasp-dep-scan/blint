@@ -434,3 +434,34 @@ def test_zstd_section_reported_not_decoded(monkeypatch):
     assert decoded == b""
     assert error is not None
     assert "zstd" in error["error"]
+
+
+def test_parse_metadata_key_is_opt_in():
+    """parse() gains exactly one key with --debug-info and none without."""
+    from blint.lib.binary import parse
+
+    binary = str(ELF_CPP)
+    base = parse(binary)
+    assert "compile_units" not in base
+    with_info = parse(binary, debug_info=True)
+    assert set(with_info) - set(base) == {"compile_units"}
+    units = with_info["compile_units"]
+    assert len(units) == 18
+    assert units[0]["name"].endswith("bin08_cpp_families.cpp")
+    assert units[0]["language"] == "DW_LANG_C_plus_plus_14"
+    assert units[0]["language_code"] == 0x21
+    assert units[0]["dwarf_version"] == 4
+    # A binary without debug information still gets the key when asked,
+    # holding an empty list.
+    stripped = parse(str(ELF_STRIPPED), debug_info=True)
+    assert stripped["compile_units"] == []
+
+
+def test_parse_wasm_metadata_key_is_opt_in():
+    from blint.lib.binary import parse
+
+    base = parse(str(WASM_O0))
+    assert "compile_units" not in base
+    with_info = parse(str(WASM_O0), debug_info=True)
+    assert set(with_info) - set(base) == {"compile_units"}
+    assert with_info["compile_units"][0]["language"] == "DW_LANG_C11"

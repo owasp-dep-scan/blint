@@ -247,16 +247,21 @@ def compare(entry: dict, base: Path) -> dict:
             addresses = item.get(addresses_key) or item.get("addresses") or []
             if item.get("line") is None:
                 # A function-level label (the Juliet truth files): the label
-                # names functions, not a line, so the address must resolve
-                # into one of the named functions.
+                # names the source functions, not a line. The address must
+                # resolve into one of the named functions or into one of the
+                # ranges the label records, which is what the truth file
+                # itself claims for it (a good function inlined into the
+                # compiled good wrapper names both).
                 wanted = set(item.get("functions") or []) | set(item.get("linkage_names") or [])
+                spans = [(int(lo, 16), int(hi, 16)) for lo, hi, _k in item.get("ranges") or []]
                 for addr_text in addresses:
                     result["labels_checked"] += 1
-                    func = info.function_at(int(addr_text, 16))
+                    addr = int(addr_text, 16)
+                    func = info.function_at(addr)
                     got = None
                     if func is not None:
                         got = func.linkage_name or func.name
-                    if got not in wanted:
+                    if got not in wanted and not any(lo <= addr < hi for lo, hi in spans):
                         result["label_mismatches"].append(
                             {"line": None, "address": addr_text, "reason": f"function {got}"}
                         )
