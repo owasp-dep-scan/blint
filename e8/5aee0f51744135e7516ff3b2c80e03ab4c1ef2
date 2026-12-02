@@ -1,0 +1,30 @@
+tests/test_memsafe_outputs.py
+  s_4103536ba0bfe0::t_a3c4e058484495 238
+  s_4103536ba0bfe0::t_d6731f27cddbc3 103,171,279,298,313,451
+tests/conftest.py
+  s_4103536ba0bfe0::t_e0921951a69751 10-11,14-28
+  s_4103536ba0bfe0::t_6611b819a33f96 29
+pyproject.toml
+  s_4103536ba0bfe0::t_e0921951a69751 120
+tests/test_memsafe_run.py
+  s_4103536ba0bfe0::t_a3c4e058484495 98,304,421,441
+  s_4103536ba0bfe0::t_d6731f27cddbc3 157,178,205,216,235,243,261,283,331,398
+tests/test_memsafe_rebuild.py
+  s_4103536ba0bfe0::t_d6731f27cddbc3 65,76,85,95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e85aee0f51744135e7516ff3b2c80e03ab4c1ef2",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}

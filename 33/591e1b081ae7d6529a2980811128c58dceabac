@@ -1,0 +1,29 @@
+blint/lib/binary.py
+  s_4103536ba0bfe0::t_be1bfb556bf4f0 1287-1289
+blint/lib/runners.py
+  s_4103536ba0bfe0::t_56deb4c847aa84 822-836
+  s_4103536ba0bfe0::t_9b7c102c8910b5 30
+tests/test_cache.py
+  s_4103536ba0bfe0::t_1ad6e071664bd7 872-873,875-882,884-898
+  s_4103536ba0bfe0::t_be1bfb556bf4f0 377
+  s_4103536ba0bfe0::t_f507f3ac495b0b 874,883
+  s_4103536ba0bfe0::t_01b90a4e6ac3ab 140-141
+blint/lib/cache.py
+  s_4103536ba0bfe0::t_1f69254964a3ca 195-198
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "33591e1b081ae7d6529a2980811128c58dceabac",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}

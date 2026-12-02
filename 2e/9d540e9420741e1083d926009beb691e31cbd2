@@ -1,0 +1,21 @@
+blint/lib/runners.py
+  s_4103536ba0bfe0::t_f591cd44875892 823
+tests/scripts/debuginfo_truth_check.py
+  s_4103536ba0bfe0::t_7f6ab37aec6678 28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2e9d540e9420741e1083d926009beb691e31cbd2",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}

@@ -1,0 +1,40 @@
+blint/lib/debuginfo/sections.py
+  s_4103536ba0bfe0::t_819fa67202ad8f 14-15,49-88,129-133,142-143,146-147,155-156,212-222
+  s_4103536ba0bfe0::t_07eb859ee359bd 246,250
+  s_4103536ba0bfe0::t_0bba5b819177e0 251,253-256,258-266
+  s_4103536ba0bfe0::t_98d08490eb5b32 303-304,310-311,314
+blint/lib/debuginfo/model.py
+  s_4103536ba0bfe0::t_f01f086498043e 22-29,190-196,212-216,222,228,231-246,291-292,306-317,353-361,378-388
+  s_4103536ba0bfe0::t_d16be66c107cfb 318
+  s_4103536ba0bfe0::t_2467426f069762 21
+  s_4103536ba0bfe0::t_339112f257e2e7 19
+docs/DEBUG_INFO.md
+  s_4103536ba0bfe0::t_e3db5e6578596b 21,28-31,35,60
+blint/lib/debuginfo/reader.py
+  s_4103536ba0bfe0::t_89abd791c36f2d 629,648,660
+  s_4103536ba0bfe0::t_9b80bbabd37530 75-77,91-115,251-252,255,259-273,346,441-446,448,465,473,495-500,730,735-738,764,768-786,790-795
+blint/lib/debuginfo/debug_files.py
+  s_4103536ba0bfe0::t_ae19a3bf1baa38 12-15,53,85-90,104,107-108,111,120,125-139,148-153,158-159,161-162,164-168,173,175-177,180
+  s_4103536ba0bfe0::t_07eb859ee359bd 26
+tests/test_debuginfo.py
+  s_4103536ba0bfe0::t_d0823e206dc01c 498-532,536-698
+  s_4103536ba0bfe0::t_b89a297ed9f7a6 273-280
+  s_4103536ba0bfe0::t_7b95e150cb58aa 293-298
+  s_4103536ba0bfe0::t_98d08490eb5b32 533-535,699-705
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "76e599deb868ab59ccebc5cb17af6f16518e02f4",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
