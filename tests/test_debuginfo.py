@@ -149,7 +149,14 @@ def test_macho_reads_through_dsym_bundle():
     assert info.format == "macho"
     # The dylib itself carries no __DWARF segment; the reader followed the
     # .dSYM bundle beside it.
-    assert info.source_file is not None and info.source_file.endswith(".dSYM/Contents/Resources/DWARF/binary__bin01_libc_call_sizes.dylib")
+    assert info.source_file is not None
+    assert Path(info.source_file).parts[-5:] == (
+        "binary__bin01_libc_call_sizes.dylib.dSYM",
+        "Contents",
+        "Resources",
+        "DWARF",
+        "binary__bin01_libc_call_sizes.dylib",
+    )
     assert len(info.line_rows) == 125
     assert info.compile_units[0].dwarf_version == 5
     assert info.compile_units[0].producer == "Apple clang version 21.0.0 (clang-2100.4.1.1)"
