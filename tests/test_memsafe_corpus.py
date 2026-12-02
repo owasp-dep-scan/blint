@@ -14,7 +14,10 @@ Run them with `pytest -m memsafe_corpus`.
 import hashlib
 import importlib.util
 import json
+import re
+import struct
 import sys
+import zlib
 from pathlib import Path
 
 import pytest
@@ -222,6 +225,53 @@ def test_stripped_elf_builds_carry_no_debug_sections():
         if data["format"] == "elf":
             blob = (DATA / item["stripped"]).read_bytes()
             assert b".debug_line" not in blob, item["stripped"]
+
+
+HOME_PATH = re.compile(rb"/Users/[^/\x00]+/|/home/[^/\x00]+/|[A-Za-z]:\\Users\\")
+SHF_COMPRESSED = 0x800
+
+
+def _elf_debug_sections(blob: bytes) -> list[bytes]:
+    """The contents of an ELF file's .debug_* sections, with zlib-compressed
+    ones (SHF_COMPRESSED) decompressed, read with the standard library."""
+    is64 = blob[4] == 2
+    order = "<" if blob[5] == 1 else ">"
+    if is64:
+        shoff, = struct.unpack_from(order + "Q", blob, 0x28)
+        shentsize, shnum, shstrndx = struct.unpack_from(order + "HHH", blob, 0x3A)
+        fmt, chdr = order + "IIQQQQIIQQ", 24
+    else:
+        shoff, = struct.unpack_from(order + "I", blob, 0x20)
+        shentsize, shnum, shstrndx = struct.unpack_from(order + "HHH", blob, 0x2E)
+        fmt, chdr = order + "IIIIIIIIII", 12
+    headers = [struct.unpack_from(fmt, blob, shoff + i * shentsize) for i in range(shnum)]
+    names_at = headers[shstrndx][4]
+    found = []
+    for name_off, _type, flags, _addr, offset, size, *_rest in headers:
+        name = blob[names_at + name_off : blob.index(b"\0", names_at + name_off)]
+        if not name.startswith(b".debug_"):
+            continue
+        content = blob[offset : offset + size]
+        found.append(zlib.decompress(content[chdr:]) if flags & SHF_COMPRESSED else content)
+    return found
+
+
+def test_no_build_records_a_home_directory():
+    """Debug information names the directories a build used. Every build
+    maps the fixtures to /corpus and runs in fixed directories under /tmp, so
+    no file here may name the home directory of the machine that built it."""
+    leaks = []
+    for name in MANIFEST["files"]:
+        blob = (DATA / name).read_bytes()
+        parts = [blob]
+        if blob[:4] == b"\x7fELF":
+            parts += _elf_debug_sections(blob)
+        if any(HOME_PATH.search(part) for part in parts):
+            leaks.append(name)
+    for path in [DATA / "manifest.json", INDEX_PATH, *sorted((DATA / "truth").rglob("*.json"))]:
+        if HOME_PATH.search(path.read_bytes()):
+            leaks.append(path.relative_to(DATA).as_posix())
+    assert not leaks, leaks[:10]
 
 
 # ---- paths a detector reports ----
