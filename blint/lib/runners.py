@@ -27,6 +27,7 @@ from blint.lib.analysis import (
 from blint.lib.android import analyze_android_app
 from blint.lib.android_native import LibraryReader, scan_android_native
 from blint.lib.binary import (
+    add_debug_info_metadata,
     attach_sibling_deps_json,
     build_wasm_callgraph,
     is_wasm_file,
@@ -818,13 +819,23 @@ class AnalysisRunner:
         cache when the same bytes, blint version and options were parsed
         before. Only the parse is cached: checks, reviews and (for .ipa
         members) bundle enrichment always run on the returned metadata.
-        Parse failures are never cached — see blint.lib.cache."""
+        Parse failures are never cached — see blint.lib.cache.
+
+        The compile units (--debug-info, or --disassemble) are read after
+        the cache, never stored in it: they can come from a .dSYM bundle or
+        a separate debug file whose appearance does not change the binary's
+        bytes, so a cached copy would go stale."""
+        metadata = self._parse_metadata(file_path, blint_options, unit_role)
+        if (blint_options.debug_info or blint_options.disassemble) and isinstance(metadata, dict):
+            add_debug_info_metadata(metadata, file_path, None, blint_options.debug_dirs)
+        return metadata
+
+    def _parse_metadata(
+        self, file_path: str, blint_options: BlintOptions, unit_role: str
+    ) -> dict[str, Any]:
+        """The cached part of _parse_with_cache."""
         cache = self.parse_cache
         should_disassemble = blint_options.disassemble and not is_wasm_file(file_path)
-        # Debug information rides along with disassembly, or on its own
-        # option; the compile-unit list it adds is part of the metadata the
-        # cache keys, so both go into the parse call and the digest.
-        want_debug_info = blint_options.debug_info or blint_options.disassemble
         if cache is None:
             return parse(
                 file_path,
@@ -832,8 +843,6 @@ class AnalysisRunner:
                 wasm_strings=blint_options.wasm_strings,
                 wasm_call_graph=blint_options.wasm_call_graph,
                 sdk_path=blint_options.sdk_path,
-                debug_info=want_debug_info,
-                debug_dirs=blint_options.debug_dirs,
             )
         file_sha = sha256_file(file_path)
         cached = cache.get(file_sha, file_path, self._parse_options_digest) if file_sha else None
@@ -879,8 +888,6 @@ class AnalysisRunner:
                     wasm_strings=blint_options.wasm_strings,
                     wasm_call_graph=blint_options.wasm_call_graph,
                     sdk_path=blint_options.sdk_path,
-                    debug_info=want_debug_info,
-                    debug_dirs=blint_options.debug_dirs,
                 )
             spool_sha = hasher.hexdigest()
             if spool_sha != file_sha:
@@ -897,8 +904,6 @@ class AnalysisRunner:
                 wasm_strings=blint_options.wasm_strings,
                 wasm_call_graph=blint_options.wasm_call_graph,
                 sdk_path=blint_options.sdk_path,
-                debug_info=want_debug_info,
-                debug_dirs=blint_options.debug_dirs,
             )
         finally:
             with contextlib.suppress(OSError):

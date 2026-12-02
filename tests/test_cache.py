@@ -137,6 +137,8 @@ def _cached_parse_then_cold_parse(options: BlintOptions, file_path: str):
         wasm_strings=options.wasm_strings,
         wasm_call_graph=options.wasm_call_graph,
         sdk_path=options.sdk_path,
+        debug_info=options.debug_info or options.disassemble,
+        debug_dirs=options.debug_dirs,
     )
     return warm, cold
 
@@ -372,7 +374,7 @@ def test_cold_vs_warm_byte_identical_across_paths(native_binary, cache_options, 
     assert replayer.cache_hits == 1, "same bytes at a new path must be a cache hit"
     replayer.parse_cache.close()
 
-    cold = parse(str(path_b), disassemble=True)
+    cold = parse(str(path_b), disassemble=True, debug_info=True)
     _assert_replay_equals_cold(warm, cold)
 
 
@@ -867,3 +869,30 @@ def test_an_entry_of_the_shape_v4_0_shipped_is_not_served(tmp_path, monkeypatch)
     assert cache_mod.CACHE_SCHEMA_VERSION > 10
     assert cache.get("dd" * 32, "/x", "d") is None
     cache.close()
+
+
+def test_debug_info_appearing_beside_a_cached_binary_is_read(tmp_path, cache_options):
+    """The compile units are read after the cache: a .dSYM bundle copied in
+    after the first run changes the second run's metadata, though the
+    binary's bytes, and so its cache entry, are the same."""
+    source = Path(__file__).parent / "data/memory-safety/bin/apple/macos-arm64/plain-O0"
+    name = "binary__bin01_libc_call_sizes.dylib"
+    work = tmp_path / "work"
+    work.mkdir()
+    shutil.copy2(source / name, work / name)
+    options = cache_options
+    options.debug_info = True
+    options.src_dir_image = [str(work / name)]
+
+    first = AnalysisRunner()
+    first._setup_parse_cache(options)
+    assert first._parse_with_cache(str(work / name), options, "top-level")["compile_units"] == []
+    first.parse_cache.close()
+
+    shutil.copytree(source / f"{name}.dSYM", work / f"{name}.dSYM")
+    second = AnalysisRunner()
+    second._setup_parse_cache(options)
+    units = second._parse_with_cache(str(work / name), options, "top-level")["compile_units"]
+    assert second.cache_hits == 1
+    second.parse_cache.close()
+    assert [u["dwarf_version"] for u in units] == [5]

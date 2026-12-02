@@ -1284,7 +1284,9 @@ def parse(
         the user names, so it defaults to off and is recorded in metadata
         under the distinct `sdk_tbd` attribution source when given.
     :param: debug_info Whether to read the DWARF compile units (languages
-        and producers) into the metadata. Also implied by `disassemble`.
+        and producers) into the metadata. The CLI turns it on for
+        `--debug-info` and `--disassemble`; the analysis runner reads them
+        itself, after its parse cache, rather than through this parameter.
     :param: debug_dirs Directories searched for separate debug files, after
         the binary's own directory.
     :return Metadata dict

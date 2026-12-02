@@ -191,19 +191,11 @@ def compute_options_digest(
     payload["BLINT_RESOLVE_LINK_CLOSURE"] = bool(
         binary_parse.__globals__.get("RESOLVE_LINK_CLOSURE")
     )
-    # The debug-info budgets are environment variables, not parse()
-    # parameters, yet the compile-unit budget decides how much the
-    # metadata's compile_units list can hold. Folding the three in keeps
-    # two runs that differ only in those variables from sharing a cache
-    # entry; 0 means unlimited and is keyed the same as any other value.
-    for _env_name in (
-        "BLINT_MAX_DEBUG_COMPILE_UNITS",
-        "BLINT_MAX_DEBUG_DIES",
-        "BLINT_MAX_DEBUG_LINE_ROWS",
-    ):
-        payload[_env_name] = os.getenv(_env_name, "")
     for name, param in inspect.signature(parse_fn).parameters.items():
-        if name == "exe_file":
+        # debug_info and debug_dirs never reach cached metadata: the runner
+        # reads the compile units after the cache, because a .dSYM bundle
+        # or separate debug file can appear without the binary changing.
+        if name in ("exe_file", "debug_info", "debug_dirs"):
             continue
         if param.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD):
             raise CacheKeyError(
