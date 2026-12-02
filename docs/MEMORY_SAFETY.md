@@ -31,8 +31,7 @@ function whose instruction count is over the first limit, and every function
 reached after the binary has used up the second (functions are taken in address
 order), is recorded as not assessed with the reason `budget-exhausted`. The run
 goes on, and the metadata and the other binaries are not affected. The defaults
-are starting values; they will be tuned when the analysis exists and can be
-measured on large binaries.
+have not been calibrated on large real binaries yet.
 
 `blint.analyze(path, memory_safety=True, ...)` takes the same settings; see the
 [API reference](./API.md).
@@ -167,8 +166,8 @@ Reasons:
 | `not-disassembled` | A function that was found but not disassembled, or, as one binary-level entry, a binary with no disassembly (nyxstone missing, a FairPlay-encrypted slice, or a slice of a universal Mach-O other than the first, which is the only one disassembled today). |
 | `no-cfg` | The function has no control-flow graph. |
 | `budget-exhausted` | A work limit was reached. |
-| `decoder-disagreement` | Two decoders disagree on the function's instructions. Reserved for the structured decoder. |
-| `unsupported-instruction` | A rule met an instruction it cannot model. Reserved for the rules. |
+| `decoder-disagreement` | Two decoders disagree on the function's instructions. Nothing produces it yet; it is for a cross-check between decoders. |
+| `unsupported-instruction` | A rule met an instruction it cannot model. A rule reports it by raising `FunctionNotAssessed`; no rule does yet. |
 | `analysis-error` | A rule raised an error on the function. The error is in `detail` and in the log; the function is not counted as clean. |
 
 When the binary as a whole is not assessed, a binary-level entry replaces the
