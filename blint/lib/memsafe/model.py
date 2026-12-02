@@ -479,12 +479,12 @@ class Finding:
         )
 
     def step_function_identity(self, step: TraceStep) -> str:
-        """The identity of the function a trace step is in."""
+        """The identity of the function a trace step is in.
+
+        A step in the finding's own function always takes the finding's
+        function identity, so the two can never disagree.
+        """
         if step.function_start == self.function.start:
-            if step.function_name or step.function_shape:
-                return function_identity(
-                    step.function_start, step.function_name, step.function_shape
-                )
             return self.function.identity
         return function_identity(step.function_start, step.function_name, step.function_shape)
 
