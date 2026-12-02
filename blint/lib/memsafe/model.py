@@ -227,7 +227,9 @@ class BinaryRef:
     def __post_init__(self) -> None:
         _require_text(self.path, "binary path")
         if not isinstance(self.sha256, str) or not _SHA256_RE.match(self.sha256):
-            raise InvalidRecordError(f"binary sha256 must be 64 lowercase hex digits: {self.sha256!r}")
+            raise InvalidRecordError(
+                f"binary sha256 must be 64 lowercase hex digits: {self.sha256!r}"
+            )
         _require_text(self.format, "binary format")
         _require_text(self.architecture, "binary architecture")
 
@@ -509,13 +511,17 @@ class NotAssessed:
 
     def __post_init__(self) -> None:
         if self.scope not in ("function", "binary"):
-            raise InvalidRecordError(f"not-assessed scope must be function or binary: {self.scope!r}")
+            raise InvalidRecordError(
+                f"not-assessed scope must be function or binary: {self.scope!r}"
+            )
         object.__setattr__(
             self, "reason", _coerce_enum(NotAssessedReason, self.reason, "not-assessed reason")
         )
         if self.scope == "function":
             if self.address is None:
-                raise InvalidRecordError("a function that was not assessed needs its start address")
+                raise InvalidRecordError(
+                    "a function that was not assessed needs its start address"
+                )
             object.__setattr__(self, "address", _parse_address(self.address, "function start"))
         elif self.address is not None:
             raise InvalidRecordError("a binary-level entry has no address")
