@@ -44,6 +44,26 @@ def validator():
 def assert_valid(validator, document):
     errors = sorted(validator.iter_errors(document), key=lambda e: list(e.path))
     assert not errors, "\n".join(f"{list(e.path)}: {e.message[:200]}" for e in errors[:5])
+    assert_sarif_rules(document)
+
+
+def assert_sarif_rules(document):
+    """Rules of SARIF 2.1.0 that its JSON schema does not check."""
+    for run in document["runs"]:
+        for result in run.get("results", ()):
+            # 3.27.10: a result whose kind is not "fail" has level "none".
+            if result.get("kind", "fail") != "fail":
+                assert result.get("level") == "none", result
+            for location in [*result.get("locations", ()), *result.get("relatedLocations", ())]:
+                artifact = location.get("physicalLocation", {}).get("artifactLocation", {})
+                uri = artifact.get("uri", "")
+                assert "\\" not in uri
+                # A relative URI says what it is relative to.
+                if uri and not uri.startswith("file:"):
+                    assert artifact.get("uriBaseId"), artifact
+        for artifact in run.get("artifacts", ()):
+            if not artifact["location"]["uri"].startswith("file:"):
+                assert artifact["location"]["uriBaseId"] in run.get("originalUriBaseIds", {})
 
 
 @pytest.fixture
@@ -140,7 +160,8 @@ def test_sarif_with_only_the_existing_checks_validates(tmp_path, validator):
     assert {r["ruleId"] for r in run["results"]} >= {"CHECK_CANARY"}
     assert "properties" not in run
     findings = {f["finding_id"] for f in load(tmp_path / "findings.json")["findings"]}
-    assert {r["partialFingerprints"]["blintFindingId/v1"] for r in run["results"]} == findings
+    assert {r["properties"]["findingId"] for r in run["results"]} == findings
+    assert all("blintPairingKey/v1" in r["partialFingerprints"] for r in run["results"])
     assert (
         run["artifacts"][0]["hashes"]["sha-256"]
         == load(tmp_path / f"{X86_ELF.name}-metadata.json")["hashes"]["sha256"]

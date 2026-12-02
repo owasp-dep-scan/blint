@@ -47,6 +47,26 @@ def validator():
 def assert_valid(validator, document):
     errors = sorted(validator.iter_errors(document), key=lambda e: list(e.path))
     assert not errors, "\n".join(f"{list(e.path)}: {e.message[:200]}" for e in errors[:5])
+    assert_sarif_rules(document)
+
+
+def assert_sarif_rules(document):
+    """Rules of SARIF 2.1.0 that its JSON schema does not check."""
+    for run in document["runs"]:
+        for result in run.get("results", ()):
+            # 3.27.10: a result whose kind is not "fail" has level "none".
+            if result.get("kind", "fail") != "fail":
+                assert result.get("level") == "none", result
+            for location in [*result.get("locations", ()), *result.get("relatedLocations", ())]:
+                artifact = location.get("physicalLocation", {}).get("artifactLocation", {})
+                uri = artifact.get("uri", "")
+                assert "\\" not in uri
+                # A relative URI says what it is relative to.
+                if uri and not uri.startswith("file:"):
+                    assert artifact.get("uriBaseId"), artifact
+        for artifact in run.get("artifacts", ()):
+            if not artifact["location"]["uri"].startswith("file:"):
+                assert artifact["location"]["uriBaseId"] in run.get("originalUriBaseIds", {})
 
 
 def coverage_for(binary, **kwargs):
@@ -73,6 +93,11 @@ def report_with(*findings, rules=(RULE,)):
         ("\\\\server\\share\\dir\\x.dll", "file://server/share/dir/x.dll"),
         ("dir/x:y.so", "dir/x%3Ay.so"),
         ("ab:y/z.so", "ab%3Ay/z.so"),
+        ("\\\\?\\C:\\a\\b.exe", "file:///C:/a/b.exe"),
+        ("\\\\?\\UNC\\srv\\share\\x.dll", "file://srv/share/x.dll"),
+        ("\\\\.\\D:\\x.sys", "file:///D:/x.sys"),
+        ("C:lib.dll", "lib.dll"),
+        ("dir\\sub file.exe", "dir/sub%20file.exe"),
     ],
 )
 def test_paths_become_valid_uris_on_every_host(path, uri):
@@ -118,16 +143,39 @@ def test_a_hand_made_finding_becomes_a_located_result_with_a_code_flow(validator
     assert all(s["importance"] == "essential" for s in steps)
 
 
-def test_source_position_is_a_second_location_with_a_region(validator):
+def test_source_position_is_the_primary_location_and_the_instruction_is_related(validator):
     finding = make_finding(source=SourcePosition("/corpus/src/copy.c", 41, 5))
     document = build_sarif([], memory_safety=[report_with(finding)])
     assert_valid(validator, document)
-    first, second = document["runs"][0]["results"][0]["locations"]
-    assert "address" in first["physicalLocation"] and "region" not in first["physicalLocation"]
-    assert second["physicalLocation"]["region"] == {"startLine": 41, "startColumn": 5}
-    assert second["physicalLocation"]["artifactLocation"]["uri"] == "file:///corpus/src/copy.c"
+    result = document["runs"][0]["results"][0]
+    (primary,) = result["locations"]
+    assert primary["physicalLocation"]["region"] == {"startLine": 41, "startColumn": 5}
+    assert primary["physicalLocation"]["artifactLocation"]["uri"] == "file:///corpus/src/copy.c"
+    assert "address" not in primary["physicalLocation"]
+    (instruction,) = result["relatedLocations"]
+    assert instruction["physicalLocation"]["address"]["absoluteAddress"] == finding.address
+    assert instruction["physicalLocation"]["artifactLocation"]["uri"] == "file:///work/lib.so"
+    assert result["properties"]["instructionAddress"] == hex(finding.address)
     without = build_sarif([], memory_safety=[report_with(make_finding())])
-    assert len(without["runs"][0]["results"][0]["locations"]) == 1
+    (only,) = without["runs"][0]["results"][0]["locations"]
+    assert "address" in only["physicalLocation"]
+    assert "relatedLocations" not in without["runs"][0]["results"][0]
+
+
+def test_relative_paths_name_their_base(validator, tmp_path):
+    finding = make_finding(
+        binary=make_binary(path="out\\lib.so"), source=SourcePosition("src/copy.c", 3)
+    )
+    document = build_sarif([], memory_safety=[report_with(finding)], base_dir=str(tmp_path))
+    assert_valid(validator, document)
+    run = document["runs"][0]
+    assert run["artifacts"][0]["location"] == {"uri": "out/lib.so", "uriBaseId": "BINROOT", "index": 0}
+    assert run["originalUriBaseIds"]["BINROOT"]["uri"].startswith("file:///")
+    assert run["originalUriBaseIds"]["BINROOT"]["uri"].endswith("/")
+    source = run["results"][0]["locations"][0]["physicalLocation"]["artifactLocation"]
+    assert source == {"uri": "src/copy.c", "uriBaseId": "%SRCROOT%"}
+    absolute = build_sarif([], memory_safety=[report_with(make_finding())])
+    assert "originalUriBaseIds" not in absolute["runs"][0]
 
 
 def test_rule_metadata_carries_cwe_default_enablement_and_precision_note(validator):
@@ -232,10 +280,14 @@ def test_checks_and_reviews_without_memory_safety_validate(validator):
     run = document["runs"][0]
     assert "properties" not in run and "taxonomies" not in run
     nx, pie, review = run["results"]
-    assert (nx["level"], pie["level"], review["level"]) == ("error", "note", "note")
+    assert (nx["level"], pie["level"], review["level"]) == ("error", "note", "none")
     assert review["kind"] == "review" and nx["kind"] == "fail"
-    assert nx["partialFingerprints"] == {"blintFindingId/v1": "1" * 32}
-    assert review["partialFingerprints"] == {"blintReviewId/v1": "3" * 32}
+    review_rule = run["tool"]["driver"]["rules"][review["ruleIndex"]]
+    assert review_rule["defaultConfiguration"]["level"] == "none"
+    assert nx["properties"]["findingId"] == "1" * 32
+    assert review["properties"]["reviewId"] == "3" * 32
+    keys = [r["partialFingerprints"]["blintPairingKey/v1"] for r in run["results"]]
+    assert len(set(keys)) == 3
     assert nx["locations"][0]["physicalLocation"]["artifactLocation"]["index"] == 0
     assert run["artifacts"][0]["hashes"] == {"sha-256": SHA}
     assert [r["id"] for r in run["tool"]["driver"]["rules"]] == [
@@ -268,9 +320,13 @@ def test_windows_paths_in_findings_and_artifacts(validator):
     assert_valid(validator, document)
     run = document["runs"][0]
     assert [a["location"]["uri"] for a in run["artifacts"]] == ["file:///C:/build/out/lib.dll"]
-    first, second = run["results"][0]["locations"]
-    assert first["physicalLocation"]["artifactLocation"]["uri"] == "file:///C:/build/out/lib.dll"
-    assert second["physicalLocation"]["artifactLocation"]["uri"] == "file:///C:/src/copy.c"
+    result = run["results"][0]
+    (source,) = result["locations"]
+    (instruction,) = result["relatedLocations"]
+    assert source["physicalLocation"]["artifactLocation"]["uri"] == "file:///C:/src/copy.c"
+    assert instruction["physicalLocation"]["artifactLocation"]["uri"] == (
+        "file:///C:/build/out/lib.dll"
+    )
     # The model keeps the path as written.
     assert finding.to_dict()["binary"]["path"] == "C:\\build\\out\\lib.dll"
     assert (
@@ -360,3 +416,43 @@ def test_failed_and_skipped_units_make_the_invocation_unsuccessful(validator):
     # A run with nothing wrong stays successful.
     clean = build_sarif([], analysis_coverage={"failures": [], "skipped": []})
     assert clean["runs"][0]["invocations"][0]["executionSuccessful"] is True
+
+
+def _checks_for(path, sha):
+    artifact = {"path": path, "sha256": sha, "format": "elf", "architecture": "x86_64"}
+    check = {
+        "id": "CHECK_NX",
+        "title": "NX is off",
+        "severity": "high",
+        "filename": path,
+        "finding_id": sha[:32],
+    }
+    review = {"id": "INDIRECT_EXECUTION", "title": "Indirect", "filename": path, "review_id": sha[:32]}
+    return build_sarif([artifact], [check], [review])
+
+
+def test_check_and_review_fingerprints_survive_a_rebuild(validator):
+    before = _checks_for("/work/a.out", "1" * 64)
+    after = _checks_for("/work/a.out", "2" * 64)
+    assert_valid(validator, before)
+    keys = [
+        [r["partialFingerprints"] for r in doc["runs"][0]["results"]] for doc in (before, after)
+    ]
+    assert keys[0] == keys[1]
+    ids = [[r["properties"] for r in doc["runs"][0]["results"]] for doc in (before, after)]
+    assert ids[0] != ids[1]
+
+
+def test_repeated_check_evidence_on_one_binary_gets_distinct_keys():
+    artifact = {"path": "/work/a.out", "sha256": SHA}
+    check = {"id": "CHECK_X", "title": "x", "severity": "low", "filename": "/work/a.out"}
+    document = build_sarif([artifact], [dict(check), dict(check)])
+    keys = [r["partialFingerprints"]["blintPairingKey/v1"] for r in document["runs"][0]["results"]]
+    assert len(set(keys)) == 2
+    other = build_sarif(
+        [artifact, {"path": "/work/b.out", "sha256": SHA}],
+        [dict(check), {**check, "filename": "/work/b.out"}],
+    )
+    # One key per binary: the artifact tells the two apart.
+    keys = [r["partialFingerprints"]["blintPairingKey/v1"] for r in other["runs"][0]["results"]]
+    assert keys[0] == keys[1]

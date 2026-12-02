@@ -206,20 +206,33 @@ only the checks and reviews.
   CWE.
 - **Artifacts** list every analysed binary with its `sha-256`. URIs come from
   the path as given, whichever host wrote it: `C:\build\x.dll` becomes
-  `file:///C:/build/x.dll`, a UNC path `file://server/share/x.dll`, a relative
-  path stays relative with forward slashes.
+  `file:///C:/build/x.dll`, a UNC path `file://server/share/x.dll`, a verbatim
+  path such as `\\?\C:\build\x.dll` loses its `\\?\` prefix, and a relative
+  path stays relative with forward slashes and the `uriBaseId` `BINROOT`, which
+  `run.originalUriBaseIds` declares as the directory blint ran in. A
+  drive-relative path such as `C:x.dll` is treated as relative to that
+  directory too. A relative source path from debug information has the
+  `uriBaseId` `%SRCROOT%`, left for the consumer to resolve, because the build
+  directory is not known.
 - **Checks** (`CHECK_*` and the wasm checks) are results of kind `fail` on the
   binary, with the level from the severity (`critical` and `high` are `error`,
-  `medium` is `warning`, `low` and `info` are `note`) and the finding id under
-  `partialFingerprints["blintFindingId/v1"]`. **Reviews** are results of kind
-  `review` and level `note`, with the review id under `blintReviewId/v1` and
-  their evidence in `properties`.
-- **Memory-safety findings** are results of kind `fail`. `locations[0]` has the
-  binary as `artifactLocation` and an `address` object: `absoluteAddress` of the
-  instruction, `kind` `instruction`, `offsetFromParent`, and `parentIndex` into
-  `run.addresses`, where the function is an address of kind `function`. When the
-  finding has a source position, `locations[1]` holds the source file and a
-  `region`. The trace is a `codeFlows` thread flow in order, each step with its
+  `medium` is `warning`, `low` and `info` are `note`). **Reviews** are results of
+  kind `review` and, as SARIF requires for any kind other than `fail`, level
+  `none`, with their evidence in `properties`. A check's or review's
+  `partialFingerprints["blintPairingKey/v1"]` is the pairing key of
+  `blint.lib.finding_ids`: the rule and, for a check, its evidence, without the
+  file digest, so a rebuilt binary keeps its alerts. The finding id or review
+  id, which hashes the file and changes with every rebuild, is under
+  `properties.findingId` or `properties.reviewId`.
+- **Memory-safety findings** are results of kind `fail`. The instruction is a
+  location with the binary as `artifactLocation` and an `address` object:
+  `absoluteAddress` of the instruction, `kind` `instruction`,
+  `offsetFromParent`, and `parentIndex` into `run.addresses`, where the function
+  is an address of kind `function`. Without a source position that location is
+  `locations[0]`. With one, `locations[0]` is the source file with a `region`,
+  which is what viewers show, and the instruction is `relatedLocations[0]`: a
+  physical location names one artifact, so the two cannot share one.
+  `properties.instructionAddress` holds the address either way. The trace is a `codeFlows` thread flow in order, each step with its
   address, instruction text, `properties.role` and, for `alloc`, `free`, `call`,
   `return` and `check`, SARIF's `kinds`. The fingerprint is under
   `partialFingerprints["blintFingerprint/v1"]` and the `finding_id` under

@@ -28,8 +28,11 @@ Args: `path` (one file); keyword-only `disassemble`, `no_reviews`,
 `memory_safety` (default `False`), `memory_safety_rules` (`"default"`),
 `min_confidence` (`"medium"`), `memory_safety_max_function_instructions` and
 `memory_safety_max_binary_instructions` (`None`, which takes the
-`BLINT_MAX_MEMSAFE_*` defaults; 0 switches a limit off); see the docstring for
-each.
+`BLINT_MAX_MEMSAFE_*` defaults; 0 switches a limit off, and a negative limit is
+a `ValueError`), and `debug_dirs` (directories searched for separate debug
+files, as `--debug-dir`); see the docstring for each. An error inside the
+memory-safety pass does not raise: the binary's coverage record says it was
+not assessed, with the reason `analysis-error`.
 
 Returns `AnalysisResult` with `metadata` (the exported
 `*-metadata.json` content), `findings` (each with a stable `finding_id`),
@@ -69,8 +72,8 @@ identities are described in [Memory-safety findings, coverage and
 SARIF](./MEMORY_SAFETY.md).
 
 Raises `FileNotFoundError` (missing path), `ValueError` (directory, a
-`memory_safety_rules` id that is not a rule, or a `min_confidence` that is not
-`high`, `medium` or `low`),
+`memory_safety_rules` id that is not a rule, a `min_confidence` that is not
+`high`, `medium` or `low`, or a negative limit),
 `NotABinaryError` (not a format blint understands, or a container with
 nothing analyzable), `AnalysisFailedError` (the analysis itself failed;
 the structured record is on `.record`), and `BlintApiError` (run-level
@@ -89,7 +92,8 @@ directory, `**/test/**` every `test` directory; forward-slash matching on
 every OS). A file named directly is never excluded.
 
 Returns `BatchAnalysisResult` with `results` (one `AnalysisResult` per
-unit, input order), `coverage` (the run-level block) and `unmatched`
+unit, input order, each with its own `memory_safety` report when
+`memory_safety=True`), `coverage` (the run-level block) and `unmatched`
 (findings or reviews whose file matched no unit; normally empty, reported
 rather than dropped). Inputs where nothing analyzable is discovered
 return empty `results` with the reason in `coverage["notes"]`, a stated
