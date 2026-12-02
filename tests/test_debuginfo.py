@@ -106,6 +106,15 @@ def test_cpp_elf_reads_every_compile_unit():
     assert ("DW_LANG_C99", 0x0C) in languages
 
 
+@pytest.mark.parametrize("path", [ELF_CPP, PE_O2, WASM_O0, MACHO_O0], ids=["elf", "pe", "wasm", "macho"])
+def test_units_only_read_gives_the_same_compile_units(path):
+    full = read_debug_info(str(path))
+    units = read_debug_info(str(path), units_only=True)
+    assert full.compile_units
+    assert units.compile_units_as_dicts() == full.compile_units_as_dicts()
+    assert not units.line_rows and not units.functions and not units.variables
+
+
 def test_pe_dwarf_reads_with_long_section_names():
     info = read_debug_info(str(PE_O2))
     assert info.status == "ok"

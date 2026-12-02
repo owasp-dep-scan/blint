@@ -190,8 +190,14 @@ def _build_dwarfinfo(extracted: sections.ExtractedSections) -> DWARFInfo | None:
     )
 
 
-def read_dwarf_sections(extracted: sections.ExtractedSections, info: DebugInfo, budgets: Budgets) -> None:
-    """Fill info from extracted section bytes, bounded by budgets."""
+def read_dwarf_sections(
+    extracted: sections.ExtractedSections, info: DebugInfo, budgets: Budgets, units_only: bool = False
+) -> None:
+    """Fill info from extracted section bytes, bounded by budgets.
+
+    units_only reads the compile units' own attributes and skips the line
+    tables and the DIE walk, which is all the metadata needs.
+    """
     info.format = extracted.format
     info.arch = extracted.arch or info.arch
     info.build_id = extracted.build_id or info.build_id
@@ -210,7 +216,7 @@ def read_dwarf_sections(extracted: sections.ExtractedSections, info: DebugInfo, 
             if budgets.max_compile_units and len(info.compile_units) >= budgets.max_compile_units:
                 state.record_budget("compile_units", budgets.max_compile_units)
             try:
-                _read_compile_unit(dwarfinfo, cu, state)
+                _read_compile_unit(dwarfinfo, cu, state, units_only)
             except _BudgetStop:
                 raise
             except _DWARF_ERRORS as e:  # one corrupt unit must not stop the file
@@ -221,7 +227,7 @@ def read_dwarf_sections(extracted: sections.ExtractedSections, info: DebugInfo, 
         state.record_error(".debug_info", e)
 
 
-def _read_compile_unit(dwarfinfo: DWARFInfo, cu: Any, state: _WalkState) -> None:
+def _read_compile_unit(dwarfinfo: DWARFInfo, cu: Any, state: _WalkState, units_only: bool = False) -> None:
     """One compile unit: its identity, its line table, then its DIEs."""
     info = state.info
     cu_unit = CompileUnit(dwarf_version=int(cu.header.version))
@@ -241,6 +247,8 @@ def _read_compile_unit(dwarfinfo: DWARFInfo, cu: Any, state: _WalkState) -> None
         except (TypeError, ValueError):
             pass
     info.compile_units.append(cu_unit)
+    if units_only:
+        return
 
     try:
         lineprogram = dwarfinfo.line_program_for_CU(cu)
@@ -720,6 +728,7 @@ def read_debug_info(
     lief_obj: Any = None,
     debug_dirs: list[str] | None = None,
     budgets: Budgets | None = None,
+    units_only: bool = False,
 ) -> DebugInfo:
     """Read the debug information of one binary.
 
@@ -731,8 +740,10 @@ def read_debug_info(
 
     debug_dirs are extra directories searched for separate debug files,
     after the binary's own directory. budgets default to the environment
-    values (see Budgets). The result is always a DebugInfo, empty and
-    quiet when the binary carries no debug information.
+    values (see Budgets). units_only reads just the compile units'
+    language, producer and version, without line tables, functions or
+    variables. The result is always a DebugInfo, empty and quiet when the
+    binary carries no debug information.
     """
     budgets = budgets or Budgets.from_env()
     fmt = sections.detect_format(path)
@@ -742,16 +753,16 @@ def read_debug_info(
     if fmt == "wasm":
         extracted = sections.extract_wasm(path)
         extracted.source_file = path
-        read_dwarf_sections(extracted, info, budgets)
+        read_dwarf_sections(extracted, info, budgets, units_only)
         if info.status == "no_debug_info":
             info.source_file = None
         return info.finish()
 
     extracted, primary_obj = _extract_primary(path, fmt, lief_obj)
     extracted.source_file = path
-    read_dwarf_sections(extracted, info, budgets)
+    read_dwarf_sections(extracted, info, budgets, units_only)
     if info.status == "no_debug_info":
-        _follow_debug_references(path, fmt, extracted, primary_obj, info, budgets, debug_dirs or [])
+        _follow_debug_references(path, fmt, extracted, primary_obj, info, budgets, debug_dirs or [], units_only)
     return info.finish()
 
 
@@ -787,6 +798,7 @@ def _follow_debug_references(
     info: DebugInfo,
     budgets: Budgets,
     debug_dirs: list[str],
+    units_only: bool = False,
 ) -> None:
     """Look for the binary's debug information elsewhere.
 
@@ -804,7 +816,7 @@ def _follow_debug_references(
         LOG.debug(f"{path}: reading debug information from {debug_file}")
         second = sections.extract_elf(debug_file, want_links=False)
         second.source_file = debug_file
-        read_dwarf_sections(second, info, budgets)
+        read_dwarf_sections(second, info, budgets, units_only)
         return
     if fmt == "macho":
         binary_uuid = extracted.uuid
@@ -828,6 +840,6 @@ def _follow_debug_references(
                 continue
             second = sections.extract_macho_slice(slice_obj)
             second.source_file = dsym
-            read_dwarf_sections(second, info, budgets)
+            read_dwarf_sections(second, info, budgets, units_only)
             break
         return

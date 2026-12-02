@@ -1253,7 +1253,9 @@ def add_debug_info_metadata(metadata: dict, exe_file: str, parsed_obj, debug_dir
     a damaged debug section costs nothing here.
     """
     try:
-        info = read_debug_info(exe_file, lief_obj=parsed_obj, debug_dirs=debug_dirs or [])
+        info = read_debug_info(
+            exe_file, lief_obj=parsed_obj, debug_dirs=debug_dirs or [], units_only=True
+        )
     except Exception as e:
         LOG.debug(f"Debug information not read for {exe_file}: {type(e).__name__}: {e}")
         metadata["compile_units"] = []
