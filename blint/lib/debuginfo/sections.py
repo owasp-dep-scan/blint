@@ -65,13 +65,18 @@ def detect_format(path: str) -> str:
 
 
 def decompress_section(
-    name: str, data: bytes, compressed: bool | None = None, elf64: bool = True
+    name: str,
+    data: bytes,
+    compressed: bool | None = None,
+    elf64: bool = True,
+    little_endian: bool = True,
 ) -> tuple[str, bytes, dict | None]:
     """Return (dwarf_name, decompressed_bytes, error) for one section.
 
     compressed is the SHF_COMPRESSED flag for ELF sections, or None for
-    formats that do not compress their debug sections. elf64 selects the
-    width of the ELF compression header. error is None unless the
+    formats that do not compress their debug sections. elf64 and
+    little_endian select the layout of the ELF compression header, whose
+    fields follow the file's byte order. error is None unless the
     compression could not be undone; the caller records it and keeps
     reading the other sections.
     """
@@ -89,7 +94,8 @@ def decompress_section(
     header_size = 24 if elf64 else 12
     if len(data) < header_size:
         return name, b"", {"section": name, "error": "compression header unreadable"}
-    ch_type = struct.unpack_from("<I", data, 0)[0]
+    order = "<" if little_endian else ">"
+    ch_type = struct.unpack_from(order + "I", data, 0)[0]
     body = data[header_size:]
     if ch_type == ELFCOMPRESS_ZLIB:
         try:
@@ -128,7 +134,13 @@ class ExtractedSections:
         self.source_file: str | None = None
 
     def add(self, name: str, data: bytes, compressed: bool | None = None) -> None:
-        name, data, error = decompress_section(name, data, compressed, elf64=self.address_size == 8)
+        name, data, error = decompress_section(
+            name,
+            data,
+            compressed,
+            elf64=self.address_size == 8,
+            little_endian=self.little_endian,
+        )
         if error:
             self.errors.append(error)
             LOG.debug(f"Debug section {name} not read: {error['error']}")
@@ -168,7 +180,7 @@ def extract_elf(path: str, lief_obj: Any = None, want_links: bool = False) -> Ex
         if not name.startswith(DEBUG_SECTION_PREFIXES):
             if want_links and name == ".gnu_debuglink":
                 try:
-                    out.gnu_debuglink = _parse_gnu_debuglink(bytes(section.content))
+                    out.gnu_debuglink = _parse_gnu_debuglink(bytes(section.content), out.little_endian)
                 except (AttributeError, TypeError, ValueError):
                     pass
             continue
@@ -201,24 +213,29 @@ def _elf_build_id(parsed_obj: lief.ELF.Binary) -> str | None:
     except (AttributeError, TypeError, ValueError):
         pass
     try:
+        little_endian = True
+        identity = bytes(parsed_obj.header.identity)
+        little_endian = identity[5] == 1
         for section in parsed_obj.sections:
             if (section.name or "") == ".note.gnu.build-id":
-                return _parse_build_id_note(bytes(section.content))
-    except (AttributeError, TypeError, ValueError):
+                return _parse_build_id_note(bytes(section.content), little_endian)
+    except (AttributeError, TypeError, ValueError, IndexError):
         return None
     return None
 
 
-def _parse_build_id_note(data: bytes) -> str | None:
+def _parse_build_id_note(data: bytes, little_endian: bool = True) -> str | None:
     """The description of a GNU build-id note, given the raw section.
 
     A note is three words (name size, description size, type), the name
-    padded to four bytes, then the description. The GNU build id is note
-    type 3 under the name "GNU".
+    padded to four bytes, then the description; the words follow the
+    file's byte order. The GNU build id is note type 3 under the name
+    "GNU".
     """
     if len(data) < 16:
         return None
-    name_size, desc_size, note_type = struct.unpack_from("<III", data, 0)
+    order = "<" if little_endian else ">"
+    name_size, desc_size, note_type = struct.unpack_from(order + "III", data, 0)
     if note_type != 3 or name_size != 4 or data[12:16] != b"GNU\x00":
         return None
     offset = 12 + ((name_size + 3) & ~3)
@@ -227,15 +244,20 @@ def _parse_build_id_note(data: bytes) -> str | None:
     return data[offset : offset + desc_size].hex()
 
 
-def _parse_gnu_debuglink(data: bytes) -> tuple[str, int] | None:
-    """The (name, crc32) pair a .gnu_debuglink section carries."""
+def _parse_gnu_debuglink(data: bytes, little_endian: bool = True) -> tuple[str, int] | None:
+    """The (name, crc32) pair a .gnu_debuglink section carries.
+
+    The CRC is stored in the file's byte order, the way the linker wrote
+    it.
+    """
     end = data.find(b"\x00")
     if end <= 0:
         return None
     name = data[:end].decode("utf-8", errors="replace")
     if len(data) < end + 5:
         return None
-    crc = struct.unpack_from("<I", data, end + 1)[0]
+    order = "<" if little_endian else ">"
+    crc = struct.unpack_from(order + "I", data, end + 1)[0]
     return name, crc
 
 

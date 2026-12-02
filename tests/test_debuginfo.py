@@ -373,6 +373,11 @@ def test_mutated_wasm_still_finishes(tmp_path):
     info = read_debug_info(str(copied))
     assert info.status in ("ok", "no_debug_info")
     assert isinstance(info.line_rows, list)
+    # And blint's own parse finishes on the same damaged module.
+    from blint.lib.binary import parse
+
+    metadata = parse(str(copied), debug_info=True)
+    assert "file_path" in metadata
 
 
 def test_mutated_macho_still_finishes(tmp_path):
@@ -395,6 +400,10 @@ def test_mutated_pe_still_finishes(tmp_path):
     info = read_debug_info(str(copied))
     assert info.status in ("ok", "no_debug_info", "error")
     assert isinstance(info.line_rows, list)
+    from blint.lib.binary import parse
+
+    metadata = parse(str(copied), debug_info=True)
+    assert "file_path" in metadata
 
 
 def test_line_row_model_directly():
