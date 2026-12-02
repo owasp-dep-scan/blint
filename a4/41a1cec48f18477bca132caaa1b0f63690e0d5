@@ -1,0 +1,21 @@
+blint/lib/debuginfo/sections.py
+  s_b1aca674cffe28::t_c1fc7d6369cbf9 68-72,77-79,97-98,137-143,183,216-218,221-222,227,231-233,237-238,247-252,259-260
+tests/test_debuginfo.py
+  s_b1aca674cffe28::t_9b5a9a36d4461d 376-380,403-406
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a441a1cec48f18477bca132caaa1b0f63690e0d5",
+  "prompts": {},
+  "sessions": {
+    "s_b1aca674cffe28": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_d4c487a2-8452-4f1d-abdc-0dc3c3e5d848",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
