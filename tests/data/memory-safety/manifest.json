@@ -3,6 +3,7 @@
  "tools": {
   "zig": "0.17.1",
   "apple clang": "Apple clang version 17.0.0 (clang-1700.6.4.2)",
+  "dsymutil": "Apple LLVM version 17.0.0",
   "llvm-strip": "llvm-strip, compatible with GNU strip"
  },
  "not_built": [],
@@ -16,8 +17,8 @@
    "size": 664
   },
   "bin/apple/macos-arm64/plain-O0/binary__bin01_libc_call_sizes.dylib.dSYM/Contents/Resources/DWARF/binary__bin01_libc_call_sizes.dylib": {
-   "sha256": "c1094dd6cead08663673cce18d48c808ed9a04ad696365a0938ecd0d66eb828d",
-   "size": 12933
+   "sha256": "5a0e447df8446bb8737477226812620ec9060642ccbfb356581058f97817bb5a",
+   "size": 12936
   },
   "bin/apple/macos-arm64/plain-O0/binary__bin02_format_strings.dylib": {
    "sha256": "5f3e45b6e20f488cbdfafaed594f0a02ba238448d8b35b2656e223629f42c5e1",
@@ -28,7 +29,7 @@
    "size": 663
   },
   "bin/apple/macos-arm64/plain-O0/binary__bin02_format_strings.dylib.dSYM/Contents/Resources/DWARF/binary__bin02_format_strings.dylib": {
-   "sha256": "824b7aca65c4524c7e93b50cbe89dcd37e3668b7146d208aea95b0c0ec4fc843",
+   "sha256": "d5807459f81b63c553a230d37a809dd3076e51a7625e60fc9a292103596defb7",
    "size": 11996
   },
   "bin/apple/macos-arm64/plain-O0/binary__bin04_heap_state.dylib": {
@@ -40,8 +41,8 @@
    "size": 659
   },
   "bin/apple/macos-arm64/plain-O0/binary__bin04_heap_state.dylib.dSYM/Contents/Resources/DWARF/binary__bin04_heap_state.dylib": {
-   "sha256": "f2b8eaee8b00e01d2f54d210668213520631bbaa1c25312e9652dcd02938db57",
-   "size": 11513
+   "sha256": "33cdfb2ac07341ce3b9860dc246881678f78611370a6b902a138e51945e04464",
+   "size": 11516
   },
   "bin/apple/macos-arm64/plain-O0/binary__bin05_index_bounds.dylib": {
    "sha256": "40e2fa02a31a707f1db1f095e996fe4f0591c92f14961f37dd5880f65099f8a1",
@@ -52,8 +53,8 @@
    "size": 661
   },
   "bin/apple/macos-arm64/plain-O0/binary__bin05_index_bounds.dylib.dSYM/Contents/Resources/DWARF/binary__bin05_index_bounds.dylib": {
-   "sha256": "e057d91fef2c8e31a9a5a829cc30ac2eed567a36ff02e46f0ba2db07fad38c27",
-   "size": 10809
+   "sha256": "67fc8181bea070711bbe7fa0924d35344bb3d82c55e764cdeeb001771183d671",
+   "size": 10812
   },
   "bin/apple/macos-arm64/plain-O0/binary__bin06_wrappers_alloca.dylib": {
    "sha256": "ae206a5e2c8f32ae98a51b7d06ea51b9bad6803802f7615f5e6e9f8c163fe88d",
@@ -64,8 +65,8 @@
    "size": 664
   },
   "bin/apple/macos-arm64/plain-O0/binary__bin06_wrappers_alloca.dylib.dSYM/Contents/Resources/DWARF/binary__bin06_wrappers_alloca.dylib": {
-   "sha256": "2c12a65dd6d38a5cd9cdead069c9b35c5019421ba55c59169893c3703d9e2053",
-   "size": 10513
+   "sha256": "50fd784dc19576e0179a096459bd60106fc10b430798a3026e4e7be1eeca0510",
+   "size": 10516
   },
   "bin/apple/macos-arm64/plain-O0/binary__bin08_cpp_families.dylib": {
    "sha256": "bdc0adae5151bf7ab40ea139c6ec596280a09943a3cc13af92e53c33dd50872a",
@@ -76,8 +77,8 @@
    "size": 661
   },
   "bin/apple/macos-arm64/plain-O0/binary__bin08_cpp_families.dylib.dSYM/Contents/Resources/DWARF/binary__bin08_cpp_families.dylib": {
-   "sha256": "c509ed5ea8481d8127875c64d162f17d3af400d3ba8a1400e64ad6f0ab738ce4",
-   "size": 37920
+   "sha256": "80c6d44d094b5969547e3c3b9629a306ff4d6335d38d4ddca74a07199d3b7508",
+   "size": 35856
   },
   "bin/apple/macos-arm64/plain-O2/binary__bin01_libc_call_sizes.dylib": {
    "sha256": "a6f8e32365eba411579eaaa380a2846535a2240f93efd9b79a020dcdc38f7534",
@@ -88,8 +89,8 @@
    "size": 664
   },
   "bin/apple/macos-arm64/plain-O2/binary__bin01_libc_call_sizes.dylib.dSYM/Contents/Resources/DWARF/binary__bin01_libc_call_sizes.dylib": {
-   "sha256": "5fc549d34f91bf1f24c65030040cad60a6c21506caa82c38e41dea1a460b38d0",
-   "size": 14783
+   "sha256": "9a483da8a72d282da08c580b31b0834ec3e8c5e71a4c9eb6be9ddbf5ce66e4fe",
+   "size": 14784
   },
   "bin/apple/macos-arm64/plain-O2/binary__bin02_format_strings.dylib": {
    "sha256": "5dfff9ac03caf0f342ecb57ab4e296df0306171ca85b0e9478439d0d235213ee",
@@ -100,8 +101,8 @@
    "size": 663
   },
   "bin/apple/macos-arm64/plain-O2/binary__bin02_format_strings.dylib.dSYM/Contents/Resources/DWARF/binary__bin02_format_strings.dylib": {
-   "sha256": "81717cf26a475411d8646fa00dc98152a413d368d01a0cde3740616823e17369",
-   "size": 12822
+   "sha256": "fa01eba9ce4a5e0fb01f1344f982c6246b2831ea04579b34956682936c87e3cb",
+   "size": 12824
   },
   "bin/apple/macos-arm64/plain-O2/binary__bin03_integer_sizes.dylib": {
    "sha256": "80e8912f5cb68122d644ec6b528e258236319d0ef24d75e73760a2da1e6dd6d0",
@@ -112,7 +113,7 @@
    "size": 662
   },
   "bin/apple/macos-arm64/plain-O2/binary__bin03_integer_sizes.dylib.dSYM/Contents/Resources/DWARF/binary__bin03_integer_sizes.dylib": {
-   "sha256": "c45adc8ae6bc36ac80e2c658aec615b7a94ba607c10227ef227065359b246394",
+   "sha256": "794882d2fab38b517248aff0262d776f2cb1897663dd051fc6edc47f1fd41c38",
    "size": 12292
   },
   "bin/apple/macos-arm64/plain-O2/binary__bin04_heap_state.dylib": {
@@ -124,8 +125,8 @@
    "size": 659
   },
   "bin/apple/macos-arm64/plain-O2/binary__bin04_heap_state.dylib.dSYM/Contents/Resources/DWARF/binary__bin04_heap_state.dylib": {
-   "sha256": "104abd4151806e361ed26f8c01897045b0b20ea93a2aec998d6b47e124884f7f",
-   "size": 12071
+   "sha256": "1491573f2a585cff91d38e26fc5188478311a1b3241fc9ea5bec7c96e80445e9",
+   "size": 12072
   },
   "bin/apple/macos-arm64/plain-O2/binary__bin05_index_bounds.dylib": {
    "sha256": "03b9c6456bea5cd67f8da296e32b7d8b41f425b2d7bb0924c38e6c23f4c6f3a7",
@@ -136,7 +137,7 @@
    "size": 661
   },
   "bin/apple/macos-arm64/plain-O2/binary__bin05_index_bounds.dylib.dSYM/Contents/Resources/DWARF/binary__bin05_index_bounds.dylib": {
-   "sha256": "79407032bfcba8b15dceb3c10e165111ed080b64f79c347bb0d75778c1d335fb",
+   "sha256": "672abf5bcccc93300e74fff27503e76566466c052035918c53ce289c7b989abd",
    "size": 10944
   },
   "bin/apple/macos-arm64/plain-O2/binary__bin06_wrappers_alloca.dylib": {
@@ -148,8 +149,8 @@
    "size": 664
   },
   "bin/apple/macos-arm64/plain-O2/binary__bin06_wrappers_alloca.dylib.dSYM/Contents/Resources/DWARF/binary__bin06_wrappers_alloca.dylib": {
-   "sha256": "ce3297dade5a80e26cf517fb581a72750f86e825681c455ed376ce35b8a5f90a",
-   "size": 10797
+   "sha256": "7e1a5ae1d8c88484a48d61c97a49b6582f5e38eea34b784cc5fd9417da7564c6",
+   "size": 10800
   },
   "bin/apple/macos-arm64/plain-O2/binary__bin07_compiler_idioms.dylib": {
    "sha256": "35ac9c237451fda179d27e10b5849a942a6f9f07305e2e4c95721136015fa91d",
@@ -160,8 +161,8 @@
    "size": 664
   },
   "bin/apple/macos-arm64/plain-O2/binary__bin07_compiler_idioms.dylib.dSYM/Contents/Resources/DWARF/binary__bin07_compiler_idioms.dylib": {
-   "sha256": "da0da72745c585d19e5af42183db965feb6148c579347382888e1bb1f0ab21d2",
-   "size": 11685
+   "sha256": "3c37f0ea68cec84a2554f70bfca4c2546cce4b024fa71a90b64a897cc704b98c",
+   "size": 11688
   },
   "bin/apple/macos-arm64/plain-O2/binary__bin08_cpp_families.dylib": {
    "sha256": "93fec137a9a816bb6e0ddfe19d627a5f5b3f9ffe4c4d297829d5ae1513a53b77",
@@ -172,8 +173,8 @@
    "size": 661
   },
   "bin/apple/macos-arm64/plain-O2/binary__bin08_cpp_families.dylib.dSYM/Contents/Resources/DWARF/binary__bin08_cpp_families.dylib": {
-   "sha256": "3f123868504bfc731327c56548b12fe4c9ba989fb179c1b52bf5ce5689fafaef",
-   "size": 37680
+   "sha256": "5eaf13ca763978a659b382b3eafef3d974e25a8faf2bf16856a521bc3097933e",
+   "size": 35588
   },
   "bin/apple/macos-arm64/plain-O2/binary__bin09_sizes_and_termination.dylib": {
    "sha256": "c926acca9f668ac49687cd6999485d3d87e79a196f207cf7f8189c58f8f87745",
@@ -184,8 +185,8 @@
    "size": 670
   },
   "bin/apple/macos-arm64/plain-O2/binary__bin09_sizes_and_termination.dylib.dSYM/Contents/Resources/DWARF/binary__bin09_sizes_and_termination.dylib": {
-   "sha256": "8b49c5c0a0ef65ae95699a8d7bd6563f746f76983c157edaf4d0f6a2f97ad946",
-   "size": 12999
+   "sha256": "b47a447ede082fb953eb02c347cf73f189e847baa761366fc5520f0ca94810de",
+   "size": 13000
   },
   "bin/apple/macos-arm64/plain-O2/binary__bin10_returns_and_lifetimes.dylib": {
    "sha256": "c547f9ca4af3974d649cc4e8a159ed1ce4f424b1e7d661058aa345dba529946b",
@@ -196,8 +197,8 @@
    "size": 670
   },
   "bin/apple/macos-arm64/plain-O2/binary__bin10_returns_and_lifetimes.dylib.dSYM/Contents/Resources/DWARF/binary__bin10_returns_and_lifetimes.dylib": {
-   "sha256": "422502853e8eb387384d1a01e6e975ee200dc19680bb4658d1d14cb429f5867c",
-   "size": 13277
+   "sha256": "dd841ffb874daebcfa7e044f75468148bab28885f6fed25b3a11bcf332b182a3",
+   "size": 13280
   },
   "bin/apple/macos-arm64/plain-O2/binary__bin11_descriptors_and_pointers.dylib": {
    "sha256": "d41b4fa1698470fb5e1582460ffc664ffd970ee809ec8365870f76d87b2380ef",
@@ -208,8 +209,8 @@
    "size": 673
   },
   "bin/apple/macos-arm64/plain-O2/binary__bin11_descriptors_and_pointers.dylib.dSYM/Contents/Resources/DWARF/binary__bin11_descriptors_and_pointers.dylib": {
-   "sha256": "9cdc44aed2323bf6d39ee272b52a051238c731ce45663c12be669d6ac24483b1",
-   "size": 12765
+   "sha256": "ef52a4b50ee056d1f05afff4d891ececcca961602e2e35c34ba2e4cf68083eb9",
+   "size": 12768
   },
   "bin/apple/macos-arm64/plain-O2/binary__bin12_contracts_and_input.dylib": {
    "sha256": "2a86cc21bf56ac0585c7e63933ef84c7ab49e4478c81e8577f6081671a8af516",
@@ -220,8 +221,8 @@
    "size": 668
   },
   "bin/apple/macos-arm64/plain-O2/binary__bin12_contracts_and_input.dylib.dSYM/Contents/Resources/DWARF/binary__bin12_contracts_and_input.dylib": {
-   "sha256": "6d63a00f03b3b8bcc89c4c1d3aebcd83099fec128a664305d5c97018e63c4571",
-   "size": 16006
+   "sha256": "9a51afb9dc43170e7444ea74262a6a76d1bb32bb6c96eb7844ff782f9b39d387",
+   "size": 16008
   },
   "bin/apple/macos-arm64/plain-O2/c__cwe122_heap_buffer_overflow.dylib": {
    "sha256": "4dd4809a5a4e147c905900466b383004d8ac22929bd18d8aa0f0ce055a5658a0",
@@ -232,8 +233,8 @@
    "size": 665
   },
   "bin/apple/macos-arm64/plain-O2/c__cwe122_heap_buffer_overflow.dylib.dSYM/Contents/Resources/DWARF/c__cwe122_heap_buffer_overflow.dylib": {
-   "sha256": "f44bec6bf5652e08d9d507a5bd545ef8d4f791a7cb32480b4f443266dde876c2",
-   "size": 10070
+   "sha256": "956c74c09a4a027d43b507afb1e768a06bb25f5cfbce17ea5e046ace8083ad02",
+   "size": 10072
   },
   "bin/apple/macos-arm64/plain-O2/c__cwe134_format_string.dylib": {
    "sha256": "3eac70a4c070eeac5cecaf47664bd0f62c10fa7f2e40a7f8a75d0933535170c1",
@@ -244,7 +245,7 @@
    "size": 658
   },
   "bin/apple/macos-arm64/plain-O2/c__cwe134_format_string.dylib.dSYM/Contents/Resources/DWARF/c__cwe134_format_string.dylib": {
-   "sha256": "77da4163ad485718d57181e6074695e58e7f9cbb66815cbdac4e0756504498c3",
+   "sha256": "5a041d452bc9aee9aaf1b55197ad81ed5ef86cfa92995263229917a6709535bb",
    "size": 12112
   },
   "bin/apple/macos-arm64/plain-O2/c__cwe415_double_free.dylib": {
@@ -256,8 +257,8 @@
    "size": 656
   },
   "bin/apple/macos-arm64/plain-O2/c__cwe415_double_free.dylib.dSYM/Contents/Resources/DWARF/c__cwe415_double_free.dylib": {
-   "sha256": "e6b8df1c6881e0f56288b61e6062fcf8f20def67f3a4d03c7f5bfe9219cc1cb9",
-   "size": 9436
+   "sha256": "ca837d9f328d11f3dcd3bfd3a1506515abcffdcf53d07db00469b27e8b62cd04",
+   "size": 9404
   },
   "bin/apple/macos-arm64/plain-O2/c__cwe415_scope_cleanup.dylib": {
    "sha256": "9bfb21dfdc8084dc543d0564ca4ebb0a7722eb7a07a8bd2fcd9fb66ca819122b",
@@ -268,8 +269,8 @@
    "size": 658
   },
   "bin/apple/macos-arm64/plain-O2/c__cwe415_scope_cleanup.dylib.dSYM/Contents/Resources/DWARF/c__cwe415_scope_cleanup.dylib": {
-   "sha256": "8532199234ad81b93567dd907a876066b08a454455b643883f9fed352571f9b9",
-   "size": 20073
+   "sha256": "9467c18cd13e57fdc8633dfb3f009bcadd4af7e69fd0100905ea2712c297a652",
+   "size": 20020
   },
   "bin/apple/macos-arm64/plain-O2/c__cwe416_destroy_function.dylib": {
    "sha256": "28ac6a9be7b7ee99e2e54b0003b6f7c369a2c6fb5a63045502a8be9ad176ec79",
@@ -280,8 +281,8 @@
    "size": 661
   },
   "bin/apple/macos-arm64/plain-O2/c__cwe416_destroy_function.dylib.dSYM/Contents/Resources/DWARF/c__cwe416_destroy_function.dylib": {
-   "sha256": "0f66f2f32677a0924de04484be477c9780a2d2b1fe2b6610c5afd7c0bddcf376",
-   "size": 13577
+   "sha256": "8802a643873193e763be8fd06766593d6a886134bbdcb79be90bb279a442c941",
+   "size": 13580
   },
   "bin/apple/macos-arm64/plain-O2/c__cwe416_reference_release.dylib": {
    "sha256": "a1729126dc8c92a21571879d9958db23934c8af59ac8f00b35696a5c6eaff74e",
@@ -292,8 +293,8 @@
    "size": 662
   },
   "bin/apple/macos-arm64/plain-O2/c__cwe416_reference_release.dylib.dSYM/Contents/Resources/DWARF/c__cwe416_reference_release.dylib": {
-   "sha256": "5c53eab2ecdd5f2c84ae00cea8a134aa2c80ef133fdea7aa3984267d5d256e67",
-   "size": 12185
+   "sha256": "fe8f810139cabd7beb2f02d81847e0033777831f7326c76d3a7b3699de0feef3",
+   "size": 12160
   },
   "bin/apple/macos-arm64/plain-O2/c__cwe416_use_after_free.dylib": {
    "sha256": "147919ce2f83ffdac20f35c27e21812ddbba704c4f10d6088db868359676ba45",
@@ -304,8 +305,8 @@
    "size": 659
   },
   "bin/apple/macos-arm64/plain-O2/c__cwe416_use_after_free.dylib.dSYM/Contents/Resources/DWARF/c__cwe416_use_after_free.dylib": {
-   "sha256": "880912d1945ddef755f1e7360ff5fc5c05e6227a77c83caa71d04748301cd533",
-   "size": 10621
+   "sha256": "5bad42130d7052471950cfcaa21a64288638df7f0bcdefa6f3db2d8779c32dc9",
+   "size": 10592
   },
   "bin/apple/macos-arm64/plain-O2/c__cwe562_return_stack_address.dylib": {
    "sha256": "0d5d08f0802c7027822e5fd0f304ef1ffe2f9c8e99596cf78bea2f5a3237363b",
@@ -316,8 +317,8 @@
    "size": 665
   },
   "bin/apple/macos-arm64/plain-O2/c__cwe562_return_stack_address.dylib.dSYM/Contents/Resources/DWARF/c__cwe562_return_stack_address.dylib": {
-   "sha256": "82aaf11f4691f15231a0754cdad07f867418f872ee22733fcd5b48df3c43e074",
-   "size": 10782
+   "sha256": "9ea548eed8585acfa7a97a461a09a59cf61be3e031fd622d26c492827b17c8db",
+   "size": 10752
   },
   "bin/apple/macos-arm64/plain-O2/c__cwe590_free_stack_storage.dylib": {
    "sha256": "fb2bddbc2feee37a84ec065aeb099d9a6eed06178fa3afa8f4395d02ccded5f5",
@@ -328,8 +329,8 @@
    "size": 663
   },
   "bin/apple/macos-arm64/plain-O2/c__cwe590_free_stack_storage.dylib.dSYM/Contents/Resources/DWARF/c__cwe590_free_stack_storage.dylib": {
-   "sha256": "c2e9d8823064cd4be31b09db6f68887876db56b21f77c76dc745897dff6ac798",
-   "size": 10419
+   "sha256": "94ddf9a994f52b3a223fe062edb33a5bc9aa0592145c6dda99f890a8ae50d617",
+   "size": 10420
   },
   "bin/apple/macos-arm64/plain-O2/c__cwe761_free_mid_pointer.dylib": {
    "sha256": "0b7af254f83c7c19b3e38e671feedaaefd272e0f83d56abea536bec13ef908c1",
@@ -340,8 +341,8 @@
    "size": 661
   },
   "bin/apple/macos-arm64/plain-O2/c__cwe761_free_mid_pointer.dylib.dSYM/Contents/Resources/DWARF/c__cwe761_free_mid_pointer.dylib": {
-   "sha256": "57cbd7b38d4bf0a98649eeb82e8903bd5fb0605ff1a386a2770d9d013d9ab958",
-   "size": 11903
+   "sha256": "dacf43770b9b63557ef5389d71d8622fc1809e43920b8d29fad5423537843200",
+   "size": 11904
   },
   "bin/apple/macos-arm64/plain-O2/c__cwe761_header_prefixed_allocator.dylib": {
    "sha256": "1dcfa5eedcf65566f089e0a85885bb01ec1e495c0bb8d87c0a45631fa6cfa05c",
@@ -352,7 +353,7 @@
    "size": 670
   },
   "bin/apple/macos-arm64/plain-O2/c__cwe761_header_prefixed_allocator.dylib.dSYM/Contents/Resources/DWARF/c__cwe761_header_prefixed_allocator.dylib": {
-   "sha256": "88695ed2eead75a62ee0c3fd31c15669209d2027aa9e0f46c84fea2cff90cd71",
+   "sha256": "ed0c580e60d2fc380d0d1264ac079719adef29698f21773df6b1e4330d2030b5",
    "size": 10840
   },
   "bin/apple/macos-arm64/plain-O2/cpp__cwe762_mismatched_family.dylib": {
@@ -364,8 +365,8 @@
    "size": 664
   },
   "bin/apple/macos-arm64/plain-O2/cpp__cwe762_mismatched_family.dylib.dSYM/Contents/Resources/DWARF/cpp__cwe762_mismatched_family.dylib": {
-   "sha256": "22bb539c3efe7a41309af59b82344b45956eb89521ce231635fb4aa5be9f8bbd",
-   "size": 14465
+   "sha256": "f1af191a3ed6d731d1e027c4f4b0562af13990705025f658cea8443983b50ee8",
+   "size": 13660
   },
   "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin01_libc_call_sizes.so": {
    "sha256": "1a95b1f5788a25663dece97f301a4930d19703fade1380898b70acf4996e0a47",

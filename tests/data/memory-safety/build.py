@@ -40,6 +40,7 @@ import argparse
 import hashlib
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -56,6 +57,8 @@ PROFILE_FLAGS = [
     "-U_FORTIFY_SOURCE",
     "-D_FORTIFY_SOURCE=0",
 ]
+
+DSYMUTIL = shlex.split(os.environ.get("DSYMUTIL", "xcrun dsymutil"))
 
 TOOLCHAINS = {
     "zig": {"cc": ["zig", "cc"], "cxx": ["zig", "c++"], "common": ["-fno-sanitize=all"], "dsym": False},
@@ -232,7 +235,7 @@ def run_job(job: dict) -> dict:
         result["error"] = tail(proc.stderr or proc.stdout)
         return result
     if job["dsym"]:
-        ds = subprocess.run(["dsymutil", str(binary)], capture_output=True, text=True)
+        ds = subprocess.run([*DSYMUTIL, str(binary)], capture_output=True, text=True)
         if ds.returncode != 0:
             result["error"] = "dsymutil: " + tail(ds.stderr)
             return result
@@ -300,6 +303,7 @@ def write_manifest(out: Path, failed: list[dict]) -> int:
         "tools": {
             "zig": tool_version(["zig", "version"]),
             "apple clang": tool_version(["xcrun", "clang", "--version"]),
+            "dsymutil": tool_version([*DSYMUTIL, "--version"]),
             "llvm-strip": tool_version([llvm_tool("llvm-strip"), "--version"]),
         },
         "not_built": [
