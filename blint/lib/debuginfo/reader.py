@@ -265,7 +265,7 @@ def _read_compile_unit(dwarfinfo: DWARFInfo, cu: Any, state: _WalkState) -> None
                 for sub in _read_subprogram(die, range_lists):
                     info.functions.append(sub)
             elif tag == "DW_TAG_inlined_subroutine":
-                for call in _read_inlined(die, range_lists, files):
+                for call in _read_inlined(die, range_lists, files, cu_unit):
                     info.inlined_calls.append(call)
             elif tag in ("DW_TAG_variable", "DW_TAG_formal_parameter"):
                 var = _read_variable(die, location_lists, expr_parser, cu, files)
@@ -438,7 +438,11 @@ def _die_ranges(die: Any, range_lists: Any) -> tuple[list[tuple[int, int]], int 
 
 
 def _absolute_ranges(entries: list[Any], cu: Any) -> list[tuple[int, int]]:
-    """Range entries made absolute, with the CU base as the default base."""
+    """Range entries made absolute, with the CU base as the default base.
+
+    Zero-length entries are kept: llvm-dwarfdump lists them, and the start
+    of an empty inlined range is still the address a source line claims.
+    """
     base = None
     top_low = cu.get_top_DIE().attributes.get("DW_AT_low_pc")
     if top_low is not None:
@@ -456,7 +460,7 @@ def _absolute_ranges(entries: list[Any], cu: Any) -> list[tuple[int, int]]:
             if base is None:
                 continue
             start, end = base + start, base + end
-        if end > start:
+        if end >= start:
             out.append((start, end))
     return out
 
@@ -482,7 +486,7 @@ def _read_subprogram(die: Any, range_lists: Any) -> list[Subprogram]:
     ]
 
 
-def _read_inlined(die: Any, range_lists: Any, files: dict[int, str]) -> list[InlinedCall]:
+def _read_inlined(die: Any, range_lists: Any, files: dict[int, str], cu_unit: CompileUnit) -> list[InlinedCall]:
     """One record per range of an inlined subroutine instance."""
     try:
         ranges, _low, _high = _die_ranges(die, range_lists)
@@ -503,6 +507,7 @@ def _read_inlined(die: Any, range_lists: Any, files: dict[int, str]) -> list[Inl
             call_file=call_file,
             call_line=_attr_int(die, "DW_AT_call_line"),
             call_column=_attr_int(die, "DW_AT_call_column"),
+            unit_file=cu_unit.name,
         )
         for lo, hi in ranges
     ]

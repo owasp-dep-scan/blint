@@ -14,7 +14,7 @@ stopped, never raised.
 
 from __future__ import annotations
 
-from bisect import bisect_left, bisect_right
+from bisect import bisect_right
 from dataclasses import dataclass, field
 
 # A hard bound on the backward scan in function_at: identical-code-folding
@@ -22,6 +22,13 @@ from dataclasses import dataclass, field
 # entries must not make one lookup quadratic. 64 covers every folding group
 # a real linker produces.
 _MAX_FUNCTION_SCAN = 64
+
+
+def _last_segment(path: str | None) -> str:
+    """A path's last segment, split on both host separators."""
+    if not path:
+        return ""
+    return path.replace("\\", "/").rsplit("/", maxsplit=1)[-1]
 
 
 @dataclass
@@ -110,7 +117,12 @@ class Subprogram:
 
 @dataclass
 class InlinedCall:
-    """One inlined subroutine instance and where it was called from."""
+    """One inlined subroutine instance and where it was called from.
+
+    unit_file is the primary source of the compile unit the instance
+    lives in, which tells a call site in the user's code from one in a
+    header the unit included.
+    """
 
     name: str | None
     linkage_name: str | None
@@ -119,6 +131,7 @@ class InlinedCall:
     call_file: str | None = None
     call_line: int | None = None
     call_column: int | None = None
+    unit_file: str | None = None
 
 
 @dataclass
@@ -167,6 +180,8 @@ class DebugInfo:
     _sequences: list[tuple[int, list[LineRow]]] = field(default_factory=list, repr=False, compare=False)
     _sorted_functions: list[Subprogram] = field(default_factory=list, repr=False, compare=False)
     _function_lows: list[int] = field(default_factory=list, repr=False, compare=False)
+    _sorted_calls: list[InlinedCall] = field(default_factory=list, repr=False, compare=False)
+    _call_lows: list[int] = field(default_factory=list, repr=False, compare=False)
 
     def finish(self) -> DebugInfo:
         """Build the lookup indexes. Call once after filling the lists."""
@@ -187,6 +202,11 @@ class DebugInfo:
             key=lambda f: (f.low, f.high),
         )
         self._function_lows = [f.low for f in self._sorted_functions]
+        self._sorted_calls = sorted(
+            (c for c in self.inlined_calls if c.call_file and c.call_line),
+            key=lambda c: (c.low, c.high),
+        )
+        self._call_lows = [c.low for c in self._sorted_calls]
         return self
 
     def address_to_line(self, address: int) -> SourcePosition | None:
@@ -194,9 +214,61 @@ class DebugInfo:
 
         Rows of one sequence cover the half-open interval from their address
         to the next row's address. When several rows share one address the
-        statement row wins, because a row that only marks a boundary is not
-        what a source position means; the first such row in program order is
-        returned. None when no sequence covers the address.
+        last statement row wins, because a row that only marks a boundary is
+        not what a source position means.
+
+        Inlined code turns one address into several honest answers: the row
+        the compiler recorded there, and the call site of every inlined
+        subroutine covering it. The call site in the compile unit's own
+        file is preferred when the row names another file, because
+        compilers record a header-file row inside inlined code from the
+        caller's file and the caller's line is the one a finding reports;
+        a boundary row always loses to a call site. lines_at gives every
+        position the address carries. None when nothing covers the address.
+        """
+        row_position, row_is_statement = self._row_position(address)
+        call = self._call_at(address)
+        call_position = self._call_position(call)
+        if call is None:
+            return row_position
+        if row_position is None or not row_is_statement:
+            # A row that only marks a boundary is not an answer; the call
+            # site of the inlined code the address belongs to is better.
+            return call_position
+        row_is_unit = _last_segment(row_position.file) == _last_segment(call.unit_file)
+        call_is_unit = _last_segment(call.call_file or "") == _last_segment(call.unit_file)
+        if row_is_unit or not call_is_unit:
+            return row_position
+        return call_position
+
+    def lines_at(self, address: int) -> list[SourcePosition]:
+        """Every source position an address carries: the covering line row
+        and the call site of every inlined subroutine that starts at or
+        contains the address. Compilers legitimately give one address
+        several lines (tail merging, shared cleanup code); a consumer that
+        needs the full set reads this, one that needs the conventional
+        single answer reads address_to_line."""
+        positions: list[SourcePosition] = []
+        row_position, _is_statement = self._row_position(address)
+        if row_position is not None:
+            positions.append(row_position)
+        i = bisect_right(self._call_lows, address)
+        scanned = 0
+        while i > 0 and scanned < _MAX_FUNCTION_SCAN * 4:
+            call = self._sorted_calls[i - 1]
+            i -= 1
+            scanned += 1
+            if call.low <= address and (call.low == address or address < call.high):
+                positions.append(SourcePosition(call.call_file or "", call.call_line or 0, call.call_column or 0))
+        return positions
+
+    def _row_position(self, address: int) -> tuple[SourcePosition | None, bool]:
+        """The covering line-table row as (position, is a statement row).
+
+        Rows of one sequence cover the half-open interval from their address
+        to the next row's address. When several rows share one address the
+        last statement row wins; with no statement row the last row is the
+        state the machine ended on, which is what llvm-symbolizer reports.
         """
         for end, rows in self._sequences:
             if not rows or address < rows[0].address or address >= end:
@@ -206,19 +278,57 @@ class DebugInfo:
                 continue
             best: LineRow | None = None
             first = rows[i].address
+            last_in_run = i  # the run's last row in program order
             while i >= 0 and rows[i].address == first:
                 if rows[i].is_stmt and not rows[i].end_sequence:
                     best = rows[i]
                     break
                 i -= 1
+            is_statement = best is not None
             if best is None:
-                best = rows[bisect_left(rows, first, key=lambda r: r.address)]
+                best = rows[last_in_run]
                 if best.end_sequence:
-                    return None
+                    return None, False
             if best.file is None or best.line <= 0:
-                return None
-            return SourcePosition(best.file, best.line, best.column)
-        return None
+                return None, False
+            return SourcePosition(best.file, best.line, best.column), is_statement
+        return None, False
+
+    def _call_at(self, address: int) -> InlinedCall | None:
+        """The inlined subroutine whose call site answers for an address.
+
+        The innermost call that starts at or contains the address wins, and
+        a call whose call site is in the compile unit's own file wins over a
+        deeper call from a header the unit included: compilers nest a chain
+        of library frames at one call site, and the outer frame's call site
+        is the line in the code the user wrote.
+        """
+        i = bisect_right(self._call_lows, address)
+        best: InlinedCall | None = None
+        best_is_unit = False
+        scanned = 0
+        while i > 0:
+            call = self._sorted_calls[i - 1]
+            i -= 1
+            scanned += 1
+            if call.low <= address and (call.low == address or address < call.high):
+                is_unit = _last_segment(call.call_file or "") == _last_segment(call.unit_file)
+                if (
+                    best is None
+                    or (is_unit and not best_is_unit)
+                    or (is_unit == best_is_unit and (call.high - call.low) <= (best.high - best.low))
+                ):
+                    best = call
+                    best_is_unit = is_unit
+            if scanned >= _MAX_FUNCTION_SCAN:
+                break
+        return best
+
+    def _call_position(self, call: InlinedCall | None) -> SourcePosition | None:
+        """A call's site as a source position."""
+        if call is None:
+            return None
+        return SourcePosition(call.call_file or "", call.call_line or 0, call.call_column or 0)
 
     def function_at(self, address: int) -> Subprogram | None:
         """The subprogram whose range holds the address, like the truth
