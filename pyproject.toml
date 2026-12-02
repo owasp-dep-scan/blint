@@ -23,6 +23,10 @@ dependencies = [
     "packageurl-python>=0.17.6",
     "oras>=0.2.41",
     "wasm-tools>=2.2.0",
+    # Reads the DWARF of every format from section bytes lief already returns.
+    # 0.31 is the first release that decodes DWARF 5 line headers, string
+    # indexes and range lists; 0.33 normalises the v5 file table for callers.
+    "pyelftools>=0.33",
 ]
 license = "MIT"
 readme = "README.md"

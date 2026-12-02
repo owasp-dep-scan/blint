@@ -1742,6 +1742,18 @@ files = [
 typing-extensions = ">=4.16.0"
 
 [[package]]
+name = "pyelftools"
+version = "0.33"
+description = "Library for analyzing ELF files and DWARF debugging information"
+optional = false
+python-versions = ">=3.10"
+groups = ["main"]
+files = [
+    {file = "pyelftools-0.33-py3-none-any.whl", hash = "sha256:f215ad5f47d3f1373a21496a6c9e0707c622840d0622f23ff7ce08678b020036"},
+    {file = "pyelftools-0.33.tar.gz", hash = "sha256:660d82dcbeb8e83d1702bd97f223f761625da06111c0cc988eac6b8ab0c1b61f"},
+]
+
+[[package]]
 name = "pyflakes"
 version = "4.0.3"
 description = "passive checker of Python programs"
@@ -2574,4 +2586,4 @@ dev = ["flake8", "pyinstaller", "pylint", "pyrefly", "pytest", "pytest-cov", "ru
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.10,<3.16"
-content-hash = "b0f6eb99be884a051c42fc9ab31052b7a7ef5d2ca73ef9c14d57a1d39ca60e3a"
+content-hash = "31d4bd9d79ef2cf3914b1dae91af69c37e4837d8b3aabfe88e9c5ca45d16a9af"
