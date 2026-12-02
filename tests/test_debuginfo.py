@@ -36,7 +36,13 @@ PE_O2 = DATA / "bin/zig/windows-x86_64-gnu/plain-O2/binary__bin01_libc_call_size
 WASM_O0 = DATA / "bin/zig/wasm32-wasi/plain-O0/binary__bin01_libc_call_sizes.wasm"
 MACHO_O0 = DATA / "bin/apple/macos-arm64/plain-O0/binary__bin01_libc_call_sizes.dylib"
 MACHO_STRIPPED = DATA / "stripped/apple/macos-arm64/plain-O0/binary__bin01_libc_call_sizes.dylib"
-LLVM_OBJCOPY = "/opt/homebrew/opt/llvm/bin/llvm-objcopy"
+# llvm-objcopy from PATH (LLVM on Windows, llvm-18 on Debian and Ubuntu),
+# else the Homebrew copy.
+LLVM_OBJCOPY = (
+    shutil.which("llvm-objcopy")
+    or shutil.which("llvm-objcopy-18")
+    or "/opt/homebrew/opt/llvm/bin/llvm-objcopy"
+)
 
 
 def test_elf_compressed_reads_lines_functions_variables():
