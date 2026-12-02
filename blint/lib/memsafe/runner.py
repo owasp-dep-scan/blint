@@ -39,6 +39,7 @@ from blint.lib.memsafe.model import (
     NotAssessed,
     NotAssessedReason,
     SliceRef,
+    is_identity_name,
     sort_findings,
 )
 from blint.lib.memsafe.registry import (
@@ -206,11 +207,59 @@ def _disassembled(metadata: Mapping[str, Any], arch: str) -> dict[int, Mapping[s
     return out
 
 
-def _function_ref(address: int, record: Mapping[str, Any]) -> FunctionRef:
+def _raw_shape(record: Mapping[str, Any]) -> str | None:
     shape = record.get("fuzzy_hash")
     if not shape and record.get("assembly"):
         shape = function_fuzzy_hash(str(record["assembly"]))
-    return FunctionRef(start=address, name=record.get("name") or None, shape=shape or None)
+    return str(shape) if shape else None
+
+
+def function_shapes(disassembled: Mapping[int, Mapping[str, Any]]) -> dict[int, str]:
+    """The shape identity of every unnamed function, unique within the binary.
+
+    A shape is the digest of a function's mnemonic sequence, and small
+    functions (thunks, getters, repeated template code) often share one. When
+    several functions without a usable name share a shape, each gets its
+    position among them in address order as a suffix (``<digest>#0``,
+    ``<digest>#1``...), so two findings in two such functions never share a
+    fingerprint. A rebuild that moves the functions but keeps their order
+    keeps the suffixes; a lone shape keeps the bare digest. Named functions
+    take their identity from the name and take no part in the count.
+    """
+    by_shape: dict[str, list[int]] = {}
+    for address in sorted(disassembled):
+        record = disassembled[address]
+        if is_identity_name(record.get("name") or None):
+            continue
+        shape = _raw_shape(record)
+        if shape:
+            by_shape.setdefault(shape, []).append(address)
+    shapes: dict[int, str] = {}
+    for shape, addresses in by_shape.items():
+        if len(addresses) == 1:
+            shapes[addresses[0]] = shape
+        else:
+            for position, address in enumerate(addresses):
+                shapes[address] = f"{shape}#{position}"
+    return shapes
+
+
+def _function_ref(
+    address: int, record: Mapping[str, Any], shape: str | None = None
+) -> FunctionRef:
+    return FunctionRef(
+        start=address,
+        name=record.get("name") or None,
+        shape=shape or _raw_shape(record),
+    )
+
+
+def _name_of(function: FunctionRef | None, record: Mapping[str, Any]) -> str | None:
+    """The function's name for a not-assessed entry, even when its record was bad."""
+    if function is not None:
+        return function.name
+    name = record.get("name")
+    return name if isinstance(name, str) and name else None
 
 
 def _has_cfg(record: Mapping[str, Any]) -> bool:
@@ -339,6 +388,7 @@ def _analyse_functions(
 ) -> tuple[CoverageRecord, list[Finding], int]:
     arch = ref.architecture
     disassembled = _disassembled(metadata, arch)
+    shapes = function_shapes(disassembled)
     not_assessed: list[NotAssessed] = []
     findings: list[Finding] = []
     below = 0
@@ -356,12 +406,15 @@ def _analyse_functions(
                 )
             )
             continue
-        function = _function_ref(start, record)
+        function: FunctionRef | None = None
         budget.start_function()
         try:
-            budget.charge(int(record.get("instruction_count") or 0))
+            function = _function_ref(start, record, shapes.get(start))
+            # A function without a control-flow graph is not analysed, so it
+            # spends nothing from the binary's budget.
             if not _has_cfg(record):
                 raise FunctionNotAssessed(NotAssessedReason.NO_CFG, "no control-flow graph")
+            budget.charge(int(record.get("instruction_count") or 0))
             context = FunctionContext(ref, function, record, metadata, budget)
             produced = _run_rules(selected, context)
         except FunctionNotAssessed as stop:
@@ -370,7 +423,7 @@ def _analyse_functions(
                     scope="function",
                     reason=stop.reason,
                     address=start,
-                    name=function.name,
+                    name=_name_of(function, record),
                     detail=stop.detail,
                 )
             )
@@ -385,7 +438,7 @@ def _analyse_functions(
                     scope="function",
                     reason=NotAssessedReason.ANALYSIS_ERROR,
                     address=start,
-                    name=function.name,
+                    name=_name_of(function, record),
                     detail=f"{type(error).__name__}: {error}",
                 )
             )
@@ -427,3 +480,27 @@ def _run_rules(selected: list[RegisteredRule], context: FunctionContext) -> list
                 )
             produced.append(finding)
     return produced
+
+
+def analysis_error_report(
+    file_path: str,
+    metadata: Mapping[str, Any],
+    error: BaseException,
+    min_confidence: str | Confidence = Confidence.MEDIUM,
+) -> MemorySafetyReport | None:
+    """The report for a binary whose analysis raised: no findings, and the
+    binary as not assessed with the reason ``analysis-error``.
+
+    Returns ``None`` when not even the binary's identity can be computed (an
+    unreadable file with no recorded digest); the caller has logged the error.
+    """
+    try:
+        refs = binary_refs(file_path, metadata)
+    except Exception:  # the identity itself is what failed
+        return None
+    detail = f"{type(error).__name__}: {error}"
+    budget = Budget(0, 0)
+    records = tuple(
+        _binary_level(ref, 0, NotAssessedReason.ANALYSIS_ERROR, detail, budget) for ref in refs
+    )
+    return MemorySafetyReport(coverage=records, min_confidence=Confidence(min_confidence))

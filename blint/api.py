@@ -52,7 +52,7 @@ from blint.lib.memsafe.model import (
     RuleMetadata,
 )
 from blint.lib.memsafe.model import Finding as MemorySafetyFinding
-from blint.lib.memsafe.registry import select_rules
+from blint.lib.memsafe.registry import select_rules, validate_limit
 from blint.lib.runners import (
     AnalysisRunner,
     discover_default_mode_inputs,
@@ -184,6 +184,41 @@ def _json_safe(metadata: dict[str, Any]) -> dict[str, Any]:
     return orjson.loads(orjson.dumps(metadata, default=json_serializer))
 
 
+def _memory_safety_options(
+    memory_safety: bool,
+    rules: str,
+    min_confidence: str,
+    max_function_instructions: int | None,
+    max_binary_instructions: int | None,
+    debug_dirs: Sequence[str | os.PathLike[str]] | None,
+) -> dict[str, Any]:
+    """The ``BlintOptions`` fields for the memory-safety and debug-info
+    parameters of ``analyze`` and ``analyze_many``, checked before any file is
+    read: an unknown rule id, an unknown confidence or a negative limit is a
+    ``ValueError``. ``None`` limits take the environment defaults."""
+    max_function = (
+        BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS
+        if max_function_instructions is None
+        else validate_limit(max_function_instructions, "memory_safety_max_function_instructions")
+    )
+    max_binary = (
+        BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS
+        if max_binary_instructions is None
+        else validate_limit(max_binary_instructions, "memory_safety_max_binary_instructions")
+    )
+    if memory_safety:
+        select_rules(rules)
+        Confidence(min_confidence)
+    return {
+        "memory_safety": memory_safety,
+        "memory_safety_rules": rules,
+        "min_confidence": min_confidence,
+        "memory_safety_max_function_instructions": max_function,
+        "memory_safety_max_binary_instructions": max_binary,
+        "debug_dirs": [os.fspath(d) for d in debug_dirs or []],
+    }
+
+
 def analyze(
     path: str | os.PathLike[str],
     *,
@@ -266,10 +301,6 @@ def analyze(
         )
     if not os.path.isfile(file_path):
         raise FileNotFoundError(f"not a regular file: {file_path}")
-    if memory_safety:
-        # Fail on a bad selection before any file is read.
-        select_rules(memory_safety_rules)
-        Confidence(min_confidence)
     options = BlintOptions(
         src_dir_image=[file_path],
         quiet_mode=bool(quiet),
@@ -279,20 +310,14 @@ def analyze(
         custom_rules_dir=custom_rules_dir,
         use_cache=use_cache,
         sdk_path=sdk_path,
-        memory_safety=memory_safety,
-        memory_safety_rules=memory_safety_rules,
-        min_confidence=min_confidence,
-        memory_safety_max_function_instructions=(
-            BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS
-            if memory_safety_max_function_instructions is None
-            else max(0, memory_safety_max_function_instructions)
+        **_memory_safety_options(
+            memory_safety,
+            memory_safety_rules,
+            min_confidence,
+            memory_safety_max_function_instructions,
+            memory_safety_max_binary_instructions,
+            debug_dirs,
         ),
-        memory_safety_max_binary_instructions=(
-            BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS
-            if memory_safety_max_binary_instructions is None
-            else max(0, memory_safety_max_binary_instructions)
-        ),
-        debug_dirs=[os.fspath(d) for d in debug_dirs or []],
     )
     with _ANALYSIS_LOCK, _QuietLogs(quiet):
         runner = AnalysisRunner(
@@ -481,6 +506,12 @@ def analyze_many(
     use_cache: bool = False,
     sdk_path: str | None = None,
     exclude: Sequence[str] = (),
+    memory_safety: bool = False,
+    memory_safety_rules: str = "default",
+    min_confidence: str = "medium",
+    memory_safety_max_function_instructions: int | None = None,
+    memory_safety_max_binary_instructions: int | None = None,
+    debug_dirs: list[str] | None = None,
     quiet: bool = True,
 ) -> BatchAnalysisResult:
     """Analyze several binaries or directories and return per-file results.
@@ -505,6 +536,11 @@ def analyze_many(
         exclude: globs for directory walks to skip (``--exclude``), anchored
             at each scanned directory with cdxgen's semantics (``test/**``,
             ``**/fixtures/**``); see ``blint.lib.exclude``.
+        memory_safety, memory_safety_rules, min_confidence,
+        memory_safety_max_function_instructions,
+        memory_safety_max_binary_instructions, debug_dirs: as for
+            ``analyze()``; each unit's memory-safety result is on its
+            ``AnalysisResult.memory_safety``.
         quiet: suppress blint's logging and progress output (default).
 
     Returns:
@@ -514,12 +550,21 @@ def analyze_many(
 
     Raises:
         FileNotFoundError: one of the given paths does not exist.
-        ValueError: an empty input list.
+        ValueError: an empty input list, an unknown memory-safety rule id or
+            confidence, or a negative limit.
     """
     sources = _normalize_sources(path)
     missing = [p for p in sources if not os.path.exists(p)]
     if missing:
         raise FileNotFoundError(f"no such file or directory: {missing[0]}")
+    memsafe_options = _memory_safety_options(
+        memory_safety,
+        memory_safety_rules,
+        min_confidence,
+        memory_safety_max_function_instructions,
+        memory_safety_max_binary_instructions,
+        debug_dirs,
+    )
     options = BlintOptions(
         src_dir_image=sources,
         quiet_mode=bool(quiet),
@@ -530,6 +575,7 @@ def analyze_many(
         use_cache=use_cache,
         sdk_path=sdk_path,
         exclude=list(exclude),
+        **memsafe_options,
     )
     exe_files = discover_default_mode_inputs(options.src_dir_image, options.exclude)
     batch = BatchAnalysisResult()
@@ -576,6 +622,16 @@ def analyze_many(
                 unit.fuzzables.append(fuzzable)
             else:
                 batch.unmatched.append(fuzzable)
+        if memory_safety:
+            empty = MemorySafetyReport(min_confidence=Confidence(min_confidence))
+            for unit in by_unit.values():
+                unit.memory_safety = empty
+            for member in runner.memory_safety_reports:
+                paths = {record.binary.path for record in member.coverage}
+                for unit_path in paths:
+                    unit = by_unit.get(unit_path)
+                    if unit is not None:
+                        unit.memory_safety = (unit.memory_safety or empty).merged(member)
         batch.results = list(by_unit.values())
         return batch
 

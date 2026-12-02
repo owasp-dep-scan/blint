@@ -123,14 +123,61 @@ def test_finding_id_uses_the_existing_hash_with_the_trace_as_locator():
     expected = compute_finding_id(
         "BLINT-MS-COPY-001",
         SHA,
-        "memsafe:0x1004:buffer-origin;0x100f:length;0x1024:sink",
+        "memsafe:cwe=121;at=0x1024;0x1004:buffer-origin;0x100f:length;0x1024:sink",
     )
     assert finding.finding_id == expected
     assert finding.finding_id == compute_memsafe_finding_id(
         "BLINT-MS-COPY-001",
         SHA,
         [(0x1004, "buffer-origin"), (0x100F, "length"), (0x1024, "sink")],
+        address=0x1024,
+        cwe=121,
     )
+
+
+def test_finding_id_tells_apart_findings_that_share_a_trace():
+    base = make_finding()
+    other_address = make_finding(address=0x1004)
+    other_cwe = make_finding(cwe=122)
+    assert len({base.finding_id, other_address.finding_id, other_cwe.finding_id}) == 3
+
+
+def test_finding_address_must_be_a_trace_address():
+    with pytest.raises(InvalidRecordError, match="not one of its trace's addresses"):
+        make_finding(address=0x1010)
+
+
+def test_finding_parts_must_have_their_types():
+    with pytest.raises(InvalidRecordError, match="binary must be a BinaryRef"):
+        make_finding(binary={"path": "x"})
+    with pytest.raises(InvalidRecordError, match="function must be a FunctionRef"):
+        make_finding(function=0x1000)
+    with pytest.raises(InvalidRecordError, match="source must be a SourcePosition"):
+        make_finding(source=("a.c", 3))
+
+
+def test_uppercase_sha256_is_read_as_lowercase():
+    upper = make_finding(binary=make_binary(sha=SHA.upper()))
+    assert upper.binary.sha256 == SHA
+    assert upper.finding_id == make_finding().finding_id
+
+
+def test_coverage_record_refuses_bad_counts_and_repeated_entries():
+    binary = make_binary()
+    with pytest.raises(InvalidRecordError, match="whole numbers"):
+        CoverageRecord(binary, True, 1)
+    twice = (
+        NotAssessed("function", "no-cfg", address=0x10),
+        NotAssessed("function", "budget-exhausted", address=0x10),
+    )
+    with pytest.raises(InvalidRecordError, match="more than once"):
+        CoverageRecord(binary, 2, 0, twice)
+    mixed = (
+        NotAssessed("binary", "unknown-architecture"),
+        NotAssessed("function", "no-cfg", address=0x10),
+    )
+    with pytest.raises(InvalidRecordError, match="one entry and no function entries"):
+        CoverageRecord(binary, 2, 0, mixed)
 
 
 def test_slices_of_one_file_get_different_ids():
@@ -362,3 +409,22 @@ def test_budget_counts_instructions_and_raises_when_a_limit_is_passed():
         budget.charge(1)
     unlimited = Budget(0, 0)
     unlimited.charge(10**9)
+
+
+def test_budget_refuses_every_function_after_the_binary_limit():
+    budget = Budget(max_function=0, max_binary=100)
+    budget.start_function()
+    budget.charge(60)
+    budget.start_function()
+    with pytest.raises(FunctionNotAssessed):
+        budget.charge(60)
+    # A smaller function after the refusal would fit, and is refused anyway.
+    budget.start_function()
+    with pytest.raises(FunctionNotAssessed, match="was reached"):
+        budget.charge(30)
+
+
+@pytest.mark.parametrize("bad", [-1, True, 1.5, "10"])
+def test_budget_refuses_limits_that_are_not_whole_non_negative_numbers(bad):
+    with pytest.raises(ValueError, match="whole number of 0 or more"):
+        Budget(bad, 0)

@@ -20,7 +20,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from blint.lib.memsafe.model import FORMAT_VERSION, BinaryRef, MemorySafetyReport
+from blint.lib.memsafe.model import FORMAT_VERSION, MemorySafetyReport
 from blint.lib.utils import export_metadata, get_version
 
 
@@ -30,14 +30,8 @@ def memory_safety_document(
     """The JSON-ready document for one binary's report."""
     binary: dict[str, Any] | None = None
     if report.coverage:
-        first = report.coverage[0].binary
-        binary = BinaryRef(
-            path=first.path,
-            sha256=first.sha256,
-            format=first.format,
-            architecture=first.architecture,
-            slice=None,
-        ).to_dict()
+        # The file as a whole: the slices are named in the coverage records.
+        binary = {**report.coverage[0].binary.to_dict(), "slice": None}
     return {
         "format_version": FORMAT_VERSION,
         "blint_version": version or get_version(),

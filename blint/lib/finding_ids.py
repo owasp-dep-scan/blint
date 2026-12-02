@@ -11,8 +11,9 @@ A finding is identified by three inputs and nothing else:
   ``evidence`` field when it carries one (the wasm-tools findings do; the
   YAML-driven checks emit at most one finding per rule per binary, so for
   them the binary itself is the locator and the input is empty). A
-  memory-safety finding's locator is its trace: the address and role of each
-  step, in order (``compute_memsafe_finding_id``). The addresses are
+  memory-safety finding's locator is its CWE, the instruction it reports and
+  its trace: the address and role of each step, in order
+  (``compute_memsafe_finding_id``). The addresses are
   evidence, not prose, and they are what tells two findings of one rule in
   one binary apart. A universal Mach-O names its slice in the binary
   identity, because two slices can place different code at one address.
@@ -31,8 +32,10 @@ A memory-safety finding also has a ``fingerprint``, which is deliberately not
 a stable ID: it leaves the file bytes and the absolute addresses out and keeps
 the rule, the identity of each function the trace passes through and each
 step's offset inside its function, so the same defect in a rebuilt binary
-keeps it (``compute_memsafe_fingerprint``). Baselines and ``blint diff`` pair
-on the fingerprint; the ``finding_id`` names one finding in one build.
+keeps it (``compute_memsafe_fingerprint``). A tool that pairs memory-safety
+findings across builds (a baseline, a code-scanning service reading SARIF)
+should pair on the fingerprint; the ``finding_id`` names one finding in one
+build.
 
 Consequence of choosing whole-file bytes as the identity, stated plainly:
 any byte change mints new IDs for every finding of that binary, including a
@@ -163,15 +166,24 @@ def memsafe_identity(sha256: str, slice_index: int | None = None) -> str:
 
 
 def compute_memsafe_finding_id(
-    rule_id: Any, identity: str, steps: Iterable[tuple[int, str]]
+    rule_id: Any,
+    identity: str,
+    steps: Iterable[tuple[int, str]],
+    *,
+    address: int,
+    cwe: int,
 ) -> str:
     """Compute the stable ID of one memory-safety finding.
 
-    The same hash and scheme as every other finding id, with the trace's
-    ``(address, role)`` pairs as the evidence locator. The ``memsafe:``
-    marker keeps these ids apart from ids built from an ``evidence`` field.
+    The same hash and scheme as every other finding id. The evidence locator
+    is the CWE, the address the finding reports and the trace's
+    ``(address, role)`` pairs, so two findings of one rule that share a trace
+    but report another instruction or another weakness keep apart. The
+    ``memsafe:`` marker keeps these ids apart from ids built from an
+    ``evidence`` field.
     """
-    return compute_finding_id(rule_id, identity, "memsafe:" + trace_locator(steps))
+    locator = f"memsafe:cwe={int(cwe)};at={int(address):#x};" + trace_locator(steps)
+    return compute_finding_id(rule_id, identity, locator)
 
 
 # Bumped only when the fingerprint scheme itself must change semantics; part

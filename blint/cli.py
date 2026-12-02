@@ -15,7 +15,7 @@ from blint.config import (
     BLINTDB_LOC,
     BlintOptions,
 )
-from blint.lib.memsafe.registry import select_rules
+from blint.lib.memsafe.registry import select_rules, validate_limit
 from blint.lib.parallel import resolve_jobs
 from blint.lib.runners import run_default_mode, run_sbom_mode
 from blint.lib.utils import blintdb_setup
@@ -52,6 +52,16 @@ def glibc_baseline_version(value: str) -> str:
             f"--glibc-baseline expects a dotted version like 2.28, not {value!r}"
         )
     return value.strip()
+
+
+def _instruction_limit(value: str) -> int:
+    """An argparse type for a work limit: a whole number of 0 or more."""
+    try:
+        return validate_limit(int(value), "the limit")
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"expected a whole number of 0 or more (0 switches the limit off), got {value!r}"
+        ) from None
 
 
 def build_args() -> argparse.Namespace:
@@ -199,7 +209,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--memory-safety-max-function-instructions",
-        type=int,
+        type=_instruction_limit,
         default=BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS,
         dest="memory_safety_max_function_instructions",
         metavar="N",
@@ -210,12 +220,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--memory-safety-max-binary-instructions",
-        type=int,
+        type=_instruction_limit,
         default=BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS,
         dest="memory_safety_max_binary_instructions",
         metavar="N",
-        help="Most instructions of work spent on one binary; the functions after the limit "
-        "are listed as not assessed (budget-exhausted). 0 switches the limit off. Defaults "
+        help="Most instructions of work spent on one binary; the function that would pass "
+        "the limit and every function after it, in address order, are listed as not assessed "
+        "(budget-exhausted). 0 switches the limit off. Defaults "
         f"to {BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS}, or the "
         "BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS environment variable.",
     )
@@ -842,21 +853,15 @@ def handle_args(args: argparse.Namespace | None = None) -> BlintOptions:
         memory_safety=getattr(args, "memory_safety", False),
         memory_safety_rules=getattr(args, "memory_safety_rules", "default"),
         min_confidence=getattr(args, "min_confidence", "medium"),
-        memory_safety_max_function_instructions=max(
-            0,
-            getattr(
-                args,
-                "memory_safety_max_function_instructions",
-                BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS,
-            ),
+        memory_safety_max_function_instructions=getattr(
+            args,
+            "memory_safety_max_function_instructions",
+            BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS,
         ),
-        memory_safety_max_binary_instructions=max(
-            0,
-            getattr(
-                args,
-                "memory_safety_max_binary_instructions",
-                BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS,
-            ),
+        memory_safety_max_binary_instructions=getattr(
+            args,
+            "memory_safety_max_binary_instructions",
+            BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS,
         ),
         sarif=getattr(args, "sarif", False),
         debug_info=args.debug_info,

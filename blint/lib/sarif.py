@@ -9,13 +9,16 @@ One run per blint scan, with one SARIF ``run`` that holds:
   enablement, and its precision note in ``properties``.
 - ``artifacts``: every analysed binary, with its sha-256.
 - ``results``: a check or review is a result located on its binary; a
-  memory-safety finding is located by an ``address`` object (the instruction,
-  with the function as its parent address) and, when it has a source
-  position, by a second location with a ``region``. Its trace is a
+  review has kind ``review`` and level ``none``. A memory-safety finding is
+  located by an ``address`` object (the instruction, with the function as its
+  parent address). When it has a source position, the source line with its
+  ``region`` is the primary location and the instruction is the first related
+  location, because one physical location names one artifact. Its trace is a
   ``codeFlows`` thread flow in order, and its fingerprint is under
-  ``partialFingerprints`` (``blintFingerprint/v1``). A check's ``finding_id``
-  goes under ``blintFindingId/v1``, a review's ``review_id`` under
-  ``blintReviewId/v1``.
+  ``partialFingerprints`` (``blintFingerprint/v1``). A check or review carries
+  the rebuild-stable pairing key (``blintPairingKey/v1``) as its fingerprint;
+  its ``finding_id`` or ``review_id``, which changes with every rebuild, is a
+  property.
 - ``run.properties.memorySafetyCoverage``: the coverage record of each binary,
   and in ``invocations[].toolExecutionNotifications`` one notification for
   every binary that was not assessed, so a binary with no findings can be told
@@ -23,7 +26,10 @@ One run per blint scan, with one SARIF ``run`` that holds:
   notification too, and a failure makes the invocation unsuccessful.
 
 Artifact URIs are built from the path blint was given on any host: forward
-and back slashes, drive letters and UNC paths all become valid URIs.
+and back slashes, drive letters, UNC paths and verbatim (``\\\\?\\``) paths
+all become valid URIs. A relative binary path names ``BINROOT``, declared in
+``originalUriBaseIds`` as the directory blint ran in; a relative source path
+from debug information names ``%SRCROOT%``, which the consumer resolves.
 """
 
 from __future__ import annotations
@@ -37,7 +43,11 @@ from urllib.parse import quote
 
 import orjson
 
-from blint.lib.finding_ids import binary_identity_digest
+from blint.lib.finding_ids import (
+    binary_identity_digest,
+    compute_finding_pairing_key,
+    evidence_locator,
+)
 from blint.lib.memsafe.model import (
     BinaryRef,
     CoverageRecord,
@@ -58,8 +68,15 @@ INFORMATION_URI = "https://github.com/owasp-dep-scan/blint"
 SARIF_FILE_NAME = "blint.sarif"
 
 FINGERPRINT_KEY = "blintFingerprint/v1"
-FINDING_ID_KEY = "blintFindingId/v1"
-REVIEW_ID_KEY = "blintReviewId/v1"
+PAIRING_KEY = "blintPairingKey/v1"
+
+# uriBaseId of a relative binary path: the directory blint ran in, which the
+# run declares in originalUriBaseIds.
+BINARY_ROOT = "BINROOT"
+# uriBaseId of a relative source path from debug information: the build
+# directory, which blint does not know, so the run leaves it to the consumer
+# (code-scanning services read it as the repository root).
+SOURCE_ROOT = "%SRCROOT%"
 
 NOT_ASSESSED_ID = "BLINT-NOT-ASSESSED"
 PARTIAL_COVERAGE_ID = "BLINT-PARTIAL-COVERAGE"
@@ -86,15 +103,31 @@ _ROLE_KINDS = {
 }
 
 
+def _strip_device_prefix(text: str) -> str:
+    """Drop a Windows verbatim or device prefix (``\\\\?\\``, ``\\\\.\\``).
+
+    ``\\\\?\\UNC\\server\\share`` is the UNC path ``\\\\server\\share``.
+    """
+    for prefix in ("\\\\?\\", "\\\\.\\", "//?/", "//./"):
+        if text.startswith(prefix):
+            rest = text[len(prefix):]
+            if rest[:4].upper() in ("UNC\\", "UNC/"):
+                return "\\\\" + rest[4:]
+            return rest
+    return text
+
+
 def path_to_uri(path: str) -> str:
     """A URI for a file path, whichever host wrote the path.
 
     A path with a drive letter, a UNC path or one that uses backslashes is
-    read as a Windows path, so the result is the same on every host.
-    Absolute paths become ``file:`` URIs; relative paths stay relative, with
-    forward slashes.
+    read as a Windows path, so the result is the same on every host, and a
+    verbatim prefix (``\\\\?\\``) is dropped. Absolute paths become ``file:``
+    URIs; relative paths stay relative, with forward slashes. A drive-relative
+    path such as ``C:lib.dll`` names a file in the current directory of that
+    drive, so it is relative too.
     """
-    text = path.strip()
+    text = _strip_device_prefix(path.strip())
     drive = _WINDOWS_DRIVE_RE.match(text)
     windows = bool(drive) or text.startswith("\\\\") or ("\\" in text and "/" not in text)
     if windows:
@@ -103,13 +136,25 @@ def path_to_uri(path: str) -> str:
         host, _, rest = text[2:].partition("/")
         return "file://" + quote(host, safe="") + "/" + _quote_segments(rest)
     if drive:
-        letter, rest = text[0], text[2:].lstrip("/")
-        return f"file:///{letter.upper()}:/{_quote_segments(rest)}"
+        letter, rest = text[0], text[2:]
+        if not rest.startswith("/"):
+            return _quote_segments(rest)
+        return f"file:///{letter.upper()}:/{_quote_segments(rest.lstrip('/'))}"
     if text.startswith("/"):
         return "file:///" + _quote_segments(text.lstrip("/"))
     # quote() encodes a colon, so a first segment such as "ab:c" cannot be read
     # as a URI scheme.
     return _quote_segments(text)
+
+
+def artifact_location(path: str, base_id: str) -> dict[str, Any]:
+    """An ``artifactLocation`` for a path: a relative URI names ``base_id`` as
+    its ``uriBaseId``, so a consumer knows what it is relative to."""
+    uri = path_to_uri(path)
+    location: dict[str, Any] = {"uri": uri}
+    if not uri.startswith("file:"):
+        location["uriBaseId"] = base_id
+    return location
 
 
 def _quote_segments(path: str) -> str:
@@ -153,12 +198,13 @@ class _Builder:
         self._address_index: dict[tuple[int, int, int], int] = {}
         self.cwes: dict[int, None] = {}
         self.results: list[dict[str, Any]] = []
+        self._pairing_seen: dict[tuple[str, str], int] = {}
 
     def artifact(self, path: str, sha256: str | None = None, **properties: Any) -> int:
         index = self._artifact_index.get(path)
         if index is None:
             entry: dict[str, Any] = {
-                "location": {"uri": path_to_uri(path)},
+                "location": artifact_location(path, BINARY_ROOT),
                 "roles": ["analysisTarget"],
             }
             index = len(self.artifacts)
@@ -175,7 +221,24 @@ class _Builder:
 
     def artifact_location(self, path: str) -> dict[str, Any]:
         index = self.artifact(path)
-        return {"uri": self.artifacts[index]["location"]["uri"], "index": index}
+        location = {k: v for k, v in self.artifacts[index]["location"].items() if k != "index"}
+        return {**location, "index": index}
+
+    @property
+    def has_relative_artifacts(self) -> bool:
+        return any("uriBaseId" in a["location"] for a in self.artifacts)
+
+    def pairing_key(self, path: str, rule_id: str, locator: str) -> str:
+        """A key for one check or review that survives a rebuild of its binary.
+
+        It is ``compute_finding_pairing_key`` over the rule and its evidence,
+        without the file digest. A repeat of one key on one binary is told
+        apart by its position, as ``attach_pairing_keys`` does.
+        """
+        key = compute_finding_pairing_key(rule_id, locator)
+        seen = self._pairing_seen.get((path, key), 0)
+        self._pairing_seen[(path, key)] = seen + 1
+        return compute_finding_pairing_key(rule_id, f"{locator}\x00#{seen}") if seen else key
 
     def rule_index_for(self, rule_id: str, make: Callable[[], dict[str, Any]]) -> int:
         """The index of a rule, adding the descriptor ``make`` returns on first use."""
@@ -257,38 +320,51 @@ def _memsafe_result(finding: Finding, rule_index: int, builder: _Builder) -> dic
         format=finding.binary.format,
         architecture=finding.binary.architecture,
     )
-    uri = builder.artifacts[artifact_index]["location"]
-    artifact_location = {"uri": uri["uri"], "index": artifact_index}
+    binary_location = builder.artifact_location(finding.binary.path)
     parent = builder.parent_address(
         finding.binary, artifact_index, finding.function.start, finding.function.name
     )
     where = finding.function.name or f"the function at {finding.function.start:#x}"
-    primary: dict[str, Any] = {
+    logical = [
+        {
+            "name": finding.function.name or f"{finding.function.start:#x}",
+            "kind": "function",
+        }
+    ]
+    instruction: dict[str, Any] = {
         "physicalLocation": {
-            "artifactLocation": artifact_location,
+            "artifactLocation": binary_location,
             "address": _address(finding.address, finding.function.start, parent),
         },
-        "logicalLocations": [
-            {
-                "name": finding.function.name or f"{finding.function.start:#x}",
-                "kind": "function",
-            }
-        ],
+        "logicalLocations": logical,
     }
-    locations = [primary]
+    related: list[dict[str, Any]] = []
     if finding.source:
+        # A physicalLocation names one artifact, so the source line and the
+        # instruction cannot share one. The source line is the primary
+        # location, the one viewers show; the instruction, with its address,
+        # is the first related location.
         region: dict[str, Any] = {"startLine": finding.source.line}
         if finding.source.column:
             region["startColumn"] = finding.source.column
-        locations.append(
+        locations = [
             {
                 "physicalLocation": {
-                    "artifactLocation": {"uri": path_to_uri(finding.source.file)},
+                    "artifactLocation": artifact_location(finding.source.file, SOURCE_ROOT),
                     "region": region,
                 },
-                "message": _text("source position from debug information"),
+                "logicalLocations": logical,
+            }
+        ]
+        related.append(
+            {
+                "id": 0,
+                **instruction,
+                "message": _text(f"the instruction at {finding.address:#x}"),
             }
         )
+    else:
+        locations = [instruction]
     flow_locations = []
     for step in finding.trace:
         step_parent = builder.parent_address(
@@ -297,7 +373,7 @@ def _memsafe_result(finding: Finding, rule_index: int, builder: _Builder) -> dic
         entry: dict[str, Any] = {
             "location": {
                 "physicalLocation": {
-                    "artifactLocation": artifact_location,
+                    "artifactLocation": binary_location,
                     "address": _address(step.address, step.function_start, step_parent),
                 },
                 "message": _text(
@@ -316,7 +392,7 @@ def _memsafe_result(finding: Finding, rule_index: int, builder: _Builder) -> dic
         if step.role in _ROLE_KINDS:
             entry["kinds"] = list(_ROLE_KINDS[step.role])
         flow_locations.append(entry)
-    return {
+    result: dict[str, Any] = {
         "ruleId": finding.rule_id,
         "ruleIndex": rule_index,
         "kind": "fail",
@@ -327,6 +403,7 @@ def _memsafe_result(finding: Finding, rule_index: int, builder: _Builder) -> dic
         "partialFingerprints": {FINGERPRINT_KEY: finding.fingerprint},
         "properties": {
             "findingId": finding.finding_id,
+            "instructionAddress": f"{finding.address:#x}",
             "severity": finding.severity.value,
             "confidence": finding.confidence.value,
             "cwe": f"CWE-{finding.cwe}",
@@ -335,10 +412,15 @@ def _memsafe_result(finding: Finding, rule_index: int, builder: _Builder) -> dic
             "slice": finding.binary.slice.to_dict() if finding.binary.slice else None,
         },
     }
+    if related:
+        result["relatedLocations"] = related
+    return result
 
 
 def _check_rule_descriptor(item: Mapping[str, Any], kind: str) -> dict[str, Any]:
-    level = "note" if kind == "review" else _level(item.get("severity"))
+    # A result whose kind is not "fail" has the level "none" (SARIF 2.1.0
+    # section 3.27.10), so a review's rule defaults to it as well.
+    level = "none" if kind == "review" else _level(item.get("severity"))
     descriptor: dict[str, Any] = {
         "id": str(item.get("id")),
         "name": str(item.get("id")),
@@ -356,32 +438,31 @@ def _unit_result(
     item: Mapping[str, Any], kind: str, rule_index: int, builder: _Builder
 ) -> dict[str, Any]:
     path = str(item.get("filename") or item.get("exe_name") or "")
+    rule_id = str(item.get("id"))
+    review = kind == "review"
     result: dict[str, Any] = {
-        "ruleId": str(item.get("id")),
+        "ruleId": rule_id,
         "ruleIndex": rule_index,
-        "kind": "review" if kind == "review" else "fail",
-        "level": "note" if kind == "review" else _level(item.get("severity")),
+        "kind": "review" if review else "fail",
+        "level": "none" if review else _level(item.get("severity")),
         "message": _text(item.get("summary") or item.get("title") or item.get("id")),
     }
     if path:
         result["locations"] = [
             {"physicalLocation": {"artifactLocation": builder.artifact_location(path)}}
         ]
-    key, ident = (
-        (REVIEW_ID_KEY, item.get("review_id"))
-        if kind == "review"
-        else (
-            FINDING_ID_KEY,
-            item.get("finding_id"),
-        )
-    )
-    if ident:
-        result["partialFingerprints"] = {key: str(ident)}
+    # The ids hash the binary's bytes and change on every rebuild, so they are
+    # properties. The fingerprint a service tracks alerts by is the pairing
+    # key: the rule and its evidence. A review's evidence grows with rule and
+    # option changes, so a review pairs on its rule alone.
+    locator = "review" if review else evidence_locator(dict(item))
+    result["partialFingerprints"] = {PAIRING_KEY: builder.pairing_key(path, rule_id, locator)}
     properties: dict[str, Any] = {}
     if item.get("severity"):
         properties["severity"] = item["severity"]
+    ident = item.get("review_id" if review else "finding_id")
     if ident:
-        properties["reviewId" if kind == "review" else "findingId"] = str(ident)
+        properties["reviewId" if review else "findingId"] = str(ident)
     if item.get("evidence"):
         properties["evidence"] = item["evidence"]
     if properties:
@@ -472,6 +553,7 @@ def build_sarif(
     reviews: Iterable[Mapping[str, Any]] = (),
     memory_safety: Sequence[MemorySafetyReport] = (),
     analysis_coverage: Mapping[str, Any] | None = None,
+    base_dir: str | None = None,
 ) -> dict[str, Any]:
     """Build the SARIF log for one scan.
 
@@ -479,7 +561,8 @@ def build_sarif(
     ``reviews`` are blint's check and review dicts; ``memory_safety`` holds
     one report per analysed binary; ``analysis_coverage`` is the run-level
     block, whose failed and skipped units become notifications (a failure makes
-    the invocation unsuccessful).
+    the invocation unsuccessful). ``base_dir`` is what relative binary paths
+    are relative to, the current directory unless given.
     """
     builder = _Builder()
     for artifact in artifacts:
@@ -591,6 +674,9 @@ def build_sarif(
                 relationship["target"]["toolComponent"]["index"] = 0
     if builder.addresses:
         run["addresses"] = builder.addresses
+    if builder.has_relative_artifacts:
+        root = path_to_uri(os.path.abspath(base_dir or os.getcwd()))
+        run["originalUriBaseIds"] = {BINARY_ROOT: {"uri": root.rstrip("/") + "/"}}
     if memory_safety:
         run["properties"] = {
             "memorySafety": {

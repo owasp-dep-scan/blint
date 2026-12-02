@@ -1,6 +1,7 @@
 # pylint: disable=too-many-lines
 from __future__ import annotations
 
+import math
 import os
 import platform
 import re
@@ -1247,9 +1248,10 @@ def get_float_from_env(name: str, default: float) -> float:
     value = os.getenv(name.upper(), default)
     try:
         value = float(value)
-    except ValueError:
-        value = default
-    return value
+    except (TypeError, ValueError):
+        return default
+    # nan and inf parse as floats but are no setting anyone means.
+    return value if math.isfinite(value) else default
 
 
 def get_int_from_env(name: str, default: int) -> int:
@@ -1264,15 +1266,42 @@ def get_int_from_env(name: str, default: int) -> int:
     return int(get_float_from_env(name, default))
 
 
+def get_limit_from_env(name: str, default: int) -> int:
+    """
+    Reads a work limit (a non-negative integer, 0 meaning no limit) from an
+    environment variable. A value that is not a whole non-negative number is
+    refused with a warning on stderr and the default is used, so a typo can
+    neither switch a limit off nor stop blint from starting.
+
+    :param name:
+    :param default:
+    """
+    raw = os.getenv(name.upper())
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw.strip())
+    except ValueError:
+        value = -1
+    if value < 0:
+        sys.stderr.write(
+            f"Ignoring {name.upper()}={raw!r}: expected a whole number of 0 or more; "
+            f"using {default}.\n"
+        )
+        return default
+    return value
+
+
 # Work limits for --memory-safety, counted in instructions so that the same
 # input is assessed or not assessed on every run. A function over the first
-# limit, or any function once the binary has used up the second, is listed as
-# not assessed with the reason budget-exhausted. 0 switches a limit off.
-BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS = max(
-    0, get_int_from_env("BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS", 20000)
+# limit is listed as not assessed with the reason budget-exhausted, and once
+# the binary has used up the second every function after it is too. 0
+# switches a limit off.
+BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS = get_limit_from_env(
+    "BLINT_MAX_MEMSAFE_FUNCTION_INSTRUCTIONS", 20000
 )
-BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS = max(
-    0, get_int_from_env("BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS", 2000000)
+BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS = get_limit_from_env(
+    "BLINT_MAX_MEMSAFE_BINARY_INSTRUCTIONS", 2000000
 )
 
 
