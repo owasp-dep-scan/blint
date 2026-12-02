@@ -1,0 +1,42 @@
+blint/config.py
+  s_b1aca674cffe28::t_925bbd4ebbae33 1324-1331
+blint/cli.py
+  s_b1aca674cffe28::t_54cb0c4df6276a 164-182,769-771
+README.md
+  s_b1aca674cffe28::t_702124f5621704 50-52
+docs/METADATA.md
+  s_b1aca674cffe28::t_702124f5621704 34
+blint/lib/cache.py
+  s_b1aca674cffe28::t_52f0e322cec970 194-204
+tests/scripts/debuginfo_truth_check.py
+  s_b1aca674cffe28::t_19cb3234326440 250-254,256,259-260,264
+docs/DEBUG_INFO.md
+  s_b1aca674cffe28::t_0d57a6eac40e91 1-65
+blint/lib/runners.py
+  s_b1aca674cffe28::t_bd304c7ed54b7e 802-805,813-814,860-861,878-879
+blint/lib/binary.py
+  s_b1aca674cffe28::t_ef86433439963f 1270-1271,1284-1287,1303-1304
+  s_b1aca674cffe28::t_e1b60235331838 1245-1263
+  s_b1aca674cffe28::t_2e114e1becd27f 200
+  s_b1aca674cffe28::t_10acafa9da70b0 1601-1602
+tests/test_debuginfo_corpus.py
+  s_b1aca674cffe28::t_927176758cf4f2 1-73
+tests/test_debuginfo.py
+  s_b1aca674cffe28::t_60d9cb4e5f4674 437-467
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b86d7c7540f038a8c158bfeb708184fd9d2bcb61",
+  "prompts": {},
+  "sessions": {
+    "s_b1aca674cffe28": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_d4c487a2-8452-4f1d-abdc-0dc3c3e5d848",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
