@@ -223,13 +223,14 @@ def test_swift_field_names_flattens_for_the_haystack():
 
 
 def test_real_swift_binary_types_and_fields():
-    """Ground truth on a real Swift binary when present.
+    """Checks on a real Swift binary when present.
 
-    The expected values were derived at implementation time with external
-    tooling: the kind distribution and the CGSize field pair both come from
-    an independent decode of the same sections, and the type/field names
-    agree with the binary's own string table (4992/5000 in the first
-    sample of a `strings` cross-check).
+    OrbStack updates itself, so the counts of types and protocols change from
+    one release to the next and are not asserted. What holds for every release
+    is checked instead: the kind counts add up to the type count, the types come
+    in the three kinds a Swift binary has, `CGSize` has its two fields, and
+    every type name read from the metadata appears in the binary's own bytes,
+    which is an independent confirmation that the walk read real names.
     """
     import os
 
@@ -239,10 +240,14 @@ def test_real_swift_binary_types_and_fields():
     if not os.path.exists(real):
         pytest.skip("OrbStack.app not installed on this machine")
     md = parse_swift_metadata(lief.MachO.parse(real).at(0))
-    assert md["type_count"] == 3862
-    assert md["kind_counts"]["class"] == 510
-    assert md["kind_counts"]["struct"] == 2259
-    assert md["kind_counts"]["enum"] == 1093
+    assert md["type_count"] == len(md["types"]) > 1000
+    assert sum(md["kind_counts"].values()) == md["type_count"]
+    for kind in ("class", "struct", "enum"):
+        assert md["kind_counts"][kind] > 100
     cgsize = next(t for t in md["types"] if t["name"] == "CGSize")
     assert cgsize["fields"] == ["width", "height"]
-    assert md["protocol_count"] == 252
+    assert md["protocol_count"] > 0
+    with open(real, "rb") as handle:
+        content = handle.read()
+    absent = [t["name"] for t in md["types"] if t["name"].encode() not in content]
+    assert not absent, absent[:10]
