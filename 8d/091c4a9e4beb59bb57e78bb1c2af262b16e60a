@@ -1,0 +1,22 @@
+blint/lib/disassembler.py
+  s_4103536ba0bfe0::t_411341e36e6f67 233-242,244-257,259-279,281-310,1648,1656-1657,1659,1667,1671-1672,1676-1677,1681
+  s_4103536ba0bfe0::t_7ffbc56a617c43 684-749,1649,1750-1755,1757-1768,1807-1816
+tests/test_call_names.py
+  s_4103536ba0bfe0::t_fc130dfd02615b 22-32,300-413
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8d091c4a9e4beb59bb57e78bb1c2af262b16e60a",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
