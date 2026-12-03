@@ -230,20 +230,84 @@ ARM32_CALL_INST = {"bl", "bl.w", "blx", "blx.w"}
 _STUB_NAME_TO_REPLACE = ("sub_", "__plt_", ".plt_call.")
 _STUB_NAME_MARKER = ".plt_call."
 ARM32_UNCONDITIONAL_JMP_INST = {"b", "b.w"}
-# RISC-V, PowerPC 64 and s390x call shapes, as nyxstone prints them. The
-# RISC-V `jalr` pair-call and the PowerPC `b` tail call are resolved with
-# their own operand rules in _resolve_direct_calls; the sets here feed the
-# per-function metrics. nyxstone prints the s390x return as `br %rN` and
-# the unconditional jump as `j`/`jg`.
-RISCV_CALL_INST = {"jal"}
-RISCV_UNCONDITIONAL_JMP_INST = {"j"}
+# RISC-V, PowerPC 64, s390x and MIPS control flow, as nyxstone prints it.
+# These sets feed the per-function metrics; call naming has its own operand
+# rules in _resolve_direct_calls.
+#
+# RISC-V: `jal off` and `jalr off(rs)` are the link-register forms (calls);
+# `j` and `jr` the zero-register forms. A `jalr`/`jr` whose base register
+# the previous `auipc` set is a direct PC-relative transfer, any other is
+# indirect. Branch targets print as offsets from the branch itself.
+RISCV_CALL_INST = {"jal", "jalr"}
+RISCV_UNCONDITIONAL_JMP_INST = {"j", "jr"}
 RISCV_RET_INST = {"ret"}
-PPC64_CALL_INST = {"bl"}
-PPC64_UNCONDITIONAL_JMP_INST = {"b"}
+RISCV_CONDITIONAL_JMP_INST = frozenset(
+    {
+        "beq", "bne", "blt", "bge", "bltu", "bgeu",
+        "beqz", "bnez", "blez", "bgez", "bltz", "bgtz",
+        "bgt", "ble", "bgtu", "bleu",
+    }
+)  # fmt: skip
+# PowerPC 64: transfers through CTR (`bctr`, `bctrl` and their conditional
+# forms) are indirect. Conditional branches print as `bt`/`bf`/`bdnz` with
+# an optional `+`/`-` hint and a `.+N` target; conditional returns print as
+# `bclr`. Every combination of condition, LR/CTR target, link bit, absolute
+# bit and hint is listed so membership needs no parsing.
+PPC64_CALL_INST = {"bl", "bla", "bctrl", "blrl"}
+PPC64_UNCONDITIONAL_JMP_INST = {"b", "ba", "bctr"}
 PPC64_RET_INST = {"blr"}
-S390X_CALL_INST = {"brasl"}
-S390X_UNCONDITIONAL_JMP_INST = {"j", "jg"}
+_PPC64_BRANCH_CONDITIONS = (
+    "c", "t", "f", "dnz", "dz", "dnzt", "dnzf", "dzt", "dzf",
+    "eq", "ne", "lt", "gt", "le", "ge", "nl", "ng", "so", "ns", "un", "nu",
+)  # fmt: skip
+PPC64_CONDITIONAL_JMP_INST = frozenset(
+    f"b{cond}{target}{link}{absolute}{hint}"
+    for cond in _PPC64_BRANCH_CONDITIONS
+    for target in ("", "lr", "ctr")
+    for link in ("", "l")
+    for absolute in ("", "a")
+    for hint in ("", "+", "-")
+    if not (target and absolute)
+)
+# s390x: `brasl`/`bras` are direct calls, `basr`/`bas` indirect ones; `br`
+# is the return (GCC also returns through `br %r4` after restoring the
+# return address there). Conditional forms take a mask suffix: `jne`,
+# `jgne`, `ber`, and the compare-and-branch family (`cijlh`, `clgrjh`).
+# The raw-mask `bc`/`bcr` spellings are left out: nyxstone prints them only
+# for masks with no alias, `bcr 0` being the common no-op.
+S390X_CALL_INST = {"brasl", "bras", "basr", "bas"}
+S390X_UNCONDITIONAL_JMP_INST = {"j", "jg", "b"}
 S390X_RET_INST = {"br"}
+_S390X_MASKS = (
+    "o", "h", "p", "nle", "l", "m", "nhe", "lh", "ne", "nz",
+    "e", "z", "nlh", "he", "nl", "nm", "le", "nh", "np", "no",
+)  # fmt: skip
+S390X_CONDITIONAL_JMP_INST = frozenset(
+    [f"j{mask}" for mask in _S390X_MASKS]
+    + [f"jg{mask}" for mask in _S390X_MASKS]
+    + [f"b{mask}" for mask in _S390X_MASKS]
+    + [f"b{mask}r" for mask in _S390X_MASKS]
+    + [
+        f"{compare}{form}{mask}"
+        for compare in ("c", "cg", "cl", "clg")
+        for form in ("rj", "ij", "rb", "ib")
+        for mask in ("", *_S390X_MASKS)
+    ]
+    + ["brc", "brcl", "brct", "brctg", "brcth", "bct", "bctg", "bctr", "bctgr"]
+    + ["brxh", "brxle", "brxhg", "brxlg"]
+)
+# MIPS: config.MIPS_CALL_INST holds the PC-relative calls; the register
+# forms are calls too (`jalr $t9` is how PIC code calls every import).
+MIPS_REGISTER_CALL_INST = {"jalr", "jalrc", "jalx", "jialc"}
+MIPS_CONDITIONAL_JMP_INST = frozenset(
+    {
+        "beq", "bne", "blez", "bgtz", "bltz", "bgez", "beqz", "bnez",
+        "beql", "bnel", "blezl", "bgtzl", "bltzl", "bgezl",
+        "bltzal", "bgezal", "bc1t", "bc1f", "bc1tl", "bc1fl",
+        "beqc", "bnec", "bltc", "bgec", "bltuc", "bgeuc",
+        "beqzc", "bnezc", "blezc", "bgtzc", "bltzc", "bgezc",
+    }
+)  # fmt: skip
 ARM32_COND_SUFFIXES = (
     "eq",
     "ne",
@@ -615,6 +679,72 @@ def _to_nyxstone_triple(arch_target: str) -> str:
         return normalized
     arch = normalized.split("-", 1)[0]
     return f"{arch}-unknown-linux-gnu"
+
+
+def _branch_family(lower_arch: str) -> str | None:
+    """Name the branch-printing family of RISC-V, PowerPC 64 and s390x.
+
+    These targets have their own call, branch and return spellings and
+    their own way of printing branch targets; every other target returns
+    None and keeps the x86, AArch64, ARM32 or MIPS handling.
+    """
+    if "riscv" in lower_arch:
+        return "riscv"
+    if "ppc64" in lower_arch or "powerpc64" in lower_arch:
+        return "ppc64"
+    if "s390" in lower_arch or "systemz" in lower_arch:
+        return "s390x"
+    return None
+
+
+_RISCV_BASE_REGISTER_RE = re.compile(r"\(\s*([a-z0-9]+)\s*\)")
+
+
+def _branch_family_target(family: str, address: int, operand_text: str) -> int | None:
+    """Return the target of a branch whose operand nyxstone printed.
+
+    RISC-V and MIPS print the offset from the branch itself (`bnez a0, -4`),
+    PowerPC 64 prints it as `.+N`/`.-N`, and s390x prints the absolute
+    target (`cijlh %r2, 0, 0x1000`). The target is the last operand.
+    """
+    token = (operand_text or "").rsplit(",", 1)[-1].strip()
+    if not token:
+        return None
+    try:
+        if family == "s390x":
+            return int(token, 16) if token.lower().startswith("0x") else None
+        if family == "ppc64":
+            return address + int(token[1:], 0) if token.startswith(".") else None
+        return address + int(token, 0)
+    except ValueError:
+        return None
+
+
+def _is_family_indirect_transfer(family: str, mnemonic: str, operand_text: str, previous) -> bool:
+    """Say whether a RISC-V, PowerPC 64 or s390x transfer goes through a register.
+
+    RISC-V `jalr`/`jr` is indirect unless the previous instruction is the
+    `auipc` that set its base register: that pair is a PC-relative call or
+    tail call. PowerPC 64 transfers through CTR are indirect. s390x
+    `basr`/`bas` and the RX-form `b` take their target from a register.
+    """
+    if family == "riscv":
+        if mnemonic not in ("jalr", "jr"):
+            return False
+        operands = (operand_text or "").lower()
+        match = _RISCV_BASE_REGISTER_RE.search(operands)
+        base = match.group(1) if match else operands.split(",")[-1].strip()
+        if previous is not None and previous.mnemonic == "auipc":
+            previous_operands = previous.operands_lower
+            if previous_operands and previous_operands[0] == base:
+                return False
+        return True
+    if family == "ppc64":
+        bare = mnemonic.rstrip("+-")
+        return bare.endswith(("ctr", "ctrl"))
+    if family == "s390x":
+        return mnemonic in ("basr", "bas", "b")
+    return False
 
 
 def _is_arm32_target(arch_target: str) -> bool:
@@ -1515,16 +1645,18 @@ def _analyze_instructions(
     is_aarch64 = "aarch64" in lower_arch or "arm64" in lower_arch
     is_mips = "mips" in lower_arch
     is_arm32 = _is_arm32_target(lower_arch)
+    branch_family = _branch_family(lower_arch)
+    uses_own_branch_sets = bool(branch_family) or is_mips
     if is_aarch64:
         CALL_INST = ARM64_CALL_INST
         UNCONDITIONAL_JMP_INST = ARM64_UNCONDITIONAL_JMP_INST
         RET_INST = ARM64_RET_INST
         CONDITIONAL_JMP_SET = set(ARM64_CONDITIONAL_JMP_INST)
     elif is_mips:
-        CALL_INST = MIPS_CALL_INST
-        UNCONDITIONAL_JMP_INST = MIPS_UNCONDITIONAL_JMP_INST
+        CALL_INST = set(MIPS_CALL_INST) | MIPS_REGISTER_CALL_INST
+        UNCONDITIONAL_JMP_INST = MIPS_UNCONDITIONAL_JMP_INST - MIPS_REGISTER_CALL_INST
         RET_INST = MIPS_RET_INST
-        CONDITIONAL_JMP_SET = set(CONDITIONAL_JMP_INST_X86)
+        CONDITIONAL_JMP_SET = MIPS_CONDITIONAL_JMP_INST
     elif is_arm32:
         CALL_INST = ARM32_CALL_INST
         UNCONDITIONAL_JMP_INST = ARM32_UNCONDITIONAL_JMP_INST
@@ -1532,21 +1664,21 @@ def _analyze_instructions(
         # mnemonic-set check below consults the helper instead of RET_INST.
         RET_INST = frozenset()
         CONDITIONAL_JMP_SET = ARM32_CONDITIONAL_JMP_INST
-    elif "riscv" in lower_arch:
+    elif branch_family == "riscv":
         CALL_INST = RISCV_CALL_INST
         UNCONDITIONAL_JMP_INST = RISCV_UNCONDITIONAL_JMP_INST
         RET_INST = RISCV_RET_INST
-        CONDITIONAL_JMP_SET = set(CONDITIONAL_JMP_INST_X86)
-    elif "ppc64" in lower_arch or "powerpc64" in lower_arch:
+        CONDITIONAL_JMP_SET = RISCV_CONDITIONAL_JMP_INST
+    elif branch_family == "ppc64":
         CALL_INST = PPC64_CALL_INST
         UNCONDITIONAL_JMP_INST = PPC64_UNCONDITIONAL_JMP_INST
         RET_INST = PPC64_RET_INST
-        CONDITIONAL_JMP_SET = set(CONDITIONAL_JMP_INST_X86)
-    elif "s390" in lower_arch or "systemz" in lower_arch:
+        CONDITIONAL_JMP_SET = PPC64_CONDITIONAL_JMP_INST
+    elif branch_family == "s390x":
         CALL_INST = S390X_CALL_INST
         UNCONDITIONAL_JMP_INST = S390X_UNCONDITIONAL_JMP_INST
         RET_INST = S390X_RET_INST
-        CONDITIONAL_JMP_SET = set(CONDITIONAL_JMP_INST_X86)
+        CONDITIONAL_JMP_SET = S390X_CONDITIONAL_JMP_INST
     else:
         CALL_INST = X86_CALL_INST
         UNCONDITIONAL_JMP_INST = X86_UNCONDITIONAL_JMP_INST
@@ -1615,9 +1747,25 @@ def _analyze_instructions(
             # tbb/tbh and `ldr pc, [pc, rN, lsl #2]` dispatch within the
             # function; they are control flow, never calls.
             instruction_metrics["conditional_jump_count"] += 1
-        elif mnemonic in CONDITIONAL_JMP_SET or mnemonic in CONDITIONAL_JMP_INST:
+        elif mnemonic in CONDITIONAL_JMP_SET or (
+            # s390x `jg` is an unconditional jump and MIPS has no x86 or
+            # AArch64 mnemonics, so only the other targets also consult the
+            # shared x86 + AArch64 list.
+            not uses_own_branch_sets and mnemonic in CONDITIONAL_JMP_INST
+        ):
             instruction_metrics["conditional_jump_count"] += 1
-            if operand_text:
+            if operand_text and uses_own_branch_sets:
+                target_addr = _branch_family_target(
+                    branch_family or "mips", instr.address, operand_text
+                )
+                if (
+                    target_addr is not None
+                    and func_addr <= target_addr < next_func_addr_in_sec
+                    and target_addr < instr.address
+                    and target_addr in instr_address_set
+                ):
+                    has_loop = True
+            elif operand_text:
                 target_part = operand_text
                 if target_part.startswith("0x"):
                     try:
@@ -1656,8 +1804,16 @@ def _analyze_instructions(
             instruction_metrics["arith_count"] += 1
         elif mnemonic in RET_INST or (is_arm32 and _is_arm32_return(mnemonic, operand_text)):
             instruction_metrics["ret_count"] += 1
-        # Check for ARM64 indirect calls and jumps
-        if mnemonic in (CALL_INST | UNCONDITIONAL_JMP_INST):
+        # Check for indirect calls and jumps
+        if branch_family:
+            if _is_family_indirect_transfer(
+                branch_family,
+                mnemonic,
+                operand_text,
+                parsed_instrs[line_index - 1] if line_index else None,
+            ):
+                has_indirect_call = True
+        elif mnemonic in (CALL_INST | UNCONDITIONAL_JMP_INST):
             is_indirect = False
             if operand_text:
                 operand = parsed_instr.operand_text_lower

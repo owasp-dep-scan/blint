@@ -19,7 +19,17 @@ import pytest
 
 from blint.lib.binary import parse
 from blint.lib.call_names import ImportName, call_name_lookup, lookup_address
-from blint.lib.disassembler import _extract_symbol_from_operand, get_arch_reg_set
+from blint.lib.disassembler import (
+    PPC64_CONDITIONAL_JMP_INST,
+    RISCV_CONDITIONAL_JMP_INST,
+    S390X_CALL_INST,
+    S390X_CONDITIONAL_JMP_INST,
+    _branch_family_target,
+    _extract_symbol_from_operand,
+    _is_family_indirect_transfer,
+    _parse_instruction_text,
+    get_arch_reg_set,
+)
 
 DATA = Path(__file__).parent / "data"
 CALL_FORMS = DATA / "call-forms"
@@ -287,3 +297,117 @@ def test_call_name_lookup_carries_version_and_library():
         ref.name == "memcpy" and ref.version.startswith("GLIBC_2.")
         for ref in lookup_no_metadata.values()
     )
+
+
+# Per-function control-flow metrics on the targets whose branch spellings
+# differ from x86: calls, conditional branches, loops and indirect transfers.
+
+
+@pytest.mark.parametrize(
+    ("family", "address", "operands", "expected"),
+    [
+        ("riscv", 0x1004, "a0, -4", 0x1000),
+        ("riscv", 0x1F66, "a0, 14", 0x1F74),
+        ("mips", 0x1004, "$2, -4", 0x1000),
+        ("ppc64", 0x1008, "2, .-8", 0x1000),
+        ("ppc64", 0x1008, ".+16", 0x1018),
+        # A conditional return names a CR bit, not a target.
+        ("ppc64", 0x1014, "12, 2", None),
+        ("s390x", 0x1004, "%r2, 0, 0x1000", 0x1000),
+        ("s390x", 0x1014, "%r14, 0(%r1)", None),
+    ],
+)
+def test_branch_family_targets(family, address, operands, expected):
+    assert _branch_family_target(family, address, operands) == expected
+
+
+def _parsed(text):
+    return _parse_instruction_text(text) if text else None
+
+
+@pytest.mark.parametrize(
+    ("family", "previous", "current", "expected"),
+    [
+        # The auipc ra / jalr off(ra) pair is a PC-relative call.
+        ("riscv", "auipc ra, 0", "jalr 1566(ra)", False),
+        ("riscv", "auipc t1, 2", "jr 984(t1)", False),
+        # A register loaded from memory (-fno-plt) is a real indirect call.
+        ("riscv", "ld a5, 8(a5)", "jalr a5", True),
+        ("riscv", "auipc t1, 2", "jalr a5", True),
+        ("riscv", None, "jal 12", False),
+        ("ppc64", None, "bctrl", True),
+        ("ppc64", None, "bctr", True),
+        ("ppc64", None, "bl .+2304", False),
+        ("s390x", None, "basr %r14, %r1", True),
+        ("s390x", None, "brasl %r14, 0xac8", False),
+    ],
+)
+def test_family_indirect_transfers(family, previous, current, expected):
+    parsed = _parse_instruction_text(current)
+    assert (
+        _is_family_indirect_transfer(
+            family, parsed.mnemonic, parsed.operand_text, _parsed(previous)
+        )
+        is expected
+    )
+
+
+def test_branch_family_sets_keep_their_spellings():
+    # s390x `jg` is the long unconditional jump, not x86's "jump if greater".
+    assert "jg" not in S390X_CONDITIONAL_JMP_INST
+    assert {"jne", "jgne", "ber", "cijlh", "clgrjh", "brctg"} <= S390X_CONDITIONAL_JMP_INST
+    assert {"bt", "bf+", "bdnz", "bclr", "bcctrl"} <= PPC64_CONDITIONAL_JMP_INST
+    assert not {"bctr", "bctrl", "blr", "bl"} & PPC64_CONDITIONAL_JMP_INST
+    assert {"beqz", "bltu", "bgez"} <= RISCV_CONDITIONAL_JMP_INST
+
+
+def _metrics(fixture: str) -> tuple[dict, int]:
+    metadata = parse(str((CALL_FORMS / fixture).resolve()), disassemble=True)
+    functions = list((metadata.get("disassembled_functions") or {}).values())
+    totals: dict = {}
+    for func in functions:
+        for key, value in func["instruction_metrics"].items():
+            totals[key] = totals.get(key, 0) + value
+    return totals, sum(1 for func in functions if func["has_indirect_call"])
+
+
+def _mnemonic_count(fixture: str, mnemonics: set[str]) -> int:
+    metadata = parse(str((CALL_FORMS / fixture).resolve()), disassemble=True)
+    count = 0
+    for func in (metadata.get("disassembled_functions") or {}).values():
+        for line in (func.get("assembly") or "").splitlines():
+            if line.split(None, 1)[0] in mnemonics:
+                count += 1
+    return count
+
+
+@pytest.mark.needs_disassembler
+def test_riscv_calls_are_the_auipc_jalr_pairs():
+    totals, indirect = _metrics("riscv64-plt.so")
+    assert totals["call_count"] == _mnemonic_count("riscv64-plt.so", {"jal", "jalr"}) > 0
+    assert totals["conditional_jump_count"] == 7
+    # Every call in this build is an auipc pair: none is indirect.
+    assert indirect == 0
+
+
+@pytest.mark.needs_disassembler
+def test_s390x_direct_calls_are_not_indirect():
+    totals, indirect = _metrics("s390x-plt.so")
+    assert totals["call_count"] == _mnemonic_count("s390x-plt.so", S390X_CALL_INST) > 0
+    # One function calls through basr; brasl %r14 names no register target.
+    assert indirect == _mnemonic_count("s390x-plt.so", {"basr"}) == 1
+
+
+@pytest.mark.needs_disassembler
+def test_ppc64_branches_and_ctr_transfers():
+    totals, indirect = _metrics("ppc64le-thunks.so")
+    assert totals["conditional_jump_count"] == _mnemonic_count("ppc64le-thunks.so", {"bt", "bf"})
+    assert totals["jump_count"] >= _mnemonic_count("ppc64le-thunks.so", {"bctr"}) > 0
+    assert indirect > 0
+
+
+@pytest.mark.needs_disassembler
+def test_mips_register_calls_count_as_calls():
+    totals, _indirect = _metrics("mips64el-got.so")
+    assert totals["call_count"] == _mnemonic_count("mips64el-got.so", {"jalr"}) > 0
+    assert totals["conditional_jump_count"] == 7
