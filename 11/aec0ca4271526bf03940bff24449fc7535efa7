@@ -1,0 +1,20 @@
+.github/workflows/drivertests.yml
+  h_6a4cc5cdf68def 51-53,95-96,112
+.github/workflows/musl.yml
+  h_6a4cc5cdf68def 52,59,62
+.github/workflows/pytests.yml
+  h_6a4cc5cdf68def 42-43,47,82,85,103
+.github/workflows/win.yml
+  h_6a4cc5cdf68def 42,46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "11aec0ca4271526bf03940bff24449fc7535efa7",
+  "prompts": {},
+  "humans": {
+    "h_6a4cc5cdf68def": {
+      "author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
