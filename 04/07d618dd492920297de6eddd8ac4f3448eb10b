@@ -1,0 +1,36 @@
+blint/lib/disassembler.py
+  s_976dd0dda939cf::t_209507e95cd34a 2019-2024,2026-2027
+  s_976dd0dda939cf::t_0c090829c3154c 225-228
+  s_976dd0dda939cf::t_ebcef66260d844 3799-3805
+  s_976dd0dda939cf::t_9062adce5a34de 1995-2000
+  s_976dd0dda939cf::t_e0e5a37ac14bfc 1759-1761,1764
+  s_976dd0dda939cf::t_14c33d0ba1fcdd 2025
+tests/test_call_names.py
+  s_976dd0dda939cf::t_d7d7b198f1dd00 71-84,93-94
+  s_976dd0dda939cf::t_87a020b087a46e 22
+  s_976dd0dda939cf::t_50fcd92a350dba 85-92
+  s_976dd0dda939cf::t_43fca201290f51 189-190
+  s_976dd0dda939cf::t_bd64af470cd2e6 1-21,23-70,95-188,191-206,209-289
+  s_976dd0dda939cf::t_e6ee043d69608c 207-208
+blint/lib/call_names.py
+  s_976dd0dda939cf::t_71cc8f00188f85 558-560
+tests/scripts/call_name_coverage.py
+  s_976dd0dda939cf::t_74cb491ce19cf5 1125-1127
+  s_976dd0dda939cf::t_b6c760a2c99ff2 768-770
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0407d618dd492920297de6eddd8ac4f3448eb10b",
+  "prompts": {},
+  "sessions": {
+    "s_976dd0dda939cf": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_1bbb1ced-c350-42f8-b6a3-bea8e83ad1ea",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
