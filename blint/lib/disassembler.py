@@ -491,6 +491,30 @@ RISCV_DISASSEMBLY_FEATURES = (
 )
 
 
+# EF_MIPS_ARCH values (the top four bits of e_flags) and the LLVM CPU that
+# decodes each. Without a CPU LLVM decodes as MIPS32r1/MIPS64r1, which
+# rejects the r2 instructions GCC emits by default (dext, ins, seb, wsbh),
+# and the rest of the function then fails with them.
+_MIPS_EFLAGS_CPU = {
+    0x50000000: "mips32",
+    0x60000000: "mips64",
+    0x70000000: "mips32r2",
+    0x80000000: "mips64r2",
+    0x90000000: "mips32r6",
+    0xA0000000: "mips64r6",
+}
+
+
+def mips_cpu_from_elf(parsed_obj) -> str:
+    """The LLVM CPU name for a MIPS ELF file's ISA level, or "" if unknown."""
+    header = getattr(parsed_obj, "header", None)
+    try:
+        eflags = int(getattr(header, "processor_flag", 0) or 0)
+    except (TypeError, ValueError):
+        return ""
+    return _MIPS_EFLAGS_CPU.get(eflags & 0xF0000000, "")
+
+
 def _default_disassembly_features(arch_target: str) -> str:
     """The extension set blint enables for decoding this architecture."""
     arch = (arch_target or "").lower().split("-", 1)[0]
@@ -3203,6 +3227,8 @@ def disassemble_functions(
     # The original arch_target is retained for the architecture-specific decode
     # heuristics below (and isinstance(parsed_obj, ...) format checks).
     nyxstone_triple = _to_nyxstone_triple(arch_target)
+    if not cpu and "mips" in arch_target.lower():
+        cpu = mips_cpu_from_elf(parsed_obj)
     try:
         LOG.debug(
             f"Attempting to disassemble functions using Nyxstone for target: {arch_target}"
