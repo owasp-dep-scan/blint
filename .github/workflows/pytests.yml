@@ -39,10 +39,12 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       with:
         persist-credentials: false
+    # The tests use llvm-objcopy (tests/test_debuginfo.py) and clang for small
+    # fixtures. The disassembler needs no LLVM: its wheel carries one.
     - name: Linux packages
       run: |
         sudo apt-get update
-        sudo apt-get install zlib1g-dev libzstd-dev llvm-18 llvm-18-dev
+        sudo apt-get install llvm-18
       if: runner.os == 'Linux'
     - name: Packages
       run: |
@@ -77,20 +79,10 @@ jobs:
     - name: Install all
       run: |
         poetry install --all-groups --all-extras
-      if: runner.os == 'Linux'
-      env:
-        NYXSTONE_LLVM_PREFIX: /usr/lib/llvm-18
-    - name: Install all
-      run: |        
-        poetry install --all-groups --all-extras
-      if: runner.os == 'macOS'
-      env:
-        NYXSTONE_LLVM_PREFIX: /opt/homebrew/opt/llvm@18
-        LDFLAGS: "-L/opt/homebrew/lib"
-        CPPFLAGS: "-I/opt/homebrew/include"
+      if: runner.os != 'Windows'
     - name: Install all
       run: |
-        poetry install --without=extended --extras dev
+        poetry install --extras dev
       if: runner.os == 'Windows'
       env:
         # Needed when multi-demangle has to build from source (a Windows
@@ -108,8 +100,7 @@ jobs:
         # exit-zero treats all errors as warnings. The GitHub editor is 127 chars wide
         poetry run flake8 . --count --exit-zero --statistics
     - name: Type check with pyrefly
-      # The Windows legs install without the extended group, so the lazy
-      # nyxstone imports cannot resolve there; one Linux leg is enough.
+      # One Linux leg is enough.
       if: runner.os == 'Linux'
       run: |
         poetry run pyrefly check .
@@ -117,5 +108,3 @@ jobs:
       run: |  
         poetry build --no-cache
       if: runner.os == 'Linux'
-      env:
-        NYXSTONE_LLVM_PREFIX: /usr/lib/llvm-18

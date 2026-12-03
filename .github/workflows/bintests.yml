@@ -25,11 +25,6 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       with:
         persist-credentials: false
-    - name: Linux packages
-      run: |
-        sudo apt-get update
-        sudo apt-get install zlib1g-dev libzstd-dev llvm-18 llvm-18-dev
-      if: runner.os == 'Linux'
     - name: Set up Python
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
       with:
@@ -43,8 +38,6 @@ jobs:
       run: |        
         poetry install --all-groups --all-extras
       if: runner.os == 'Linux'
-      env:
-        NYXSTONE_LLVM_PREFIX: /usr/lib/llvm-18
     - name: Test binaries
       run: |
         mkdir -p bintests gobintests rusttests

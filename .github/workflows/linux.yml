@@ -34,10 +34,6 @@ jobs:
     - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
       with:
         python-version: '3.13'
-    - name: Linux packages
-      run: |
-        sudo apt-get update
-        sudo apt-get install zlib1g-dev libzstd-dev llvm-18 llvm-18-dev
     - name: Install poetry
       id: poetry
       run: |
@@ -46,8 +42,6 @@ jobs:
         cd blint
         poetry config virtualenvs.create false
         poetry install --all-groups --all-extras --no-cache
-      env:
-        NYXSTONE_LLVM_PREFIX: /usr/lib/llvm-18
     - name: Binary gnu build
       run: |
         cd blint

@@ -48,9 +48,9 @@ jobs:
           if-no-files-found: error
 
   verify-recovery:
-    # The analysis runs on Linux because nyxstone, and therefore disassembly, is
-    # only installed there (the Windows job in bintests.yml uses
-    # --without=extended).
+    # The recovery check reads the fixture that the previous job built and runs
+    # on Linux. The nyxstone wheels cover Windows as well as Linux, so the
+    # disassembler is not the reason for the choice of runner.
     name: verify IOCTL recovery
     needs: build-fixture
     runs-on: ubuntu-latest
@@ -65,10 +65,6 @@ jobs:
         with:
           name: blint-test-driver
           path: out
-      - name: Linux packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y zlib1g-dev libzstd-dev llvm-18 llvm-18-dev
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: '3.13'
@@ -76,8 +72,6 @@ jobs:
         run: |
           python3 -m pip install poetry
           poetry install --all-groups --all-extras
-        env:
-          NYXSTONE_LLVM_PREFIX: /usr/lib/llvm-18
       - name: Verify recovery against ground truth
         run: |
           poetry run python contrib/win-driver-fixture/verify_recovery.py \
@@ -98,8 +92,8 @@ jobs:
     # vulnerable - so it cannot tell you how noisy a rule is. These can, and the
     # binaries never leave the runner, so nothing is redistributed.
     #
-    # Import- and string-based rules only: no nyxstone on Windows, so the
-    # disassembly-dependent rules stay silent here by construction.
+    # The disassembly-dependent rules run here too: the nyxstone wheels cover
+    # Windows.
     name: inbox driver false-positive sweep
     runs-on: windows-latest
     timeout-minutes: 30
@@ -115,7 +109,7 @@ jobs:
       - name: Install blint
         run: |
           python3 -m pip install poetry
-          poetry install --without=extended --extras dev
+          poetry install --extras dev
       - name: Sweep inbox drivers
         shell: bash
         run: |
