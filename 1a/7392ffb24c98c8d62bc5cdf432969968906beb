@@ -1,0 +1,27 @@
+blint/lib/call_names.py
+  s_4103536ba0bfe0::t_9ff3e4bc60f926 1-816
+blint/lib/disassembler.py
+  s_4103536ba0bfe0::t_ce044ebc297b55 225-231,233-246,648-651,1535-1549,1732-1735,1737,1739-1742,1756-1760,1793-1800,1803-1806,1808-1812,1819-1839,1917-1918,1940-1949,2042-2047,2052-2074,2455,2465-2467,2473-2477,2563-2599,2605-2607,2620-2628,2707-2757,2821-2828,2863-2864,2937-2938,3356-3363,3876-3882,3976
+docs/DISASSEMBLE.md
+  s_4103536ba0bfe0::t_2c01cb224b647a 210-213,219-265
+tests/scripts/call_name_coverage.py
+  s_4103536ba0bfe0::t_d3a53b11c8f582 1-1514
+tests/test_call_names.py
+  s_4103536ba0bfe0::t_e99c0eceea7c9b 1-289
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1a7392ffb24c98c8d62bc5cdf432969968906beb",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
