@@ -490,6 +490,13 @@ RISCV_DISASSEMBLY_FEATURES = (
     "+zihintpause,+zicbom,+zicboz,+zicbop,+zawrs,+zvbb,+zvbc,+zvkn,+zvksh,+zkn,+zks"
 )
 
+# An ARM triple with no CPU gives LLVM's generic ARM core, which has no NEON,
+# VFP or multiprocessing extensions, so NEON loads and stores, VFPv4 and pldw
+# decode as data. Whether a given LLVM build fills these in by default
+# differs, so they are named here.
+ARM32_DISASSEMBLY_FEATURES = (
+    "+neon,+vfp4,+d32,+fp16,+mp,+virtualization,+trustzone,+hwdiv,+hwdiv-arm,+crc"
+)
 
 # EF_MIPS_ARCH values (the top four bits of e_flags) and the LLVM CPU that
 # decodes each. Without a CPU LLVM decodes as MIPS32r1/MIPS64r1, which
@@ -522,6 +529,8 @@ def _default_disassembly_features(arch_target: str) -> str:
         return AARCH64_DISASSEMBLY_FEATURES
     if arch.startswith("riscv"):
         return RISCV_DISASSEMBLY_FEATURES
+    if arch.startswith(("arm", "thumb")):
+        return ARM32_DISASSEMBLY_FEATURES
     return ""
 
 

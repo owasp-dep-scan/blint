@@ -775,11 +775,11 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("r0",),
         mem=(Mem("r0", disp=64, direction=P),),
     ),
-    # nyxstone's default ARMv7 features lack the MP extension, so it prints
-    # ``01f090f7`` (``llvm-mc -mattr=+mp``) as data; the row is text only.
+    # pldw needs the MP extension, which blint's ARM32 features turn on
+    # (bytes from ``llvm-mc -mattr=+mp``).
     arm(
         "pldw_reg",
-        None,
+        "01f090f7",
         "pldw [r0, r1]",
         reads=("r0", "r1"),
         mem=(Mem("r0", index="r1", direction=P),),
