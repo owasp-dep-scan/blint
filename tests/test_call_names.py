@@ -13,10 +13,15 @@ indirect call through a register loaded from a non-import address must
 stay unnamed.
 """
 
+import struct
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
+import lief
 import pytest
 
+from blint.lib import call_names
 from blint.lib.binary import parse
 from blint.lib.call_names import ImportName, call_name_lookup, lookup_address
 from blint.lib.disassembler import (
@@ -28,6 +33,7 @@ from blint.lib.disassembler import (
     _extract_symbol_from_operand,
     _is_family_indirect_transfer,
     _parse_instruction_text,
+    _resolve_direct_calls,
     get_arch_reg_set,
 )
 
@@ -72,7 +78,7 @@ def named_imports(metadata: dict) -> dict[int, str]:
     compared with it stripped, the way the callgraph normalizes targets.
     """
     return {
-        address: name.lstrip("_")
+        address: name.removeprefix("_")
         for address, (_kind, name) in call_sites(metadata).items()
         if name
     }
@@ -260,7 +266,8 @@ def test_lookup_address_covers_stub_and_slot_addresses():
     stub = ImportName(name="memcpy", version="GLIBC_2.14", library="libc.so.6")
     lookup = {0x1000: stub, 0x2000: ImportName(name="free")}
     assert lookup_address(lookup, 0x1000) is stub
-    assert lookup_address(lookup, 0x1001) == stub  # Thumb interworking bit
+    assert lookup_address(lookup, 0x1001, thumb=True) == stub  # Thumb interworking bit
+    assert lookup_address(lookup, 0x1001) is None
     assert lookup_address(lookup, 0x2000).name == "free"
     assert lookup_address(lookup, 0x9999) is None
     assert lookup_address({}, 0x1000) is None
@@ -411,3 +418,229 @@ def test_mips_register_calls_count_as_calls():
     totals, _indirect = _metrics("mips64el-got.so")
     assert totals["call_count"] == _mnemonic_count("mips64el-got.so", {"jalr"}) > 0
     assert totals["conditional_jump_count"] == 7
+
+
+# Stub decoders over hand-built section bytes. Each case is an encoding from
+# the architecture's ABI or a linker's PLT template; the fake object exposes
+# only what the decoders read.
+
+
+class _Section:
+    def __init__(self, base, data):
+        self.virtual_address = base
+        self.content = list(data)
+
+
+class _FakeElf:
+    def __init__(self, sections, symbols=(), big_endian=False, elf64=True):
+        self._sections = {name: _Section(*value) for name, value in sections.items()}
+        self.dynamic_symbols = [SimpleNamespace(name=name, has_version=False) for name in symbols]
+        self.header = SimpleNamespace(
+            identity_data="ELF_DATA.MSB" if big_endian else "ELF_DATA.LSB",
+            identity_class="ELF_CLASS.ELF64" if elf64 else "ELF_CLASS.ELF32",
+        )
+
+    def get_section(self, name):
+        return self._sections.get(name)
+
+
+def _names(stubs):
+    return {address: ref.name for address, ref in stubs.items()}
+
+
+def test_x86_truncated_bnd_jump_is_not_read_past_the_section():
+    plt = b"\x90" * 10 + b"\xf2\xff\x25\x00\x00\x00"
+    fake = _FakeElf({".plt": (0x1000, plt)})
+    assert call_names._elf_stubs_x86(fake, {0x2000: ImportName("x")}, "x86_64") == {}
+
+
+def test_i386_absolute_and_ebx_relative_plt_jumps():
+    gotplt = 0x804C000
+    # Non-PIC: jmp *abs32 names the slot's address itself.
+    absolute = b"\xff\x25" + struct.pack("<I", gotplt + 0xC) + b"\x68\0\0\0\0\xe9\0\0\0\0"
+    fake = _FakeElf({".plt": (0x8049000, absolute), ".got.plt": (gotplt, b"\0" * 16)})
+    stubs = call_names._elf_stubs_x86(fake, {gotplt + 0xC: ImportName("puts")}, "i386")
+    assert _names(stubs) == {0x8049000: "puts"}
+    # PIC: jmp *disp(%ebx) is relative to .got.plt.
+    pic = b"\xff\xa3" + struct.pack("<i", 0x10) + b"\x68\0\0\0\0\xe9\0\0\0\0"
+    fake = _FakeElf({".plt": (0x1000, pic), ".got.plt": (0x3000, b"\0" * 32)})
+    stubs = call_names._elf_stubs_x86(fake, {0x3010: ImportName("strcpy")}, "i386")
+    assert _names(stubs) == {0x1000: "strcpy"}
+
+
+def _arm(*words):
+    return b"".join(struct.pack("<I", word) for word in words)
+
+
+def test_arm32_plt_forms():
+    base = 0x1000
+    # GNU ld's 12-byte entry, the last one in the section:
+    # add ip, pc, #0, #0x10 rotated; add ip, ip, #0x1000; ldr pc, [ip, #0x8]!
+    entry = _arm(0xE28FC600, 0xE28CCA01, 0xE5BCF008)
+    slot = base + 8 + 0x00000000 + 0x1000 + 0x8
+    fake = _FakeElf({".plt": (base, entry)})
+    assert _names(call_names._elf_stubs_arm32(fake, {slot: ImportName("memcpy")})) == {
+        base: "memcpy"
+    }
+    # --long-plt: three adds before the load.
+    long_entry = _arm(0xE28FC600, 0xE28CC600, 0xE28CCA01, 0xE5BCF00C)
+    fake = _FakeElf({".plt": (base, long_entry)})
+    slot = base + 8 + 0x1000 + 0xC
+    assert _names(call_names._elf_stubs_arm32(fake, {slot: ImportName("strcpy")})) == {
+        base: "strcpy"
+    }
+    # A Thumb caller enters through the `bx pc; nop` veneer in front.
+    veneer = b"\x78\x47\xc0\x46" + entry
+    fake = _FakeElf({".plt": (base, veneer)})
+    slot = base + 4 + 8 + 0x1000 + 0x8
+    assert _names(call_names._elf_stubs_arm32(fake, {slot: ImportName("puts")})) == {
+        base: "puts",
+        base + 4: "puts",
+    }
+
+
+def test_s390x_lg_reads_the_rxy_displacement():
+    base = 0x1000
+    # larl %r1, +0x1000 (halfwords); lg %r1, 0x1234(%r1): e3 10 12 34 00 04.
+    entry = b"\xc0\x10" + struct.pack(">i", 0x800) + b"\xe3\x10\x12\x34\x00\x04" + b"\x07\x01" * 4
+    fake = _FakeElf({".plt": (base, entry)})
+    slot = base + 0x1000 + 0x234
+    assert _names(call_names._elf_stubs_s390x(fake, {slot: ImportName("memcpy")})) == {
+        base: "memcpy"
+    }
+    # The same load with DH = 1 reaches 0x1000 further.
+    far = entry[:6] + b"\xe3\x10\x12\x34\x01\x04" + entry[12:]
+    fake = _FakeElf({".plt": (base, far)})
+    assert _names(call_names._elf_stubs_s390x(fake, {slot + 0x1000: ImportName("puts")})) == {
+        base: "puts"
+    }
+
+
+@pytest.mark.parametrize("big_endian", [False, True])
+def test_mips_stubs_are_named_by_their_symbol_index(big_endian):
+    fmt = ">I" if big_endian else "<I"
+    # lw $t9, -0x7ff0($gp); move $t7, $ra; jalr $t9; li $t8, 2 (ori $t8, $0, 2)
+    words = [0x8F998010, 0x03E07825, 0x0320F809, 0x34180002]
+    words += [0x8F998010, 0x03E07825, 0x0320F809, 0x34180001]
+    data = b"".join(struct.pack(fmt, word) for word in words)
+    fake = _FakeElf(
+        {".MIPS.stubs": (0x4000, data)},
+        symbols=("", "strcpy", "memcpy"),
+        big_endian=big_endian,
+        elf64=False,
+    )
+    assert _names(call_names._elf_stubs_mips(fake, {})) == {0x4000: "memcpy", 0x4010: "strcpy"}
+
+
+def _ppc(words, big_endian):
+    return b"".join(struct.pack(">I" if big_endian else "<I", word) for word in words)
+
+
+@pytest.mark.parametrize("big_endian", [False, True])
+def test_ppc64_thunks_need_the_ctr_branch(big_endian):
+    toc = 0x20000
+    # ELFv2: std 2, 24(1); addis 12, 2, 0; ld 12, 0x10(12); mtctr 12; bctr
+    thunk = [0xF8410018, 0x3D820000, 0xE98C0010, 0x7D8903A6, 0x4E800420]
+    # ELFv1: std 2, 40(1); addis 11, 2, 0; ld 12, 0x18(11); mtctr 12;
+    # ld 2, 8(11); bctr
+    v1 = [0xF8410028, 0x3D620000, 0xE98B0018, 0x7D8903A6, 0xE84B0008, 0x4E800420]
+    # A local function opening with a TOC load and no CTR branch.
+    local = [0x3D820000, 0xE98C0010, 0x38600000, 0x4E800020]
+    data = _ppc(thunk + v1 + local, big_endian)
+    fake = _FakeElf({".text": (0x1000, data), ".got": (toc, b"\0" * 8)}, big_endian=big_endian)
+    slots = {
+        toc + 0x8000 + 0x10: ImportName("memcpy"),
+        toc + 0x8000 + 0x18: ImportName("strcpy"),
+    }
+    assert _names(call_names._elf_stubs_ppc64(fake, slots)) == {
+        0x1000: "memcpy",
+        0x1004: "memcpy",
+        0x1014: "strcpy",
+        0x1018: "strcpy",
+    }
+
+
+def test_aarch64_bti_plt_entry_is_keyed_at_the_bti():
+    # bti c; adrp x16, 0x10000 page +1; ldr x17, [x16, #0x8]; add; br x17
+    words = [0xD503245F, 0xB0000010, 0xF9400611, 0x91002210, 0xD61F0220]
+    fake = _FakeElf({".plt": (0x1000, _arm(*words))})
+    stubs = call_names._elf_stubs_aarch64(fake, {0x2008: ImportName("free")})
+    assert _names(stubs) == {0x1000: "free"}
+
+
+def test_macho_stub_names_without_a_dysymtab():
+    section = SimpleNamespace(type=lief.MachO.Section.TYPE.SYMBOL_STUBS)
+    fake = SimpleNamespace(bindings=[], sections=[section], dynamic_symbol_command=None)
+    assert call_names.macho_stub_names(fake) == {}
+
+
+def test_riscv_fno_plt_call_is_named_from_the_loaded_slot():
+    def instr(address, text):
+        item = MagicMock()
+        item.address = address
+        item.assembly = text
+        item.bytes = b"\0\0\0\0"
+        return item
+
+    # auipc a5, 2; ld a5, 16(a5); jalr a5: the GOT slot 0x3010 is called.
+    instrs = [instr(0x1000, "auipc a5, 2"), instr(0x1004, "ld a5, 16(a5)"), instr(0x1008, "jalr a5")]
+    _calls, targets = _resolve_direct_calls(instrs, {0x3010: "strcpy"}, "riscv64-unknown-linux-gnu")
+    assert [(t["kind"], t["target_name"]) for t in targets] == [("indirect_hint", "strcpy")]
+    # A negative auipc offset, printed unsigned, reaches back.
+    instrs = [instr(0x5000, "auipc ra, 1048575"), instr(0x5004, "jalr 16(ra)")]
+    _calls, targets = _resolve_direct_calls(instrs, {0x4010: "memcpy"}, "riscv64-unknown-linux-gnu")
+    assert [(t["kind"], t["target_name"]) for t in targets] == [("direct", "memcpy")]
+    # A store through the register does not change it, an addi does.
+    instrs = [
+        instr(0x1000, "auipc a5, 2"),
+        instr(0x1004, "ld a5, 16(a5)"),
+        instr(0x1008, "sd a5, 8(sp)"),
+        instr(0x100C, "jalr a5"),
+        instr(0x1010, "auipc a4, 2"),
+        instr(0x1014, "ld a4, 16(a4)"),
+        instr(0x1018, "addi a4, a4, 8"),
+        instr(0x101C, "jalr a4"),
+    ]
+    _calls, targets = _resolve_direct_calls(instrs, {0x3010: "strcpy"}, "riscv64-unknown-linux-gnu")
+    assert [t["target_name"] for t in targets] == ["strcpy", ""]
+
+
+# Real binaries for the forms the review found unnamed or misnamed.
+
+
+@pytest.mark.needs_disassembler
+@pytest.mark.parametrize(
+    ("fixture", "expected"),
+    [
+        # i386 non-PIE: `jmp *abs32` PLT entries (ld.lld).
+        ("i386-nonpie-plt", {"strcpy", "puts", "consume"}),
+        # RISC-V `.plt` below `.text`: the auipc offset is negative.
+        ("riscv64-backward-plt.so", {"strcpy", "consume"}),
+        # MIPS o32 from clang: the GOT pointer is built in $16 from _gp_disp.
+        ("mips-o32-gp-disp.so", {"strcpy", "consume"}),
+        # PE: a delay-load slot, IAT slots and a lld import thunk.
+        ("delay-load-x64.dll", {"MessageBeep", "GetTickCount", "memcpy", "strcmp"}),
+        ("delay-load-x86.dll", {"MessageBeep", "GetTickCount", "memcpy", "strcmp"}),
+        # Mach-O names keep their own leading underscores.
+        ("arm64-dunder-imports.dylib", {"__memcpy_chk", "strcpy", "__error", "printf"}),
+    ],
+)
+def test_review_fixtures_name_every_import_call(fixture, expected):
+    metadata = parse(str((CALL_FORMS / fixture).resolve()), disassemble=True)
+    names = {
+        name.partition("::")[2] if "::" in name else name
+        for name in named_imports(metadata).values()
+    }
+    assert expected <= names
+
+
+def test_delay_load_slots_reach_the_metadata():
+    metadata = parse(str((CALL_FORMS / "delay-load-x86.dll").resolve()))
+    assert [(row["short_name"], row["iat_address"]) for row in metadata["delay_imports"]] == [
+        ("MessageBeep", 0x10003008)
+    ]
+    lookup = call_name_lookup(lief.parse(str((CALL_FORMS / "delay-load-x64.dll").resolve())))
+    assert lookup[0x180003008] == ImportName("MessageBeep", library="user32.dll", source="delay_load")
+    # The lld thunk, and not the REX.W tail call through the delay slot.
+    assert lookup[0x180001070].name == "strcmp"
+    assert 0x18000104A not in lookup

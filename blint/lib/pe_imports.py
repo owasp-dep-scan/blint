@@ -264,7 +264,7 @@ def _parse_import_table(imports, imagebase: int, pe32: bool) -> tuple[list[dict]
             continue
         raw_dll = import_.name
         dll_for_graph, resolved_from = _resolve_dll(raw_dll)
-        for entry in entries:
+        for position, entry in enumerate(entries):
             try:
                 resolved = _resolve_function_name(raw_dll, entry, pe32)
                 if not resolved.get("short_name") and not resolved.get("ordinal"):
@@ -279,6 +279,12 @@ def _parse_import_table(imports, imagebase: int, pe32: bool) -> tuple[list[dict]
                 }
                 if hasattr(entry, "iat_address"):
                     row["iat_address"] = entry.iat_address + imagebase
+                elif hasattr(import_, "iat"):
+                    # Delay-load entries carry no slot address of their own:
+                    # the slot is the descriptor's IAT plus the position.
+                    slot = delay_import_slot(import_, position, imagebase, pe32)
+                    if slot is not None:
+                        row["iat_address"] = slot + imagebase
                 if resolved_from:
                     row["apiset"] = resolved_from
                 if "ordinal" in resolved:
@@ -317,6 +323,23 @@ def parse_pe_imports(imports, imagebase: int, pe32: bool = False) -> tuple[list[
     if not imports or isinstance(imports, lief.lief_errors):
         return [], []
     return _parse_import_table(imports, imagebase, pe32)
+
+
+def delay_import_slot(delay_import, position: int, imagebase: int, pe32: bool) -> int | None:
+    """The image-relative IAT slot of the delay-load entry at this position.
+
+    The descriptor's IAT field is an RVA when bit 0 of its attributes is
+    set (every linker since Visual C++ 7) and a virtual address otherwise.
+    """
+    try:
+        iat = int(delay_import.iat)
+        if not iat:
+            return None
+        if not int(getattr(delay_import, "attribute", 1)) & 1:
+            iat -= imagebase
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return iat + position * (4 if pe32 else 8)
 
 
 def parse_pe_delay_imports(

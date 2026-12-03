@@ -681,6 +681,61 @@ def _to_nyxstone_triple(arch_target: str) -> str:
     return f"{arch}-unknown-linux-gnu"
 
 
+# RISC-V mnemonics whose first operand is read, not written: stores,
+# branches and the jumps that link nothing.
+_RISCV_NO_DESTINATION = frozenset(
+    {"sb", "sh", "sw", "sd", "fsh", "fsw", "fsd", "c.sw", "c.sd", "j", "jr", "ret"}
+    # A call's printed operand is its target register; what the call
+    # clobbers is cleared once the call has been read.
+    | {"jal", "jalr"}
+    | set(RISCV_CONDITIONAL_JMP_INST)
+)
+# MIPS registers a call preserves: $s0-$s7, $gp, $sp, $fp.
+_MIPS_CALLEE_SAVED = frozenset(
+    {f"${number}" for number in range(16, 24)} | {"$gp", "$sp", "$fp", "$28", "$29", "$30"}
+)
+_MIPS_NO_DESTINATION = frozenset(
+    {"sb", "sh", "sw", "sd", "swl", "swr", "sdl", "sdr", "swc1", "sdc1", "sc", "scd"}
+    | {"j", "jr", "jal", "jalr", "bal", "b", "nop", "sync", "syscall", "break", "teq", "tne"}
+    | set(MIPS_CONDITIONAL_JMP_INST)
+)
+
+
+def _mips_track(mnemonic: str, operand_text: str, values: dict[str, int], mask: int) -> None:
+    """Keep the MIPS registers whose value is a known address up to date.
+
+    `lui` loads a sign-extended high half, `addiu`/`daddiu` and
+    `addu`/`daddu` add known values, `move` copies; every other write
+    forgets the destination.
+    """
+    parts = [part.strip() for part in operand_text.split(",")]
+    if not parts or mnemonic in _MIPS_NO_DESTINATION:
+        return
+    dst = parts[0]
+    result = None
+    if mnemonic == "lui" and len(parts) == 2:
+        immediate = _parse_immediate_token(parts[1])
+        if immediate is not None:
+            result = (immediate & 0xFFFF) << 16
+            if result & 0x80000000:
+                result -= 1 << 32
+    elif mnemonic in ("addiu", "daddiu", "addi", "daddi") and len(parts) == 3:
+        immediate = _parse_immediate_token(parts[2])
+        if parts[1] in values and immediate is not None:
+            result = values[parts[1]] + immediate
+    elif mnemonic in ("addu", "daddu", "add", "dadd") and len(parts) == 3:
+        if parts[1] in values and parts[2] in values:
+            result = values[parts[1]] + values[parts[2]]
+    elif mnemonic == "move" and len(parts) == 2:
+        result = values.get(parts[1])
+    if result is None:
+        values.pop(dst, None)
+        if dst == "$25":
+            values.pop("$t9", None)
+    else:
+        values[dst] = result & mask
+
+
 def _branch_family(lower_arch: str) -> str | None:
     """Name the branch-printing family of RISC-V, PowerPC 64 and s390x.
 
@@ -1989,11 +2044,27 @@ def _build_addr_to_name_map(metadata: dict, parsed_obj=None) -> dict[int, str]:
             if name and iat_addr:
                 addr_to_name_map.setdefault(iat_addr, name)
         with contextlib.suppress(Exception):
-            from blint.lib.call_names import call_name_lookup
+            from blint.lib.call_names import pe_import_slots, pe_thunk_names
 
-            for slot_addr, import_name in call_name_lookup(parsed_obj).items():
-                addr_to_name_map.setdefault(slot_addr, import_name.name)
+            slots = pe_import_slots(parsed_obj)
+            slot_of = {import_name: address for address, import_name in slots.items()}
+            for address, import_name in slots.items():
+                addr_to_name_map.setdefault(address, _pe_qualified_name(import_name))
+            # A thunk takes the name its IAT slot already has, so a call
+            # through the thunk and a call through the slot read the same.
+            for thunk_addr, import_name in pe_thunk_names(parsed_obj, slots).items():
+                slot_name = addr_to_name_map.get(slot_of.get(import_name, -1))
+                addr_to_name_map.setdefault(
+                    thunk_addr, slot_name or _pe_qualified_name(import_name)
+                )
     return addr_to_name_map
+
+
+def _pe_qualified_name(import_name) -> str:
+    """The ``dll::function`` spelling the PE imports metadata uses."""
+    if import_name.library:
+        return f"{import_name.library}::{import_name.name}"
+    return import_name.name
 
 
 def build_macho_import_address_map(parsed_obj) -> dict:
@@ -2631,6 +2702,19 @@ def _resolve_direct_calls(
     # `ld rd, off(auipc-base)` load filled for the -fno-plt indirect form.
     riscv_pages: dict[str, int] = {}
     riscv_slots: dict[str, int] = {}
+    # MIPS PIC state: registers whose value is known. $gp holds the module's
+    # _gp, $t9 ($25) the function's own address on entry, and clang's o32
+    # code builds the GOT pointer in a saved register from both
+    # (`lui`/`addiu` of _gp_disp, then `addu $16, $2, $25`).
+    mips_values: dict[str, int] = {}
+    mips_address_mask = 0xFFFFFFFFFFFFFFFF if "mips64" in lower_arch else 0xFFFFFFFF
+    if is_mips:
+        if mips_gp_base:
+            mips_values["$gp"] = mips_gp_base
+        if instr_list:
+            mips_values["$25"] = mips_values["$t9"] = instr_list[0].address
+    # A call clobbers the caller-saved registers once it has been read.
+    clear_after_call = False
     if parsed_instrs is None:
         parsed_instrs = [_parse_instruction_text(instr.assembly) for instr in instr_list]
 
@@ -2716,43 +2800,65 @@ def _resolve_direct_calls(
         )
         if is_arm32:
             _arm32_track(line_index, instr, parsed_instr)
+        if clear_after_call:
+            clear_after_call = False
+            riscv_pages.clear()
+            riscv_slots.clear()
+            for register in list(mips_values):
+                if register not in _MIPS_CALLEE_SAVED:
+                    del mips_values[register]
         if is_riscv and operand_text:
             # The register state a RISC-V call needs: the auipc page (the
             # direct-call pair's high half) and the GOT slot a load through
-            # such a page filled (-fno-plt's jalr form). Anything else that
-            # writes the register invalidates it.
-            parts = operand_text.split(",")
-            dst = parts[0].strip()
+            # such a page filled (-fno-plt's jalr form). Any other write to
+            # the register invalidates both.
+            parts = [part.strip() for part in operand_text.split(",")]
+            dst = parts[0]
+            writes_dst = mnemonic not in _RISCV_NO_DESTINATION
             if mnemonic == "auipc" and len(parts) == 2:
                 imm = _parse_immediate_token(parts[1])
-                if imm is not None:
-                    riscv_pages[dst] = instr.address + (imm << 12)
-            elif mnemonic in ("ld", "lw", "sd", "sw") and len(parts) == 2:
-                offset_text, paren, base_reg = parts[1].strip().partition("(")
-                base_reg = base_reg.rstrip(")").strip()
-                if paren:
-                    page = riscv_pages.get(base_reg)
-                    offset = _parse_immediate_token(offset_text)
-                    if page is not None and offset is not None:
-                        riscv_slots[dst] = page + offset
-                    else:
-                        riscv_slots.pop(dst, None)
-            elif dst:
                 riscv_slots.pop(dst, None)
-        if is_mips and mips_gp_base and mnemonic in ("ld", "lw") and operand_text:
-            # `ld $t9, disp($gp)` loads the GOT slot an imported call goes
-            # through; $gp holds the module's _gp at run time.
-            parts = operand_text.split(",")
-            if len(parts) == 2:
-                dst = _extract_register_token(parts[0], arch_reg_set)
-                mem = parts[1].strip()
-                if dst and mem.endswith("($gp)"):
-                    disp = _parse_immediate_token(mem[: -len("($gp)")])
-                    if disp is not None:
+                if imm is not None:
+                    # nyxstone prints the 20-bit immediate unsigned.
+                    imm &= 0xFFFFF
+                    if imm & 0x80000:
+                        imm -= 0x100000
+                    riscv_pages[dst] = instr.address + (imm << 12)
+                else:
+                    riscv_pages.pop(dst, None)
+            elif mnemonic in ("ld", "lw", "lwu") and len(parts) == 2:
+                offset_text, paren, base_reg = parts[1].partition("(")
+                base_reg = base_reg.rstrip(")").strip()
+                page = riscv_pages.get(base_reg) if paren else None
+                offset = _parse_immediate_token(offset_text)
+                riscv_pages.pop(dst, None)
+                if page is not None and offset is not None:
+                    riscv_slots[dst] = page + offset
+                else:
+                    riscv_slots.pop(dst, None)
+            elif writes_dst and dst:
+                riscv_pages.pop(dst, None)
+                riscv_slots.pop(dst, None)
+            if mnemonic in ("jal", "jalr"):
+                clear_after_call = True
+        if is_mips and operand_text:
+            _mips_track(mnemonic, operand_text, mips_values, mips_address_mask)
+            if mnemonic in ("ld", "lw"):
+                # `lw $t9, disp(base)` loads the GOT slot an imported call goes
+                # through when the base holds the GOT pointer.
+                parts = operand_text.split(",")
+                if len(parts) == 2:
+                    dst = _extract_register_token(parts[0], arch_reg_set)
+                    offset_text, paren, base_reg = parts[1].strip().partition("(")
+                    base_value = mips_values.get(base_reg.rstrip(")").strip()) if paren else None
+                    disp = _parse_immediate_token(offset_text)
+                    if dst and base_value is not None and disp is not None:
                         reg_targets[dst] = _build_reg_target(
-                            target_addrs=[mips_gp_base + disp],
+                            target_addrs=[(base_value + disp) & mips_address_mask],
                             raw_operand=_raw_operand_text(operand_text),
                         )
+            if mnemonic in MIPS_REGISTER_CALL_INST or mnemonic in MIPS_CALL_INST:
+                clear_after_call = True
         is_direct_call = False
         is_indirect_call = False
         if (
@@ -2860,6 +2966,34 @@ def _resolve_direct_calls(
             )
             continue
 
+        if (
+            is_riscv
+            and mnemonic == "jr"
+            and operand_text
+            and instr_list
+            and "(" in operand_text
+        ):
+            # The tail-call pair: `auipc t1, hi` then `jr lo(t1)`. A target
+            # inside this function's own window is a far jump, not a call.
+            offset_text, _paren, base_reg = operand_text.strip().partition("(")
+            page = riscv_pages.get(base_reg.rstrip(")").strip())
+            offset = _parse_immediate_token(offset_text)
+            if page is not None and offset is not None:
+                target_addr = page + offset
+                if not instr_list[0].address <= target_addr <= instr_list[-1].address:
+                    target_name = _lookup_target_name([target_addr], addr_to_name_map)
+                    if target_name:
+                        potential_callees.append(target_name)
+                    _append_call_target(
+                        direct_call_targets,
+                        kind="tailcall",
+                        target_name=target_name,
+                        target_addr=target_addr,
+                        target_addrs=[target_addr],
+                        raw_operand=_raw_operand_text(operand_text),
+                        site_index=line_index,
+                    )
+                    continue
         if is_riscv and mnemonic == "jalr" and operand_text:
             # Two shapes reach an import. The direct-call pair the linkers
             # emit for a PLT stub: `auipc ra, hi` then `jalr lo(ra)` — the
@@ -2889,8 +3023,11 @@ def _resolve_direct_calls(
                     site_index=line_index,
                 )
                 continue
-            if rd and rd != "zero":
-                slot = riscv_slots.get(rd)
+            # The register the call goes through: the base of `jalr off(rs)`
+            # with a zero offset, or the bare `jalr rs`.
+            through = base_reg if paren and offset == 0 else ("" if paren else last)
+            if through or (rd and rd != "zero"):
+                slot = riscv_slots.get(through) if through else None
                 target_name = _lookup_target_name([slot], addr_to_name_map) if slot else ""
                 _append_call_target(
                     direct_call_targets,
@@ -3631,6 +3768,18 @@ def disassemble_functions(
                     all_func_addrs.append(addr & ~1 if is_arm32 else addr)
                 except ValueError:
                     pass
+    if isinstance(parsed_obj, lief.PE.Binary):
+        # Import thunks carry no symbol and often sit straight after the last
+        # function; a thunk something branches to is a routine boundary.
+        # Stored PE function addresses are image-relative.
+        with contextlib.suppress(Exception):
+            from blint.lib.call_names import pe_import_slots, pe_thunk_names, pe_thunk_starts
+
+            imagebase = int(parsed_obj.optional_header.imagebase)
+            thunks = pe_thunk_names(parsed_obj, pe_import_slots(parsed_obj))
+            all_func_addrs.extend(
+                address - imagebase for address in pe_thunk_starts(parsed_obj, thunks)
+            )
     all_func_addrs_sorted = sorted(set(all_func_addrs))
     if is_arm32:
         arm32_pointer_modes = _arm32_data_pointer_modes(parsed_obj, set(all_func_addrs_sorted))
