@@ -75,9 +75,9 @@ jobs:
             pip install --no-build-isolation "$NYX_SRC"/nyxstone-*/
 
             poetry config virtualenvs.create false
-            # Skip the extended group so poetry does not recompile the unpatched
-            # nyxstone over the patched build we just installed.
-            poetry install --all-extras --without extended --no-cache
+            # Skip the extended group and extra so poetry does not recompile the
+            # unpatched nyxstone over the patched build we just installed.
+            poetry install --without=extended --no-cache
 
             pyinstaller blint/cli.py --noconfirm --log-level=WARN \
               --nowindow \

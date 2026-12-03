@@ -183,13 +183,160 @@ Reasons:
 | `no-cfg` | The function has no control-flow graph. |
 | `budget-exhausted` | A work limit was reached. |
 | `decoder-disagreement` | Two decoders disagree on the function's instructions. Nothing produces it yet; it is for a cross-check between decoders. |
-| `unsupported-instruction` | A rule met an instruction it cannot model. A rule reports it by raising `FunctionNotAssessed`; no rule does yet. |
+| `unsupported-instruction` | A rule or parser met an instruction it cannot model (`UNSUPPORTED_INSTRUCTION_REASON` in `blint.lib.memsafe.isa.model`). A function with a not-parsed instruction is never partially assessed. |
 | `analysis-error` | A rule raised an error on the function. The error is in `detail` and in the log; the function is not counted as clean. |
 
 When the binary as a whole is not assessed, a binary-level entry replaces the
 per-function entries and `functions_analysed` is 0. Such an entry counts once
 under its reason in `not_assessed_counts`. Otherwise `functions_analysed` plus
 the function-level entries equals `functions_known`.
+
+## The operand model
+
+`blint.lib.memsafe.isa` turns nyxstone's disassembly text into typed, frozen
+`Instruction` records without adding a second decoder. Each instruction set has
+its own tokenizer-based parser and semantics table (`x86_64` and `i386`,
+`aarch64`, `arm32` for ARM/Thumb/Thumb-2, `riscv64` with the compressed
+extension, `mips32` and `mips64` little and big endian, and `ppc64le`). The
+parsers take text and architecture (plus the ARM/Thumb mode blint decided for
+the function) and never call nyxstone; `decode_function_bytes` and
+`decode_binary_function` run blint's nyxstone path and feed the parsers.
+
+### Instruction fields and kinds
+
+Every parsed `Instruction` records `address`, `size`, `bytes`, `mnemonic`,
+`operand_text`, `arch`, `kind`, `regs_read`, `regs_written`, `memory`,
+`immediates`, `target`, `pc_relative_target`, `noreturn` (left `None` for call
+resolution to fill), `address_operand` (structured `[base + index*scale + disp]`
+for address calculations such as x86 `lea` that do not read or write memory),
+`conditional` (true on a call, return, jump or trap that may fall through to
+the next instruction because a condition guards it), and `extras` (MIPS
+`has_delay_slot`, ARM32 `condition`, `in_it_block`, `it_mask`, `isa_mode`,
+`pc_value`, explicit shift modifiers, and x86 `locked`).
+
+| Kind | Meaning |
+| ---- | ------- |
+| `call` | Direct call with `target` resolved to an absolute address. |
+| `indirect-call` | Call through a register or memory operand (`call rax`, `blr x8`, `jalr $25`, `bctrl`). |
+| `return` | Function return (`ret`, `bx lr`, `pop {..., pc}`, `jr $ra`, `blr`). |
+| `jump` | Unconditional direct branch with `target` resolved. |
+| `cond-branch` | Conditional branch with `target` resolved (`je`, `b.ne`, `cbz`, `beq`, `bt`/`bf`). |
+| `indirect-jump` | Unconditional branch through a register, memory slot, or table (`jmp rax`, `br x16`, `tbb`, `bctr`). |
+| `trap` | Architectural trap or abort instruction (`ud2`, `ud1` with operands, `int3`, `int 0x29`, `hlt`, `brk`, `udf`, `trap`, `ebreak`, `teq`, `tw`). Conditional traps (`into`, MIPS `teq`/`tne`, PowerPC `tw`/`td` with a condition) also set `conditional`. System call entries such as `svc`, `syscall` and other `int n` vectors return to the caller and stay `other`. |
+| `other` | Data movement, arithmetic, logic, comparisons, atomics, SIMD/FP, and nops. |
+
+### Register families and semantics tables
+
+Each entry in `regs_read` and `regs_written` is a `RegisterUse(name, family,
+width, implicit, high_byte, zero_extends)`. Sub-registers map to their architectural parent
+family: on `x86_64`, `eax`, `ax`, `al`, and `ah` map to `rax` (with
+`high_byte=True` on `ah`); on `i386`, `ax`, `al`, and `ah` map to `eax`; on
+`aarch64`, `w0` maps to `x0` and `s0`/`d0`/`q0` map to `v0`; on `arm32`,
+`s0`..`s3` and `d0`..`d1` map to `q0`; on `riscv64`, ABI names such as `a0` and
+`sp` map to `x10` and `x2`; on `mips32`/`mips64`, `$sp`/`$ra`/`$gp`/`$fp`/`$zero`
+keep those names and the remaining GPRs map to `r1`..`r27` so o32 and n64 never
+conflict; on `ppc64le`, `f0`..`f31` map to `vs0`..`vs31` and `v0`..`v31` map to
+`vs32`..`vs63`.
+
+Implicit register reads and writes (flags, stack pointer on `push`/`pop`/`call`/`ret`,
+`rdx:rax` on `div`/`idiv`, `lr`/`x30`/`ra` on calls, `hi`/`lo` on MIPS
+multiply/divide, `cr`/`ctr`/`lr` on PowerPC) come exclusively from each
+architecture's semantics table, keyed by mnemonic. Memory accesses carry `base`,
+`index`, `scale`, `displacement`, access `width` in bytes (derived from operand
+size keywords, register width, or mnemonic suffix; `None` when the instruction
+does not fix it), `direction` (`read`, `write`, `read-write`, or `prefetch` for
+a hint that names an address but never accesses it and cannot fault),
+`segment` (`fs`/`gs`), `writeback` (`none`, `pre`, `post`) with
+`writeback_offset`, and `pc_relative_address` when addressing through `rip` or
+`pc`. Further fields describe what the address arithmetic alone does not:
+
+| Field | Meaning |
+| ----- | ------- |
+| `offset_register`, `offset_subtract` | The register a post-indexed access adds to (or, with `offset_subtract`, subtracts from) its base after the access. The access itself uses the base alone, so `index` stays empty. `offset_subtract` also marks `-Rm` in ARM offset and pre-indexed forms. |
+| `count_register` | The element count of an x86 `rep` string operation (`rcx` or `ecx`). The bytes touched are `width` times that count. |
+| `signed` | The load sign-extends into the destination register. |
+| `partial_word` | MIPS `lwl`/`lwr`/`ldl`/`ldr`/`swl`/`swr`/`sdl`/`sdr`: `to-ea` or `from-ea` says which part of the aligned word the access covers, worked out from the endianness. |
+| `address_unknown` | The address depends on a value the operand text does not show, such as an x86 `bt` with a register bit offset into memory. |
+| `tag_only` | The access reads or writes an AArch64 memory tag and no data (`stg`, `st2g`, `ldg`). |
+
+`RegisterUse.zero_extends` marks a write that clears the bits of the register
+above the written part: 32-bit general-purpose writes on `x86_64`, VEX-encoded
+`xmm`/`ymm` writes, AArch64 `w` writes and scalar SIMD writes. A write without
+it on x86 or AArch64 keeps the upper bits; on RISC-V, MIPS and PowerPC every
+write is a full-register write and the flag is never set.
+
+### Semantics that need care
+
+When an instruction keeps part of its destination, the destination counts as
+read as well as written. On x86 that covers `cmov`, FMA accumulators,
+register-to-register `movss`/`movsd`, the legacy SSE scalar conversions and
+roundings, and `vzeroupper` (which keeps bits 127:0). On AArch64 it covers lane
+inserts (`mov v0.s[1], w1`, `fmov v0.d[1], x1`), the narrowing `...2` forms and
+the bitfield inserts; on ARM32, single-lane NEON loads; on MIPS, the conditional
+moves and the partial-word loads. Zero idioms such as `xor eax, eax` and
+`vpxor xmm0, xmm1, xmm1` read no register.
+
+On x86, byte `mul`/`div` use AX only; `push`/`pop` take their slot size from
+the operand, so 16-bit forms move rsp by 2; `enter N, 0` lowers rsp by one slot
+plus N; `iret` and `enter` with a non-zero nesting level leave the writeback
+offset unknown; far returns pop two 32-bit slots unless they are `retfq`.
+Segment overrides read `fs`/`gs`, and `eiz`/`riz` are no index. Nyxstone prints
+`lock` as its own record; `parse_instructions` sets `extras.locked` on the
+instruction that follows it.
+
+On ARM32, block transfers (`ldm`, `stm`, `vldm`, `vstm`, `push`, `pop`) record
+the lowest address touched relative to the original base as `displacement`, so
+the bytes accessed are `[base + displacement, base + displacement + width)` for
+every `ia`/`ib`/`da`/`db` mode. `extras.pc_value` holds the value an explicit
+PC source operand reads (address + 8 in ARM state, address + 4 in Thumb); it and
+every PC-relative result stay empty when the state is unknown. A flag-setting
+data-processing write to PC (`subs pc, lr, #4`) is an exception return.
+
+On RISC-V, a sequence pass pairs each `auipc` with the instruction that
+consumes it: a `jalr` or `jr` through that register becomes a direct call or
+jump with a resolved target, an `addi` gets `pc_relative_target`, and a load or
+store gets `pc_relative_address`. A pairing is forgotten at a branch target,
+after any control-flow instruction, at data in code, and when the register is
+written again. `lui`, `lis` and `addis` immediates hold the shifted,
+sign-extended value. The zero registers (`x0`, `$zero`, and `r0` as the RA of
+PowerPC `isel` and `addis`) never appear in reads or writes. On PowerPC,
+fixed-point compares and record forms read `xer`, because they copy XER[SO]
+into the CR field they set; conditional returns and register branches
+(`beqlr`, `bdnzlr`, `bcctr` with a condition) read the CR bit and, where they
+decrement it, `ctr`.
+
+### Data in code
+
+When PowerPC code contains data, such as an inline jump table, each
+undecodable run becomes one not-parsed record and decoding continues after it.
+The ELFv2 traceback table at the end of a function is left out unless a branch
+targets those bytes. MIPS functions decode with the ISA level from the ELF
+header (`EF_MIPS_ARCH`), falling back to `mips32r2` or `mips64r2`. A target
+that nyxstone rejects gives one not-parsed record for the whole buffer.
+
+### Checking the model
+
+The expected values in `tests/test_memsafe_isa_x86.py`,
+`tests/test_memsafe_isa_arm.py` and `tests/test_memsafe_isa_rmp.py` are written
+from the architecture manuals, with bytes assembled by llvm-mc 18.
+`tests/scripts/measure_isa_forms.py --oracle` compares every parsed instruction
+in the memory-safety corpus with capstone 5 and with Ghidra p-code (pypcode),
+and groups the disagreements by cause. Neither is a blint dependency; the
+script's docstring shows how to run it. Where the manuals and an oracle
+disagree, the manuals decide: capstone, for example, does not list the
+destination read of `cmov`, reports `cmpxchg` as reading its memory operand
+only, and gives no register access lists at all for RISC-V, MIPS and PowerPC.
+
+### What `not parsed` means
+
+When a mnemonic is absent from the semantics table, an operand cannot be read
+by the tokenizer, or nyxstone fails to decode bytes inside a function, the
+parser returns `Instruction(parsed=False, not_parsed_reason="unsupported-instruction",
+not_parsed_detail=...)`. A not-parsed record carries no registers, no memory
+accesses, no immediates, and no branch target (enforced when constructed). The
+analysis engine treats any function containing a not-parsed instruction as not
+assessed with `NotAssessedReason.UNSUPPORTED_INSTRUCTION` rather than guessing
+an operand or skipping the instruction.
 
 ## SARIF
 

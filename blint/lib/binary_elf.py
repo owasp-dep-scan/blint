@@ -101,7 +101,7 @@ from blint.lib.binary_wasm import (  # noqa: F401
 )
 from blint.lib.elf_abi import analyze_elf_abi
 from blint.lib.elf_dlopen import recover_runtime_dependencies, summarize_runtime_loading
-from blint.lib.elf_linkmap import resolve_link_closure
+from blint.lib.elf_linkmap import elf_dynamic_symbols, resolve_link_closure
 from blint.lib.framework_ident import attach_frameworks
 from blint.lib.jni import parse_static_jni_surface
 from blint.lib.utils import (
@@ -1137,7 +1137,7 @@ def add_elf_metadata(exe_file: str, metadata: dict, parsed_obj: lief.ELF.Binary)
     add_rdata_symbols(metadata, rdata_section, text_section, parsed_obj.sections)
     if exe_type:
         metadata["exe_type"] = exe_type
-    metadata["dynamic_symbols"], exe_type = parse_symbols(parsed_obj.dynamic_symbols)
+    metadata["dynamic_symbols"], exe_type = parse_symbols(elf_dynamic_symbols(parsed_obj))
     if exe_type:
         metadata["exe_type"] = exe_type
     # Bionic-specific facts (02/A), one nested key, Android-targeting ELFs
@@ -1155,7 +1155,7 @@ def add_elf_metadata(exe_file: str, metadata: dict, parsed_obj: lief.ELF.Binary)
     # stored under "frameworks" when anything matches. Runs after the android
     # facts (the NDK-note detector reads them) and the symbol tables.
     metadata = attach_frameworks(metadata, parsed_obj)
-    metadata["functions"] = parse_functions(parsed_obj.functions)
+    metadata["functions"] = parse_functions(_elf_function_starts(parsed_obj))
     metadata["ctor_functions"] = parse_functions(parsed_obj.ctor_functions)
     metadata["dtor_functions"] = parse_functions(parsed_obj.dtor_functions)
     metadata["dotnet_dependencies"] = parse_overlay(parsed_obj)
@@ -1326,6 +1326,30 @@ def add_elf_dynamic_entries(dynamic_entries, metadata: dict) -> dict:
     return metadata
 
 
+def _elf_function_starts(parsed_obj) -> list:
+    """LIEF's function list without nameless starts outside executable code.
+
+    The same unread ``.MIPS.xhash`` that inflates the dynamic symbol table
+    (see ``elf_dynamic_symbols``) gives LIEF a nameless 565-byte "function"
+    at 0x1 in gcc MIPS64 builds. Decoding it produced a ``sub_1`` of MIPS16
+    garbage. A named function is kept wherever it points.
+    """
+    functions = list(parsed_obj.functions or [])
+    exec_ranges = [
+        (int(section.virtual_address), int(section.virtual_address) + int(section.size))
+        for section in parsed_obj.sections
+        if section.size and section.flags & 0x4  # SHF_EXECINSTR
+    ]
+    if not exec_ranges:
+        return functions
+    return [
+        function
+        for function in functions
+        if function.name
+        or any(start <= function.address < end for start, end in exec_ranges)
+    ]
+
+
 def determine_elf_flags(header) -> str:
     """Determines the ELF flags based on the given ELF header.
     Args:
@@ -1343,8 +1367,18 @@ def determine_elf_flags(header) -> str:
         lief.ELF.ARCH.MIPS_X,
     ]:
         eflags_str = ", ".join([enum_to_str(s) for s in header.flags_list])
-    if header.machine_type == lief.ELF.ARCH.PPC64:
-        eflags_str = ", ".join([enum_to_str(s) for s in header.ppc64_flags_list])
-    if header.machine_type == lief.ELF.ARCH.HEXAGON:
-        eflags_str = ", ".join([enum_to_str(s) for s in header.hexagon_flags_list])
+    # LIEF 1.0 dropped the per-architecture lists for PPC64 and Hexagon and
+    # folded them into flags_list. A missing attribute must not raise here:
+    # the caller would lose the whole header (machine type, class,
+    # endianness) and blint would read the binary as an unknown architecture.
+    if header.machine_type in (lief.ELF.ARCH.PPC64, lief.ELF.ARCH.HEXAGON):
+        arch_list = (
+            "ppc64_flags_list"
+            if header.machine_type == lief.ELF.ARCH.PPC64
+            else "hexagon_flags_list"
+        )
+        flags = getattr(header, arch_list, None)
+        if flags is None:
+            flags = getattr(header, "flags_list", None) or []
+        eflags_str = ", ".join([enum_to_str(s) for s in flags])
     return eflags_str

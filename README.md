@@ -71,10 +71,10 @@ flowchart TD
 pip install blint
 ```
 
-For **disassembly support**, which enables instruction-level analysis of functions, install the `extended` version. This includes the [nyxstone](https://github.com/emproof-com/nyxstone) disassembler.
+For **disassembly support**, which enables instruction-level analysis of functions, install the `extended` extra. This includes the [nyxstone](https://github.com/emproof-com/nyxstone) disassembler (which builds from source against LLVM 18; set `NYXSTONE_LLVM_PREFIX` if LLVM 18 is not the default `llvm-config` on `PATH`).
 
 ```shell
-pip install blint[extended]
+pip install "blint[extended]"
 ```
 
 ### Via Homebrew

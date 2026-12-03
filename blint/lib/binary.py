@@ -426,6 +426,11 @@ def construct_llvm_target_tuple(metadata: dict) -> str:
     env = ""
     machine_type = (metadata.get("machine_type") or metadata.get("cpu_type") or "").upper()
     endianness = metadata.get("endianness", "LSB").upper()
+    # ELF uses one machine type for the 32- and 64-bit forms of MIPS and
+    # RISC-V; the ELF class says which. Decoding 64-bit code with the 32-bit
+    # triple gives wrong instructions, not an error.
+    is_elf64 = "64" in str(metadata.get("class") or "")
+    is_elf32 = "32" in str(metadata.get("class") or "")
     arch_map = {
         "I386": "i686",
         "X86_64": "x86_64",
@@ -435,13 +440,13 @@ def construct_llvm_target_tuple(metadata: dict) -> str:
         "ARM64": "aarch64",
         "ARM64EC": "aarch64",
         "ARM64X": "aarch64",
-        "MIPS": "mips",
-        "MIPS_RS3_LE": "mipsel",
+        "MIPS": "mips64" if is_elf64 else "mips",
+        "MIPS_RS3_LE": "mips64el" if is_elf64 else "mipsel",
         "PPC": "ppc",
         "POWERPC": "ppc",
         "PPC64": "ppc64",
         "POWERPC64": "ppc64",
-        "RISCV": "riscv64",
+        "RISCV": "riscv32" if is_elf32 else "riscv64",
         "SYSTEMZ": "systemz",
         "S390": "systemz",
         "SPARCV9": "sparcv9",
@@ -450,8 +455,8 @@ def construct_llvm_target_tuple(metadata: dict) -> str:
         "WASM64": "wasm64",
     }
     arch = arch_map.get(machine_type, "unknown")
-    if "mips" in arch and endianness == "LSB":
-        arch = arch.replace("mips", "mipsel")
+    if arch.startswith("mips") and endianness == "LSB" and not arch.endswith("el"):
+        arch += "el"
     elif "ppc" in arch and endianness == "LSB":
         arch += "le"
     elif "aarch64" in arch and endianness == "MSB":

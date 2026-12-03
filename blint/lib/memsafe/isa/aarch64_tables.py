@@ -1,0 +1,795 @@
+"""Register and instruction semantics tables for AArch64."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from blint.lib.memsafe.isa.model import InstructionKind, RegisterUse
+
+AARCH64_CONDITIONS: frozenset[str] = frozenset(
+    {
+        "eq",
+        "ne",
+        "cs",
+        "hs",
+        "cc",
+        "lo",
+        "mi",
+        "pl",
+        "vs",
+        "vc",
+        "hi",
+        "ls",
+        "ge",
+        "lt",
+        "gt",
+        "le",
+        "al",
+        "nv",
+    }
+)
+
+AARCH64_SHIFT_OPS: frozenset[str] = frozenset({"lsl", "lsr", "asr", "ror", "msl"})
+
+AARCH64_EXTEND_OPS: frozenset[str] = frozenset(
+    {"uxtb", "uxth", "uxtw", "uxtx", "sxtb", "sxth", "sxtw", "sxtx"}
+)
+
+AARCH64_MODIFIER_OPS: frozenset[str] = AARCH64_SHIFT_OPS | AARCH64_EXTEND_OPS
+
+AARCH64_BTI_TARGETS: frozenset[str] = frozenset({"c", "j", "jc"})
+
+AARCH64_SM_MODES: frozenset[str] = frozenset({"sm", "za"})
+
+AARCH64_BARRIER_OPTS: frozenset[str] = frozenset(
+    {
+        "sy",
+        "osh",
+        "oshld",
+        "oshst",
+        "nsh",
+        "nshld",
+        "nshst",
+        "ish",
+        "ishld",
+        "ishst",
+        "ld",
+        "st",
+    }
+)
+
+# Element widths in bits for SIMD vector arrangements and lanes.
+_VECTOR_ARRANGEMENT_BITS: dict[str, int] = {
+    "16b": 128,
+    "8b": 64,
+    "8h": 128,
+    "4h": 64,
+    "4s": 128,
+    "2s": 64,
+    "2d": 128,
+    "1d": 64,
+    "1q": 128,
+}
+
+_VECTOR_ELEM_BITS: dict[str, int] = {
+    "b": 8,
+    "h": 16,
+    "s": 32,
+    "d": 64,
+    "q": 128,
+}
+
+# Element groups used by the indexed dot-product forms (``v2.4b[1]``).
+_VECTOR_GROUP_BITS: dict[str, int] = {"4b": 32, "2h": 32}
+
+
+def _build_base_regs() -> dict[str, tuple[str, int]]:
+    regs: dict[str, tuple[str, int]] = {}
+    for i in range(31):
+        fam = f"x{i}"
+        regs[f"x{i}"] = (fam, 64)
+        regs[f"w{i}"] = (fam, 32)
+    regs["fp"] = ("x29", 64)
+    regs["lr"] = ("x30", 64)
+    regs["sp"] = ("sp", 64)
+    regs["wsp"] = ("sp", 32)
+    regs["xzr"] = ("xzr", 64)
+    regs["wzr"] = ("xzr", 32)
+    regs["pc"] = ("pc", 64)
+    regs["nzcv"] = ("flags", 0)
+    for i in range(32):
+        vfam = f"v{i}"
+        regs[f"v{i}"] = (vfam, 128)
+        regs[f"q{i}"] = (vfam, 128)
+        regs[f"d{i}"] = (vfam, 64)
+        regs[f"s{i}"] = (vfam, 32)
+        regs[f"h{i}"] = (vfam, 16)
+        regs[f"b{i}"] = (vfam, 8)
+        regs[f"z{i}"] = (f"z{i}", 128)
+    for i in range(16):
+        regs[f"p{i}"] = (f"p{i}", 16)
+    return regs
+
+
+AARCH64_BASE_REGS: dict[str, tuple[str, int]] = _build_base_regs()
+
+
+def lookup_aarch64_register(token: str) -> RegisterUse | None:
+    """Resolve an AArch64 register spelling to a ``RegisterUse``.
+
+    Handles GPRs (``x0``-``x30``, ``w0``-``w30``, ``fp``, ``lr``, ``sp``,
+    ``wsp``, ``xzr``, ``wzr``), scalar/SIMD FP registers (``v0``-``v31``,
+    ``q/d/s/h/b0``-``31``), vector arrangements and lanes (``v0.16b``,
+    ``v0.4s``, ``v0.b[0]``, ``v0.d[1]``), SVE vector/predicate registers
+    (``z0.s``, ``p0.s``, ``p0/z``, ``p0/m``), and ``nzcv``.
+    """
+    raw = (token or "").strip().lower()
+    if not raw:
+        return None
+    direct = AARCH64_BASE_REGS.get(raw)
+    if direct is not None:
+        family, width = direct
+        return RegisterUse(name=raw, family=family, width=width)
+
+    # SVE governing predicate: p0/z, p0/m
+    if "/" in raw:
+        head, tail = raw.split("/", 1)
+        if tail in ("z", "m") and head.startswith("p") and head[1:].isdigit():
+            idx = int(head[1:])
+            if 0 <= idx <= 15:
+                return RegisterUse(name=raw, family=f"p{idx}", width=16)
+        return None
+
+    # Vector arrangement / lane or SVE element qualifier: v0.16b, v0.b[0], z0.s, p0.s
+    if "." in raw:
+        base, suffix = raw.split(".", 1)
+        if not base or not suffix:
+            return None
+        prefix = base[0]
+        num_str = base[1:]
+        if not num_str.isdigit():
+            return None
+        idx = int(num_str)
+
+        if prefix == "v" and 0 <= idx <= 31:
+            if suffix in _VECTOR_ARRANGEMENT_BITS:
+                return RegisterUse(
+                    name=raw, family=f"v{idx}", width=_VECTOR_ARRANGEMENT_BITS[suffix]
+                )
+            if suffix in _VECTOR_ELEM_BITS:
+                return RegisterUse(name=raw, family=f"v{idx}", width=_VECTOR_ELEM_BITS[suffix])
+            # Indexed lane: b[0], h[3], s[1], d[1], and the dot-product
+            # element groups 4b[1] and 2h[1].
+            if "[" in suffix and suffix.endswith("]"):
+                elem, idx_part = suffix.split("[", 1)
+                lane_str = idx_part[:-1].strip()
+                if not lane_str.isdigit():
+                    return None
+                if elem in _VECTOR_ELEM_BITS:
+                    return RegisterUse(name=raw, family=f"v{idx}", width=_VECTOR_ELEM_BITS[elem])
+                if elem in _VECTOR_GROUP_BITS:
+                    return RegisterUse(name=raw, family=f"v{idx}", width=_VECTOR_GROUP_BITS[elem])
+            return None
+
+        if prefix == "z" and 0 <= idx <= 31:
+            if suffix in _VECTOR_ELEM_BITS:
+                return RegisterUse(name=raw, family=f"z{idx}", width=128)
+            if "[" in suffix and suffix.endswith("]"):
+                elem, idx_part = suffix.split("[", 1)
+                lane_str = idx_part[:-1].strip()
+                if elem in _VECTOR_ELEM_BITS and lane_str.isdigit():
+                    return RegisterUse(name=raw, family=f"z{idx}", width=_VECTOR_ELEM_BITS[elem])
+            return None
+
+        if prefix == "p" and 0 <= idx <= 15:
+            if suffix in _VECTOR_ELEM_BITS:
+                return RegisterUse(name=raw, family=f"p{idx}", width=16)
+            return None
+
+    return None
+
+
+def vector_element_bytes(reg_name: str) -> int | None:
+    """Return the single-element byte width for a vector spelling like ``v0.16b``."""
+    low = (reg_name or "").strip().lower()
+    if "." not in low:
+        return None
+    suffix = low.split(".", 1)[1]
+    if "[" in suffix:
+        suffix = suffix.split("[", 1)[0]
+    if suffix and suffix[-1] in _VECTOR_ELEM_BITS:
+        return _VECTOR_ELEM_BITS[suffix[-1]] // 8
+    return None
+
+
+def make_implicit_aarch64_reg(role: str) -> RegisterUse:
+    """Build an implicit ``RegisterUse`` for AArch64 fixed registers."""
+    if role == "flags":
+        return RegisterUse(name="nzcv", family="flags", width=0, implicit=True)
+    if role == "pc":
+        return RegisterUse(name="pc", family="pc", width=64, implicit=True)
+    reg = lookup_aarch64_register(role)
+    if reg is None:
+        return RegisterUse(name=role, family=role, width=64, implicit=True)
+    return RegisterUse(name=reg.name, family=reg.family, width=reg.width, implicit=True)
+
+
+@dataclass(frozen=True)
+class AArch64Spec:
+    """Semantics entry for a single AArch64 mnemonic."""
+
+    pattern: str
+    kind: InstructionKind = InstructionKind.OTHER
+    implicit_reads: tuple[str, ...] = ()
+    implicit_writes: tuple[str, ...] = ()
+    mem_width: int | None = None
+    reads_flags: bool = False
+    writes_flags: bool = False
+    condition: str | None = None
+    # The load sign-extends the value it reads into the destination.
+    signed: bool = False
+    # The memory access changes or reads allocation tags only, not data.
+    tag_only: bool = False
+    # The destination register is also read (a partial or merging write).
+    reads_dest: bool = False
+
+
+def _build_aarch64_specs() -> dict[str, AArch64Spec]:
+    specs: dict[str, AArch64Spec] = {}
+
+    def add(names: tuple[str, ...], spec: AArch64Spec) -> None:
+        for name in names:
+            specs[name] = spec
+
+    # Control-flow instructions.
+    specs["bl"] = AArch64Spec(
+        pattern="branch_imm",
+        kind=InstructionKind.CALL,
+        implicit_writes=("x30",),
+    )
+    add(
+        ("blr", "blraaz", "blrabz"),
+        AArch64Spec(
+            pattern="branch_reg",
+            kind=InstructionKind.INDIRECT_CALL,
+            implicit_writes=("x30",),
+        ),
+    )
+    add(
+        ("blraa", "blrab"),
+        AArch64Spec(
+            pattern="branch_reg2",
+            kind=InstructionKind.INDIRECT_CALL,
+            implicit_writes=("x30",),
+        ),
+    )
+    specs["b"] = AArch64Spec(pattern="branch_imm", kind=InstructionKind.JUMP)
+    add(
+        ("br", "braaz", "brabz"),
+        AArch64Spec(pattern="branch_reg", kind=InstructionKind.INDIRECT_JUMP),
+    )
+    add(
+        ("braa", "brab"),
+        AArch64Spec(pattern="branch_reg2", kind=InstructionKind.INDIRECT_JUMP),
+    )
+    # ``b.cond`` and the FEAT_HBC ``bc.cond``. ``al`` and ``nv`` always
+    # branch: ConditionHolds is true for cond<3:1> == '111' without
+    # reading NZCV.
+    for cond in AARCH64_CONDITIONS:
+        for prefix in ("b", "bc"):
+            specs[f"{prefix}.{cond}"] = AArch64Spec(
+                pattern="branch_imm",
+                kind=InstructionKind.COND_BRANCH,
+                reads_flags=cond not in ("al", "nv"),
+                condition=cond,
+            )
+    add(("cbz", "cbnz"), AArch64Spec(pattern="cbz", kind=InstructionKind.COND_BRANCH))
+    add(("tbz", "tbnz"), AArch64Spec(pattern="tbz", kind=InstructionKind.COND_BRANCH))
+    specs["ret"] = AArch64Spec(pattern="ret", kind=InstructionKind.RETURN)
+    add(
+        ("retaa", "retab"),
+        AArch64Spec(
+            pattern="no_ops",
+            kind=InstructionKind.RETURN,
+            implicit_reads=("x30", "sp"),
+        ),
+    )
+    add(("eret", "eretaa", "eretab"), AArch64Spec(pattern="no_ops", kind=InstructionKind.RETURN))
+
+    # Traps and supervisor calls.
+    add(("brk", "hlt", "udf"), AArch64Spec(pattern="opt_imm", kind=InstructionKind.TRAP))
+    add(("svc", "hvc", "smc"), AArch64Spec(pattern="opt_imm"))
+
+    # PC-relative address calculation.
+    specs["adr"] = AArch64Spec(pattern="adr")
+    specs["adrp"] = AArch64Spec(pattern="adrp")
+
+    # Hints, barriers, SME mode toggles, and PAC.
+    add(
+        (
+            "nop",
+            "yield",
+            "wfe",
+            "wfi",
+            "sev",
+            "sevl",
+            "clrex",
+            "pacm",
+            "csdb",
+            "esb",
+            "sb",
+            "ssbb",
+            "pssbb",
+        ),
+        AArch64Spec(pattern="no_ops"),
+    )
+    specs["hint"] = AArch64Spec(pattern="opt_imm")
+    specs["bti"] = AArch64Spec(pattern="bti")
+    add(("dmb", "dsb", "isb"), AArch64Spec(pattern="barrier"))
+    add(("smstop", "smstart"), AArch64Spec(pattern="sm_toggle"))
+    add(
+        ("paciasp", "pacibsp", "autiasp", "autibsp"),
+        AArch64Spec(
+            pattern="no_ops",
+            implicit_reads=("x30", "sp"),
+            implicit_writes=("x30",),
+        ),
+    )
+    add(
+        ("autia1716", "autib1716", "pacia1716", "pacib1716"),
+        AArch64Spec(
+            pattern="no_ops",
+            implicit_reads=("x17", "x16"),
+            implicit_writes=("x17",),
+        ),
+    )
+    specs["xpaclri"] = AArch64Spec(
+        pattern="no_ops", implicit_reads=("x30",), implicit_writes=("x30",)
+    )
+    add(
+        (
+            "paciza",
+            "pacizb",
+            "pacdza",
+            "pacdzb",
+            "autiza",
+            "autizb",
+            "autdza",
+            "autdzb",
+            "xpaci",
+            "xpacd",
+        ),
+        AArch64Spec(pattern="rmw_1"),
+    )
+    add(
+        ("pacda", "pacdb", "pacia", "pacib", "autda", "autdb", "autia", "autib"),
+        AArch64Spec(pattern="rmw_2"),
+    )
+    specs["pacga"] = AArch64Spec(pattern="alu")
+
+    # System register access.
+    specs["mrs"] = AArch64Spec(pattern="mrs")
+    specs["msr"] = AArch64Spec(pattern="msr")
+
+    # Cache, TLB and address-translation maintenance (``sys`` aliases).
+    specs["dc"] = AArch64Spec(pattern="dc")
+    add(("ic", "tlbi", "at", "cfp", "dvp", "cpp", "brb"), AArch64Spec(pattern="sys_alias"))
+    specs["sys"] = AArch64Spec(pattern="sys")
+    specs["sysl"] = AArch64Spec(pattern="sysl")
+
+    # Single-register loads.
+    add(
+        ("ldr", "ldur", "ldar", "ldxr", "ldaxr", "ldtr", "ldlar", "ldapr", "ldapur"),
+        AArch64Spec(pattern="load"),
+    )
+    add(
+        ("ldrb", "ldurb", "ldarb", "ldxrb", "ldaxrb", "ldtrb", "ldlarb", "ldaprb", "ldapurb"),
+        AArch64Spec(pattern="load", mem_width=1),
+    )
+    add(
+        ("ldrsb", "ldursb", "ldtrsb", "ldapursb"),
+        AArch64Spec(pattern="load", mem_width=1, signed=True),
+    )
+    add(
+        ("ldrh", "ldurh", "ldarh", "ldxrh", "ldaxrh", "ldtrh", "ldlarh", "ldaprh", "ldapurh"),
+        AArch64Spec(pattern="load", mem_width=2),
+    )
+    add(
+        ("ldrsh", "ldursh", "ldtrsh", "ldapursh"),
+        AArch64Spec(pattern="load", mem_width=2, signed=True),
+    )
+    add(
+        ("ldrsw", "ldursw", "ldtrsw", "ldapursw"),
+        AArch64Spec(pattern="load", mem_width=4, signed=True),
+    )
+    # Pointer-authenticated loads: always a 64-bit Xt.
+    add(("ldraa", "ldrab"), AArch64Spec(pattern="load", mem_width=8))
+    # ``ldg`` reads the allocation tag of the granule and merges it into
+    # bits 59:56 of Xt, keeping the other bits of Xt.
+    specs["ldg"] = AArch64Spec(pattern="load", mem_width=16, tag_only=True, reads_dest=True)
+
+    # Pair loads.
+    add(("ldp", "ldnp", "ldxp", "ldaxp"), AArch64Spec(pattern="load_pair"))
+    specs["ldpsw"] = AArch64Spec(pattern="load_pair", mem_width=8, signed=True)
+
+    # Single-register stores.
+    add(("str", "stur", "stlr", "sttr", "stllr"), AArch64Spec(pattern="store"))
+    add(("strb", "sturb", "stlrb", "sttrb", "stllrb"), AArch64Spec(pattern="store", mem_width=1))
+    add(("strh", "sturh", "stlrh", "sttrh", "stllrh"), AArch64Spec(pattern="store", mem_width=2))
+    # ``stg``/``st2g`` set allocation tags only; ``stzg``/``stz2g`` also zero
+    # the data of the granules, so they are real 16- or 32-byte writes.
+    specs["stg"] = AArch64Spec(pattern="store", mem_width=16, tag_only=True)
+    specs["st2g"] = AArch64Spec(pattern="store", mem_width=32, tag_only=True)
+    specs["stzg"] = AArch64Spec(pattern="store", mem_width=16)
+    specs["stz2g"] = AArch64Spec(pattern="store", mem_width=32)
+
+    # Pair stores. ``stgp`` stores two registers (16 bytes) and the tag.
+    add(("stp", "stnp"), AArch64Spec(pattern="store_pair"))
+    specs["stgp"] = AArch64Spec(pattern="store_pair", mem_width=16)
+
+    # Exclusive stores (status_reg, value_reg[, value_reg2], mem).
+    add(("stxr", "stlxr"), AArch64Spec(pattern="store_excl"))
+    add(("stxrb", "stlxrb"), AArch64Spec(pattern="store_excl", mem_width=1))
+    add(("stxrh", "stlxrh"), AArch64Spec(pattern="store_excl", mem_width=2))
+    add(("stxp", "stlxp"), AArch64Spec(pattern="store_excl_pair"))
+
+    # LSE atomics: ldadd/ldclr/ldeor/ldset/ldsmax/ldsmin/ldumax/ldumin/swp + ordering + size.
+    for root in (
+        "ldadd",
+        "ldclr",
+        "ldeor",
+        "ldset",
+        "ldsmax",
+        "ldsmin",
+        "ldumax",
+        "ldumin",
+        "swp",
+    ):
+        for order in ("", "a", "l", "al"):
+            specs[f"{root}{order}"] = AArch64Spec(pattern="atomic_ldop")
+            specs[f"{root}{order}b"] = AArch64Spec(pattern="atomic_ldop", mem_width=1)
+            specs[f"{root}{order}h"] = AArch64Spec(pattern="atomic_ldop", mem_width=2)
+
+    for root in ("stadd", "stclr", "steor", "stset", "stsmax", "stsmin", "stumax", "stumin"):
+        for order in ("", "l"):
+            specs[f"{root}{order}"] = AArch64Spec(pattern="atomic_stop")
+            specs[f"{root}{order}b"] = AArch64Spec(pattern="atomic_stop", mem_width=1)
+            specs[f"{root}{order}h"] = AArch64Spec(pattern="atomic_stop", mem_width=2)
+
+    # Compare-and-swap (single and pair).
+    for order in ("", "a", "l", "al"):
+        specs[f"cas{order}"] = AArch64Spec(pattern="atomic_cas")
+        specs[f"cas{order}b"] = AArch64Spec(pattern="atomic_cas", mem_width=1)
+        specs[f"cas{order}h"] = AArch64Spec(pattern="atomic_cas", mem_width=2)
+        specs[f"casp{order}"] = AArch64Spec(pattern="atomic_casp")
+
+    # SIMD structure loads and stores.
+    add(("ld1", "ld2", "ld3", "ld4"), AArch64Spec(pattern="load_struct"))
+    add(("ld1r", "ld2r", "ld3r", "ld4r"), AArch64Spec(pattern="load_struct_rep"))
+    add(("st1", "st2", "st3", "st4"), AArch64Spec(pattern="store_struct"))
+
+    # Prefetch.
+    add(("prfm", "prfum"), AArch64Spec(pattern="prefetch"))
+
+    # Comparisons and flag-only tests (never write op0).
+    add(("cmp", "cmn", "tst"), AArch64Spec(pattern="cmp", writes_flags=True))
+    add(("fcmp", "fcmpe"), AArch64Spec(pattern="fcmp", writes_flags=True))
+    add(
+        ("ccmp", "ccmn", "fccmp", "fccmpe"),
+        AArch64Spec(pattern="ccmp", reads_flags=True, writes_flags=True),
+    )
+
+    # Conditional select / set / inc / inv / neg (read flags).
+    add(
+        ("csel", "csinc", "csinv", "csneg", "fcsel"), AArch64Spec(pattern="csel", reads_flags=True)
+    )
+    add(("cset", "csetm"), AArch64Spec(pattern="cset", reads_flags=True))
+    add(("cinc", "cinv", "cneg"), AArch64Spec(pattern="cinc", reads_flags=True))
+
+    # Flag-setting ALU.
+    add(("adds", "subs", "ands", "bics", "negs"), AArch64Spec(pattern="alu", writes_flags=True))
+    add(
+        ("adcs", "sbcs", "ngcs"),
+        AArch64Spec(pattern="alu", reads_flags=True, writes_flags=True),
+    )
+
+    # Flag-reading (non-flag-setting) ALU.
+    add(("adc", "sbc", "ngc"), AArch64Spec(pattern="alu", reads_flags=True))
+
+    # Read-modify-write ALU / bitfield / SIMD accumulate.
+    add(
+        (
+            "movk",
+            "bfm",
+            "bfi",
+            "bfxil",
+            "bfc",
+            "bit",
+            "bif",
+            "bsl",
+            "ins",
+            "fmla",
+            "fmls",
+            "mla",
+            "mls",
+            "umlal",
+            "umlal2",
+            "smlal",
+            "smlal2",
+            "umlsl",
+            "umlsl2",
+            "smlsl",
+            "smlsl2",
+            "tbx",
+            "sli",
+            "sri",
+            "aese",
+            "aesd",
+            "sdot",
+            "udot",
+            "usdot",
+            "sudot",
+            # Narrowing "2" forms write the upper half of Vd and keep the
+            # lower half, so they read Vd.
+            "xtn2",
+            "sqxtn2",
+            "uqxtn2",
+            "sqxtun2",
+            "shrn2",
+            "rshrn2",
+            "sqshrn2",
+            "uqshrn2",
+            "sqrshrn2",
+            "uqrshrn2",
+            "sqshrun2",
+            "sqrshrun2",
+            "fcvtn2",
+            "fcvtxn2",
+            "bfcvtn2",
+            "addhn2",
+            "subhn2",
+            "raddhn2",
+            "rsubhn2",
+        ),
+        AArch64Spec(pattern="rmw_alu"),
+    )
+
+    # General data-processing, FP, SIMD, SVE, SME instructions (write op0, read remaining).
+    add(
+        (
+            "add",
+            "sub",
+            "neg",
+            "addsvl",
+            "addspl",
+            "cntb",
+            "cnth",
+            "cntw",
+            "cntd",
+            "and",
+            "bic",
+            "orr",
+            "orn",
+            "eor",
+            "eon",
+            "mvn",
+            "mov",
+            "movz",
+            "movn",
+            "movi",
+            "mvni",
+            "fmov",
+            "lsl",
+            "lsr",
+            "asr",
+            "ror",
+            "lslv",
+            "lsrv",
+            "asrv",
+            "rorv",
+            "mul",
+            "mneg",
+            "madd",
+            "msub",
+            "smull",
+            "smull2",
+            "smnegl",
+            "smaddl",
+            "smsubl",
+            "smulh",
+            "umull",
+            "umull2",
+            "umnegl",
+            "umaddl",
+            "umsubl",
+            "umulh",
+            "sdiv",
+            "udiv",
+            "sbfx",
+            "ubfx",
+            "sbfiz",
+            "ubfiz",
+            "sbfm",
+            "ubfm",
+            "extr",
+            "sxtb",
+            "sxth",
+            "sxtw",
+            "uxtb",
+            "uxth",
+            "uxtw",
+            "clz",
+            "cls",
+            "rbit",
+            "rev",
+            "rev16",
+            "rev32",
+            "rev64",
+            "fadd",
+            "fsub",
+            "fmul",
+            "fdiv",
+            "fnmul",
+            "fmadd",
+            "fmsub",
+            "fnmadd",
+            "fnmsub",
+            "fnmls",
+            "fnmla",
+            "fabs",
+            "fneg",
+            "fsqrt",
+            "fmin",
+            "fmax",
+            "fminnm",
+            "fmaxnm",
+            "fcvt",
+            "fcvtn",
+            "fcvtxn",
+            "fcvtl",
+            "fcvtl2",
+            "fcvtzs",
+            "fcvtzu",
+            "fcvtas",
+            "fcvtau",
+            "fcvtms",
+            "fcvtmu",
+            "fcvtns",
+            "fcvtnu",
+            "fcvtps",
+            "fcvtpu",
+            "scvtf",
+            "ucvtf",
+            "frintm",
+            "frinta",
+            "frinti",
+            "frintn",
+            "frintp",
+            "frintx",
+            "frintz",
+            "faddp",
+            "addv",
+            "addp",
+            "saddlv",
+            "uaddlv",
+            "uminv",
+            "umaxv",
+            "sminv",
+            "smaxv",
+            "fminv",
+            "fmaxv",
+            "cmeq",
+            "cmge",
+            "cmgt",
+            "cmhi",
+            "cmhs",
+            "cmle",
+            "cmlt",
+            "cmtst",
+            "fcmeq",
+            "fcmge",
+            "fcmgt",
+            "fcmle",
+            "fcmlt",
+            "cmpgt",
+            "cmpeq",
+            "cmpge",
+            "cmplt",
+            "cmple",
+            "cmplo",
+            "cmpls",
+            "cmphi",
+            "cmphs",
+            "cmpne",
+            "dup",
+            "umov",
+            "smov",
+            "ext",
+            "tbl",
+            "uzp1",
+            "uzp2",
+            "zip1",
+            "zip2",
+            "trn1",
+            "trn2",
+            "xtn",
+            "sqxtn",
+            "uqxtn",
+            "sqxtun",
+            "shl",
+            "ushl",
+            "sshl",
+            "ushr",
+            "sshr",
+            "ushll",
+            "ushll2",
+            "sshll",
+            "sshll2",
+            "shrn",
+            "rshrn",
+            "sqshrn",
+            "uqshrn",
+            "sqrshrn",
+            "uqrshrn",
+            "sqshrun",
+            "sqrshrun",
+            "addhn",
+            "subhn",
+            "raddhn",
+            "rsubhn",
+            "cnt",
+            "not",
+            "abs",
+            "smin",
+            "smax",
+            "umin",
+            "umax",
+            "pmul",
+            "pmull",
+            "pmull2",
+            "aesmc",
+            "aesimc",
+            "sqadd",
+            "uqadd",
+            "sqsub",
+            "uqsub",
+            "saddl",
+            "uaddl",
+            "ssubl",
+            "usubl",
+            "saddl2",
+            "uaddl2",
+            "ssubl2",
+            "usubl2",
+            "saddw",
+            "uaddw",
+            "ssubw",
+            "usubw",
+            "saddw2",
+            "uaddw2",
+            "ssubw2",
+            "usubw2",
+            "smaxp",
+            "sminp",
+            "umaxp",
+            "uminp",
+            "fmaxp",
+            "fminp",
+            "fmaxnmp",
+            "fminnmp",
+            "crc32b",
+            "crc32h",
+            "crc32w",
+            "crc32x",
+            "crc32cb",
+            "crc32ch",
+            "crc32cw",
+            "crc32cx",
+        ),
+        AArch64Spec(pattern="alu"),
+    )
+
+    return specs
+
+
+AARCH64_SPECS: dict[str, AArch64Spec] = _build_aarch64_specs()

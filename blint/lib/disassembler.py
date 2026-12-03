@@ -490,6 +490,37 @@ RISCV_DISASSEMBLY_FEATURES = (
     "+zihintpause,+zicbom,+zicboz,+zicbop,+zawrs,+zvbb,+zvbc,+zvkn,+zvksh,+zkn,+zks"
 )
 
+# An ARM triple with no CPU gives LLVM's generic ARM core, which has no NEON,
+# VFP or multiprocessing extensions, so NEON loads and stores, VFPv4 and pldw
+# decode as data. Whether a given LLVM build fills these in by default
+# differs, so they are named here.
+ARM32_DISASSEMBLY_FEATURES = (
+    "+neon,+vfp4,+d32,+fp16,+mp,+virtualization,+trustzone,+hwdiv,+hwdiv-arm,+crc"
+)
+
+# EF_MIPS_ARCH values (the top four bits of e_flags) and the LLVM CPU that
+# decodes each. Without a CPU LLVM decodes as MIPS32r1/MIPS64r1, which
+# rejects the r2 instructions GCC emits by default (dext, ins, seb, wsbh),
+# and the rest of the function then fails with them.
+_MIPS_EFLAGS_CPU = {
+    0x50000000: "mips32",
+    0x60000000: "mips64",
+    0x70000000: "mips32r2",
+    0x80000000: "mips64r2",
+    0x90000000: "mips32r6",
+    0xA0000000: "mips64r6",
+}
+
+
+def mips_cpu_from_elf(parsed_obj) -> str:
+    """The LLVM CPU name for a MIPS ELF file's ISA level, or "" if unknown."""
+    header = getattr(parsed_obj, "header", None)
+    try:
+        eflags = int(getattr(header, "processor_flag", 0) or 0)
+    except (TypeError, ValueError):
+        return ""
+    return _MIPS_EFLAGS_CPU.get(eflags & 0xF0000000, "")
+
 
 def _default_disassembly_features(arch_target: str) -> str:
     """The extension set blint enables for decoding this architecture."""
@@ -498,6 +529,8 @@ def _default_disassembly_features(arch_target: str) -> str:
         return AARCH64_DISASSEMBLY_FEATURES
     if arch.startswith("riscv"):
         return RISCV_DISASSEMBLY_FEATURES
+    if arch.startswith(("arm", "thumb")):
+        return ARM32_DISASSEMBLY_FEATURES
     return ""
 
 
@@ -3203,6 +3236,8 @@ def disassemble_functions(
     # The original arch_target is retained for the architecture-specific decode
     # heuristics below (and isinstance(parsed_obj, ...) format checks).
     nyxstone_triple = _to_nyxstone_triple(arch_target)
+    if not cpu and "mips" in arch_target.lower():
+        cpu = mips_cpu_from_elf(parsed_obj)
     try:
         LOG.debug(
             f"Attempting to disassemble functions using Nyxstone for target: {arch_target}"
@@ -3220,6 +3255,11 @@ def disassemble_functions(
     mips16_nyxstone_instance = None
     micromips_nyxstone_instance = None
     is_mips = "mips" in arch_target.lower()
+    # Every instruction is four bytes on these, so a decodable prefix of a
+    # function is real code; on x86 a prefix ending in data proves nothing.
+    is_fixed_width = arch_target.lower().startswith(
+        ("ppc", "powerpc", "mips", "aarch64", "arm64", "riscv")
+    )
     if is_mips:
         try:
             mips16_features = (features + ",+mips16").strip(",")
@@ -3336,10 +3376,24 @@ def disassemble_functions(
             # the segment start, and shifting those reads decodes a *different
             # function's* bytes (x86 decodes almost anything, so the wrong read
             # succeeds and the correct one is never tried).
-            if code_segment.virtual_address != min_func_addr and not _addr_in_exec_ranges(
-                min_func_addr, exec_ranges_true
+            # One stray low address is not evidence either: LIEF reports a
+            # nameless "function" at 0x1 for gcc MIPS64 builds, and shifting
+            # every read by -1 decoded each function from the wrong byte. The
+            # shift must put more function starts into executable memory than
+            # the unshifted addresses already are.
+            candidate_delta = code_segment.virtual_address - min_func_addr
+            if (
+                code_segment.virtual_address != min_func_addr
+                and not _addr_in_exec_ranges(min_func_addr, exec_ranges_true)
+                and sum(
+                    _addr_in_exec_ranges(addr + candidate_delta, exec_ranges_true)
+                    for addr in all_func_addrs_sorted
+                )
+                > sum(
+                    _addr_in_exec_ranges(addr, exec_ranges_true) for addr in all_func_addrs_sorted
+                )
             ):
-                base_delta = code_segment.virtual_address - min_func_addr
+                base_delta = candidate_delta
                 LOG.debug(
                     f"Detected address delta. LIEF VA: {hex(code_segment.virtual_address)}, Symbol VA: {hex(min_func_addr)}. Applying delta: {hex(base_delta)}"
                 )
@@ -3412,8 +3466,6 @@ def disassemble_functions(
                     (int(discovered["address"], 16), int(discovered["address"], 16) + size)
                 )
     disassembled_spans.sort()
-    # Merely invoking this method leads to more successful disassembly!
-    memoryview(parsed_obj.write_to_bytes())
     while worklist:
         func_entry = worklist.popleft()
         func_addr_str = func_entry.get("address") or func_entry.get("rva_start")
@@ -3678,6 +3730,17 @@ def disassemble_functions(
                                 continue
                             bytes_to_try = byte_source[offset:]
                             instr_list = _try_disassemble(instance, bytes_to_try, addr_to_try)
+                            if not instr_list and has_exact_size and is_fixed_width:
+                                # A symbol's size can cover data after the
+                                # code: GCC's PowerPC 64 traceback table sits
+                                # inside st_size after the final blr. One
+                                # undecodable word fails the whole call, and
+                                # the 12-instruction retry below then cut
+                                # every such function short.
+                                instr_list = (
+                                    _longest_decodable_prefix(instance, bytes_to_try, addr_to_try)
+                                    or None
+                                )
                             if not instr_list:
                                 instr_list = _try_disassemble(
                                     instance, bytes_to_try, addr_to_try, 12
