@@ -68,12 +68,12 @@ dev = [
     # Validates the SARIF output against the official schema in the tests.
     "jsonschema>=4.26.0",
 ]
-# The `extended` extra installs the nyxstone disassembler so
-# `pip install blint[extended]` works on Linux and macOS; nyxstone is not
-# built on Windows, and CI jobs that install without nyxstone select only the
-# `dev` extra (or no extras) alongside `--without=extended`.
+# The `extended` extra installs the nyxstone disassembler, through the
+# appthreat-nyxstone wheels that carry LLVM, so `pip install blint[extended]`
+# works on Linux, macOS and Windows without a compiler. The package installs
+# the same `nyxstone` module as upstream's nyxstone and replaces it.
 extended = [
-    "nyxstone>=0.1.9,<0.2.0; sys_platform != 'win32'",
+    "appthreat-nyxstone>=0.2.0",
 ]
 
 [tool.ruff]
@@ -114,7 +114,7 @@ quote-style = "double"
 indent-style = "space"
 
 [tool.poetry.group.extended.dependencies]
-nyxstone = "^0.1.9"
+appthreat-nyxstone = ">=0.2.0"
 
 [build-system]
 requires = ["poetry-core>=2.0.0"]
