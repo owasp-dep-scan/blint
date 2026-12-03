@@ -27,6 +27,22 @@ X86_SEGMENTS: frozenset[str] = frozenset({"cs", "ds", "es", "fs", "gs", "ss"})
 
 X86_REP_PREFIXES: frozenset[str] = frozenset({"rep", "repe", "repz", "repne", "repnz"})
 
+# Pseudo-registers printed for a SIB byte that encodes no index register.
+X86_NO_INDEX_REGISTERS: frozenset[str] = frozenset({"riz", "eiz"})
+
+# Segment overrides whose base is not forced to zero in 64-bit mode (TLS and
+# per-CPU data); a memory operand that names one reads that segment register.
+X86_BASED_SEGMENTS: frozenset[str] = frozenset({"fs", "gs"})
+
+# Families of the x86_64 general-purpose registers.
+X86_64_GPR_FAMILIES: frozenset[str] = frozenset(
+    {"rax", "rbx", "rcx", "rdx", "rsi", "rdi", "rbp", "rsp"} | {f"r{i}" for i in range(8, 16)}
+)
+
+# ``int n`` vectors that end the program rather than enter the kernel: 3 is
+# the breakpoint trap and 0x29 is the Windows ``__fastfail`` vector.
+X86_TRAP_INT_VECTORS: frozenset[int] = frozenset({3, 0x29})
+
 X86_PREFIXES: frozenset[str] = frozenset(
     {
         "lock",
@@ -116,6 +132,8 @@ def _build_x64_regs() -> dict[str, RegEntry]:
     regs["rip"] = ("rip", 64, False)
     regs["eip"] = ("rip", 32, False)
     regs["ip"] = ("rip", 16, False)
+    # ``riz``/``eiz`` are printed for a SIB byte with no index; they name no
+    # register, and the memory parser drops them.
     regs["riz"] = ("riz", 64, False)
     regs["eiz"] = ("riz", 32, False)
     regs["rflags"] = ("flags", 0, False)
@@ -229,6 +247,10 @@ class X86Spec:
     reads_flags: bool = False
     writes_flags: bool = False
     string_width: int | None = None
+    # With identical source registers the result does not depend on their
+    # value (``xor eax, eax``, ``pxor xmm0, xmm0``, ``vpxor xmm0, xmm1, xmm1``),
+    # so the instruction reads no register.
+    zero_idiom: bool = False
 
 
 def _build_x86_specs() -> dict[str, X86Spec]:
@@ -255,30 +277,50 @@ def _build_x86_specs() -> dict[str, X86Spec]:
             "lfence",
             "mfence",
             "sfence",
-            "vzeroupper",
-            "vzeroall",
             "emms",
             "femms",
             "clflush",
             "clflushopt",
             "clwb",
+        ),
+        X86Spec(pattern="nop"),
+    )
+    add(
+        (
             "prefetcht0",
             "prefetcht1",
             "prefetcht2",
             "prefetchnta",
             "prefetchw",
             "prefetchwt1",
+            "prefetchit0",
+            "prefetchit1",
         ),
-        X86Spec(pattern="nop"),
+        X86Spec(pattern="prefetch"),
     )
+    # vzeroupper keeps bits 127:0 of each vector register and clears the
+    # rest, so it reads and writes them; vzeroall clears them entirely.
+    specs["vzeroupper"] = X86Spec(pattern="vzero")
+    specs["vzeroall"] = X86Spec(pattern="vzero")
 
     # Control-flow instructions.
     specs["call"] = X86Spec(pattern="call", kind=InstructionKind.CALL)
     specs["jmp"] = X86Spec(pattern="jmp", kind=InstructionKind.JUMP)
-    add(("ret", "retn", "retf"), X86Spec(pattern="ret", kind=InstructionKind.RETURN))
+    add(("ret", "retn"), X86Spec(pattern="ret", kind=InstructionKind.RETURN))
+    add(("retf", "retfw", "retfq"), X86Spec(pattern="retf", kind=InstructionKind.RETURN))
     add(
         ("iret", "iretd", "iretq"),
-        X86Spec(pattern="ret", kind=InstructionKind.RETURN, writes_flags=True),
+        X86Spec(pattern="iret", kind=InstructionKind.RETURN, writes_flags=True),
+    )
+    # sysret loads rip from rcx and rflags from r11.
+    add(
+        ("sysret", "sysretq"),
+        X86Spec(
+            pattern="no_ops",
+            kind=InstructionKind.RETURN,
+            implicit_reads=("rcx", "r11"),
+            writes_flags=True,
+        ),
     )
 
     # Conditional branches (read flags).
@@ -346,10 +388,16 @@ def _build_x86_specs() -> dict[str, X86Spec]:
 
     # Traps and interrupts.
     add(
-        ("ud2", "ud1", "ud0", "int3", "int1", "icebp", "hlt"),
+        ("ud2", "int3", "int1", "icebp", "hlt"),
         X86Spec(pattern="no_ops", kind=InstructionKind.TRAP),
     )
-    specs["int"] = X86Spec(pattern="trap_imm", kind=InstructionKind.TRAP)
+    # ud0/ud1 raise #UD before their ModRM operands are evaluated
+    # (``ud1 eax, dword ptr [rax + 2]`` from -fsanitize-trap), so the operands
+    # are neither read nor accessed.
+    add(("ud1", "ud0"), X86Spec(pattern="trap_ops", kind=InstructionKind.TRAP))
+    # ``int n`` is a trap for the vectors in X86_TRAP_INT_VECTORS and a system
+    # call otherwise; the parser picks the kind.
+    specs["int"] = X86Spec(pattern="int")
     specs["into"] = X86Spec(pattern="no_ops", kind=InstructionKind.TRAP, reads_flags=True)
 
     # Stack and frame instructions.
@@ -409,13 +457,22 @@ def _build_x86_specs() -> dict[str, X86Spec]:
     specs["xgetbv"] = X86Spec(
         pattern="no_ops", implicit_reads=("ecx",), implicit_writes=("eax", "edx")
     )
+    # syscall saves rip in rcx and rflags in r11, then masks rflags; rax holds
+    # the call number on entry and the result once the kernel returns.
     specs["syscall"] = X86Spec(
         pattern="no_ops",
         implicit_reads=("rax",),
         implicit_writes=("rax", "rcx", "r11"),
+        reads_flags=True,
         writes_flags=True,
     )
-    specs["sysenter"] = X86Spec(pattern="no_ops", implicit_reads=("@ax",))
+    # sysenter loads rsp from an MSR and clears IF and VM.
+    specs["sysenter"] = X86Spec(
+        pattern="no_ops",
+        implicit_reads=("@ax",),
+        implicit_writes=("@sp",),
+        writes_flags=True,
+    )
     specs["swapgs"] = X86Spec(pattern="no_ops")
 
     # Plain moves and conversions (write op0, read op1).
@@ -427,22 +484,20 @@ def _build_x86_specs() -> dict[str, X86Spec]:
             "movsx",
             "movbe",
             "movnti",
-            "lds",
-            "les",
-            "lfs",
-            "lgs",
-            "lss",
             "lar",
             "lsl",
         ),
         X86Spec(pattern="mov"),
     )
     specs["movsxd"] = X86Spec(pattern="mov", default_mem_width=4)
-    add(("movd", "movss"), X86Spec(pattern="mov", default_mem_width=4))
-    add(
-        ("movq", "movsd", "movddup"),
-        X86Spec(pattern="mov", default_mem_width=8),
-    )
+    # Far-pointer loads: offset (operand size) followed by a 2-byte selector.
+    add(("lds", "les", "lfs", "lgs", "lss"), X86Spec(pattern="load_far"))
+    specs["movd"] = X86Spec(pattern="mov", default_mem_width=4)
+    add(("movq", "movddup"), X86Spec(pattern="mov", default_mem_width=8))
+    # Register-to-register movss/movsd replace only the low element and keep
+    # the rest of the destination; the load form zeroes the upper elements.
+    specs["movss"] = X86Spec(pattern="mov_scalar", default_mem_width=4)
+    specs["movsd"] = X86Spec(pattern="mov_scalar", default_mem_width=8)
     add(
         (
             "movaps",
@@ -458,6 +513,14 @@ def _build_x86_specs() -> dict[str, X86Spec]:
             "lddqu",
             "movsldup",
             "movshdup",
+            "sqrtps",
+            "sqrtpd",
+            "rcpps",
+            "rsqrtps",
+            "pabsb",
+            "pabsw",
+            "pabsd",
+            "aesimc",
         ),
         X86Spec(pattern="mov", default_mem_width=16),
     )
@@ -468,14 +531,13 @@ def _build_x86_specs() -> dict[str, X86Spec]:
     add(("movmskps", "movmskpd", "pmovmskb"), X86Spec(pattern="mov"))
 
     # SSE/SSE2/SSE4 conversions (write op0, read op1).
-    add(
-        ("cvtsi2ss", "cvtss2sd", "cvtss2si", "cvttss2si"),
-        X86Spec(pattern="mov", default_mem_width=4),
-    )
+    add(("cvtss2si", "cvttss2si"), X86Spec(pattern="mov", default_mem_width=4))
+    # Legacy SSE scalar conversions write the low element and keep the rest
+    # of the destination register, so they also read it.
+    add(("cvtsi2ss", "cvtsi2sd", "cvtss2sd"), X86Spec(pattern="rmw_2", default_mem_width=4))
+    specs["cvtsd2ss"] = X86Spec(pattern="rmw_2", default_mem_width=8)
     add(
         (
-            "cvtsi2sd",
-            "cvtsd2ss",
             "cvtsd2si",
             "cvttsd2si",
             "cvtdq2pd",
@@ -529,8 +591,12 @@ def _build_x86_specs() -> dict[str, X86Spec]:
 
     # Comparisons and tests (read all explicit operands, write flags, never write op0).
     add(("cmp", "test", "bt"), X86Spec(pattern="read_only", writes_flags=True))
-    add(("ucomiss", "comiss"), X86Spec(pattern="read_only", default_mem_width=4, writes_flags=True))
-    add(("ucomisd", "comisd"), X86Spec(pattern="read_only", default_mem_width=8, writes_flags=True))
+    add(
+        ("ucomiss", "comiss"), X86Spec(pattern="read_only", default_mem_width=4, writes_flags=True)
+    )
+    add(
+        ("ucomisd", "comisd"), X86Spec(pattern="read_only", default_mem_width=8, writes_flags=True)
+    )
     add(("ptest",), X86Spec(pattern="read_only", default_mem_width=16, writes_flags=True))
 
     # Port I/O and bounds check.
@@ -547,10 +613,14 @@ def _build_x86_specs() -> dict[str, X86Spec]:
 
     # 2-operand read-modify-write integer ALU.
     add(
-        ("add", "sub", "and", "or", "xor", "btc", "btr", "bts", "arpl"),
+        ("add", "and", "or", "btc", "btr", "bts", "arpl"),
         X86Spec(pattern="rmw_2", writes_flags=True),
     )
-    add(("adc", "sbb", "adcx", "adox"), X86Spec(pattern="rmw_2", reads_flags=True, writes_flags=True))
+    add(("sub", "xor"), X86Spec(pattern="rmw_2", writes_flags=True, zero_idiom=True))
+    add(
+        ("adc", "sbb", "adcx", "adox"),
+        X86Spec(pattern="rmw_2", reads_flags=True, writes_flags=True),
+    )
     specs["crc32"] = X86Spec(pattern="rmw_2")
 
     # Shifts and rotates (1 or 2 operands).
@@ -558,22 +628,10 @@ def _build_x86_specs() -> dict[str, X86Spec]:
     add(("rcl", "rcr"), X86Spec(pattern="shift", reads_flags=True, writes_flags=True))
     add(("shld", "shrd"), X86Spec(pattern="shift_double", writes_flags=True))
 
-    # Multiply and divide.
-    specs["mul"] = X86Spec(
-        pattern="mul_div",
-        implicit_reads=("@ax",),
-        implicit_writes=("@ax", "@dx"),
-        writes_flags=True,
-    )
-    add(
-        ("div", "idiv"),
-        X86Spec(
-            pattern="mul_div",
-            implicit_reads=("@ax", "@dx"),
-            implicit_writes=("@ax", "@dx"),
-            writes_flags=True,
-        ),
-    )
+    # Multiply and divide. The implicit accumulator registers depend on the
+    # operand width (al/ax for byte forms, ax:dx, eax:edx or rax:rdx
+    # otherwise), so the parser adds them.
+    add(("mul", "div", "idiv"), X86Spec(pattern="mul_div", writes_flags=True))
     specs["imul"] = X86Spec(pattern="imul", writes_flags=True)
 
     # Atomic exchange / compare-and-exchange.
@@ -700,18 +758,10 @@ def _build_x86_specs() -> dict[str, X86Spec]:
             "minpd",
             "maxps",
             "maxpd",
-            "sqrtps",
-            "sqrtpd",
-            "rcpps",
-            "rsqrtps",
             "andps",
             "andpd",
-            "andnps",
-            "andnpd",
             "orps",
             "orpd",
-            "xorps",
-            "xorpd",
             "haddps",
             "haddpd",
             "hsubps",
@@ -752,10 +802,6 @@ def _build_x86_specs() -> dict[str, X86Spec]:
             "paddsw",
             "paddusb",
             "paddusw",
-            "psubb",
-            "psubw",
-            "psubd",
-            "psubq",
             "psubsb",
             "psubsw",
             "psubusb",
@@ -769,17 +815,7 @@ def _build_x86_specs() -> dict[str, X86Spec]:
             "pmaddwd",
             "pmaddubsw",
             "pand",
-            "pandn",
             "por",
-            "pxor",
-            "pcmpeqb",
-            "pcmpeqw",
-            "pcmpeqd",
-            "pcmpeqq",
-            "pcmpgtb",
-            "pcmpgtw",
-            "pcmpgtd",
-            "pcmpgtq",
             "pminub",
             "pminsw",
             "pminsb",
@@ -795,9 +831,6 @@ def _build_x86_specs() -> dict[str, X86Spec]:
             "pavgb",
             "pavgw",
             "psadbw",
-            "pabsb",
-            "pabsw",
-            "pabsd",
             "pshufb",
             "phaddw",
             "phaddd",
@@ -825,7 +858,6 @@ def _build_x86_specs() -> dict[str, X86Spec]:
             "aesenclast",
             "aesdec",
             "aesdeclast",
-            "aesimc",
             "sha1nexte",
             "sha1msg1",
             "sha1msg2",
@@ -834,6 +866,29 @@ def _build_x86_specs() -> dict[str, X86Spec]:
             "sha256msg2",
         ),
         X86Spec(pattern="rmw_2", default_mem_width=16),
+    )
+    add(
+        (
+            "xorps",
+            "xorpd",
+            "andnps",
+            "andnpd",
+            "pxor",
+            "pandn",
+            "psubb",
+            "psubw",
+            "psubd",
+            "psubq",
+            "pcmpeqb",
+            "pcmpeqw",
+            "pcmpeqd",
+            "pcmpeqq",
+            "pcmpgtb",
+            "pcmpgtw",
+            "pcmpgtd",
+            "pcmpgtq",
+        ),
+        X86Spec(pattern="rmw_2", default_mem_width=16, zero_idiom=True),
     )
 
     # 3-operand write op0, read op1 & op2 (SSE/BMI).
@@ -844,21 +899,13 @@ def _build_x86_specs() -> dict[str, X86Spec]:
             "pshufhw",
             "roundps",
             "roundpd",
-            "roundss",
-            "roundsd",
             "aeskeygenassist",
-            "andn",
-            "bextr",
-            "bzhi",
-            "pdep",
-            "pext",
-            "rorx",
-            "sarx",
-            "shlx",
-            "shrx",
         ),
         X86Spec(pattern="w_r_r", default_mem_width=16),
     )
+    # BMI forms take their memory width from the general-purpose operands.
+    add(("andn", "bextr", "bzhi"), X86Spec(pattern="w_r_r", writes_flags=True))
+    add(("pdep", "pext", "rorx", "sarx", "shlx", "shrx"), X86Spec(pattern="w_r_r"))
     specs["pextrb"] = X86Spec(pattern="w_r_r", default_mem_width=1)
     specs["pextrw"] = X86Spec(pattern="w_r_r", default_mem_width=2)
     add(("pextrd", "extractps"), X86Spec(pattern="w_r_r", default_mem_width=4))
@@ -889,6 +936,9 @@ def _build_x86_specs() -> dict[str, X86Spec]:
     specs["pinsrw"] = X86Spec(pattern="rmw_r_r", default_mem_width=2)
     add(("pinsrd", "insertps"), X86Spec(pattern="rmw_r_r", default_mem_width=4))
     specs["pinsrq"] = X86Spec(pattern="rmw_r_r", default_mem_width=8)
+    # Legacy SSE scalar rounding keeps the upper elements of the destination.
+    specs["roundss"] = X86Spec(pattern="rmw_r_r", default_mem_width=4)
+    specs["roundsd"] = X86Spec(pattern="rmw_r_r", default_mem_width=8)
 
     # x87 FPU instructions.
     add(
@@ -928,9 +978,7 @@ def _build_x86_specs() -> dict[str, X86Spec]:
         ("fst", "fstp", "fist", "fistp", "fisttp"),
         X86Spec(pattern="write_only", implicit_reads=("st0",), default_mem_width=8),
     )
-    specs["fxch"] = X86Spec(
-        pattern="fxch", implicit_reads=("st0",), implicit_writes=("st0",)
-    )
+    specs["fxch"] = X86Spec(pattern="fxch", implicit_reads=("st0",), implicit_writes=("st0",))
     add(
         (
             "fadd",
@@ -967,9 +1015,22 @@ def _build_x86_specs() -> dict[str, X86Spec]:
     specs["fldcw"] = X86Spec(pattern="read_only", default_mem_width=2)
     add(("fnstcw", "fstcw", "fnstsw", "fstsw"), X86Spec(pattern="write_only", default_mem_width=2))
     add(("fldenv", "frstor"), X86Spec(pattern="read_only", default_mem_width=28))
-    add(("fstenv", "fnstenv", "fsave", "fnsave"), X86Spec(pattern="write_only", default_mem_width=28))
-    specs["fxrstor"] = X86Spec(pattern="read_only", default_mem_width=512)
-    specs["fxsave"] = X86Spec(pattern="write_only", default_mem_width=512)
+    add(
+        ("fstenv", "fnstenv", "fsave", "fnsave"),
+        X86Spec(pattern="write_only", default_mem_width=28),
+    )
+    add(("fxrstor", "fxrstor64"), X86Spec(pattern="read_only", default_mem_width=512))
+    add(("fxsave", "fxsave64"), X86Spec(pattern="write_only", default_mem_width=512))
+    # The XSAVE area size depends on the EDX:EAX component mask and on the
+    # processor, so these record the area's address with no width.
+    add(
+        ("xsave", "xsave64", "xsavec", "xsavec64", "xsaveopt", "xsaveopt64", "xsaves", "xsaves64"),
+        X86Spec(pattern="xstate_save", implicit_reads=("eax", "edx")),
+    )
+    add(
+        ("xrstor", "xrstor64", "xrstors", "xrstors64"),
+        X86Spec(pattern="xstate_restore", implicit_reads=("eax", "edx")),
+    )
     specs["ldmxcsr"] = X86Spec(pattern="read_only", default_mem_width=4)
     specs["stmxcsr"] = X86Spec(pattern="write_only", default_mem_width=4)
 
@@ -1019,32 +1080,14 @@ def _build_x86_specs() -> dict[str, X86Spec]:
             "vdivsd",
             "vandps",
             "vandpd",
-            "vandnps",
-            "vandnpd",
             "vorps",
             "vorpd",
-            "vxorps",
-            "vxorpd",
             "vpand",
-            "vpandn",
             "vpor",
-            "vpxor",
             "vpaddb",
             "vpaddw",
             "vpaddd",
             "vpaddq",
-            "vpsubb",
-            "vpsubw",
-            "vpsubd",
-            "vpsubq",
-            "vpcmpeqb",
-            "vpcmpeqw",
-            "vpcmpeqd",
-            "vpcmpeqq",
-            "vpcmpgtb",
-            "vpcmpgtw",
-            "vpcmpgtd",
-            "vpcmpgtq",
             "vpshufb",
             "vpshufd",
             "vpunpcklbw",
@@ -1061,23 +1104,30 @@ def _build_x86_specs() -> dict[str, X86Spec]:
             "vperm2f128",
             "vpermd",
             "vpermq",
-            "vfmadd132ps",
-            "vfmadd213ps",
-            "vfmadd231ps",
-            "vfmadd132pd",
-            "vfmadd213pd",
-            "vfmadd231pd",
-            "vfmadd132ss",
-            "vfmadd213ss",
-            "vfmadd231ss",
-            "vfmadd132sd",
-            "vfmadd213sd",
-            "vfmadd231sd",
         ),
         X86Spec(pattern="vex_alu"),
     )
-    add(("vucomiss", "vcomiss"), X86Spec(pattern="read_only", default_mem_width=4, writes_flags=True))
-    add(("vucomisd", "vcomisd"), X86Spec(pattern="read_only", default_mem_width=8, writes_flags=True))
+    add(
+        ("vpxor", "vxorps", "vxorpd", "vpandn", "vandnps", "vandnpd")
+        + tuple(f"vpsub{s}" for s in "bwdq")
+        + tuple(f"vpcmp{c}{s}" for c in ("eq", "gt") for s in "bwdq"),
+        X86Spec(pattern="vex_alu", zero_idiom=True),
+    )
+    # FMA forms accumulate into the destination, which is also a source.
+    fma_names: list[str] = []
+    for op in ("vfmadd", "vfmsub", "vfnmadd", "vfnmsub", "vfmaddsub", "vfmsubadd"):
+        suffixes = ("ps", "pd") if op in ("vfmaddsub", "vfmsubadd") else ("ps", "pd", "ss", "sd")
+        for order in ("132", "213", "231"):
+            fma_names.extend(f"{op}{order}{sfx}" for sfx in suffixes)
+    add(tuple(fma_names), X86Spec(pattern="fma"))
+    add(
+        ("vucomiss", "vcomiss"),
+        X86Spec(pattern="read_only", default_mem_width=4, writes_flags=True),
+    )
+    add(
+        ("vucomisd", "vcomisd"),
+        X86Spec(pattern="read_only", default_mem_width=8, writes_flags=True),
+    )
 
     return specs
 
