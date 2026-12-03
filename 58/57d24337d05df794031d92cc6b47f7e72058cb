@@ -1,0 +1,59 @@
+blint/lib/binary.py
+  s_976dd0dda939cf::t_04300556d4c8bd 459
+blint/lib/call_names.py
+  s_976dd0dda939cf::t_dfe3cc320f1a1c 736-740
+  s_976dd0dda939cf::t_b73c54d1681045 485,488-489,495,499
+  s_976dd0dda939cf::t_f2c6f913f23768 511,513-516
+  s_976dd0dda939cf::t_d06a85953ccda9 108-126,128-163,165-182
+  s_976dd0dda939cf::t_47e139e256ed5a 512
+  s_976dd0dda939cf::t_777df4f8a8052f 660-664,712-714,726,728,735,741,743
+  s_976dd0dda939cf::t_3eb9ce0c9df17a 525-531,545-554,557
+  s_976dd0dda939cf::t_da2c423187235c 184-188,210-211
+  s_976dd0dda939cf::t_bc1b749a705ddc 61-62
+  s_976dd0dda939cf::t_6e575ff42237fc 507-510,517
+  s_976dd0dda939cf::t_958a293c1677a2 127,164
+  s_976dd0dda939cf::t_6ff9138cd1886d 1-60,63-107,183,189-209,212-484,486-487,490-494,496-498,500-506,518-524,532-544,555-556,558-659,665-711,715-725,727,729-734,742,744-803
+blint/lib/disassembler.py
+  s_976dd0dda939cf::t_84a9eb90e6ee72 1800-1803
+  s_976dd0dda939cf::t_bd235a81f3d0c1 1524-1538
+  s_976dd0dda939cf::t_b7fd1f4c8bca4a 2422,2432-2434,2440-2444
+  s_976dd0dda939cf::t_d6b5eddf5db572 1777-1784,1804-1820
+  s_976dd0dda939cf::t_527ac9da28a399 3323-3327,3329
+  s_976dd0dda939cf::t_982b9cfe801735 2684-2715
+  s_976dd0dda939cf::t_900ff5400a0390 1921-1930
+  s_976dd0dda939cf::t_62c412e3b8331d 2530-2541,2545,2547-2566,2572-2574,2587-2595
+  s_976dd0dda939cf::t_15286d227be7b1 1721-1724,1726,1728-1731
+  s_976dd0dda939cf::t_2ad7967a04ffd8 2674-2683,2716-2724
+  s_976dd0dda939cf::t_085cfa2dd861bd 3328,3330
+  s_976dd0dda939cf::t_488a049e83c527 226-239
+  s_976dd0dda939cf::t_fa7c6f61dae690 1898-1899
+  s_976dd0dda939cf::t_37777915a543e1 1787-1789,1791-1793
+  s_976dd0dda939cf::t_c988752cda57d5 2542-2544,2546
+  s_976dd0dda939cf::t_5733244de3f21b 2023,2028-2039
+  s_976dd0dda939cf::t_6d63708ed1da15 2830-2831
+  s_976dd0dda939cf::t_6e1a6d57d8b986 2904-2905
+  s_976dd0dda939cf::t_90e3afb8c70ddd 3938
+  s_976dd0dda939cf::t_57a48028ed91f3 2788-2795
+  s_976dd0dda939cf::t_11cd91cc500578 2040-2041
+tests/scripts/call_name_coverage.py
+  s_976dd0dda939cf::t_9d3eb17ae73fd0 1077-1078
+  s_976dd0dda939cf::t_7486c73c85cbd6 945-961
+  s_976dd0dda939cf::t_eb6925a70b44f5 861-913
+  s_976dd0dda939cf::t_0e1e2e73c0547a 1051-1055
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5857d24337d05df794031d92cc6b47f7e72058cb",
+  "prompts": {},
+  "sessions": {
+    "s_976dd0dda939cf": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_1bbb1ced-c350-42f8-b6a3-bea8e83ad1ea",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

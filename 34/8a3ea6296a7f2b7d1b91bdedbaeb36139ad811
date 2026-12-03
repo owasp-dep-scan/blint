@@ -1,0 +1,28 @@
+blint/lib/call_names.py
+  s_976dd0dda939cf::t_c1503707884f1d 498
+  s_976dd0dda939cf::t_5f1562720b28e9 460-468,479-497,505,507-513,515-521,526-530
+  s_976dd0dda939cf::t_0cc45170cec3bf 514,522-525
+tests/scripts/call_name_coverage.py
+  s_976dd0dda939cf::t_5bc6c913b16b8d 714
+  s_976dd0dda939cf::t_48e0d348578fb0 683-693,698,705,707-713,715-749
+blint/lib/disassembler.py
+  s_976dd0dda939cf::t_f385843127c60f 227-229,231
+  s_976dd0dda939cf::t_a366d11a944e7d 1800-1802
+  s_976dd0dda939cf::t_683a8f769cc145 2043,2049-2052
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "348a3ea6296a7f2b7d1b91bdedbaeb36139ad811",
+  "prompts": {},
+  "sessions": {
+    "s_976dd0dda939cf": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_1bbb1ced-c350-42f8-b6a3-bea8e83ad1ea",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
