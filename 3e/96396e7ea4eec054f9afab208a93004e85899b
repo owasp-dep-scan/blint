@@ -1,0 +1,29 @@
+tests/scripts/measure_isa_forms.py
+  s_47d0c5d99dd370::t_f3953202be97d1 1-594,614-660,662,664-713,732-735,738-744,746-828,830-851,854,856,861-865,867-881,884-894,896-899,928-931
+  s_47d0c5d99dd370::t_5f08b4e571f252 661,663
+  s_47d0c5d99dd370::t_367e43bfd8bb88 714-731,736-737,745
+  s_47d0c5d99dd370::t_c1ba47508e89ef 905,911-915
+  s_47d0c5d99dd370::t_39f585dbefefd6 610-613
+  s_47d0c5d99dd370::t_6f2d095fc56941 902-904,906-910,916-923
+  s_47d0c5d99dd370::t_8a6dfc083fe27f 829,852-853,855,857-860,866,882-883,895,900-901,924-927
+  s_47d0c5d99dd370::t_5ec4e67718de4b 595-609
+tests/test_memsafe_isa.py
+  s_47d0c5d99dd370::t_de851a9dcddb19 1-656,658-1881
+  s_47d0c5d99dd370::t_3e214b7b443aee 657
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3e96396e7ea4eec054f9afab208a93004e85899b",
+  "prompts": {},
+  "sessions": {
+    "s_47d0c5d99dd370": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_8fb424c6-63c5-4daa-9210-d28fd8cf1100",
+        "model": "GLM-5.3-Flash"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
