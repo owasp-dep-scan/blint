@@ -1,0 +1,891 @@
+"""Operand tokenizer and parser for AArch64 instructions."""
+
+from __future__ import annotations
+
+from blint.lib.memsafe.isa._common import (
+    dedup_regs,
+    parse_signed_int,
+    split_mnemonic_and_operands,
+    split_operands_balanced,
+)
+from blint.lib.memsafe.isa.aarch64_tables import (
+    AARCH64_BARRIER_OPTS,
+    AARCH64_BTI_TARGETS,
+    AARCH64_CONDITIONS,
+    AARCH64_EXTEND_OPS,
+    AARCH64_SHIFT_OPS,
+    AARCH64_SM_MODES,
+    AARCH64_SPECS,
+    lookup_aarch64_register,
+    make_implicit_aarch64_reg,
+    vector_element_bytes,
+)
+from blint.lib.memsafe.isa.model import (
+    ArchExtras,
+    Immediate,
+    Instruction,
+    MemoryAccess,
+    MemoryDirection,
+    RegisterUse,
+    WritebackMode,
+)
+
+_LITERAL_LOAD_MNEMONICS: frozenset[str] = frozenset({"ldr", "ldrsw", "prfm"})
+_SVE_PRED_PATTERNS: frozenset[str] = frozenset(
+    {
+        "pow2",
+        "vl1",
+        "vl2",
+        "vl3",
+        "vl4",
+        "vl5",
+        "vl6",
+        "vl7",
+        "vl8",
+        "vl16",
+        "vl32",
+        "vl64",
+        "vl128",
+        "vl256",
+        "mul4",
+        "mul3",
+        "all",
+    }
+)
+
+
+def _parse_shift_extend(token: str) -> tuple[str, int] | None:
+    """Parse an AArch64 shift or extend modifier such as ``lsl #3`` or ``uxtw``."""
+    parts = (token or "").strip().split()
+    if not parts or len(parts) > 2:
+        return None
+    op = parts[0].lower()
+    if op in AARCH64_SHIFT_OPS:
+        if len(parts) != 2:
+            return None
+        amt = parse_signed_int(parts[1])
+        if amt is None or amt < 0:
+            return None
+        return op, amt
+    if op in AARCH64_EXTEND_OPS:
+        if len(parts) == 1:
+            return op, 0
+        amt = parse_signed_int(parts[1])
+        if amt is None or amt < 0:
+            return None
+        return op, amt
+    return None
+
+
+def _parse_float_imm(token: str) -> float | None:
+    """Parse an AArch64 floating-point immediate such as ``#0.0`` or ``#1.00000000``."""
+    s = (token or "").strip()
+    if s.startswith("#"):
+        s = s[1:].strip()
+    if not s or ("." not in s and "e" not in s.lower()):
+        return None
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def _is_sysreg_name(token: str) -> bool:
+    """Return True if ``token`` is a valid AArch64 system register identifier."""
+    s = (token or "").strip()
+    if not s or not s[0].isalpha():
+        return False
+    return all(ch.isalnum() or ch == "_" for ch in s)
+
+
+def _expand_vector_range(start_tok: str, end_tok: str) -> list[RegisterUse] | None:
+    """Expand a SIMD vector range like ``v0.16b - v3.16b`` (mod 32)."""
+    s = start_tok.strip().lower()
+    e = end_tok.strip().lower()
+    if "." not in s or "." not in e:
+        return None
+    s_base, s_arr = s.split(".", 1)
+    e_base, e_arr = e.split(".", 1)
+    if s_arr != e_arr or not s_base.startswith("v") or not e_base.startswith("v"):
+        return None
+    if not s_base[1:].isdigit() or not e_base[1:].isdigit():
+        return None
+    s_idx = int(s_base[1:])
+    e_idx = int(e_base[1:])
+    if not (0 <= s_idx <= 31 and 0 <= e_idx <= 31):
+        return None
+    count = ((e_idx - s_idx) % 32) + 1
+    if count > 4:
+        return None
+    regs: list[RegisterUse] = []
+    for offset in range(count):
+        reg = lookup_aarch64_register(f"v{(s_idx + offset) % 32}.{s_arr}")
+        if reg is None:
+            return None
+        regs.append(reg)
+    return regs
+
+
+def _parse_reg_list(token: str) -> tuple[tuple[RegisterUse, ...], int | None] | None:
+    """Parse an AArch64 vector register list such as ``{ v0.16b, v1.16b }`` or ``{ v0.b }[0]``."""
+    tok = (token or "").strip()
+    if not tok.startswith("{"):
+        return None
+    close_idx = tok.find("}")
+    if close_idx < 0:
+        return None
+    inner = tok[1:close_idx].strip()
+    tail = tok[close_idx + 1 :].strip()
+    lane: int | None = None
+    if tail:
+        if not (tail.startswith("[") and tail.endswith("]")):
+            return None
+        lane_val = parse_signed_int(tail[1:-1])
+        if lane_val is None or lane_val < 0:
+            return None
+        lane = lane_val
+    if not inner:
+        return None
+
+    regs: list[RegisterUse] = []
+    if "-" in inner and "," not in inner:
+        lhs, rhs = inner.split("-", 1)
+        expanded = _expand_vector_range(lhs, rhs)
+        if not expanded:
+            return None
+        regs.extend(expanded)
+    else:
+        for item in inner.split(","):
+            reg = lookup_aarch64_register(item.strip())
+            if reg is None:
+                return None
+            regs.append(reg)
+    return tuple(regs), lane
+
+
+def parse_aarch64_memory(expr: str, address: int = 0) -> MemoryAccess | None:
+    """Parse an AArch64 memory operand.
+
+    Supports:
+    - ``[base]``
+    - ``[base, #disp]``
+    - ``[base, #disp]!`` (pre-indexed writeback)
+    - ``[base], #disp`` (post-indexed writeback by immediate)
+    - ``[base], index`` (post-indexed writeback by register)
+    - ``[base, index]`` and ``[base, index, lsl/sxtw/uxtw/sxtx #n]``
+    - ``#imm`` (PC-relative literal address resolved against ``address``)
+    """
+    text = (expr or "").strip()
+    if not text:
+        return None
+
+    if not text.startswith("["):
+        imm = parse_signed_int(text)
+        if imm is None:
+            return None
+        return MemoryAccess(
+            base=make_implicit_aarch64_reg("pc"),
+            displacement=imm,
+            direction=MemoryDirection.READ,
+            pc_relative_address=address + imm,
+        )
+
+    close_idx = text.find("]")
+    if close_idx < 0:
+        return None
+    inner = text[1:close_idx].strip()
+    tail = text[close_idx + 1 :].strip()
+    if not inner or "[" in inner or "]" in inner:
+        return None
+
+    inner_parts = [p.strip() for p in inner.split(",")]
+    if any(not p for p in inner_parts) or len(inner_parts) > 3:
+        return None
+
+    base = lookup_aarch64_register(inner_parts[0])
+    if base is None:
+        return None
+
+    # Pre-indexed: [base, #disp]! or [base]!
+    if tail == "!":
+        if len(inner_parts) == 1:
+            return MemoryAccess(
+                base=base,
+                displacement=0,
+                direction=MemoryDirection.READ,
+                writeback=WritebackMode.PRE,
+                writeback_offset=0,
+            )
+        if len(inner_parts) == 2:
+            disp = parse_signed_int(inner_parts[1])
+            if disp is None:
+                return None
+            return MemoryAccess(
+                base=base,
+                displacement=disp,
+                direction=MemoryDirection.READ,
+                writeback=WritebackMode.PRE,
+                writeback_offset=disp,
+            )
+        return None
+
+    # Post-indexed: [base], #disp or [base], index
+    if tail:
+        if not tail.startswith(",") or len(inner_parts) != 1:
+            return None
+        post_tok = tail[1:].strip()
+        if not post_tok:
+            return None
+        post_imm = parse_signed_int(post_tok)
+        if post_imm is not None:
+            return MemoryAccess(
+                base=base,
+                displacement=0,
+                direction=MemoryDirection.READ,
+                writeback=WritebackMode.POST,
+                writeback_offset=post_imm,
+            )
+        post_reg = lookup_aarch64_register(post_tok)
+        if post_reg is not None:
+            return MemoryAccess(
+                base=base,
+                index=post_reg,
+                scale=1,
+                displacement=0,
+                direction=MemoryDirection.READ,
+                writeback=WritebackMode.POST,
+                writeback_offset=None,
+            )
+        return None
+
+    # No tail: [base], [base, #disp], [base, index], [base, index, mod]
+    if len(inner_parts) == 1:
+        return MemoryAccess(base=base, displacement=0, direction=MemoryDirection.READ)
+
+    if len(inner_parts) == 2:
+        disp = parse_signed_int(inner_parts[1])
+        if disp is not None:
+            return MemoryAccess(base=base, displacement=disp, direction=MemoryDirection.READ)
+        idx_reg = lookup_aarch64_register(inner_parts[1])
+        if idx_reg is not None:
+            return MemoryAccess(
+                base=base,
+                index=idx_reg,
+                scale=1,
+                displacement=0,
+                direction=MemoryDirection.READ,
+            )
+        return None
+
+    # len(inner_parts) == 3: [base, index, shift/extend]
+    idx_reg = lookup_aarch64_register(inner_parts[1])
+    mod = _parse_shift_extend(inner_parts[2])
+    if idx_reg is None or mod is None:
+        return None
+    shift_op, shift_amt = mod
+    return MemoryAccess(
+        base=base,
+        index=idx_reg,
+        scale=1 << shift_amt,
+        displacement=0,
+        direction=MemoryDirection.READ,
+        shift_op=shift_op,
+    )
+
+
+def _merge_post_index_ops(ops: list[str]) -> list[str]:
+    """Rejoin top-level ``[base], #disp`` or ``[base], xM`` split by comma balancing."""
+    if len(ops) >= 2 and ops[-2].startswith("[") and ops[-2].endswith("]"):
+        return [*ops[:-2], f"{ops[-2]}, {ops[-1]}"]
+    return ops
+
+
+def _finalize_mem(
+    mem: MemoryAccess,
+    *,
+    width: int,
+    direction: MemoryDirection,
+) -> MemoryAccess:
+    return MemoryAccess(
+        base=mem.base,
+        index=mem.index,
+        scale=mem.scale,
+        displacement=mem.displacement,
+        width=width,
+        direction=direction,
+        segment=mem.segment,
+        writeback=mem.writeback,
+        writeback_offset=mem.writeback_offset,
+        pc_relative_address=mem.pc_relative_address,
+        shift_op=mem.shift_op,
+    )
+
+
+def parse_aarch64(
+    assembly: str,
+    *,
+    address: int = 0,
+    size: int = 4,
+    raw_bytes: bytes = b"",
+) -> Instruction:
+    """Parse one nyxstone-disassembled AArch64 instruction."""
+    mnemonic, operand_text = split_mnemonic_and_operands(assembly)
+    if not mnemonic:
+        return Instruction.not_parsed(
+            address=address,
+            size=size,
+            raw_bytes=raw_bytes,
+            mnemonic="",
+            operand_text="",
+            arch="aarch64",
+            detail="empty assembly line",
+        )
+
+    def _fail(detail: str) -> Instruction:
+        return Instruction.not_parsed(
+            address=address,
+            size=size,
+            raw_bytes=raw_bytes,
+            mnemonic=mnemonic,
+            operand_text=operand_text,
+            arch="aarch64",
+            detail=detail,
+        )
+
+    spec = AARCH64_SPECS.get(mnemonic)
+    if spec is None:
+        return _fail(f"unsupported mnemonic: {mnemonic}")
+
+    raw_ops = split_operands_balanced(operand_text)
+    if raw_ops is None:
+        return _fail("unbalanced operand syntax")
+
+    ops = _merge_post_index_ops(raw_ops)
+
+    regs_read: list[RegisterUse] = []
+    regs_written: list[RegisterUse] = []
+    memory: list[MemoryAccess] = []
+    immediates: list[Immediate] = []
+    kind = spec.kind
+    target: int | None = None
+    pc_relative_target: int | None = None
+    condition: str | None = spec.condition
+    operand_shift: tuple[str, int] | None = None
+
+    def _attach_mem(
+        mem_tok: str,
+        *,
+        width: int,
+        direction: MemoryDirection,
+        allow_literal: bool = False,
+    ) -> bool:
+        nonlocal pc_relative_target
+        mem = parse_aarch64_memory(mem_tok, address=address)
+        if mem is None:
+            return False
+        if mem.pc_relative_address is not None and not allow_literal:
+            return False
+        memory.append(_finalize_mem(mem, width=width, direction=direction))
+        if mem.base is not None:
+            regs_read.append(mem.base)
+            if mem.writeback in (WritebackMode.PRE, WritebackMode.POST):
+                regs_written.append(mem.base)
+        if mem.index is not None:
+            regs_read.append(mem.index)
+        if mem.pc_relative_address is not None:
+            pc_relative_target = mem.pc_relative_address
+        return True
+
+    def _extract_trailing_shift(items: list[str]) -> list[str]:
+        nonlocal operand_shift
+        if len(items) >= 3:
+            mod = _parse_shift_extend(items[-1])
+            if mod is not None:
+                operand_shift = mod
+                return items[:-1]
+        return items
+
+    pat = spec.pattern
+
+    if pat == "no_ops":
+        if ops:
+            return _fail(f"expected 0 operands for {mnemonic}")
+
+    elif pat == "opt_imm":
+        if len(ops) > 1:
+            return _fail(f"expected 0 or 1 operand for {mnemonic}")
+        if len(ops) == 1:
+            val = parse_signed_int(ops[0])
+            if val is None:
+                return _fail(f"invalid immediate for {mnemonic}: {ops[0]}")
+            immediates.append(Immediate(value=val))
+
+    elif pat == "bti":
+        if len(ops) > 1:
+            return _fail(f"expected 0 or 1 operand for {mnemonic}")
+        if len(ops) == 1 and ops[0].strip().lower() not in AARCH64_BTI_TARGETS:
+            return _fail(f"invalid bti target: {ops[0]}")
+
+    elif pat == "sm_toggle":
+        if len(ops) > 1:
+            return _fail(f"expected 0 or 1 operand for {mnemonic}")
+        if len(ops) == 1 and ops[0].strip().lower() not in AARCH64_SM_MODES:
+            return _fail(f"invalid SME mode for {mnemonic}: {ops[0]}")
+
+    elif pat == "barrier":
+        if len(ops) > 1:
+            return _fail(f"expected 0 or 1 operand for {mnemonic}")
+        if len(ops) == 1:
+            low = ops[0].strip().lower()
+            if low not in AARCH64_BARRIER_OPTS:
+                val = parse_signed_int(low)
+                if val is None:
+                    return _fail(f"invalid barrier option: {ops[0]}")
+                immediates.append(Immediate(value=val))
+
+    elif pat == "branch_imm":
+        if len(ops) != 1:
+            return _fail(f"expected 1 operand for {mnemonic}")
+        imm = parse_signed_int(ops[0])
+        if imm is None:
+            return _fail(f"invalid branch offset: {ops[0]}")
+        target = address + imm
+        immediates.append(Immediate(value=imm, resolved_address=target))
+
+    elif pat == "branch_reg":
+        if len(ops) != 1:
+            return _fail(f"expected 1 operand for {mnemonic}")
+        r0 = lookup_aarch64_register(ops[0])
+        if r0 is None:
+            return _fail(f"invalid target register: {ops[0]}")
+        regs_read.append(r0)
+
+    elif pat == "branch_reg2":
+        if len(ops) != 2:
+            return _fail(f"expected 2 operands for {mnemonic}")
+        r0 = lookup_aarch64_register(ops[0])
+        r1 = lookup_aarch64_register(ops[1])
+        if r0 is None or r1 is None:
+            return _fail(f"invalid register operands for {mnemonic}")
+        regs_read.extend((r0, r1))
+
+    elif pat == "cbz":
+        if len(ops) != 2:
+            return _fail(f"expected 2 operands for {mnemonic}")
+        r0 = lookup_aarch64_register(ops[0])
+        imm = parse_signed_int(ops[1])
+        if r0 is None or imm is None:
+            return _fail(f"invalid operands for {mnemonic}")
+        regs_read.append(r0)
+        target = address + imm
+        immediates.append(Immediate(value=imm, resolved_address=target))
+
+    elif pat == "tbz":
+        if len(ops) != 3:
+            return _fail(f"expected 3 operands for {mnemonic}")
+        r0 = lookup_aarch64_register(ops[0])
+        bit = parse_signed_int(ops[1])
+        imm = parse_signed_int(ops[2])
+        if r0 is None or bit is None or imm is None:
+            return _fail(f"invalid operands for {mnemonic}")
+        regs_read.append(r0)
+        target = address + imm
+        immediates.extend((Immediate(value=bit), Immediate(value=imm, resolved_address=target)))
+
+    elif pat == "ret":
+        if len(ops) == 0:
+            regs_read.append(make_implicit_aarch64_reg("x30"))
+        elif len(ops) == 1:
+            r0 = lookup_aarch64_register(ops[0])
+            if r0 is None:
+                return _fail(f"invalid return register: {ops[0]}")
+            regs_read.append(r0)
+        else:
+            return _fail(f"expected 0 or 1 operand for {mnemonic}")
+
+    elif pat in ("adr", "adrp"):
+        if len(ops) != 2:
+            return _fail(f"expected 2 operands for {mnemonic}")
+        r0 = lookup_aarch64_register(ops[0])
+        imm = parse_signed_int(ops[1])
+        if r0 is None or imm is None:
+            return _fail(f"invalid operands for {mnemonic}")
+        regs_written.append(r0)
+        resolved = ((address & ~0xFFF) + imm) if pat == "adrp" else (address + imm)
+        pc_relative_target = resolved
+        immediates.append(Immediate(value=imm, resolved_address=resolved))
+
+    elif pat == "mrs":
+        if len(ops) != 2:
+            return _fail(f"expected 2 operands for {mnemonic}")
+        r0 = lookup_aarch64_register(ops[0])
+        if r0 is None or not _is_sysreg_name(ops[1]):
+            return _fail(f"invalid operands for {mnemonic}")
+        regs_written.append(r0)
+        if ops[1].strip().lower() == "nzcv":
+            regs_read.append(RegisterUse(name="nzcv", family="flags", width=0))
+
+    elif pat == "msr":
+        if len(ops) != 2:
+            return _fail(f"expected 2 operands for {mnemonic}")
+        if not _is_sysreg_name(ops[0]):
+            return _fail(f"invalid system register for {mnemonic}: {ops[0]}")
+        if ops[0].strip().lower() == "nzcv":
+            regs_written.append(RegisterUse(name="nzcv", family="flags", width=0))
+        r1 = lookup_aarch64_register(ops[1])
+        if r1 is not None:
+            regs_read.append(r1)
+        else:
+            imm = parse_signed_int(ops[1])
+            if imm is None:
+                return _fail(f"invalid source operand for {mnemonic}: {ops[1]}")
+            immediates.append(Immediate(value=imm))
+
+    elif pat == "rmw_1":
+        if len(ops) != 1:
+            return _fail(f"expected 1 operand for {mnemonic}")
+        r0 = lookup_aarch64_register(ops[0])
+        if r0 is None:
+            return _fail(f"invalid register operand: {ops[0]}")
+        regs_read.append(r0)
+        regs_written.append(r0)
+
+    elif pat == "rmw_2":
+        if len(ops) != 2:
+            return _fail(f"expected 2 operands for {mnemonic}")
+        r0 = lookup_aarch64_register(ops[0])
+        r1 = lookup_aarch64_register(ops[1])
+        if r0 is None or r1 is None:
+            return _fail(f"invalid register operands for {mnemonic}")
+        regs_read.extend((r0, r1))
+        regs_written.append(r0)
+
+    elif pat == "load":
+        if len(ops) != 2:
+            return _fail(f"expected 2 operands for {mnemonic}")
+        rt = lookup_aarch64_register(ops[0])
+        if rt is None:
+            return _fail(f"invalid target register for {mnemonic}: {ops[0]}")
+        width = spec.mem_width if spec.mem_width is not None else max(1, rt.width // 8)
+        if not _attach_mem(
+            ops[1],
+            width=width,
+            direction=MemoryDirection.READ,
+            allow_literal=mnemonic in _LITERAL_LOAD_MNEMONICS,
+        ):
+            return _fail(f"invalid memory operand for {mnemonic}: {ops[1]}")
+        regs_written.append(rt)
+
+    elif pat == "load_pair":
+        if len(ops) != 3:
+            return _fail(f"expected 3 operands for {mnemonic}")
+        rt1 = lookup_aarch64_register(ops[0])
+        rt2 = lookup_aarch64_register(ops[1])
+        if rt1 is None or rt2 is None:
+            return _fail(f"invalid register operands for {mnemonic}")
+        width = spec.mem_width if spec.mem_width is not None else 2 * max(1, rt1.width // 8)
+        if not _attach_mem(ops[2], width=width, direction=MemoryDirection.READ):
+            return _fail(f"invalid memory operand for {mnemonic}: {ops[2]}")
+        regs_written.extend((rt1, rt2))
+
+    elif pat == "store":
+        if len(ops) != 2:
+            return _fail(f"expected 2 operands for {mnemonic}")
+        rt = lookup_aarch64_register(ops[0])
+        if rt is None:
+            return _fail(f"invalid source register for {mnemonic}: {ops[0]}")
+        width = spec.mem_width if spec.mem_width is not None else max(1, rt.width // 8)
+        if not _attach_mem(ops[1], width=width, direction=MemoryDirection.WRITE):
+            return _fail(f"invalid memory operand for {mnemonic}: {ops[1]}")
+        regs_read.append(rt)
+
+    elif pat == "store_pair":
+        if len(ops) != 3:
+            return _fail(f"expected 3 operands for {mnemonic}")
+        rt1 = lookup_aarch64_register(ops[0])
+        rt2 = lookup_aarch64_register(ops[1])
+        if rt1 is None or rt2 is None:
+            return _fail(f"invalid register operands for {mnemonic}")
+        width = spec.mem_width if spec.mem_width is not None else 2 * max(1, rt1.width // 8)
+        if not _attach_mem(ops[2], width=width, direction=MemoryDirection.WRITE):
+            return _fail(f"invalid memory operand for {mnemonic}: {ops[2]}")
+        regs_read.extend((rt1, rt2))
+
+    elif pat == "store_excl":
+        if len(ops) != 3:
+            return _fail(f"expected 3 operands for {mnemonic}")
+        ws = lookup_aarch64_register(ops[0])
+        rt = lookup_aarch64_register(ops[1])
+        if ws is None or rt is None:
+            return _fail(f"invalid register operands for {mnemonic}")
+        width = spec.mem_width if spec.mem_width is not None else max(1, rt.width // 8)
+        if not _attach_mem(ops[2], width=width, direction=MemoryDirection.WRITE):
+            return _fail(f"invalid memory operand for {mnemonic}: {ops[2]}")
+        regs_written.append(ws)
+        regs_read.append(rt)
+
+    elif pat == "store_excl_pair":
+        if len(ops) != 4:
+            return _fail(f"expected 4 operands for {mnemonic}")
+        ws = lookup_aarch64_register(ops[0])
+        rt1 = lookup_aarch64_register(ops[1])
+        rt2 = lookup_aarch64_register(ops[2])
+        if ws is None or rt1 is None or rt2 is None:
+            return _fail(f"invalid register operands for {mnemonic}")
+        width = 2 * max(1, rt1.width // 8)
+        if not _attach_mem(ops[3], width=width, direction=MemoryDirection.WRITE):
+            return _fail(f"invalid memory operand for {mnemonic}: {ops[3]}")
+        regs_written.append(ws)
+        regs_read.extend((rt1, rt2))
+
+    elif pat == "atomic_ldop":
+        if len(ops) != 3:
+            return _fail(f"expected 3 operands for {mnemonic}")
+        rs = lookup_aarch64_register(ops[0])
+        rt = lookup_aarch64_register(ops[1])
+        if rs is None or rt is None:
+            return _fail(f"invalid register operands for {mnemonic}")
+        width = spec.mem_width if spec.mem_width is not None else max(1, rs.width // 8)
+        if not _attach_mem(ops[2], width=width, direction=MemoryDirection.READ_WRITE):
+            return _fail(f"invalid memory operand for {mnemonic}: {ops[2]}")
+        regs_read.append(rs)
+        regs_written.append(rt)
+
+    elif pat == "atomic_stop":
+        if len(ops) != 2:
+            return _fail(f"expected 2 operands for {mnemonic}")
+        rs = lookup_aarch64_register(ops[0])
+        if rs is None:
+            return _fail(f"invalid register operand for {mnemonic}")
+        width = spec.mem_width if spec.mem_width is not None else max(1, rs.width // 8)
+        if not _attach_mem(ops[1], width=width, direction=MemoryDirection.READ_WRITE):
+            return _fail(f"invalid memory operand for {mnemonic}: {ops[1]}")
+        regs_read.append(rs)
+
+    elif pat == "atomic_cas":
+        if len(ops) != 3:
+            return _fail(f"expected 3 operands for {mnemonic}")
+        rs = lookup_aarch64_register(ops[0])
+        rt = lookup_aarch64_register(ops[1])
+        if rs is None or rt is None:
+            return _fail(f"invalid register operands for {mnemonic}")
+        width = spec.mem_width if spec.mem_width is not None else max(1, rs.width // 8)
+        if not _attach_mem(ops[2], width=width, direction=MemoryDirection.READ_WRITE):
+            return _fail(f"invalid memory operand for {mnemonic}: {ops[2]}")
+        regs_read.extend((rs, rt))
+        regs_written.append(rs)
+
+    elif pat == "atomic_casp":
+        if len(ops) != 5:
+            return _fail(f"expected 5 operands for {mnemonic}")
+        rs1 = lookup_aarch64_register(ops[0])
+        rs2 = lookup_aarch64_register(ops[1])
+        rt1 = lookup_aarch64_register(ops[2])
+        rt2 = lookup_aarch64_register(ops[3])
+        if rs1 is None or rs2 is None or rt1 is None or rt2 is None:
+            return _fail(f"invalid register operands for {mnemonic}")
+        width = 2 * max(1, rs1.width // 8)
+        if not _attach_mem(ops[4], width=width, direction=MemoryDirection.READ_WRITE):
+            return _fail(f"invalid memory operand for {mnemonic}: {ops[4]}")
+        regs_read.extend((rs1, rs2, rt1, rt2))
+        regs_written.extend((rs1, rs2))
+
+    elif pat in ("load_struct", "load_struct_rep", "store_struct"):
+        if len(ops) != 2:
+            return _fail(f"expected 2 operands for {mnemonic}")
+        rlist = _parse_reg_list(ops[0])
+        if rlist is None:
+            return _fail(f"invalid register list for {mnemonic}: {ops[0]}")
+        reg_tuple, lane = rlist
+        if pat == "load_struct_rep" or lane is not None:
+            width = sum(
+                vector_element_bytes(r.name) or max(1, r.width // 8) for r in reg_tuple
+            )
+        else:
+            width = sum(max(1, r.width // 8) for r in reg_tuple)
+        direction = (
+            MemoryDirection.WRITE if pat == "store_struct" else MemoryDirection.READ
+        )
+        if not _attach_mem(ops[1], width=width, direction=direction):
+            return _fail(f"invalid memory operand for {mnemonic}: {ops[1]}")
+        if pat == "store_struct":
+            regs_read.extend(reg_tuple)
+        else:
+            regs_written.extend(reg_tuple)
+            if lane is not None:
+                regs_read.extend(reg_tuple)
+
+    elif pat == "prefetch":
+        if len(ops) != 2:
+            return _fail(f"expected 2 operands for {mnemonic}")
+        prf_imm = parse_signed_int(ops[0])
+        if prf_imm is not None:
+            immediates.append(Immediate(value=prf_imm))
+        elif not _is_sysreg_name(ops[0]):
+            return _fail(f"invalid prefetch op: {ops[0]}")
+        if not _attach_mem(
+            ops[1],
+            width=64,
+            direction=MemoryDirection.READ,
+            allow_literal=mnemonic in _LITERAL_LOAD_MNEMONICS,
+        ):
+            return _fail(f"invalid memory operand for {mnemonic}: {ops[1]}")
+
+    elif pat == "cmp":
+        core = _extract_trailing_shift(ops)
+        if len(core) != 2:
+            return _fail(f"expected 2 operands for {mnemonic}")
+        r0 = lookup_aarch64_register(core[0])
+        if r0 is None:
+            return _fail(f"invalid register operand for {mnemonic}: {core[0]}")
+        regs_read.append(r0)
+        r1 = lookup_aarch64_register(core[1])
+        if r1 is not None:
+            regs_read.append(r1)
+        else:
+            imm = parse_signed_int(core[1])
+            if imm is None:
+                return _fail(f"invalid operand for {mnemonic}: {core[1]}")
+            immediates.append(Immediate(value=imm))
+
+    elif pat == "fcmp":
+        if len(ops) != 2:
+            return _fail(f"expected 2 operands for {mnemonic}")
+        r0 = lookup_aarch64_register(ops[0])
+        if r0 is None:
+            return _fail(f"invalid register operand for {mnemonic}: {ops[0]}")
+        regs_read.append(r0)
+        r1 = lookup_aarch64_register(ops[1])
+        if r1 is not None:
+            regs_read.append(r1)
+        elif _parse_float_imm(ops[1]) is not None:
+            pass
+        else:
+            imm = parse_signed_int(ops[1])
+            if imm is None:
+                return _fail(f"invalid operand for {mnemonic}: {ops[1]}")
+            immediates.append(Immediate(value=imm))
+
+    elif pat == "ccmp":
+        if len(ops) != 4:
+            return _fail(f"expected 4 operands for {mnemonic}")
+        r0 = lookup_aarch64_register(ops[0])
+        if r0 is None:
+            return _fail(f"invalid register operand for {mnemonic}: {ops[0]}")
+        regs_read.append(r0)
+        r1 = lookup_aarch64_register(ops[1])
+        if r1 is not None:
+            regs_read.append(r1)
+        else:
+            imm1 = parse_signed_int(ops[1])
+            if imm1 is None:
+                return _fail(f"invalid second operand for {mnemonic}: {ops[1]}")
+            immediates.append(Immediate(value=imm1))
+        nzcv_imm = parse_signed_int(ops[2])
+        cond_tok = ops[3].strip().lower()
+        if nzcv_imm is None or cond_tok not in AARCH64_CONDITIONS:
+            return _fail(f"invalid flags/condition for {mnemonic}")
+        immediates.append(Immediate(value=nzcv_imm))
+        condition = cond_tok
+
+    elif pat == "csel":
+        if len(ops) != 4:
+            return _fail(f"expected 4 operands for {mnemonic}")
+        rd = lookup_aarch64_register(ops[0])
+        rn = lookup_aarch64_register(ops[1])
+        rm = lookup_aarch64_register(ops[2])
+        cond_tok = ops[3].strip().lower()
+        if rd is None or rn is None or rm is None or cond_tok not in AARCH64_CONDITIONS:
+            return _fail(f"invalid operands for {mnemonic}")
+        regs_written.append(rd)
+        regs_read.extend((rn, rm))
+        condition = cond_tok
+
+    elif pat == "cset":
+        if len(ops) != 2:
+            return _fail(f"expected 2 operands for {mnemonic}")
+        rd = lookup_aarch64_register(ops[0])
+        cond_tok = ops[1].strip().lower()
+        if rd is None or cond_tok not in AARCH64_CONDITIONS:
+            return _fail(f"invalid operands for {mnemonic}")
+        regs_written.append(rd)
+        condition = cond_tok
+
+    elif pat == "cinc":
+        if len(ops) != 3:
+            return _fail(f"expected 3 operands for {mnemonic}")
+        rd = lookup_aarch64_register(ops[0])
+        rn = lookup_aarch64_register(ops[1])
+        cond_tok = ops[2].strip().lower()
+        if rd is None or rn is None or cond_tok not in AARCH64_CONDITIONS:
+            return _fail(f"invalid operands for {mnemonic}")
+        regs_written.append(rd)
+        regs_read.append(rn)
+        condition = cond_tok
+
+    elif pat in ("alu", "rmw_alu"):
+        core = _extract_trailing_shift(ops)
+        if not core:
+            return _fail(f"expected at least 1 operand for {mnemonic}")
+        rd = lookup_aarch64_register(core[0])
+        if rd is None:
+            return _fail(f"invalid destination register for {mnemonic}: {core[0]}")
+        regs_written.append(rd)
+        # SIMD 2-operand immediate ``bic``/``orr`` read and modify the destination vector.
+        if pat == "rmw_alu" or (
+            mnemonic in ("bic", "orr") and len(core) == 2 and parse_signed_int(core[1]) is not None
+        ):
+            regs_read.append(rd)
+        for src_tok in core[1:]:
+            if src_tok.startswith("{"):
+                rlist = _parse_reg_list(src_tok)
+                if rlist is None:
+                    return _fail(f"invalid register list operand: {src_tok}")
+                regs_read.extend(rlist[0])
+                continue
+            rsrc = lookup_aarch64_register(src_tok)
+            if rsrc is not None:
+                regs_read.append(rsrc)
+                continue
+            imm = parse_signed_int(src_tok)
+            if imm is not None:
+                immediates.append(Immediate(value=imm))
+                continue
+            if _parse_float_imm(src_tok) is not None:
+                continue
+            if mnemonic in ("cntb", "cnth", "cntw", "cntd") and (
+                src_tok.strip().lower() in _SVE_PRED_PATTERNS
+                or src_tok.strip().lower().startswith("mul ")
+            ):
+                continue
+            return _fail(f"unrecognized operand for {mnemonic}: {src_tok}")
+
+    else:
+        return _fail(f"unhandled semantics pattern {pat!r} for {mnemonic}")
+
+    for role in spec.implicit_reads:
+        regs_read.append(make_implicit_aarch64_reg(role))
+    for role in spec.implicit_writes:
+        regs_written.append(make_implicit_aarch64_reg(role))
+    if spec.reads_flags:
+        regs_read.append(make_implicit_aarch64_reg("flags"))
+    if spec.writes_flags:
+        regs_written.append(make_implicit_aarch64_reg("flags"))
+
+    return Instruction(
+        address=address,
+        size=size,
+        bytes=raw_bytes,
+        mnemonic=mnemonic,
+        operand_text=operand_text,
+        arch="aarch64",
+        parsed=True,
+        kind=kind,
+        regs_read=dedup_regs(regs_read),
+        regs_written=dedup_regs(regs_written),
+        memory=tuple(memory),
+        immediates=tuple(immediates),
+        target=target,
+        pc_relative_target=pc_relative_target,
+        extras=ArchExtras(condition=condition, operand_shift=operand_shift),
+    )
