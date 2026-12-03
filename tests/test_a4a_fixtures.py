@@ -116,7 +116,7 @@ def test_stripped_twins_keep_only_the_export() -> None:
 @pytest.mark.skipif(
     not _tools_available(), reason="needs NDK llvm tools (llvm-objdump/llvm-readelf)"
 )
-@pytest.mark.usefixtures("no_cover")
+@pytest.mark.usefixtures("pause_coverage")
 def test_probe_after_thumb_fix_r1_thumb() -> None:
     """After T2: every function matched, modes/boundaries/counts/mnemonics
     exact. Direct edges are T3's deliverable and still resolve to none."""
@@ -135,7 +135,7 @@ def test_probe_after_thumb_fix_r1_thumb() -> None:
 @pytest.mark.skipif(
     not _tools_available(), reason="needs NDK llvm tools (llvm-objdump/llvm-readelf)"
 )
-@pytest.mark.usefixtures("no_cover")
+@pytest.mark.usefixtures("pause_coverage")
 def test_probe_after_thumb_fix_r2_interworking() -> None:
     """The interworking rung: all 46 functions matched exactly across
     ARM/Thumb modes, tbb/tbh tables and literal pools excluded on both
@@ -156,7 +156,7 @@ def test_probe_after_thumb_fix_r2_interworking() -> None:
 @pytest.mark.skipif(
     not _tools_available(), reason="needs NDK llvm tools (llvm-objdump/llvm-readelf)"
 )
-@pytest.mark.usefixtures("no_cover")
+@pytest.mark.usefixtures("pause_coverage")
 def test_probe_r2_oracle_has_interworking_and_jump_tables() -> None:
     """The oracle side of the R2 rung: tbb/tbh tables, Thumb->ARM blx and
     mapping symbols all present in the real build, from the same run."""
@@ -188,6 +188,6 @@ def test_probe_r2_oracle_has_interworking_and_jump_tables() -> None:
 @pytest.mark.skipif(
     not _tools_available(), reason="needs NDK llvm tools (llvm-objdump/llvm-readelf)"
 )
-@pytest.mark.usefixtures("no_cover")
+@pytest.mark.usefixtures("pause_coverage")
 def test_probe_controls_agree_on_other_abis() -> None:
     assert native_probe.main([str(R1_ARM64)]) == 0
