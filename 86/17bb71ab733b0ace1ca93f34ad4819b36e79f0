@@ -1,0 +1,16 @@
+tests/conftest.py
+  h_6a4cc5cdf68def 50-68
+tests/test_a4a_fixtures.py
+  h_6a4cc5cdf68def 119,138,159,191
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8617bb71ab733b0ace1ca93f34ad4819b36e79f0",
+  "prompts": {},
+  "humans": {
+    "h_6a4cc5cdf68def": {
+      "author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
