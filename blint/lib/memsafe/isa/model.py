@@ -43,6 +43,10 @@ class MemoryDirection(str, Enum):
     READ = "read"
     WRITE = "write"
     READ_WRITE = "read-write"
+    # A hint that names an address but never accesses it architecturally and
+    # cannot fault (x86 prefetch*, AArch64 prfm, ARM pld). Detectors must not
+    # treat it as a read.
+    PREFETCH = "prefetch"
 
 
 class WritebackMode(str, Enum):
@@ -70,6 +74,11 @@ class RegisterUse:
     width: int
     implicit: bool = False
     high_byte: bool = False
+    # True on a write that also clears the rest of the family: x86 32-bit
+    # general-purpose writes zero bits 63:32, AArch64 w-register writes zero
+    # the upper half. A write with this False leaves the other bits as they
+    # were.
+    zero_extends: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -78,6 +87,7 @@ class RegisterUse:
             "width": self.width,
             "implicit": self.implicit,
             "high_byte": self.high_byte,
+            "zero_extends": self.zero_extends,
         }
 
 
@@ -105,6 +115,27 @@ class MemoryAccess:
     writeback_offset: int | None = None
     pc_relative_address: int | None = None
     shift_op: str | None = None
+    # Post-indexed forms whose increment is a register (``[x0], x2``,
+    # ``ldr r0, [r1], -r2``): the address is the base alone, and the base is
+    # then updated by this register. ``index`` stays None for them.
+    offset_register: RegisterUse | None = None
+    offset_subtract: bool = False
+    # The access repeats ``width`` bytes as many times as this register says
+    # (x86 ``rep movs``/``stos``/``cmps``/``scas``).
+    count_register: RegisterUse | None = None
+    # Loads that sign-extend into the destination (``movsx``, ``ldrsb``,
+    # ``lb``, ``lha``); False for zero-extending loads and for stores.
+    signed: bool = False
+    # MIPS ``lwl``/``lwr``/``ldl``/``ldr`` and their stores touch only part of
+    # the naturally aligned ``width``-byte word holding the effective address:
+    # ``"to-ea"`` from the word start up to and including the effective
+    # address, ``"from-ea"`` from the effective address to the word end.
+    partial_word: str | None = None
+    # The effective address is not known from the operands alone, such as
+    # ``bt`` with a register bit offset, which can reach far past ``[base]``.
+    address_unknown: bool = False
+    # Memory-tagging stores (``stg``, ``st2g``) change allocation tags only.
+    tag_only: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -123,6 +154,13 @@ class MemoryAccess:
                 else None
             ),
             "shift_op": self.shift_op,
+            "offset_register": self.offset_register.to_dict() if self.offset_register else None,
+            "offset_subtract": self.offset_subtract,
+            "count_register": self.count_register.to_dict() if self.count_register else None,
+            "signed": self.signed,
+            "partial_word": self.partial_word,
+            "address_unknown": self.address_unknown,
+            "tag_only": self.tag_only,
         }
 
 
@@ -163,6 +201,13 @@ class ArchExtras:
     it_mask: str | None = None
     isa_mode: str | None = None
     operand_shift: tuple[str, int] | None = None
+    # x86: the instruction carries a ``lock`` prefix (nyxstone prints the
+    # prefix as its own one-byte record; the parser folds it into the next).
+    locked: bool = False
+    # ARM32: the value an explicit ``pc`` source operand reads (address + 8
+    # in ARM state, address + 4 in Thumb), for non-memory reads such as
+    # ``add r0, pc, r0``.
+    pc_value: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -172,6 +217,8 @@ class ArchExtras:
             "it_mask": self.it_mask,
             "isa_mode": self.isa_mode,
             "operand_shift": list(self.operand_shift) if self.operand_shift else None,
+            "locked": self.locked,
+            "pc_value": f"{self.pc_value:#x}" if self.pc_value is not None else None,
         }
 
 
@@ -200,6 +247,11 @@ class Instruction:
     target: int | None = None
     pc_relative_target: int | None = None
     noreturn: bool | None = None
+    # True when the instruction may fall through to the next one although
+    # its kind is call, return, jump, indirect-*, or trap: ARM conditional
+    # forms, PowerPC ``beqlr``, MIPS ``bgezal``, ``teq``/``tw`` and x86
+    # ``into``. A cond-branch is always conditional and leaves this False.
+    conditional: bool = False
     address_operand: MemoryAccess | None = None
     extras: ArchExtras = field(default_factory=ArchExtras)
     not_parsed_reason: str | None = None
@@ -215,6 +267,7 @@ class Instruction:
                 or self.target is not None
                 or self.pc_relative_target is not None
                 or self.address_operand is not None
+                or self.conditional
             ):
                 raise ValueError("a not-parsed Instruction must not carry a partial model")
             if self.not_parsed_reason != UNSUPPORTED_INSTRUCTION_REASON:
@@ -269,6 +322,7 @@ class Instruction:
                 f"{self.pc_relative_target:#x}" if self.pc_relative_target is not None else None
             ),
             "noreturn": self.noreturn,
+            "conditional": self.conditional,
             "address_operand": self.address_operand.to_dict() if self.address_operand else None,
             "extras": self.extras.to_dict(),
             "not_parsed_reason": self.not_parsed_reason,

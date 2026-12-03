@@ -2,7 +2,22 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from typing import TypeVar
+
 from blint.lib.memsafe.isa.model import RegisterUse
+
+_T = TypeVar("_T")
+
+
+def all_present(items: Iterable[_T | None]) -> list[_T] | None:
+    """Return ``items`` as a list, or None when any of them is None."""
+    out: list[_T] = []
+    for item in items:
+        if item is None:
+            return None
+        out.append(item)
+    return out
 
 
 def split_mnemonic_and_operands(assembly: str) -> tuple[str, str]:
