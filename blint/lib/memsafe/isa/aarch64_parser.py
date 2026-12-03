@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from blint.lib.memsafe.isa._common import (
     dedup_regs,
     parse_signed_int,
@@ -171,7 +173,9 @@ def parse_aarch64_memory(expr: str, address: int = 0) -> MemoryAccess | None:
     - ``[base, #disp]``
     - ``[base, #disp]!`` (pre-indexed writeback)
     - ``[base], #disp`` (post-indexed writeback by immediate)
-    - ``[base], index`` (post-indexed writeback by register)
+    - ``[base], index`` (post-indexed writeback by register; the register
+      is ``offset_register``, ``index`` stays None and the address is the
+      base alone)
     - ``[base, index]`` and ``[base, index, lsl/sxtw/uxtw/sxtx #n]``
     - ``#imm`` (PC-relative literal address resolved against ``address``)
     """
@@ -249,12 +253,11 @@ def parse_aarch64_memory(expr: str, address: int = 0) -> MemoryAccess | None:
         if post_reg is not None:
             return MemoryAccess(
                 base=base,
-                index=post_reg,
-                scale=1,
                 displacement=0,
                 direction=MemoryDirection.READ,
                 writeback=WritebackMode.POST,
                 writeback_offset=None,
+                offset_register=post_reg,
             )
         return None
 
@@ -303,22 +306,46 @@ def _merge_post_index_ops(ops: list[str]) -> list[str]:
 def _finalize_mem(
     mem: MemoryAccess,
     *,
-    width: int,
+    width: int | None,
     direction: MemoryDirection,
+    signed: bool = False,
+    tag_only: bool = False,
 ) -> MemoryAccess:
-    return MemoryAccess(
-        base=mem.base,
-        index=mem.index,
-        scale=mem.scale,
-        displacement=mem.displacement,
-        width=width,
-        direction=direction,
-        segment=mem.segment,
-        writeback=mem.writeback,
-        writeback_offset=mem.writeback_offset,
-        pc_relative_address=mem.pc_relative_address,
-        shift_op=mem.shift_op,
-    )
+    return replace(mem, width=width, direction=direction, signed=signed, tag_only=tag_only)
+
+
+def _is_sve_register(reg: RegisterUse) -> bool:
+    """True for SVE ``z`` and ``p`` registers, whose size depends on the vector length."""
+    return reg.family[:1] in ("z", "p")
+
+
+def _scalar_width(spec_width: int | None, reg: RegisterUse) -> int | None:
+    """Memory width for a single-register load or store of ``reg``."""
+    if spec_width is not None:
+        return spec_width
+    if _is_sve_register(reg):
+        return None
+    return max(1, reg.width // 8)
+
+
+def _with_zero_extension(reg: RegisterUse, partial: set[str]) -> RegisterUse:
+    """Mark register writes that clear the rest of the register family.
+
+    Every write to a ``w`` register zeroes bits 63:32 of the ``x`` register.
+    Writes to a SIMD and FP register through a scalar name (``b``, ``h``,
+    ``s``, ``d``) or a 64-bit arrangement (``8b``, ``4h``, ``2s``, ``1d``)
+    zero the rest of the 128-bit ``v`` register. Lane writes (``v0.s[1]``
+    and structure loads to one lane) keep the other lanes and are left
+    unmarked.
+    """
+    if reg.implicit or reg.name in partial or "[" in reg.name:
+        return reg
+    fam = reg.family
+    if (fam.startswith("x") and fam != "xzr") or fam == "sp":
+        return replace(reg, zero_extends=True) if reg.width == 32 else reg
+    if fam.startswith("v") and 0 < reg.width < 128:
+        return replace(reg, zero_extends=True)
+    return reg
 
 
 def parse_aarch64(
@@ -372,10 +399,12 @@ def parse_aarch64(
     condition: str | None = spec.condition
     operand_shift: tuple[str, int] | None = None
 
+    partial_writes: set[str] = set()
+
     def _attach_mem(
         mem_tok: str,
         *,
-        width: int,
+        width: int | None,
         direction: MemoryDirection,
         allow_literal: bool = False,
     ) -> bool:
@@ -385,13 +414,23 @@ def parse_aarch64(
             return False
         if mem.pc_relative_address is not None and not allow_literal:
             return False
-        memory.append(_finalize_mem(mem, width=width, direction=direction))
+        memory.append(
+            _finalize_mem(
+                mem,
+                width=width,
+                direction=direction,
+                signed=spec.signed,
+                tag_only=spec.tag_only,
+            )
+        )
         if mem.base is not None:
             regs_read.append(mem.base)
             if mem.writeback in (WritebackMode.PRE, WritebackMode.POST):
                 regs_written.append(mem.base)
         if mem.index is not None:
             regs_read.append(mem.index)
+        if mem.offset_register is not None:
+            regs_read.append(mem.offset_register)
         if mem.pc_relative_address is not None:
             pc_relative_target = mem.pc_relative_address
         return True
@@ -566,7 +605,9 @@ def parse_aarch64(
         rt = lookup_aarch64_register(ops[0])
         if rt is None:
             return _fail(f"invalid target register for {mnemonic}: {ops[0]}")
-        width = spec.mem_width if spec.mem_width is not None else max(1, rt.width // 8)
+        width = _scalar_width(spec.mem_width, rt)
+        if spec.reads_dest:
+            regs_read.append(rt)
         if not _attach_mem(
             ops[1],
             width=width,
@@ -594,7 +635,7 @@ def parse_aarch64(
         rt = lookup_aarch64_register(ops[0])
         if rt is None:
             return _fail(f"invalid source register for {mnemonic}: {ops[0]}")
-        width = spec.mem_width if spec.mem_width is not None else max(1, rt.width // 8)
+        width = _scalar_width(spec.mem_width, rt)
         if not _attach_mem(ops[1], width=width, direction=MemoryDirection.WRITE):
             return _fail(f"invalid memory operand for {mnemonic}: {ops[1]}")
         regs_read.append(rt)
@@ -697,15 +738,13 @@ def parse_aarch64(
         if rlist is None:
             return _fail(f"invalid register list for {mnemonic}: {ops[0]}")
         reg_tuple, lane = rlist
+        if any(_is_sve_register(r) for r in reg_tuple):
+            return _fail(f"SVE structure access is not modelled: {mnemonic}")
         if pat == "load_struct_rep" or lane is not None:
-            width = sum(
-                vector_element_bytes(r.name) or max(1, r.width // 8) for r in reg_tuple
-            )
+            width = sum(vector_element_bytes(r.name) or max(1, r.width // 8) for r in reg_tuple)
         else:
             width = sum(max(1, r.width // 8) for r in reg_tuple)
-        direction = (
-            MemoryDirection.WRITE if pat == "store_struct" else MemoryDirection.READ
-        )
+        direction = MemoryDirection.WRITE if pat == "store_struct" else MemoryDirection.READ
         if not _attach_mem(ops[1], width=width, direction=direction):
             return _fail(f"invalid memory operand for {mnemonic}: {ops[1]}")
         if pat == "store_struct":
@@ -713,7 +752,9 @@ def parse_aarch64(
         else:
             regs_written.extend(reg_tuple)
             if lane is not None:
+                # A single-lane load keeps the other lanes of each register.
                 regs_read.extend(reg_tuple)
+                partial_writes.update(r.name for r in reg_tuple)
 
     elif pat == "prefetch":
         if len(ops) != 2:
@@ -723,13 +764,59 @@ def parse_aarch64(
             immediates.append(Immediate(value=prf_imm))
         elif not _is_sysreg_name(ops[0]):
             return _fail(f"invalid prefetch op: {ops[0]}")
+        # A prefetch is a hint: it names an address but accesses no bytes.
         if not _attach_mem(
             ops[1],
-            width=64,
-            direction=MemoryDirection.READ,
+            width=None,
+            direction=MemoryDirection.PREFETCH,
             allow_literal=mnemonic in _LITERAL_LOAD_MNEMONICS,
         ):
             return _fail(f"invalid memory operand for {mnemonic}: {ops[1]}")
+
+    elif pat == "dc":
+        if len(ops) != 2:
+            return _fail(f"expected 2 operands for {mnemonic}")
+        dc_op = ops[0].strip().lower()
+        xt = lookup_aarch64_register(ops[1])
+        if not _is_sysreg_name(dc_op) or xt is None:
+            return _fail(f"invalid operands for {mnemonic}")
+        regs_read.append(xt)
+        if dc_op in ("zva", "gva", "gzva"):
+            # Zeroes (or, for gva, tags) a block whose size is in DCZID_EL0,
+            # not in the instruction, at Xt aligned down to that size.
+            memory.append(
+                MemoryAccess(
+                    base=xt,
+                    width=None,
+                    direction=MemoryDirection.WRITE,
+                    tag_only=dc_op == "gva",
+                )
+            )
+
+    elif pat == "sys_alias":
+        if len(ops) not in (1, 2) or not _is_sysreg_name(ops[0]):
+            return _fail(f"invalid operands for {mnemonic}")
+        if len(ops) == 2:
+            xt = lookup_aarch64_register(ops[1])
+            if xt is None:
+                return _fail(f"invalid register operand for {mnemonic}: {ops[1]}")
+            regs_read.append(xt)
+
+    elif pat in ("sys", "sysl"):
+        regs_tok = [ops[0]] if pat == "sysl" else ops[4:]
+        fields = ops[1:] if pat == "sysl" else ops[:4]
+        if len(fields) != 4 or len(regs_tok) > 1 or (pat == "sysl" and not regs_tok):
+            return _fail(f"invalid operands for {mnemonic}")
+        for tok in (fields[0], fields[3]):
+            val = parse_signed_int(tok)
+            if val is None:
+                return _fail(f"invalid operands for {mnemonic}")
+            immediates.append(Immediate(value=val))
+        if regs_tok:
+            xt = lookup_aarch64_register(regs_tok[0])
+            if xt is None:
+                return _fail(f"invalid register operand for {mnemonic}: {regs_tok[0]}")
+            (regs_written if pat == "sysl" else regs_read).append(xt)
 
     elif pat == "cmp":
         core = _extract_trailing_shift(ops)
@@ -831,9 +918,17 @@ def parse_aarch64(
         if rd is None:
             return _fail(f"invalid destination register for {mnemonic}: {core[0]}")
         regs_written.append(rd)
-        # SIMD 2-operand immediate ``bic``/``orr`` read and modify the destination vector.
-        if pat == "rmw_alu" or (
-            mnemonic in ("bic", "orr") and len(core) == 2 and parse_signed_int(core[1]) is not None
+        # SIMD 2-operand immediate ``bic``/``orr`` read and modify the destination
+        # vector, and a lane destination (``mov v0.s[1], w1``, ``fmov v0.d[1], x1``)
+        # keeps the other lanes.
+        if (
+            pat == "rmw_alu"
+            or "[" in rd.name
+            or (
+                mnemonic in ("bic", "orr")
+                and len(core) == 2
+                and parse_signed_int(core[1]) is not None
+            )
         ):
             regs_read.append(rd)
         for src_tok in core[1:]:
@@ -867,7 +962,8 @@ def parse_aarch64(
         regs_read.append(make_implicit_aarch64_reg(role))
     for role in spec.implicit_writes:
         regs_written.append(make_implicit_aarch64_reg(role))
-    if spec.reads_flags:
+    # ``al`` and ``nv`` hold without reading NZCV (ConditionHolds).
+    if spec.reads_flags and condition not in ("al", "nv"):
         regs_read.append(make_implicit_aarch64_reg("flags"))
     if spec.writes_flags:
         regs_written.append(make_implicit_aarch64_reg("flags"))
@@ -882,7 +978,7 @@ def parse_aarch64(
         parsed=True,
         kind=kind,
         regs_read=dedup_regs(regs_read),
-        regs_written=dedup_regs(regs_written),
+        regs_written=dedup_regs([_with_zero_extension(r, partial_writes) for r in regs_written]),
         memory=tuple(memory),
         immediates=tuple(immediates),
         target=target,

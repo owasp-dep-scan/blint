@@ -1601,13 +1601,17 @@ def test_arm32_it_block_propagation() -> None:
     assert len(parsed) == 6
     assert all(p.parsed for p in parsed)
 
+    # The it instruction itself is not guarded and reads no flags; its base
+    # condition stays in the operand text.
     assert parsed[0].extras.it_mask == "t"
-    assert parsed[0].extras.condition == "hs"
+    assert parsed[0].extras.condition is None
+    assert parsed[0].operand_text == "hs"
+    assert parsed[0].regs_read == ()
     assert parsed[1].extras.condition == "hs"
     assert parsed[1].extras.in_it_block is True
 
     assert parsed[2].extras.it_mask == "te"
-    assert parsed[2].extras.condition == "eq"
+    assert parsed[2].extras.condition is None
     assert parsed[3].extras.condition == "eq"
     assert parsed[3].extras.in_it_block is True
     assert parsed[4].extras.condition == "ne"

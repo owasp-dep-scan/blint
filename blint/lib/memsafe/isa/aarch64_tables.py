@@ -79,6 +79,9 @@ _VECTOR_ELEM_BITS: dict[str, int] = {
     "q": 128,
 }
 
+# Element groups used by the indexed dot-product forms (``v2.4b[1]``).
+_VECTOR_GROUP_BITS: dict[str, int] = {"4b": 32, "2h": 32}
+
 
 def _build_base_regs() -> dict[str, tuple[str, int]]:
     regs: dict[str, tuple[str, int]] = {}
@@ -155,14 +158,17 @@ def lookup_aarch64_register(token: str) -> RegisterUse | None:
                 )
             if suffix in _VECTOR_ELEM_BITS:
                 return RegisterUse(name=raw, family=f"v{idx}", width=_VECTOR_ELEM_BITS[suffix])
-            # Indexed lane: b[0], h[3], s[1], d[1]
+            # Indexed lane: b[0], h[3], s[1], d[1], and the dot-product
+            # element groups 4b[1] and 2h[1].
             if "[" in suffix and suffix.endswith("]"):
                 elem, idx_part = suffix.split("[", 1)
                 lane_str = idx_part[:-1].strip()
-                if elem in _VECTOR_ELEM_BITS and lane_str.isdigit():
-                    return RegisterUse(
-                        name=raw, family=f"v{idx}", width=_VECTOR_ELEM_BITS[elem]
-                    )
+                if not lane_str.isdigit():
+                    return None
+                if elem in _VECTOR_ELEM_BITS:
+                    return RegisterUse(name=raw, family=f"v{idx}", width=_VECTOR_ELEM_BITS[elem])
+                if elem in _VECTOR_GROUP_BITS:
+                    return RegisterUse(name=raw, family=f"v{idx}", width=_VECTOR_GROUP_BITS[elem])
             return None
 
         if prefix == "z" and 0 <= idx <= 31:
@@ -172,9 +178,7 @@ def lookup_aarch64_register(token: str) -> RegisterUse | None:
                 elem, idx_part = suffix.split("[", 1)
                 lane_str = idx_part[:-1].strip()
                 if elem in _VECTOR_ELEM_BITS and lane_str.isdigit():
-                    return RegisterUse(
-                        name=raw, family=f"z{idx}", width=_VECTOR_ELEM_BITS[elem]
-                    )
+                    return RegisterUse(name=raw, family=f"z{idx}", width=_VECTOR_ELEM_BITS[elem])
             return None
 
         if prefix == "p" and 0 <= idx <= 15:
@@ -222,6 +226,12 @@ class AArch64Spec:
     reads_flags: bool = False
     writes_flags: bool = False
     condition: str | None = None
+    # The load sign-extends the value it reads into the destination.
+    signed: bool = False
+    # The memory access changes or reads allocation tags only, not data.
+    tag_only: bool = False
+    # The destination register is also read (a partial or merging write).
+    reads_dest: bool = False
 
 
 def _build_aarch64_specs() -> dict[str, AArch64Spec]:
@@ -262,13 +272,17 @@ def _build_aarch64_specs() -> dict[str, AArch64Spec]:
         ("braa", "brab"),
         AArch64Spec(pattern="branch_reg2", kind=InstructionKind.INDIRECT_JUMP),
     )
+    # ``b.cond`` and the FEAT_HBC ``bc.cond``. ``al`` and ``nv`` always
+    # branch: ConditionHolds is true for cond<3:1> == '111' without
+    # reading NZCV.
     for cond in AARCH64_CONDITIONS:
-        specs[f"b.{cond}"] = AArch64Spec(
-            pattern="branch_imm",
-            kind=InstructionKind.COND_BRANCH,
-            reads_flags=True,
-            condition=cond,
-        )
+        for prefix in ("b", "bc"):
+            specs[f"{prefix}.{cond}"] = AArch64Spec(
+                pattern="branch_imm",
+                kind=InstructionKind.COND_BRANCH,
+                reads_flags=cond not in ("al", "nv"),
+                condition=cond,
+            )
     add(("cbz", "cbnz"), AArch64Spec(pattern="cbz", kind=InstructionKind.COND_BRANCH))
     add(("tbz", "tbnz"), AArch64Spec(pattern="tbz", kind=InstructionKind.COND_BRANCH))
     specs["ret"] = AArch64Spec(pattern="ret", kind=InstructionKind.RETURN)
@@ -357,35 +371,61 @@ def _build_aarch64_specs() -> dict[str, AArch64Spec]:
     specs["mrs"] = AArch64Spec(pattern="mrs")
     specs["msr"] = AArch64Spec(pattern="msr")
 
+    # Cache, TLB and address-translation maintenance (``sys`` aliases).
+    specs["dc"] = AArch64Spec(pattern="dc")
+    add(("ic", "tlbi", "at", "cfp", "dvp", "cpp", "brb"), AArch64Spec(pattern="sys_alias"))
+    specs["sys"] = AArch64Spec(pattern="sys")
+    specs["sysl"] = AArch64Spec(pattern="sysl")
+
     # Single-register loads.
     add(
-        ("ldr", "ldur", "ldar", "ldxr", "ldaxr", "ldtr", "ldlar"),
+        ("ldr", "ldur", "ldar", "ldxr", "ldaxr", "ldtr", "ldlar", "ldapr", "ldapur"),
         AArch64Spec(pattern="load"),
     )
     add(
-        ("ldrb", "ldurb", "ldarb", "ldxrb", "ldaxrb", "ldrsb", "ldursb", "ldtrb", "ldtrsb", "ldlarb"),
+        ("ldrb", "ldurb", "ldarb", "ldxrb", "ldaxrb", "ldtrb", "ldlarb", "ldaprb", "ldapurb"),
         AArch64Spec(pattern="load", mem_width=1),
     )
     add(
-        ("ldrh", "ldurh", "ldarh", "ldxrh", "ldaxrh", "ldrsh", "ldursh", "ldtrh", "ldtrsh", "ldlarh"),
+        ("ldrsb", "ldursb", "ldtrsb", "ldapursb"),
+        AArch64Spec(pattern="load", mem_width=1, signed=True),
+    )
+    add(
+        ("ldrh", "ldurh", "ldarh", "ldxrh", "ldaxrh", "ldtrh", "ldlarh", "ldaprh", "ldapurh"),
         AArch64Spec(pattern="load", mem_width=2),
     )
-    add(("ldrsw", "ldursw", "ldtrsw"), AArch64Spec(pattern="load", mem_width=4))
-    specs["ldg"] = AArch64Spec(pattern="load", mem_width=16)
+    add(
+        ("ldrsh", "ldursh", "ldtrsh", "ldapursh"),
+        AArch64Spec(pattern="load", mem_width=2, signed=True),
+    )
+    add(
+        ("ldrsw", "ldursw", "ldtrsw", "ldapursw"),
+        AArch64Spec(pattern="load", mem_width=4, signed=True),
+    )
+    # Pointer-authenticated loads: always a 64-bit Xt.
+    add(("ldraa", "ldrab"), AArch64Spec(pattern="load", mem_width=8))
+    # ``ldg`` reads the allocation tag of the granule and merges it into
+    # bits 59:56 of Xt, keeping the other bits of Xt.
+    specs["ldg"] = AArch64Spec(pattern="load", mem_width=16, tag_only=True, reads_dest=True)
 
     # Pair loads.
     add(("ldp", "ldnp", "ldxp", "ldaxp"), AArch64Spec(pattern="load_pair"))
-    specs["ldpsw"] = AArch64Spec(pattern="load_pair", mem_width=8)
+    specs["ldpsw"] = AArch64Spec(pattern="load_pair", mem_width=8, signed=True)
 
     # Single-register stores.
     add(("str", "stur", "stlr", "sttr", "stllr"), AArch64Spec(pattern="store"))
     add(("strb", "sturb", "stlrb", "sttrb", "stllrb"), AArch64Spec(pattern="store", mem_width=1))
     add(("strh", "sturh", "stlrh", "sttrh", "stllrh"), AArch64Spec(pattern="store", mem_width=2))
-    add(("stg", "stzg"), AArch64Spec(pattern="store", mem_width=16))
-    add(("st2g", "stz2g"), AArch64Spec(pattern="store", mem_width=32))
+    # ``stg``/``st2g`` set allocation tags only; ``stzg``/``stz2g`` also zero
+    # the data of the granules, so they are real 16- or 32-byte writes.
+    specs["stg"] = AArch64Spec(pattern="store", mem_width=16, tag_only=True)
+    specs["st2g"] = AArch64Spec(pattern="store", mem_width=32, tag_only=True)
+    specs["stzg"] = AArch64Spec(pattern="store", mem_width=16)
+    specs["stz2g"] = AArch64Spec(pattern="store", mem_width=32)
 
-    # Pair stores.
+    # Pair stores. ``stgp`` stores two registers (16 bytes) and the tag.
     add(("stp", "stnp"), AArch64Spec(pattern="store_pair"))
+    specs["stgp"] = AArch64Spec(pattern="store_pair", mem_width=16)
 
     # Exclusive stores (status_reg, value_reg[, value_reg2], mem).
     add(("stxr", "stlxr"), AArch64Spec(pattern="store_excl"))
@@ -440,7 +480,9 @@ def _build_aarch64_specs() -> dict[str, AArch64Spec]:
     )
 
     # Conditional select / set / inc / inv / neg (read flags).
-    add(("csel", "csinc", "csinv", "csneg", "fcsel"), AArch64Spec(pattern="csel", reads_flags=True))
+    add(
+        ("csel", "csinc", "csinv", "csneg", "fcsel"), AArch64Spec(pattern="csel", reads_flags=True)
+    )
     add(("cset", "csetm"), AArch64Spec(pattern="cset", reads_flags=True))
     add(("cinc", "cinv", "cneg"), AArch64Spec(pattern="cinc", reads_flags=True))
 
@@ -458,8 +500,10 @@ def _build_aarch64_specs() -> dict[str, AArch64Spec]:
     add(
         (
             "movk",
+            "bfm",
             "bfi",
             "bfxil",
+            "bfc",
             "bit",
             "bif",
             "bsl",
@@ -481,6 +525,31 @@ def _build_aarch64_specs() -> dict[str, AArch64Spec]:
             "sri",
             "aese",
             "aesd",
+            "sdot",
+            "udot",
+            "usdot",
+            "sudot",
+            # Narrowing "2" forms write the upper half of Vd and keep the
+            # lower half, so they read Vd.
+            "xtn2",
+            "sqxtn2",
+            "uqxtn2",
+            "sqxtun2",
+            "shrn2",
+            "rshrn2",
+            "sqshrn2",
+            "uqshrn2",
+            "sqrshrn2",
+            "uqrshrn2",
+            "sqshrun2",
+            "sqrshrun2",
+            "fcvtn2",
+            "fcvtxn2",
+            "bfcvtn2",
+            "addhn2",
+            "subhn2",
+            "raddhn2",
+            "rsubhn2",
         ),
         AArch64Spec(pattern="rmw_alu"),
     )
@@ -542,7 +611,6 @@ def _build_aarch64_specs() -> dict[str, AArch64Spec]:
             "ubfiz",
             "sbfm",
             "ubfm",
-            "bfm",
             "extr",
             "sxtb",
             "sxth",
@@ -577,7 +645,7 @@ def _build_aarch64_specs() -> dict[str, AArch64Spec]:
             "fmaxnm",
             "fcvt",
             "fcvtn",
-            "fcvtn2",
+            "fcvtxn",
             "fcvtl",
             "fcvtl2",
             "fcvtzs",
@@ -645,7 +713,9 @@ def _build_aarch64_specs() -> dict[str, AArch64Spec]:
             "trn1",
             "trn2",
             "xtn",
-            "xtn2",
+            "sqxtn",
+            "uqxtn",
+            "sqxtun",
             "shl",
             "ushl",
             "sshl",
@@ -656,7 +726,17 @@ def _build_aarch64_specs() -> dict[str, AArch64Spec]:
             "sshll",
             "sshll2",
             "shrn",
-            "shrn2",
+            "rshrn",
+            "sqshrn",
+            "uqshrn",
+            "sqrshrn",
+            "uqrshrn",
+            "sqshrun",
+            "sqrshrun",
+            "addhn",
+            "subhn",
+            "raddhn",
+            "rsubhn",
             "cnt",
             "not",
             "abs",
@@ -677,6 +757,26 @@ def _build_aarch64_specs() -> dict[str, AArch64Spec]:
             "uaddl",
             "ssubl",
             "usubl",
+            "saddl2",
+            "uaddl2",
+            "ssubl2",
+            "usubl2",
+            "saddw",
+            "uaddw",
+            "ssubw",
+            "usubw",
+            "saddw2",
+            "uaddw2",
+            "ssubw2",
+            "usubw2",
+            "smaxp",
+            "sminp",
+            "umaxp",
+            "uminp",
+            "fmaxp",
+            "fminp",
+            "fmaxnmp",
+            "fminnmp",
             "crc32b",
             "crc32h",
             "crc32w",

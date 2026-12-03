@@ -202,6 +202,8 @@ class Arm32MnemonicSpec:
     writes_flags: bool = False
     writeback_mode: str = ""
     kind: InstructionKind = InstructionKind.OTHER
+    # The load sign-extends the value it reads into the destination.
+    signed: bool = False
 
 
 def _build_arm32_semantics() -> dict[str, Arm32MnemonicSpec]:
@@ -226,17 +228,15 @@ def _build_arm32_semantics() -> dict[str, Arm32MnemonicSpec]:
         ("ldrex", 4),
         ("ldrb", 1),
         ("ldrbt", 1),
-        ("ldrsb", 1),
-        ("ldrsbt", 1),
         ("ldrexb", 1),
         ("ldrh", 2),
         ("ldrht", 2),
-        ("ldrsh", 2),
-        ("ldrsht", 2),
         ("ldrexh", 2),
         ("vldr", None),
     ):
         specs[name] = Arm32MnemonicSpec(handler="ldr", mem_width=width)
+    for name, width in (("ldrsb", 1), ("ldrsbt", 1), ("ldrsh", 2), ("ldrsht", 2)):
+        specs[name] = Arm32MnemonicSpec(handler="ldr", mem_width=width, signed=True)
     for name in ("ldrd", "ldrexd"):
         specs[name] = Arm32MnemonicSpec(handler="ldrd", mem_width=8)
 
@@ -320,6 +320,8 @@ def _build_arm32_semantics() -> dict[str, Arm32MnemonicSpec]:
     # Moves, shifts, bit manipulation.
     for name in ("mov", "mvn"):
         specs[name] = Arm32MnemonicSpec(handler="mov", allows_s=True)
+    # ``neg``/``negs`` is the UAL alias of ``rsb rd, rm, #0``.
+    specs["neg"] = Arm32MnemonicSpec(handler="unary", allows_s=True)
     specs["movw"] = Arm32MnemonicSpec(handler="mov")
     specs["movt"] = Arm32MnemonicSpec(handler="movt")
     specs["adr"] = Arm32MnemonicSpec(handler="adr")
@@ -356,13 +358,18 @@ def _build_arm32_semantics() -> dict[str, Arm32MnemonicSpec]:
         "qsub",
         "qdadd",
         "qdsub",
-        "sadd16",
-        "uadd16",
-        "ssub16",
-        "usub16",
-        "sel",
     ):
         specs[name] = Arm32MnemonicSpec(handler="ternary_alu")
+
+    # Parallel add and subtract. The plain signed and unsigned forms set the
+    # APSR.GE bits; the saturating and halving forms leave them alone.
+    for prefix in ("s", "q", "sh", "u", "uq", "uh"):
+        for op in ("add16", "asx", "sax", "sub16", "add8", "sub8"):
+            specs[f"{prefix}{op}"] = Arm32MnemonicSpec(
+                handler="ternary_alu", writes_flags=prefix in ("s", "u")
+            )
+    # ``sel`` picks bytes by the APSR.GE bits.
+    specs["sel"] = Arm32MnemonicSpec(handler="ternary_alu", reads_flags=True)
 
     specs["ubfx"] = Arm32MnemonicSpec(handler="bfx")
     specs["sbfx"] = Arm32MnemonicSpec(handler="bfx")
@@ -420,7 +427,9 @@ def _build_arm32_semantics() -> dict[str, Arm32MnemonicSpec]:
     for name in ("dmb", "dsb", "isb"):
         specs[name] = Arm32MnemonicSpec(handler="barrier")
     specs["svc"] = Arm32MnemonicSpec(handler="svc", kind=InstructionKind.OTHER)
-    for name in ("udf", "bkpt"):
+    # LLVM prints the permanently undefined encodings it uses for
+    # ``llvm.trap`` (ARM ``0xe7ffdefe``, Thumb ``0xdefe``) as ``trap``.
+    for name in ("udf", "bkpt", "trap"):
         specs[name] = Arm32MnemonicSpec(handler="trap", kind=InstructionKind.TRAP)
     specs["mrs"] = Arm32MnemonicSpec(handler="mrs")
     specs["msr"] = Arm32MnemonicSpec(handler="msr")

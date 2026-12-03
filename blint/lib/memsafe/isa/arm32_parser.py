@@ -5,8 +5,10 @@ from __future__ import annotations
 import re
 from collections import deque
 from collections.abc import Sequence
+from dataclasses import replace
 
 from blint.lib.memsafe.isa._common import (
+    all_present,
     dedup_regs,
     parse_signed_int,
     split_mnemonic_and_operands,
@@ -89,15 +91,30 @@ _VFP_RANGE_RE = re.compile(r"^([sdq])(\d+)$")
 _DTYPE_WIDTH_RE = re.compile(r"\.[iusfp]?(8|16|32|64)\b")
 
 
-def _arm32_pc_base(address: int, mode: str | None, *, align_thumb: bool = False) -> int:
-    """Compute the ARM32 PC base for PC-relative branches and literal loads.
+_CONTROL_KINDS: frozenset[InstructionKind] = frozenset(
+    {
+        InstructionKind.CALL,
+        InstructionKind.RETURN,
+        InstructionKind.JUMP,
+        InstructionKind.INDIRECT_JUMP,
+        InstructionKind.INDIRECT_CALL,
+        InstructionKind.TRAP,
+    }
+)
 
-    ARM state uses ``address + 8``. Thumb state (and unspecified mode) uses
-    ``address + 4``, rounded down to 4 bytes for ``blx #imm``, ``adr``, and
-    ``[pc, #imm]`` literal loads.
+
+def _arm32_pc_base(address: int, mode: str | None, *, align_thumb: bool = False) -> int | None:
+    """Compute the value an ARM32 instruction reads from PC.
+
+    ARM state reads ``address + 8``. Thumb state reads ``address + 4``,
+    rounded down to 4 bytes (``Align(PC, 4)``) for ``blx #imm``, ``adr`` and
+    ``[pc, #imm]`` literal loads. The value depends on the state, so it is
+    None when the mode is not known.
     """
     if mode == "arm":
         return address + 8
+    if mode != "thumb":
+        return None
     base = address + 4
     if align_thumb:
         base &= ~3
@@ -168,8 +185,12 @@ def _expand_reg_range(start_tok: str, end_tok: str) -> list[RegisterUse] | None:
     return None
 
 
-def _parse_reglist(token: str) -> tuple[list[RegisterUse], bool] | None:
-    """Parse ``{r4, r5-r7, lr}`` or NEON ``{d0, d1}`` / ``{d0[0]}``."""
+def _parse_reglist(token: str) -> tuple[list[RegisterUse], str | None] | None:
+    """Parse ``{r4, r5-r7, lr}`` or NEON ``{d0, d1}`` / ``{d0[1]}`` / ``{d0[]}``.
+
+    The second value is ``"one"`` for a single-lane list (``d0[1]``),
+    ``"all"`` for an all-lanes list (``d0[]``) and None otherwise.
+    """
     s = (token or "").strip()
     if not (s.startswith("{") and s.endswith("}")):
         return None
@@ -177,7 +198,7 @@ def _parse_reglist(token: str) -> tuple[list[RegisterUse], bool] | None:
     if not inner:
         return None
     regs: list[RegisterUse] = []
-    has_lane = False
+    lane_kind: str | None = None
     for raw_item in inner.split(","):
         item = raw_item.strip()
         if not item:
@@ -194,16 +215,16 @@ def _parse_reglist(token: str) -> tuple[list[RegisterUse], bool] | None:
             if reg is None:
                 return None
             regs.append(reg)
-            has_lane = True
+            lane_kind = "all"
             continue
         parsed = parse_arm32_reg_or_lane(item)
         if parsed is None:
             return None
         reg, lane = parsed
         if lane is not None:
-            has_lane = True
+            lane_kind = "one"
         regs.append(reg)
-    return (regs, has_lane) if regs else None
+    return (regs, lane_kind) if regs else None
 
 
 def _parse_signed_index_reg(token: str) -> tuple[RegisterUse, bool] | None:
@@ -260,12 +281,35 @@ def _parse_arm32_memory_expr(
     if base_reg is None:
         return None
 
-    index_reg: RegisterUse | None = None
+    reg_offset: RegisterUse | None = None
+    subtract = False
     scale = 1
     displacement = 0
     writeback = WritebackMode.NONE
     writeback_offset: int | None = None
     shift_op: str | None = None
+
+    def _reg_offset(reg_tok: str, shift_tok: str | None) -> bool:
+        """Read ``+/-Rm`` and an optional immediate shift into the locals above."""
+        nonlocal reg_offset, subtract, scale, shift_op
+        idx_parsed = _parse_signed_index_reg(reg_tok)
+        if idx_parsed is None:
+            return False
+        reg_offset, subtract = idx_parsed
+        if shift_tok is None:
+            return True
+        sh_parsed = _parse_shift_operand(shift_tok)
+        if sh_parsed is None or sh_parsed[2] is not None:
+            return False
+        sh_name, sh_amt, _ = sh_parsed
+        if sh_name == "lsl" and sh_amt is not None and 0 <= sh_amt <= 31:
+            scale = 1 << sh_amt
+            shift_op = "lsl"
+        elif sh_amt is not None:
+            shift_op = f"{sh_name} #{sh_amt}"
+        else:
+            shift_op = sh_name
+        return True
 
     if after == "!":
         writeback = WritebackMode.PRE
@@ -279,27 +323,11 @@ def _parse_arm32_memory_expr(
         if any(not p for p in post_parts) or len(post_parts) > 2:
             return None
         writeback = WritebackMode.POST
-        if len(post_parts) == 1:
-            post_imm = parse_signed_int(post_parts[0])
-            if post_imm is not None:
-                writeback_offset = post_imm
-            else:
-                idx_parsed = _parse_signed_index_reg(post_parts[0])
-                if idx_parsed is None:
-                    return None
-                index_reg, neg = idx_parsed
-                if neg:
-                    shift_op = "-"
-        else:
-            idx_parsed = _parse_signed_index_reg(post_parts[0])
-            sh_parsed = _parse_shift_operand(post_parts[1])
-            if idx_parsed is None or sh_parsed is None or sh_parsed[2] is not None:
-                return None
-            index_reg, neg = idx_parsed
-            sh_name, sh_amt, _ = sh_parsed
-            if sh_name == "lsl" and sh_amt is not None and 0 <= sh_amt <= 31:
-                scale = 1 << sh_amt
-            shift_op = f"-{sh_name}" if neg else sh_name
+        post_imm = parse_signed_int(post_parts[0]) if len(post_parts) == 1 else None
+        if post_imm is not None:
+            writeback_offset = post_imm
+        elif not _reg_offset(post_parts[0], post_parts[1] if len(post_parts) == 2 else None):
+            return None
     elif after != "":
         return None
 
@@ -313,33 +341,28 @@ def _parse_arm32_memory_expr(
                 displacement = imm
                 if writeback == WritebackMode.PRE:
                     writeback_offset = imm
-            else:
-                idx_parsed = _parse_signed_index_reg(inner_parts[1])
-                if idx_parsed is None:
-                    return None
-                index_reg, neg = idx_parsed
-                if neg:
-                    shift_op = "-"
-        elif len(inner_parts) == 3:
-            idx_parsed = _parse_signed_index_reg(inner_parts[1])
-            sh_parsed = _parse_shift_operand(inner_parts[2])
-            if idx_parsed is None or sh_parsed is None or sh_parsed[2] is not None:
+            elif not _reg_offset(inner_parts[1], None):
                 return None
-            index_reg, neg = idx_parsed
-            sh_name, sh_amt, _ = sh_parsed
-            if sh_name == "lsl" and sh_amt is not None and 0 <= sh_amt <= 31:
-                scale = 1 << sh_amt
-            shift_op = f"-{sh_name}" if neg else sh_name
+        elif len(inner_parts) == 3:
+            if not _reg_offset(inner_parts[1], inner_parts[2]):
+                return None
         else:
             return None
 
     pc_rel: int | None = None
-    if base_reg.family == "pc" and index_reg is None and writeback == WritebackMode.NONE:
-        pc_rel = _arm32_pc_base(address, mode, align_thumb=True) + displacement
+    if base_reg.family == "pc" and reg_offset is None and writeback == WritebackMode.NONE:
+        pc_base = _arm32_pc_base(address, mode, align_thumb=True)
+        if pc_base is not None:
+            pc_rel = pc_base + displacement
 
+    # A register offset in the offset and pre-indexed forms is ``index``; in
+    # the post-indexed form the address is the base alone and the register
+    # only updates the base, so it is ``offset_register``. ``offset_subtract``
+    # records ``-Rm`` in either place.
+    post_reg = writeback == WritebackMode.POST and reg_offset is not None
     return MemoryAccess(
         base=base_reg,
-        index=index_reg,
+        index=None if post_reg else reg_offset,
         scale=scale,
         displacement=displacement,
         width=None,
@@ -348,6 +371,8 @@ def _parse_arm32_memory_expr(
         writeback_offset=writeback_offset,
         pc_relative_address=pc_rel,
         shift_op=shift_op,
+        offset_register=reg_offset if post_reg else None,
+        offset_subtract=subtract,
     )
 
 
@@ -390,21 +415,17 @@ def _with_mem_attrs(
     direction: MemoryDirection,
     writeback: WritebackMode | None = None,
     writeback_offset: int | None = None,
+    signed: bool = False,
 ) -> MemoryAccess:
-    return MemoryAccess(
-        base=mem.base,
-        index=mem.index,
-        scale=mem.scale,
-        displacement=mem.displacement,
+    return replace(
+        mem,
         width=width,
         direction=direction,
-        segment=mem.segment,
         writeback=writeback if writeback is not None else mem.writeback,
         writeback_offset=(
             writeback_offset if writeback_offset is not None else mem.writeback_offset
         ),
-        pc_relative_address=mem.pc_relative_address,
-        shift_op=mem.shift_op,
+        signed=signed,
     )
 
 
@@ -419,16 +440,46 @@ def _record_mem_regs(
             regs_written.append(mem.base)
     if mem.index is not None:
         regs_read.append(mem.index)
+    if mem.offset_register is not None:
+        regs_read.append(mem.offset_register)
+    if mem.shift_op == "rrx":
+        # The RRX offset shifts the carry flag in.
+        regs_read.append(REG_FLAGS_IMPLICIT)
 
 
-def _block_writeback(wb_mode: str, total_bytes: int) -> tuple[WritebackMode, int]:
-    if wb_mode == "db":
-        return WritebackMode.PRE, -total_bytes
-    if wb_mode == "da":
-        return WritebackMode.POST, -total_bytes
-    if wb_mode == "ib":
-        return WritebackMode.PRE, total_bytes
-    return WritebackMode.POST, total_bytes
+def _block_access(
+    base: RegisterUse,
+    wb_mode: str,
+    total_bytes: int,
+    *,
+    direction: MemoryDirection,
+    writeback: bool,
+) -> MemoryAccess:
+    """Describe a block transfer (``ldm``/``stm``/``vldm``/``vstm``/``push``/``pop``).
+
+    ``displacement`` is the lowest address accessed relative to the original
+    base and ``width`` the number of bytes, so the range is
+    ``[base + displacement, base + displacement + width)``:
+    ``ia`` ``[base, base+N)``, ``ib`` ``[base+4, base+4+N)``,
+    ``da`` ``[base-N+4, base+4)``, ``db`` ``[base-N, base)``. With writeback
+    the base moves by ``+N`` (``ia``, ``ib``) or ``-N`` (``da``, ``db``);
+    the "before" modes are recorded as pre-indexed and the "after" modes as
+    post-indexed.
+    """
+    disp, wb, offset = {
+        "ia": (0, WritebackMode.POST, total_bytes),
+        "ib": (4, WritebackMode.PRE, total_bytes),
+        "da": (4 - total_bytes, WritebackMode.POST, -total_bytes),
+        "db": (-total_bytes, WritebackMode.PRE, -total_bytes),
+    }[wb_mode or "ia"]
+    return MemoryAccess(
+        base=base,
+        displacement=disp,
+        width=total_bytes,
+        direction=direction,
+        writeback=wb if writeback else WritebackMode.NONE,
+        writeback_offset=offset if writeback else None,
+    )
 
 
 def parse_arm32(
@@ -488,18 +539,19 @@ def parse_arm32(
     pc_relative_target: int | None = None
     operand_shift: tuple[str, int] | None = None
     extra_cond: str | None = cond
+    pc_value: int | None = None
 
     handler = spec.handler
 
-    # IT-block instruction itself.
+    # IT-block instruction itself. It only sets ITSTATE; the guarded
+    # instructions read the flags, so it has no condition and reads nothing.
+    # The base condition stays in ``operand_text`` for parse_arm32_sequence.
     if handler == "it":
         if len(ops) != 1:
             return _fail("it expects one condition operand")
         it_op = ops[0].strip().lower()
         if it_op not in ARM32_CONDITIONS:
             return _fail(f"invalid it condition: {ops[0]}")
-        extra_cond = it_op
-        regs_read.append(REG_FLAGS_IMPLICIT)
         return Instruction(
             address=address,
             size=size,
@@ -509,9 +561,8 @@ def parse_arm32(
             arch="arm32",
             parsed=True,
             kind=InstructionKind.OTHER,
-            regs_read=dedup_regs(regs_read),
             extras=ArchExtras(
-                condition=extra_cond,
+                condition=None,
                 in_it_block=False,
                 it_mask=it_mask,
                 isa_mode=mode,
@@ -525,7 +576,8 @@ def parse_arm32(
         imm = parse_signed_int(ops[0])
         if imm is None:
             return _fail(f"unparseable branch target: {ops[0]}")
-        target = _arm32_pc_base(address, mode, align_thumb=False) + imm
+        pc_base = _arm32_pc_base(address, mode)
+        target = pc_base + imm if pc_base is not None else None
         immediates.append(Immediate(imm, resolved_address=target))
         kind = InstructionKind.COND_BRANCH if cond is not None else InstructionKind.JUMP
 
@@ -535,7 +587,8 @@ def parse_arm32(
         imm = parse_signed_int(ops[0])
         if imm is None:
             return _fail(f"unparseable call target: {ops[0]}")
-        target = _arm32_pc_base(address, mode, align_thumb=False) + imm
+        pc_base = _arm32_pc_base(address, mode)
+        target = pc_base + imm if pc_base is not None else None
         immediates.append(Immediate(imm, resolved_address=target))
         regs_written.append(REG_LR_IMPLICIT)
         kind = InstructionKind.CALL
@@ -552,7 +605,8 @@ def parse_arm32(
             imm = parse_signed_int(ops[0])
             if imm is None:
                 return _fail(f"unparseable blx operand: {ops[0]}")
-            target = _arm32_pc_base(address, mode, align_thumb=True) + imm
+            pc_base = _arm32_pc_base(address, mode, align_thumb=True)
+            target = pc_base + imm if pc_base is not None else None
             immediates.append(Immediate(imm, resolved_address=target))
             regs_written.append(REG_LR_IMPLICIT)
             kind = InstructionKind.CALL
@@ -574,6 +628,7 @@ def parse_arm32(
         if reg is None or imm is None:
             return _fail("unparseable cbz/cbnz operands")
         regs_read.append(reg)
+        # cbz/cbnz exist only in Thumb state, so PC reads address + 4.
         target = (address + 4) + imm
         immediates.append(Immediate(imm, resolved_address=target))
         kind = InstructionKind.COND_BRANCH
@@ -600,7 +655,7 @@ def parse_arm32(
         if mem is None:
             return _fail("invalid load memory operand")
         width = spec.mem_width if spec.mem_width is not None else (dst.width // 8 or 4)
-        mem = _with_mem_attrs(mem, width=width, direction=MemoryDirection.READ)
+        mem = _with_mem_attrs(mem, width=width, direction=MemoryDirection.READ, signed=spec.signed)
         memory.append(mem)
         regs_written.append(dst)
         _record_mem_regs(mem, regs_read, regs_written)
@@ -705,14 +760,14 @@ def parse_arm32(
         regs_read.append(REG_SP_IMPLICIT)
         regs_read.extend(rlist)
         regs_written.append(REG_SP_IMPLICIT)
+        # push is stmdb sp! and vpush is vstmdb sp!.
         memory.append(
-            MemoryAccess(
-                base=REG_SP_IMPLICIT,
-                displacement=-total_bytes,
-                width=total_bytes,
+            _block_access(
+                REG_SP_IMPLICIT,
+                "db",
+                total_bytes,
                 direction=MemoryDirection.WRITE,
-                writeback=WritebackMode.PRE,
-                writeback_offset=-total_bytes,
+                writeback=True,
             )
         )
 
@@ -727,13 +782,14 @@ def parse_arm32(
         regs_read.append(REG_SP_IMPLICIT)
         regs_written.append(REG_SP_IMPLICIT)
         regs_written.extend(rlist)
+        # pop is ldmia sp! and vpop is vldmia sp!.
         memory.append(
-            MemoryAccess(
-                base=REG_SP_IMPLICIT,
-                width=total_bytes,
+            _block_access(
+                REG_SP_IMPLICIT,
+                "ia",
+                total_bytes,
                 direction=MemoryDirection.READ,
-                writeback=WritebackMode.POST,
-                writeback_offset=total_bytes,
+                writeback=True,
             )
         )
         if any(r.family == "pc" for r in rlist):
@@ -750,20 +806,17 @@ def parse_arm32(
             return _fail("invalid ldm operands")
         rlist, _ = rl
         total_bytes = sum(r.width // 8 for r in rlist)
-        wb_mode = WritebackMode.NONE
-        wb_off: int | None = None
         if has_wb:
-            wb_mode, wb_off = _block_writeback(spec.writeback_mode, total_bytes)
             regs_written.append(base_reg)
         regs_read.append(base_reg)
         regs_written.extend(rlist)
         memory.append(
-            MemoryAccess(
-                base=base_reg,
-                width=total_bytes,
+            _block_access(
+                base_reg,
+                spec.writeback_mode,
+                total_bytes,
                 direction=MemoryDirection.READ,
-                writeback=wb_mode,
-                writeback_offset=wb_off,
+                writeback=has_wb,
             )
         )
         if any(r.family == "pc" for r in rlist):
@@ -784,20 +837,17 @@ def parse_arm32(
             return _fail("invalid stm operands")
         rlist, _ = rl
         total_bytes = sum(r.width // 8 for r in rlist)
-        wb_mode = WritebackMode.NONE
-        wb_off: int | None = None
         if has_wb:
-            wb_mode, wb_off = _block_writeback(spec.writeback_mode, total_bytes)
             regs_written.append(base_reg)
         regs_read.append(base_reg)
         regs_read.extend(rlist)
         memory.append(
-            MemoryAccess(
-                base=base_reg,
-                width=total_bytes,
+            _block_access(
+                base_reg,
+                spec.writeback_mode,
+                total_bytes,
                 direction=MemoryDirection.WRITE,
-                writeback=wb_mode,
-                writeback_offset=wb_off,
+                writeback=has_wb,
             )
         )
 
@@ -807,18 +857,19 @@ def parse_arm32(
         rl = _parse_reglist(ops[0])
         if rl is None:
             return _fail("invalid NEON register list")
-        rlist, has_lane = rl
+        rlist, lane_kind = rl
         mem = _parse_arm32_memory_expr(", ".join(ops[1:]), address=address, mode=mode)
         if mem is None:
             return _fail("invalid NEON memory operand")
+        # The single-lane (``d0[1]``) and all-lanes (``d0[]``) forms of vldN
+        # and vstN move one N-element structure: N elements, whatever the
+        # register count (``vld1.32 {d16[], d17[]}`` reads 4 bytes).
         width = (
-            _dtype_element_bytes(dtype) * len(rlist)
-            if has_lane
+            _dtype_element_bytes(dtype) * int(base[-1])
+            if lane_kind is not None
             else sum(r.width // 8 for r in rlist)
         )
-        direction = (
-            MemoryDirection.READ if handler == "vld_struct" else MemoryDirection.WRITE
-        )
+        direction = MemoryDirection.READ if handler == "vld_struct" else MemoryDirection.WRITE
         # In ARM NEON, [rN]! on vldN/vstN post-increments the base by width.
         if mem.writeback == WritebackMode.PRE and mem.index is None and mem.displacement == 0:
             mem = _with_mem_attrs(
@@ -833,6 +884,9 @@ def parse_arm32(
         memory.append(mem)
         if handler == "vld_struct":
             regs_written.extend(rlist)
+            if lane_kind == "one":
+                # A single-lane load keeps the other lanes of each register.
+                regs_read.extend(rlist)
         else:
             regs_read.extend(rlist)
         _record_mem_regs(mem, regs_read, regs_written)
@@ -941,8 +995,23 @@ def parse_arm32(
                     if rot is None:
                         return _fail(f"invalid fourth operand: {ops[3]}")
                     immediates.append(Immediate(rot))
+            # ``add``/``sub`` of an immediate to PC is the ADR calculation.
+            if (
+                len(ops) == 3
+                and base in ("add", "sub", "addw", "subw")
+                and not sets_flags
+                and src1.family == "pc"
+                and src2_reg is None
+            ):
+                pc_base = _arm32_pc_base(address, mode, align_thumb=True)
+                if pc_base is not None:
+                    offset = immediates[-1].value
+                    pc_relative_target = pc_base + (offset if base.startswith("add") else -offset)
+                    pc_value = pc_base
         if dst.family == "pc":
-            kind = InstructionKind.INDIRECT_JUMP
+            # A flag-setting data-processing write to PC (``subs pc, lr, #4``)
+            # is an exception return: it copies SPSR to CPSR.
+            kind = InstructionKind.RETURN if sets_flags else InstructionKind.INDIRECT_JUMP
 
     elif handler == "mov":
         if len(ops) not in (2, 3):
@@ -971,7 +1040,11 @@ def parse_arm32(
             elif sh_reg is not None:
                 regs_read.append(sh_reg)
         if dst.family == "pc":
-            if base == "mov" and src_reg is not None and src_reg.family == "lr" and len(ops) == 2:
+            # ``mov pc, lr`` returns; ``movs pc, lr`` (any flag-setting form)
+            # is an exception return.
+            if sets_flags or (
+                base == "mov" and src_reg is not None and src_reg.family == "lr" and len(ops) == 2
+            ):
                 kind = InstructionKind.RETURN
             else:
                 kind = InstructionKind.INDIRECT_JUMP
@@ -995,7 +1068,8 @@ def parse_arm32(
         if dst is None or imm is None:
             return _fail("invalid adr operands")
         regs_written.append(dst)
-        pc_relative_target = _arm32_pc_base(address, mode, align_thumb=True) + imm
+        pc_base = _arm32_pc_base(address, mode, align_thumb=True)
+        pc_relative_target = pc_base + imm if pc_base is not None else None
         immediates.append(Immediate(imm, resolved_address=pc_relative_target))
 
     elif handler == "shift":
@@ -1144,22 +1218,22 @@ def parse_arm32(
     elif handler == "mla":
         if len(ops) != 4:
             return _fail(f"{base} expects four operands")
-        regs = [lookup_arm32_register(t) for t in ops]
-        if any(r is None for r in regs):
+        regs = all_present(lookup_arm32_register(t) for t in ops)
+        if regs is None:
             return _fail(f"invalid {base} operands")
-        regs_written.append(regs[0])  # type: ignore[arg-type]
-        regs_read.extend(regs[1:])  # type: ignore[arg-type]
+        regs_written.append(regs[0])
+        regs_read.extend(regs[1:])
 
     elif handler in ("mull", "mlal"):
         if len(ops) != 4:
             return _fail(f"{base} expects four operands")
-        regs = [lookup_arm32_register(t) for t in ops]
-        if any(r is None for r in regs):
+        regs = all_present(lookup_arm32_register(t) for t in ops)
+        if regs is None:
             return _fail(f"invalid {base} operands")
-        regs_written.extend(regs[:2])  # type: ignore[arg-type]
+        regs_written.extend(regs[:2])
         if handler == "mlal":
-            regs_read.extend(regs[:2])  # type: ignore[arg-type]
-        regs_read.extend(regs[2:])  # type: ignore[arg-type]
+            regs_read.extend(regs[:2])
+        regs_read.extend(regs[2:])
 
     elif handler == "cmp":
         if len(ops) not in (2, 3):
@@ -1249,9 +1323,12 @@ def parse_arm32(
         mem = _parse_arm32_memory_expr(", ".join(ops), address=address, mode=mode)
         if mem is None:
             return _fail("invalid prefetch memory operand")
-        mem = _with_mem_attrs(mem, width=None, direction=MemoryDirection.READ)
+        # A preload hint names an address but accesses no bytes.
+        mem = _with_mem_attrs(mem, width=None, direction=MemoryDirection.PREFETCH)
         memory.append(mem)
         _record_mem_regs(mem, regs_read, regs_written)
+        if mem.pc_relative_address is not None:
+            pc_relative_target = mem.pc_relative_address
 
     # VFP / NEON handlers.
     elif handler == "vmrs":
@@ -1323,11 +1400,11 @@ def parse_arm32(
                 regs_written.extend((r0, r1))
                 regs_read.append(r2)
         elif len(ops) == 4:
-            regs = [lookup_arm32_register(t) for t in ops]
-            if any(r is None for r in regs):
+            regs = all_present(lookup_arm32_register(t) for t in ops)
+            if regs is None:
                 return _fail("invalid 4-operand vmov")
-            regs_written.extend(regs[:2])  # type: ignore[arg-type]
-            regs_read.extend(regs[2:])  # type: ignore[arg-type]
+            regs_written.extend(regs[:2])
+            regs_read.extend(regs[2:])
         else:
             return _fail(f"unexpected vmov operand count: {len(ops)}")
 
@@ -1434,6 +1511,18 @@ def parse_arm32(
     if spec.writes_flags or sets_flags:
         regs_written.append(REG_FLAGS_IMPLICIT)
 
+    # An explicit PC source that is not a resolved literal address reads the
+    # instruction address + 8 (ARM) or + 4 (Thumb).
+    if (
+        pc_value is None
+        and any(r.family == "pc" and not r.implicit for r in regs_read)
+        and not any(m.pc_relative_address is not None for m in memory)
+    ):
+        pc_value = _arm32_pc_base(address, mode)
+
+    # A guarded call, return, jump or trap may fall through.
+    conditional = extra_cond is not None and kind in _CONTROL_KINDS
+
     return Instruction(
         address=address,
         size=size,
@@ -1449,12 +1538,14 @@ def parse_arm32(
         immediates=tuple(immediates),
         target=target,
         pc_relative_target=pc_relative_target,
+        conditional=conditional,
         extras=ArchExtras(
             condition=extra_cond,
             in_it_block=in_it_block,
             it_mask=it_mask,
             isa_mode=mode,
             operand_shift=operand_shift,
+            pc_value=pc_value,
         ),
     )
 
@@ -1482,9 +1573,9 @@ def parse_arm32_sequence(
             it_condition=it_cond,
         )
         results.append(ins)
-        if ins.parsed and ins.extras.it_mask and ins.extras.condition:
+        if ins.parsed and ins.extras.it_mask:
             pending_it.clear()
-            base_cond = ins.extras.condition
+            base_cond = ins.operand_text.strip().lower()
             inv_cond = invert_arm32_condition(base_cond)
             for slot in ins.extras.it_mask:
                 pending_it.append(base_cond if slot == "t" else inv_cond)
