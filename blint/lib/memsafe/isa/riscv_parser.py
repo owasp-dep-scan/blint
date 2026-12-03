@@ -1,10 +1,21 @@
-"""Operand tokenizer and parser for RISC-V 64 (RV64IMAFD + C extension)."""
+"""Operand tokenizer and parser for RISC-V 64 (RV64GC and common extensions).
+
+Register ``x0`` (``zero``) reads as the constant 0 and discards writes, so it
+never appears in ``regs_read`` or ``regs_written``; a memory operand based on
+``x0`` has ``base=None`` and an absolute displacement.
+
+Writes to an integer register are full 64-bit writes (``addw`` and ``lw``
+sign-extend their 32-bit result), so ``RegisterUse.zero_extends`` stays False.
+"""
 
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
+from dataclasses import replace
 
 from blint.lib.memsafe.isa._common import (
+    all_present,
     dedup_regs,
     parse_signed_int,
     split_mnemonic_and_operands,
@@ -19,22 +30,36 @@ from blint.lib.memsafe.isa.model import (
     RegisterUse,
 )
 from blint.lib.memsafe.isa.riscv_tables import (
-    REG_FCSR_IMPLICIT,
     REG_RA_IMPLICIT,
-    REG_SP_IMPLICIT,
     RISCV_ROUNDING_MODES,
     is_riscv_fence_ordering,
     lookup_riscv_csr,
     lookup_riscv_register,
     lookup_riscv_spec,
+    make_implicit_riscv_csr,
 )
 
 __all__ = [
     "parse_riscv",
     "parse_riscv_memory",
+    "parse_riscv_sequence",
 ]
 
 _RISCV_MEM_RE = re.compile(r"^([^(]*)\(([^)]+)\)$")
+
+# x1 (ra) and x5 (t0) are the link registers of the RISC-V calling
+# convention; x5 is the alternate link register used by millicode such as
+# the save/restore routines. The ISA's return-address-stack hints treat a
+# jalr that writes either one as a call and a jalr through either one that
+# writes x0 as a return.
+_LINK_FAMILIES = frozenset({"x1", "x5"})
+_ZERO_FAMILY = "x0"
+_XLEN_MASK = (1 << 64) - 1
+
+
+def _sign_extend(value: int, bits: int) -> int:
+    value &= (1 << bits) - 1
+    return value - (1 << bits) if value >> (bits - 1) else value
 
 
 def _parse_riscv_memory_expr(expr: str) -> MemoryAccess | None:
@@ -55,7 +80,7 @@ def _parse_riscv_memory_expr(expr: str) -> MemoryAccess | None:
     if base_reg is None:
         return None
     return MemoryAccess(
-        base=base_reg,
+        base=None if base_reg.family == _ZERO_FAMILY else base_reg,
         displacement=disp,
         width=None,
         direction=MemoryDirection.READ,
@@ -87,6 +112,15 @@ def _strip_optional_rm(ops: list[str], expected_base: int) -> list[str] | None:
     return None
 
 
+def _jalr_kind(rd_family: str, base_family: str) -> InstructionKind:
+    """Classify ``jalr rd, disp(base)`` by the ISA's link-register hints."""
+    if rd_family == _ZERO_FAMILY:
+        if base_family in _LINK_FAMILIES:
+            return InstructionKind.RETURN
+        return InstructionKind.INDIRECT_JUMP
+    return InstructionKind.INDIRECT_CALL
+
+
 def parse_riscv(
     assembly: str,
     *,
@@ -94,7 +128,7 @@ def parse_riscv(
     size: int = 4,
     raw_bytes: bytes = b"",
 ) -> Instruction:
-    """Parse one disassembled RISC-V 64 instruction (including compressed C forms)."""
+    """Parse one disassembled RISC-V 64 instruction."""
     mnemonic, operand_text = split_mnemonic_and_operands(assembly)
 
     def _fail(detail: str) -> Instruction:
@@ -129,6 +163,10 @@ def parse_riscv(
 
     handler = spec.handler
 
+    def _base_read(mem: MemoryAccess) -> None:
+        if mem.base is not None:
+            regs_read.append(mem.base)
+
     if handler == "ret":
         if ops:
             return _fail("ret expects no operands")
@@ -162,103 +200,66 @@ def parse_riscv(
             target = address + imm
             immediates.append(Immediate(imm, resolved_address=target))
             regs_written.append(rd)
-            kind = InstructionKind.JUMP if rd.family == "x0" else InstructionKind.CALL
+            kind = InstructionKind.JUMP if rd.family == _ZERO_FAMILY else InstructionKind.CALL
         else:
             return _fail("jal expects one or two operands")
 
-    elif handler == "call":
-        if len(ops) == 1:
-            imm = parse_signed_int(ops[0])
-            if imm is None:
-                return _fail(f"invalid call target: {ops[0]}")
-            target = address + imm
-            immediates.append(Immediate(imm, resolved_address=target))
-            regs_written.append(REG_RA_IMPLICIT)
-            kind = InstructionKind.CALL
-        elif len(ops) == 2:
-            rd = lookup_riscv_register(ops[0])
-            imm = parse_signed_int(ops[1])
-            if rd is None or imm is None:
-                return _fail("invalid call operands")
-            target = address + imm
-            immediates.append(Immediate(imm, resolved_address=target))
-            regs_written.append(rd)
-            kind = InstructionKind.CALL
-        else:
-            return _fail("call expects one or two operands")
-
     elif handler == "jr":
+        # jr rs1 / jr disp(rs1): jalr x0, disp(rs1).
         if len(ops) != 1:
             return _fail(f"{mnemonic} expects one operand")
         rs1 = lookup_riscv_register(ops[0])
-        if rs1 is not None:
-            regs_read.append(rs1)
-            kind = InstructionKind.RETURN if rs1.family == "x1" else InstructionKind.INDIRECT_JUMP
-        else:
+        disp = 0
+        if rs1 is None:
             mem = _parse_riscv_memory_expr(ops[0])
             if mem is None or mem.base is None:
                 return _fail(f"invalid jr operand: {ops[0]}")
-            regs_read.append(mem.base)
-            immediates.append(Immediate(mem.displacement))
-            kind = (
-                InstructionKind.RETURN
-                if mem.base.family == "x1" and mem.displacement == 0
-                else InstructionKind.INDIRECT_JUMP
-            )
+            rs1, disp = mem.base, mem.displacement
+            immediates.append(Immediate(disp))
+        regs_read.append(rs1)
+        kind = _jalr_kind(_ZERO_FAMILY, rs1.family) if disp == 0 else InstructionKind.INDIRECT_JUMP
 
     elif handler == "jalr":
+        # One operand: jalr rs1 / jalr disp(rs1) with rd = ra. Two operands:
+        # jalr rd, rs1 / jalr rd, disp(rs1). Three: jalr rd, rs1, disp.
         if len(ops) == 1:
-            rs1 = lookup_riscv_register(ops[0])
-            if rs1 is not None:
-                regs_read.append(rs1)
-            else:
-                mem = _parse_riscv_memory_expr(ops[0])
-                if mem is None or mem.base is None:
-                    return _fail(f"invalid jalr operand: {ops[0]}")
-                regs_read.append(mem.base)
-                immediates.append(Immediate(mem.displacement))
-            regs_written.append(REG_RA_IMPLICIT)
-            kind = InstructionKind.INDIRECT_CALL
+            rd = REG_RA_IMPLICIT
+            base_tok = ops[0]
+            disp_tok = None
         elif len(ops) == 2:
             rd = lookup_riscv_register(ops[0])
-            if rd is None:
-                return _fail(f"invalid jalr destination: {ops[0]}")
-            rs1 = lookup_riscv_register(ops[1])
-            if rs1 is not None:
-                disp = 0
-                base_reg = rs1
-            else:
-                mem = _parse_riscv_memory_expr(ops[1])
-                if mem is None or mem.base is None:
-                    return _fail(f"invalid jalr target operand: {ops[1]}")
-                base_reg = mem.base
-                disp = mem.displacement
-                immediates.append(Immediate(disp))
-            regs_written.append(rd)
-            regs_read.append(base_reg)
-            if rd.family == "x0" and base_reg.family == "x1" and disp == 0:
-                kind = InstructionKind.RETURN
-            elif rd.family == "x0":
-                kind = InstructionKind.INDIRECT_JUMP
-            else:
-                kind = InstructionKind.INDIRECT_CALL
+            base_tok = ops[1]
+            disp_tok = None
         elif len(ops) == 3:
             rd = lookup_riscv_register(ops[0])
-            rs1 = lookup_riscv_register(ops[1])
-            imm = parse_signed_int(ops[2])
-            if rd is None or rs1 is None or imm is None:
-                return _fail("invalid 3-operand jalr")
-            regs_written.append(rd)
-            regs_read.append(rs1)
-            immediates.append(Immediate(imm))
-            if rd.family == "x0" and rs1.family == "x1" and imm == 0:
-                kind = InstructionKind.RETURN
-            elif rd.family == "x0":
-                kind = InstructionKind.INDIRECT_JUMP
-            else:
-                kind = InstructionKind.INDIRECT_CALL
+            base_tok = ops[1]
+            disp_tok = ops[2]
         else:
             return _fail(f"unexpected jalr operand count: {len(ops)}")
+        if rd is None:
+            return _fail(f"invalid jalr destination: {ops[0]}")
+        base_reg = lookup_riscv_register(base_tok)
+        disp = 0
+        if base_reg is not None and disp_tok is not None:
+            parsed_disp = parse_signed_int(disp_tok)
+            if parsed_disp is None:
+                return _fail(f"invalid jalr offset: {disp_tok}")
+            disp = parsed_disp
+            immediates.append(Immediate(disp))
+        elif base_reg is None and disp_tok is None:
+            mem = _parse_riscv_memory_expr(base_tok)
+            if mem is None or mem.base is None:
+                return _fail(f"invalid jalr target operand: {base_tok}")
+            base_reg, disp = mem.base, mem.displacement
+            immediates.append(Immediate(disp))
+        elif base_reg is None:
+            return _fail(f"invalid jalr target operand: {base_tok}")
+        regs_read.append(base_reg)
+        regs_written.append(rd)
+        if rd.family == _ZERO_FAMILY and disp != 0:
+            kind = InstructionKind.INDIRECT_JUMP
+        else:
+            kind = _jalr_kind(rd.family, base_reg.family)
 
     elif handler == "branch2":
         if len(ops) != 2:
@@ -286,76 +287,51 @@ def parse_riscv(
         kind = InstructionKind.COND_BRANCH
 
     elif handler == "auipc":
+        # auipc rd, imm20: rd = pc + sign_extend(imm20 << 12). LLVM prints the
+        # 20-bit field unsigned, so 1048575 is -1 page.
         if len(ops) != 2:
             return _fail("auipc expects two operands")
         rd = lookup_riscv_register(ops[0])
         imm = parse_signed_int(ops[1])
         if rd is None or imm is None:
             return _fail("invalid auipc operands")
+        offset = _sign_extend(imm, 20) << 12
         regs_written.append(rd)
-        pc_relative_target = address + (imm << 12)
-        immediates.append(Immediate(imm, resolved_address=pc_relative_target))
+        pc_relative_target = (address + offset) & _XLEN_MASK
+        immediates.append(Immediate(offset, resolved_address=pc_relative_target))
 
-    elif handler in ("load", "load_sp"):
+    elif handler == "lui":
+        # lui rd, imm20: rd = sign_extend(imm20 << 12) on RV64. The immediate
+        # holds that value, not the printed 20-bit field.
         if len(ops) != 2:
-            return _fail(f"{mnemonic} expects two operands")
+            return _fail("lui expects two operands")
         rd = lookup_riscv_register(ops[0])
-        if rd is None:
-            return _fail(f"invalid load destination: {ops[0]}")
-        mem = _parse_riscv_memory_expr(ops[1])
-        if mem is None and handler == "load_sp":
-            imm = parse_signed_int(ops[1])
-            if imm is None:
-                return _fail(f"invalid stack load offset: {ops[1]}")
-            mem = MemoryAccess(
-                base=REG_SP_IMPLICIT,
-                displacement=imm,
-                width=spec.mem_width,
-                direction=MemoryDirection.READ,
-            )
-        elif mem is not None:
-            mem = MemoryAccess(
-                base=mem.base,
-                displacement=mem.displacement,
-                width=spec.mem_width,
-                direction=MemoryDirection.READ,
-            )
-        else:
-            return _fail(f"invalid load memory operand: {ops[1]}")
+        imm = parse_signed_int(ops[1])
+        if rd is None or imm is None:
+            return _fail("invalid lui operands")
         regs_written.append(rd)
-        if mem.base is not None:
-            regs_read.append(mem.base)
-        memory.append(mem)
+        immediates.append(Immediate(_sign_extend(imm << 12, 32)))
 
-    elif handler in ("store", "store_sp"):
+    elif handler in ("load", "store"):
         if len(ops) != 2:
             return _fail(f"{mnemonic} expects two operands")
-        rs2 = lookup_riscv_register(ops[0])
-        if rs2 is None:
-            return _fail(f"invalid store source: {ops[0]}")
+        reg = lookup_riscv_register(ops[0])
+        if reg is None:
+            return _fail(f"invalid {handler} register: {ops[0]}")
         mem = _parse_riscv_memory_expr(ops[1])
-        if mem is None and handler == "store_sp":
-            imm = parse_signed_int(ops[1])
-            if imm is None:
-                return _fail(f"invalid stack store offset: {ops[1]}")
-            mem = MemoryAccess(
-                base=REG_SP_IMPLICIT,
-                displacement=imm,
-                width=spec.mem_width,
-                direction=MemoryDirection.WRITE,
-            )
-        elif mem is not None:
-            mem = MemoryAccess(
-                base=mem.base,
-                displacement=mem.displacement,
-                width=spec.mem_width,
-                direction=MemoryDirection.WRITE,
-            )
+        if mem is None:
+            return _fail(f"invalid {handler} memory operand: {ops[1]}")
+        mem = replace(
+            mem,
+            width=spec.mem_width,
+            direction=spec.mem_direction,
+            signed=spec.signed,
+        )
+        if handler == "load":
+            regs_written.append(reg)
         else:
-            return _fail(f"invalid store memory operand: {ops[1]}")
-        regs_read.append(rs2)
-        if mem.base is not None:
-            regs_read.append(mem.base)
+            regs_read.append(reg)
+        _base_read(mem)
         memory.append(mem)
 
     elif handler == "amo":
@@ -364,17 +340,28 @@ def parse_riscv(
         rd = lookup_riscv_register(ops[0])
         rs2 = lookup_riscv_register(ops[1])
         mem = _parse_riscv_memory_expr(ops[2])
-        if rd is None or rs2 is None or mem is None or mem.base is None:
+        if rd is None or rs2 is None or mem is None:
             return _fail(f"invalid {mnemonic} operands")
-        mem = MemoryAccess(
-            base=mem.base,
-            displacement=mem.displacement,
+        mem = replace(
+            mem,
             width=spec.mem_width,
             direction=spec.mem_direction,
+            signed=spec.signed,
         )
         regs_written.append(rd)
-        regs_read.extend((rs2, mem.base))
+        regs_read.append(rs2)
+        _base_read(mem)
         memory.append(mem)
+
+    elif handler == "cbo":
+        if len(ops) != 1:
+            return _fail(f"{mnemonic} expects one memory operand")
+        mem = _parse_riscv_memory_expr(ops[0])
+        if mem is None:
+            return _fail(f"invalid {mnemonic} memory operand: {ops[0]}")
+        _base_read(mem)
+        if spec.mem_direction != MemoryDirection.READ:
+            memory.append(replace(mem, width=None, direction=spec.mem_direction))
 
     elif handler == "alu_rrr":
         if len(ops) != 3:
@@ -399,86 +386,6 @@ def parse_riscv(
         regs_read.append(rs1)
         immediates.append(Immediate(imm))
 
-    elif handler == "c_alu_imm":
-        if len(ops) == 2:
-            rd = lookup_riscv_register(ops[0])
-            imm = parse_signed_int(ops[1])
-            if rd is None or imm is None:
-                return _fail(f"invalid {mnemonic} operands")
-            regs_written.append(rd)
-            regs_read.append(rd)
-            immediates.append(Immediate(imm))
-        elif len(ops) == 3:
-            rd = lookup_riscv_register(ops[0])
-            rs1 = lookup_riscv_register(ops[1])
-            imm = parse_signed_int(ops[2])
-            if rd is None or rs1 is None or imm is None:
-                return _fail(f"invalid {mnemonic} operands")
-            regs_written.append(rd)
-            regs_read.append(rs1)
-            immediates.append(Immediate(imm))
-        else:
-            return _fail(f"{mnemonic} expects two or three operands")
-
-    elif handler == "c_alu_reg":
-        if len(ops) == 2:
-            rd = lookup_riscv_register(ops[0])
-            rs2 = lookup_riscv_register(ops[1])
-            if rd is None or rs2 is None:
-                return _fail(f"invalid {mnemonic} operands")
-            regs_written.append(rd)
-            regs_read.extend((rd, rs2))
-        elif len(ops) == 3:
-            rd = lookup_riscv_register(ops[0])
-            rs1 = lookup_riscv_register(ops[1])
-            rs2 = lookup_riscv_register(ops[2])
-            if rd is None or rs1 is None or rs2 is None:
-                return _fail(f"invalid {mnemonic} operands")
-            regs_written.append(rd)
-            regs_read.extend((rs1, rs2))
-        else:
-            return _fail(f"{mnemonic} expects two or three operands")
-
-    elif handler == "c_addi16sp":
-        if len(ops) == 1:
-            imm = parse_signed_int(ops[0])
-            if imm is None:
-                return _fail("invalid c.addi16sp immediate")
-            regs_read.append(REG_SP_IMPLICIT)
-            regs_written.append(REG_SP_IMPLICIT)
-            immediates.append(Immediate(imm))
-        elif len(ops) == 2:
-            sp_reg = lookup_riscv_register(ops[0])
-            imm = parse_signed_int(ops[1])
-            if sp_reg is None or imm is None:
-                return _fail("invalid c.addi16sp operands")
-            regs_read.append(sp_reg)
-            regs_written.append(sp_reg)
-            immediates.append(Immediate(imm))
-        else:
-            return _fail("c.addi16sp expects one or two operands")
-
-    elif handler == "c_addi4spn":
-        if len(ops) == 2:
-            rd = lookup_riscv_register(ops[0])
-            imm = parse_signed_int(ops[1])
-            if rd is None or imm is None:
-                return _fail("invalid c.addi4spn operands")
-            regs_written.append(rd)
-            regs_read.append(REG_SP_IMPLICIT)
-            immediates.append(Immediate(imm))
-        elif len(ops) == 3:
-            rd = lookup_riscv_register(ops[0])
-            sp_reg = lookup_riscv_register(ops[1])
-            imm = parse_signed_int(ops[2])
-            if rd is None or sp_reg is None or imm is None:
-                return _fail("invalid c.addi4spn operands")
-            regs_written.append(rd)
-            regs_read.append(sp_reg)
-            immediates.append(Immediate(imm))
-        else:
-            return _fail("c.addi4spn expects two or three operands")
-
     elif handler == "rd_imm":
         if len(ops) != 2:
             return _fail(f"{mnemonic} expects two operands")
@@ -498,6 +405,14 @@ def parse_riscv(
             return _fail(f"invalid {mnemonic} operands")
         regs_written.append(rd)
         regs_read.append(rs)
+
+    elif handler == "fli":
+        if len(ops) != 2:
+            return _fail(f"{mnemonic} expects two operands")
+        rd = lookup_riscv_register(ops[0])
+        if rd is None or not rd.family.startswith("f"):
+            return _fail(f"invalid {mnemonic} destination: {ops[0]}")
+        regs_written.append(rd)
 
     elif handler == "fp_unary":
         core = _strip_optional_rm(ops, 2)
@@ -526,11 +441,11 @@ def parse_riscv(
         core = _strip_optional_rm(ops, 4)
         if core is None:
             return _fail(f"{mnemonic} expects four operands (plus optional rounding mode)")
-        regs = [lookup_riscv_register(t) for t in core]
-        if any(r is None for r in regs):
+        regs = all_present(lookup_riscv_register(t) for t in core)
+        if regs is None:
             return _fail(f"invalid {mnemonic} operands")
-        regs_written.append(regs[0])  # type: ignore[arg-type]
-        regs_read.extend(regs[1:])  # type: ignore[arg-type]
+        regs_written.append(regs[0])
+        regs_read.extend(regs[1:])
 
     elif handler == "csrr":
         if len(ops) != 2:
@@ -589,31 +504,53 @@ def parse_riscv(
         regs_read.append(csr)
         immediates.append(Immediate(imm))
 
-    elif handler == "frcsr":
+    elif handler == "csr_read":
+        # rdtime rd, frrm rd, ...: csrrs rd, csr, x0.
         if len(ops) != 1:
             return _fail(f"{mnemonic} expects one operand")
         rd = lookup_riscv_register(ops[0])
         if rd is None:
             return _fail(f"invalid {mnemonic} destination")
         regs_written.append(rd)
-        regs_read.append(REG_FCSR_IMPLICIT)
+        regs_read.append(make_implicit_riscv_csr(spec.csr or ""))
 
-    elif handler == "fscsr":
+    elif handler == "csr_swap":
+        # fsrm rs / fsrm rd, rs: csrrw rd, csr, rs.
+        csr = make_implicit_riscv_csr(spec.csr or "")
         if len(ops) == 1:
             rs1 = lookup_riscv_register(ops[0])
             if rs1 is None:
                 return _fail(f"invalid {mnemonic} source")
             regs_read.append(rs1)
-            regs_written.append(REG_FCSR_IMPLICIT)
+            regs_written.append(csr)
         elif len(ops) == 2:
             rd = lookup_riscv_register(ops[0])
             rs1 = lookup_riscv_register(ops[1])
             if rd is None or rs1 is None:
                 return _fail(f"invalid {mnemonic} operands")
-            regs_written.extend((rd, REG_FCSR_IMPLICIT))
-            regs_read.extend((rs1, REG_FCSR_IMPLICIT))
+            regs_written.extend((rd, csr))
+            regs_read.extend((rs1, csr))
         else:
             return _fail(f"{mnemonic} expects one or two operands")
+
+    elif handler == "csr_swap_imm":
+        # fsrmi imm / fsrmi rd, imm: csrrwi rd, csr, imm.
+        csr = make_implicit_riscv_csr(spec.csr or "")
+        if len(ops) == 1:
+            imm = parse_signed_int(ops[0])
+            if imm is None:
+                return _fail(f"invalid {mnemonic} immediate")
+            regs_written.append(csr)
+        elif len(ops) == 2:
+            rd = lookup_riscv_register(ops[0])
+            imm = parse_signed_int(ops[1])
+            if rd is None or imm is None:
+                return _fail(f"invalid {mnemonic} operands")
+            regs_written.extend((rd, csr))
+            regs_read.append(csr)
+        else:
+            return _fail(f"{mnemonic} expects one or two operands")
+        immediates.append(Immediate(imm))
 
     elif handler == "fence":
         if len(ops) not in (0, 2):
@@ -639,10 +576,83 @@ def parse_riscv(
         arch="riscv64",
         parsed=True,
         kind=kind,
-        regs_read=dedup_regs(regs_read),
-        regs_written=dedup_regs(regs_written),
+        regs_read=dedup_regs([r for r in regs_read if r.family != _ZERO_FAMILY]),
+        regs_written=dedup_regs([r for r in regs_written if r.family != _ZERO_FAMILY]),
         memory=tuple(memory),
         immediates=tuple(immediates),
         target=target,
         pc_relative_target=pc_relative_target,
     )
+
+
+def _jalr_base_and_disp(ins: Instruction) -> tuple[str, int] | None:
+    """The base register family and displacement of a parsed ``jalr``/``jr``."""
+    explicit = [r for r in ins.regs_read if not r.implicit]
+    if len(explicit) != 1:
+        return None
+    disp = ins.immediates[0].value if ins.immediates else 0
+    return explicit[0].family, disp
+
+
+def parse_riscv_sequence(instructions: Sequence[Instruction]) -> list[Instruction]:
+    """Resolve ``auipc`` pairs across an ordered run of parsed RISC-V instructions.
+
+    ``auipc rX, hi`` leaves a known constant in ``rX``. Until ``rX`` is
+    written again, a later use of ``rX`` as a base resolves exactly:
+
+    - ``jalr lo(rX)`` (rd = ra or t0) becomes a direct ``call`` with ``target``;
+    - ``jr lo(rX)`` (rd = x0) becomes a direct ``jump`` (a tail call) with
+      ``target``;
+    - ``addi rY, rX, lo`` gets ``pc_relative_target``;
+    - a load, store or atomic through ``lo(rX)`` gets
+      ``memory[0].pc_relative_address``.
+
+    The known values are forgotten at every instruction that is not
+    ``other`` (branches, jumps, calls, returns, traps), at every not-parsed
+    record, and at every address another instruction in the run branches to,
+    so a value is only used on the straight-line path that computed it.
+    """
+    branch_targets = {
+        ins.target
+        for ins in instructions
+        if ins.parsed and ins.target is not None and ins.kind != InstructionKind.CALL
+    }
+    known: dict[str, int] = {}
+    out: list[Instruction] = []
+    for ins in instructions:
+        if ins.address in branch_targets or not ins.parsed:
+            known.clear()
+        if not ins.parsed:
+            out.append(ins)
+            continue
+        updated = ins
+        mnemonic = ins.mnemonic
+        if known and mnemonic in ("jalr", "jr"):
+            base_disp = _jalr_base_and_disp(ins)
+            if base_disp is not None and base_disp[0] in known:
+                dest = (known[base_disp[0]] + base_disp[1]) & _XLEN_MASK
+                if ins.kind == InstructionKind.INDIRECT_CALL:
+                    updated = replace(ins, kind=InstructionKind.CALL, target=dest)
+                elif ins.kind in (InstructionKind.INDIRECT_JUMP, InstructionKind.RETURN):
+                    updated = replace(ins, kind=InstructionKind.JUMP, target=dest)
+        elif known and mnemonic == "addi" and len(ins.regs_read) == 1:
+            base = ins.regs_read[0].family
+            if base in known and ins.immediates:
+                updated = replace(
+                    ins,
+                    pc_relative_target=(known[base] + ins.immediates[0].value) & _XLEN_MASK,
+                )
+        elif known and len(ins.memory) == 1:
+            mem = ins.memory[0]
+            if mem.base is not None and mem.base.family in known:
+                resolved = (known[mem.base.family] + mem.displacement) & _XLEN_MASK
+                updated = replace(ins, memory=(replace(mem, pc_relative_address=resolved),))
+        out.append(updated)
+        if updated.kind != InstructionKind.OTHER:
+            known.clear()
+            continue
+        for reg in updated.regs_written:
+            known.pop(reg.family, None)
+        if mnemonic == "auipc" and updated.regs_written and updated.pc_relative_target is not None:
+            known[updated.regs_written[0].family] = updated.pc_relative_target
+    return out

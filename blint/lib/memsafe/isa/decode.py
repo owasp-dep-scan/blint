@@ -8,11 +8,19 @@ This module provides:
 - ``decode_function_bytes`` and ``decode_binary_function`` for running blint's
   nyxstone path (including ARM32 per-function Thumb/ARM mode selection and
   ``$d`` data-span skipping) and feeding the result into the parsers.
+
+Data in code is never decoded as instructions and never dropped silently.
+Bytes nyxstone cannot decode become ``not parsed`` records. On PowerPC 64,
+where jump tables sit inline after ``bctr``, every run of undecodable words
+becomes one such record and decoding resumes after it; the one exception is
+the ELFv2 traceback table at the end of a function, which GCC and LLVM place
+inside the symbol's size and which is left out.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
+from functools import lru_cache
 from typing import Any
 
 from blint.lib.memsafe.isa._common import split_mnemonic_and_operands
@@ -22,11 +30,19 @@ from blint.lib.memsafe.isa.arm32_parser import (
     parse_arm32_memory,
     parse_arm32_sequence,
 )
-from blint.lib.memsafe.isa.mips_parser import parse_mips, parse_mips_memory
-from blint.lib.memsafe.isa.model import Instruction, MemoryAccess
+from blint.lib.memsafe.isa.mips_parser import mips_is_big_endian, parse_mips, parse_mips_memory
+from blint.lib.memsafe.isa.model import Instruction, InstructionKind, MemoryAccess
 from blint.lib.memsafe.isa.ppc64_parser import parse_ppc64, parse_ppc64_memory
-from blint.lib.memsafe.isa.riscv_parser import parse_riscv, parse_riscv_memory
-from blint.lib.memsafe.isa.x86_parser import parse_x86, parse_x86_memory
+from blint.lib.memsafe.isa.riscv_parser import (
+    parse_riscv,
+    parse_riscv_memory,
+    parse_riscv_sequence,
+)
+from blint.lib.memsafe.isa.x86_parser import (
+    apply_x86_prefix_records,
+    parse_x86,
+    parse_x86_memory,
+)
 
 SUPPORTED_ISAS = frozenset(
     {"x86_64", "i386", "aarch64", "arm32", "riscv64", "mips32", "mips64", "ppc64le"}
@@ -39,7 +55,7 @@ def normalize_arch(arch_or_triple: str) -> str | None:
     if not raw:
         return None
     head = raw.split("-", 1)[0]
-    if head in ("x86_64", "amd64", "x64"):
+    if head in ("x86_64", "x86_64h", "amd64", "x64"):
         return "x86_64"
     if head in ("i386", "i486", "i586", "i686", "x86", "x86_32"):
         return "i386"
@@ -125,6 +141,7 @@ def parse_instruction(
             address=address,
             size=effective_size or 4,
             raw_bytes=bytes(raw_bytes),
+            big_endian=mips_is_big_endian(arch),
         )
     if norm == "ppc64le":
         return parse_ppc64(
@@ -156,7 +173,9 @@ def parse_instructions(
 
     Each element is ``(assembly, address, size, raw_bytes)`` or
     ``(assembly, address, size, raw_bytes, per_instr_mode)``. On ARM32 this
-    propagates Thumb IT-block guard conditions to the guarded instructions.
+    propagates Thumb IT-block guard conditions to the guarded instructions,
+    on x86 it folds ``lock`` prefix records into the next instruction, and
+    on RISC-V it resolves ``auipc`` pairs (see ``parse_riscv_sequence``).
     """
     norm = normalize_arch(arch)
     if norm == "arm32":
@@ -187,6 +206,10 @@ def parse_instructions(
                 mode=item_mode,
             )
         )
+    if norm in ("x86_64", "i386"):
+        return apply_x86_prefix_records(out)
+    if norm == "riscv64":
+        return parse_riscv_sequence(out)
     return out
 
 
@@ -228,6 +251,24 @@ def parse_memory_operand(
     )
 
 
+# Architecture spellings normalize_arch accepts that LLVM does not, and the
+# triple architecture LLVM uses for each.
+_LLVM_ARCH_FOR_ALIAS = {
+    "x64": "x86_64",
+    "amd64": "x86_64",
+    "x86": "i386",
+    "x86_32": "i386",
+    "riscv64gc": "riscv64",
+    "mips32": "mips",
+    "mips32el": "mipsel",
+}
+
+# The ISA level LLVM decodes MIPS at when the caller names none. Without one
+# LLVM uses MIPS32r1/MIPS64r1 and rejects the r2 instructions GCC emits by
+# default (ext, ins, seb, wsbh, dext).
+_MIPS_DEFAULT_CPU = {"mips32": "mips32r2", "mips64": "mips64r2"}
+
+
 def _nyxstone_triple_for(arch_target: str, mode: str | None = None) -> tuple[str, str, str]:
     """Return ``(nyxstone_triple, cpu, features)`` using blint's disassembler helpers."""
     from blint.lib.disassembler import (
@@ -238,15 +279,158 @@ def _nyxstone_triple_for(arch_target: str, mode: str | None = None) -> tuple[str
         _to_nyxstone_triple,
     )
 
-    nyx_triple = _to_nyxstone_triple(arch_target)
+    head, sep, rest = (arch_target or "").strip().partition("-")
+    head = _LLVM_ARCH_FOR_ALIAS.get(head.lower(), head)
+    nyx_triple = _to_nyxstone_triple(f"{head}{sep}{rest}")
+    norm = normalize_arch(nyx_triple)
     cpu = ""
     if _is_arm32_target(nyx_triple):
         arm_t, thumb_t = _arm32_mode_triples(nyx_triple)
         nyx_triple = thumb_t if mode == "thumb" else arm_t
-    elif nyx_triple.lower().startswith(("ppc64", "powerpc64")):
+    elif norm == "ppc64le":
         cpu = "pwr8"
+    elif norm in _MIPS_DEFAULT_CPU:
+        cpu = _MIPS_DEFAULT_CPU[norm]
     features = _merge_features(_default_disassembly_features(nyx_triple), "")
     return nyx_triple, cpu, features
+
+
+@lru_cache(maxsize=64)
+def _nyxstone_instance(triple: str, cpu: str, features: str) -> Any:
+    """One shared Nyxstone instance per ``(triple, cpu, features)``.
+
+    Raises ``ValueError`` when LLVM rejects the triple.
+    """
+    from blint.lib.disassembler import Nyxstone
+
+    return Nyxstone(target_triple=triple, cpu=cpu, features=features)
+
+
+def _whole_buffer_record(
+    byte_data: bytes, *, address: int, arch: str, detail: str, mode: str | None
+) -> list[Instruction]:
+    return [
+        Instruction.not_parsed(
+            address=address,
+            size=len(byte_data),
+            raw_bytes=byte_data,
+            mnemonic="",
+            operand_text="",
+            arch=arch,
+            detail=detail,
+            isa_mode=mode,
+        )
+    ]
+
+
+def _data_record(data: bytes, *, address: int, arch: str, mode: str | None) -> Instruction:
+    return Instruction.not_parsed(
+        address=address,
+        size=len(data),
+        raw_bytes=data,
+        mnemonic=".bytes",
+        operand_text=data[:8].hex(),
+        arch=arch,
+        detail="nyxstone failed to decode bytes (possible data in code)",
+        isa_mode=mode,
+    )
+
+
+def _decode_prefix(instance: Any, byte_data: bytes, address: int) -> list:
+    """The longest prefix of ``byte_data`` nyxstone decodes, as nyxstone records."""
+    from blint.lib.disassembler import _longest_decodable_prefix, _try_disassemble
+
+    byte_list = list(byte_data)
+    decoded = _try_disassemble(instance, byte_list, address)
+    if decoded is None:
+        decoded = _longest_decodable_prefix(instance, byte_list, address)
+    return decoded
+
+
+_PPC_WORD = 4
+_PPC_TRACEBACK_TAG = b"\x00\x00\x00\x00"
+
+
+def _decode_ppc64_runs(
+    instance: Any, byte_data: bytes, address: int
+) -> tuple[list, list[tuple[int, int]]]:
+    """Decode a PowerPC 64 function, stepping over runs of undecodable words.
+
+    Returns the nyxstone records and the ``(start, end)`` byte offsets of
+    every undecodable run. A run ends at the next word nyxstone decodes on
+    its own; a trailing partial word joins the run before it.
+    """
+    from blint.lib.disassembler import _try_disassemble
+
+    decoded: list = []
+    runs: list[tuple[int, int]] = []
+    pos = 0
+    while pos < len(byte_data):
+        part = _decode_prefix(instance, byte_data[pos:], address + pos)
+        decoded.extend(part)
+        pos += sum(len(ins.bytes) for ins in part)
+        if pos >= len(byte_data):
+            break
+        run_start = pos
+        while pos < len(byte_data):
+            word = byte_data[pos : pos + _PPC_WORD]
+            if len(word) == _PPC_WORD and _try_disassemble(instance, list(word), address + pos):
+                break
+            pos += len(word)
+        runs.append((run_start, pos))
+    return decoded, runs
+
+
+def _ppc64_traceback_start(
+    parsed: list[Instruction], runs: list[tuple[int, int]], byte_data: bytes, address: int
+) -> int | None:
+    """Offset of the ELFv2 traceback table at the end of a function, if any.
+
+    GCC and LLVM put the table inside the symbol's size, after the last
+    instruction; it starts with an all-zero word, which does not decode. An
+    undecodable run is taken to be the table, and left out with everything
+    after it, when either
+
+    - it runs to the end of the bytes and starts with the zero word or
+      directly follows the final unconditional ``blr``, ``b`` or ``bctr``
+      (a function can also end in a call that does not return), or
+    - it starts with the zero word directly after that final terminator,
+      even if words after it happen to decode.
+
+    A run that a branch in the function targets is never the table.
+    """
+    if not runs:
+        return None
+    terminators = (
+        InstructionKind.RETURN,
+        InstructionKind.JUMP,
+        InstructionKind.INDIRECT_JUMP,
+    )
+    last_end = None
+    for ins in reversed(parsed):
+        if ins.parsed and ins.kind in terminators and not ins.conditional:
+            last_end = ins.address + ins.size - address
+            break
+
+    def _tagged(offset: int) -> bool:
+        return byte_data[offset : offset + _PPC_WORD] == _PPC_TRACEBACK_TAG
+
+    cut = None
+    tail_start, tail_end = runs[-1]
+    if tail_end == len(byte_data) and (_tagged(tail_start) or tail_start == last_end):
+        cut = tail_start
+    if last_end is not None and _tagged(last_end) and any(run[0] == last_end for run in runs):
+        cut = last_end if cut is None else min(cut, last_end)
+    if cut is None:
+        return None
+    table_start, end = address + cut, address + len(byte_data)
+    if any(
+        ins.target is not None and table_start <= ins.target < end
+        for ins in parsed
+        if ins.parsed and ins.kind != InstructionKind.CALL
+    ):
+        return None
+    return cut
 
 
 def decode_function_bytes(
@@ -261,22 +445,22 @@ def decode_function_bytes(
 ) -> list[Instruction]:
     """Disassemble a function's bytes through blint's nyxstone path and parse them.
 
-    Raises ``RuntimeError`` when nyxstone is not installed. When nyxstone fails
-    to decode part of the buffer:
+    Raises ``RuntimeError`` when nyxstone is not installed. An architecture
+    the operand model does not cover, or one LLVM rejects, gives a single
+    ``not parsed`` record for the whole buffer. When nyxstone fails to decode
+    part of the buffer:
 
-    - if ``stop_at_undecodable`` is True (for trailing alignment or traceback
-      tables after a function body), decoding stops at the longest valid prefix;
-    - otherwise, the longest valid prefix is parsed and the undecodable tail is
-      appended as a ``not parsed`` record so data-in-code is never silently
-      dropped or guessed.
+    - if ``stop_at_undecodable`` is True, decoding stops at the longest
+      valid prefix and the rest is left out;
+    - on PowerPC 64, each run of undecodable words becomes one ``not
+      parsed`` record and decoding resumes after it, except for the
+      trailing ELFv2 traceback table, which is left out (see
+      ``_ppc64_traceback_start``);
+    - otherwise, the longest valid prefix is parsed and the undecodable tail
+      is appended as one ``not parsed`` record, so data in code is never
+      silently dropped or guessed.
     """
-    from blint.lib.disassembler import (
-        NYXSTONE_AVAILABLE,
-        Nyxstone,
-        _longest_decodable_prefix,
-        _merge_features,
-        _try_disassemble,
-    )
+    from blint.lib.disassembler import NYXSTONE_AVAILABLE, _merge_features
 
     if not NYXSTONE_AVAILABLE:
         raise RuntimeError("nyxstone is not installed; install blint[extended] to disassemble")
@@ -285,56 +469,53 @@ def decode_function_bytes(
     if not byte_data:
         return []
     if norm is None:
-        return [
-            Instruction.not_parsed(
-                address=address,
-                size=len(byte_data),
-                raw_bytes=byte_data,
-                mnemonic="",
-                operand_text="",
-                arch=(arch_target or "unknown").lower(),
-                detail=f"unsupported architecture {arch_target!r}",
-                isa_mode=mode,
-            )
-        ]
+        return _whole_buffer_record(
+            byte_data,
+            address=address,
+            arch=(arch_target or "unknown").lower(),
+            detail=f"unsupported architecture {arch_target!r}",
+            mode=mode,
+        )
 
     nyx_triple, default_cpu, default_feats = _nyxstone_triple_for(arch_target, mode=mode)
     merged_feats = _merge_features(default_feats, features)
-    instance = Nyxstone(
-        target_triple=nyx_triple,
-        cpu=cpu or default_cpu,
-        features=merged_feats,
-    )
-    byte_list = list(byte_data)
-    decoded = _try_disassemble(instance, byte_list, address)
-    consumed = 0
-    if decoded is not None:
-        consumed = sum(len(ins.bytes) for ins in decoded)
+    try:
+        instance = _nyxstone_instance(nyx_triple, cpu or default_cpu, merged_feats)
+    except ValueError as exc:
+        return _whole_buffer_record(
+            byte_data,
+            address=address,
+            arch=norm,
+            detail=f"nyxstone rejected target {nyx_triple!r}: {exc}",
+            mode=mode,
+        )
+
+    runs: list[tuple[int, int]] = []
+    if norm == "ppc64le" and not stop_at_undecodable:
+        decoded, runs = _decode_ppc64_runs(instance, byte_data, address)
     else:
-        decoded = _longest_decodable_prefix(instance, byte_list, address)
+        decoded = _decode_prefix(instance, byte_data, address)
         consumed = sum(len(ins.bytes) for ins in decoded)
+        if consumed < len(byte_data) and not stop_at_undecodable:
+            runs = [(consumed, len(byte_data))]
 
     items: list[tuple[str, int, int, bytes, str | None]] = [
-        (ins.assembly, int(ins.address), len(ins.bytes), bytes(ins.bytes), mode)
-        for ins in decoded
+        (ins.assembly, int(ins.address), len(ins.bytes), bytes(ins.bytes), mode) for ins in decoded
     ]
-    parsed = parse_instructions(items, arch=norm, mode=mode)
+    parsed = parse_instructions(items, arch=arch_target, mode=mode)
+    if not runs:
+        return parsed
 
-    if consumed < len(byte_data) and not stop_at_undecodable:
-        tail = byte_data[consumed:]
-        parsed.append(
-            Instruction.not_parsed(
-                address=address + consumed,
-                size=len(tail),
-                raw_bytes=tail,
-                mnemonic=".bytes",
-                operand_text=tail[:8].hex(),
-                arch=norm,
-                detail="nyxstone failed to decode bytes (possible data in code)",
-                isa_mode=mode,
-            )
-        )
-    return parsed
+    if norm == "ppc64le":
+        cut = _ppc64_traceback_start(parsed, runs, byte_data, address)
+        if cut is not None:
+            parsed = [ins for ins in parsed if ins.address - address < cut]
+            runs = [run for run in runs if run[0] < cut]
+    records = [
+        _data_record(byte_data[start:end], address=address + start, arch=norm, mode=mode)
+        for start, end in runs
+    ]
+    return sorted([*parsed, *records], key=lambda ins: ins.address)
 
 
 def decode_binary_function(
@@ -350,7 +531,10 @@ def decode_binary_function(
 
     On ARM32 ELF binaries this honours ``$a``/``$t``/``$d`` mapping symbols so
     inline literal pools (``$d``) are excluded instead of decoded as
-    instructions, and each code span uses its stated Thumb or ARM mode.
+    instructions, and each code span uses its stated Thumb or ARM mode. MIPS
+    functions decode at the ISA level the ELF header names (``EF_MIPS_ARCH``).
+    PowerPC 64 functions keep the code after an inline jump table and leave
+    out the traceback table at their end (see ``decode_function_bytes``).
     """
     from blint.lib.disassembler import (
         _arm32_code_spans,
@@ -359,6 +543,7 @@ def decode_binary_function(
         _arm32_mode_at,
         _arm32_section_for_address,
         _is_arm32_target,
+        mips_cpu_from_elf,
     )
 
     is_arm32 = _is_arm32_target(arch_target)
@@ -372,11 +557,15 @@ def decode_binary_function(
 
     if not is_arm32:
         norm = normalize_arch(arch_target)
+        cpu = ""
+        if norm in ("mips32", "mips64"):
+            # The ISA level in e_flags; decode_function_bytes falls back to r2.
+            cpu = mips_cpu_from_elf(parsed_obj)
         return decode_function_bytes(
             byte_data,
             address=aligned,
             arch_target=arch_target,
-            stop_at_undecodable=(norm == "ppc64le"),
+            cpu=cpu,
         )
 
     mapping_modes = _arm32_mapping_symbol_modes(parsed_obj)

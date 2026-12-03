@@ -1,4 +1,4 @@
-"""Register, CSR, and instruction semantics tables for RISC-V 64 (RV64IMAFDC)."""
+"""Register, CSR, and instruction semantics tables for RISC-V 64 (RV64GC and extensions)."""
 
 from __future__ import annotations
 
@@ -146,8 +146,11 @@ RISCV_CSRS: frozenset[str] = frozenset(
 RISCV_ROUNDING_MODES: frozenset[str] = frozenset({"rne", "rtz", "rdn", "rup", "rmm", "dyn"})
 
 REG_RA_IMPLICIT = RegisterUse(name="ra", family="x1", width=64, implicit=True)
-REG_SP_IMPLICIT = RegisterUse(name="sp", family="x2", width=64, implicit=True)
-REG_FCSR_IMPLICIT = RegisterUse(name="fcsr", family="fcsr", width=0, implicit=True)
+
+
+def make_implicit_riscv_csr(name: str) -> RegisterUse:
+    """An implicit ``RegisterUse`` for a CSR named by a pseudoinstruction."""
+    return RegisterUse(name=name, family=name, width=0, implicit=True)
 
 
 def lookup_riscv_register(token: str) -> RegisterUse | None:
@@ -185,30 +188,36 @@ def is_riscv_fence_ordering(token: str) -> bool:
 
 @dataclass(frozen=True)
 class RiscvMnemonicSpec:
-    """Semantics entry for one RISC-V mnemonic."""
+    """Semantics entry for one RISC-V mnemonic.
+
+    ``signed`` marks loads that sign-extend into the destination. ``csr``
+    names the CSR an FP-environment or counter pseudoinstruction reads or
+    writes (``frm``, ``fflags``, ``fcsr``, ``time``, ...).
+    """
 
     handler: str
     mem_width: int | None = None
     mem_direction: MemoryDirection = MemoryDirection.READ
     kind: InstructionKind = InstructionKind.OTHER
+    signed: bool = False
+    csr: str | None = None
 
 
+# LLVM's RISC-V instruction printer always prints compressed instructions as
+# their base equivalents (``c.ldsp a0, 8(sp)`` prints as ``ld a0, 8(sp)``) and
+# never prints the assembler-only ``call``/``tail`` macros, so the table holds
+# only the spellings nyxstone produces.
 def _build_riscv_semantics() -> dict[str, RiscvMnemonicSpec]:
     specs: dict[str, RiscvMnemonicSpec] = {}
 
     # Control flow.
     specs["ret"] = RiscvMnemonicSpec(handler="ret", kind=InstructionKind.RETURN)
     specs["j"] = RiscvMnemonicSpec(handler="jump", kind=InstructionKind.JUMP)
-    specs["c.j"] = RiscvMnemonicSpec(handler="jump", kind=InstructionKind.JUMP)
     specs["jal"] = RiscvMnemonicSpec(handler="jal", kind=InstructionKind.CALL)
-    specs["call"] = RiscvMnemonicSpec(handler="call", kind=InstructionKind.CALL)
-    specs["tail"] = RiscvMnemonicSpec(handler="jump", kind=InstructionKind.JUMP)
     specs["jr"] = RiscvMnemonicSpec(handler="jr", kind=InstructionKind.INDIRECT_JUMP)
-    specs["c.jr"] = RiscvMnemonicSpec(handler="jr", kind=InstructionKind.INDIRECT_JUMP)
     specs["jalr"] = RiscvMnemonicSpec(handler="jalr", kind=InstructionKind.INDIRECT_CALL)
-    specs["c.jalr"] = RiscvMnemonicSpec(handler="jalr", kind=InstructionKind.INDIRECT_CALL)
 
-    for name in ("beqz", "bnez", "blez", "bgez", "bltz", "bgtz", "c.beqz", "c.bnez"):
+    for name in ("beqz", "bnez", "blez", "bgez", "bltz", "bgtz"):
         specs[name] = RiscvMnemonicSpec(handler="branch2", kind=InstructionKind.COND_BRANCH)
     for name in ("beq", "bne", "blt", "bge", "bltu", "bgeu", "bgt", "ble", "bgtu", "bleu"):
         specs[name] = RiscvMnemonicSpec(handler="branch3", kind=InstructionKind.COND_BRANCH)
@@ -216,31 +225,27 @@ def _build_riscv_semantics() -> dict[str, RiscvMnemonicSpec]:
     # PC-relative address calculation.
     specs["auipc"] = RiscvMnemonicSpec(handler="auipc")
 
-    # Loads.
-    for name, width in (
-        ("lb", 1),
-        ("lbu", 1),
-        ("lh", 2),
-        ("lhu", 2),
-        ("lw", 4),
-        ("lwu", 4),
-        ("ld", 8),
-        ("flw", 4),
-        ("fld", 8),
-        ("c.lw", 4),
-        ("c.ld", 8),
-        ("c.fld", 8),
+    # Loads. On RV64 lb/lh/lw (and lr.w) sign-extend into the 64-bit
+    # destination; lbu/lhu/lwu zero-extend.
+    for name, width, signed in (
+        ("lb", 1, True),
+        ("lbu", 1, False),
+        ("lh", 2, True),
+        ("lhu", 2, False),
+        ("lw", 4, True),
+        ("lwu", 4, False),
+        ("ld", 8, False),
+        ("flh", 2, False),
+        ("flw", 4, False),
+        ("fld", 8, False),
+        ("lr.w", 4, True),
+        ("lr.d", 8, False),
     ):
         specs[name] = RiscvMnemonicSpec(
             handler="load",
             mem_width=width,
             mem_direction=MemoryDirection.READ,
-        )
-    for name, width in (("c.lwsp", 4), ("c.ldsp", 8), ("c.fldsp", 8)):
-        specs[name] = RiscvMnemonicSpec(
-            handler="load_sp",
-            mem_width=width,
-            mem_direction=MemoryDirection.READ,
+            signed=signed,
         )
 
     # Stores.
@@ -249,20 +254,12 @@ def _build_riscv_semantics() -> dict[str, RiscvMnemonicSpec]:
         ("sh", 2),
         ("sw", 4),
         ("sd", 8),
+        ("fsh", 2),
         ("fsw", 4),
         ("fsd", 8),
-        ("c.sw", 4),
-        ("c.sd", 8),
-        ("c.fsd", 8),
     ):
         specs[name] = RiscvMnemonicSpec(
             handler="store",
-            mem_width=width,
-            mem_direction=MemoryDirection.WRITE,
-        )
-    for name, width in (("c.swsp", 4), ("c.sdsp", 8), ("c.fsdsp", 8)):
-        specs[name] = RiscvMnemonicSpec(
-            handler="store_sp",
             mem_width=width,
             mem_direction=MemoryDirection.WRITE,
         )
@@ -283,22 +280,13 @@ def _build_riscv_semantics() -> dict[str, RiscvMnemonicSpec]:
             handler="amo",
             mem_width=4,
             mem_direction=MemoryDirection.READ_WRITE,
+            signed=True,
         )
         specs[f"{op}.d"] = RiscvMnemonicSpec(
             handler="amo",
             mem_width=8,
             mem_direction=MemoryDirection.READ_WRITE,
         )
-    specs["lr.w"] = RiscvMnemonicSpec(
-        handler="load",
-        mem_width=4,
-        mem_direction=MemoryDirection.READ,
-    )
-    specs["lr.d"] = RiscvMnemonicSpec(
-        handler="load",
-        mem_width=8,
-        mem_direction=MemoryDirection.READ,
-    )
     specs["sc.w"] = RiscvMnemonicSpec(
         handler="amo",
         mem_width=4,
@@ -309,6 +297,21 @@ def _build_riscv_semantics() -> dict[str, RiscvMnemonicSpec]:
         mem_width=8,
         mem_direction=MemoryDirection.WRITE,
     )
+
+    # Cache-block operations (Zicbom, Zicboz) and prefetch hints (Zicbop).
+    # cbo.zero writes zeros to the whole cache block holding the address; the
+    # block size is not known from the instruction, so its width is None.
+    for name in ("cbo.clean", "cbo.flush", "cbo.inval"):
+        specs[name] = RiscvMnemonicSpec(handler="cbo")
+    specs["cbo.zero"] = RiscvMnemonicSpec(
+        handler="cbo",
+        mem_direction=MemoryDirection.WRITE,
+    )
+    for name in ("prefetch.r", "prefetch.w", "prefetch.i"):
+        specs[name] = RiscvMnemonicSpec(
+            handler="cbo",
+            mem_direction=MemoryDirection.PREFETCH,
+        )
 
     # Integer ALU (3-operand reg-reg).
     for name in (
@@ -340,9 +343,13 @@ def _build_riscv_semantics() -> dict[str, RiscvMnemonicSpec]:
         "remu",
         "remw",
         "remuw",
+        "add.uw",
         "sh1add",
         "sh2add",
         "sh3add",
+        "sh1add.uw",
+        "sh2add.uw",
+        "sh3add.uw",
         "andn",
         "orn",
         "xnor",
@@ -361,6 +368,8 @@ def _build_riscv_semantics() -> dict[str, RiscvMnemonicSpec]:
         "bext",
         "binv",
         "bset",
+        "czero.eqz",
+        "czero.nez",
     ):
         specs[name] = RiscvMnemonicSpec(handler="alu_rrr")
 
@@ -373,6 +382,7 @@ def _build_riscv_semantics() -> dict[str, RiscvMnemonicSpec]:
         "xori",
         "slli",
         "slliw",
+        "slli.uw",
         "srli",
         "srliw",
         "srai",
@@ -388,20 +398,13 @@ def _build_riscv_semantics() -> dict[str, RiscvMnemonicSpec]:
     ):
         specs[name] = RiscvMnemonicSpec(handler="alu_rri")
 
-    # Compressed C ALU forms (2-operand in-place or 3-operand).
-    for name in ("c.addi", "c.addiw", "c.andi", "c.slli", "c.srli", "c.srai"):
-        specs[name] = RiscvMnemonicSpec(handler="c_alu_imm")
-    for name in ("c.add", "c.addw", "c.sub", "c.subw", "c.and", "c.or", "c.xor"):
-        specs[name] = RiscvMnemonicSpec(handler="c_alu_reg")
-    specs["c.addi16sp"] = RiscvMnemonicSpec(handler="c_addi16sp")
-    specs["c.addi4spn"] = RiscvMnemonicSpec(handler="c_addi4spn")
-
-    # Immediate load and register move / unary pseudoinstructions.
-    for name in ("li", "lui", "c.li", "c.lui"):
-        specs[name] = RiscvMnemonicSpec(handler="rd_imm")
+    # Immediate loads. lui's printed operand is the 20-bit field; the model
+    # stores the value written to rd (see the parser).
+    specs["li"] = RiscvMnemonicSpec(handler="rd_imm")
+    specs["lui"] = RiscvMnemonicSpec(handler="lui")
+    # Register move / unary pseudoinstructions.
     for name in (
         "mv",
-        "c.mv",
         "not",
         "neg",
         "negw",
@@ -423,6 +426,7 @@ def _build_riscv_semantics() -> dict[str, RiscvMnemonicSpec]:
         "cpopw",
         "rev8",
         "orc.b",
+        "brev8",
     ):
         specs[name] = RiscvMnemonicSpec(handler="rd_rs")
 
@@ -430,10 +434,13 @@ def _build_riscv_semantics() -> dict[str, RiscvMnemonicSpec]:
     for name in (
         "fmv.s",
         "fmv.d",
+        "fmv.h",
         "fmv.x.w",
         "fmv.w.x",
         "fmv.x.d",
         "fmv.d.x",
+        "fmv.x.h",
+        "fmv.h.x",
         "fabs.s",
         "fabs.d",
         "fneg.s",
@@ -460,8 +467,22 @@ def _build_riscv_semantics() -> dict[str, RiscvMnemonicSpec]:
         "fcvt.d.lu",
         "fcvt.s.d",
         "fcvt.d.s",
+        "fcvt.h.s",
+        "fcvt.s.h",
+        "fcvt.h.d",
+        "fcvt.d.h",
+        "fround.s",
+        "fround.d",
+        "froundnx.s",
+        "froundnx.d",
+        "fcvtmod.w.d",
     ):
         specs[name] = RiscvMnemonicSpec(handler="fp_unary")
+
+    # Zfa ``fli.*``: loads one of 32 constants, printed as a float or a name
+    # such as ``min``, ``inf`` or ``nan``.
+    for name in ("fli.h", "fli.s", "fli.d"):
+        specs[name] = RiscvMnemonicSpec(handler="fli")
 
     # Floating-point binary (3-op, optional rounding mode).
     for name in (
@@ -477,6 +498,10 @@ def _build_riscv_semantics() -> dict[str, RiscvMnemonicSpec]:
         "fmin.d",
         "fmax.s",
         "fmax.d",
+        "fminm.s",
+        "fminm.d",
+        "fmaxm.s",
+        "fmaxm.d",
         "fsgnj.s",
         "fsgnj.d",
         "fsgnjn.s",
@@ -489,6 +514,10 @@ def _build_riscv_semantics() -> dict[str, RiscvMnemonicSpec]:
         "flt.d",
         "fle.s",
         "fle.d",
+        "fltq.s",
+        "fltq.d",
+        "fleq.s",
+        "fleq.d",
     ):
         specs[name] = RiscvMnemonicSpec(handler="fp_binary")
 
@@ -505,7 +534,7 @@ def _build_riscv_semantics() -> dict[str, RiscvMnemonicSpec]:
     ):
         specs[name] = RiscvMnemonicSpec(handler="fp_ternary")
 
-    # CSR instructions and FP CSR pseudoinstructions.
+    # CSR instructions.
     specs["csrr"] = RiscvMnemonicSpec(handler="csrr")
     for name in ("csrw", "csrs", "csrc"):
         specs[name] = RiscvMnemonicSpec(handler="csrw")
@@ -515,20 +544,30 @@ def _build_riscv_semantics() -> dict[str, RiscvMnemonicSpec]:
         specs[name] = RiscvMnemonicSpec(handler="csrrw")
     for name in ("csrrwi", "csrrsi", "csrrci"):
         specs[name] = RiscvMnemonicSpec(handler="csrrwi")
-    for name in ("frcsr", "frrm", "frflags"):
-        specs[name] = RiscvMnemonicSpec(handler="frcsr")
-    for name in ("fscsr", "fsrm", "fsflags"):
-        specs[name] = RiscvMnemonicSpec(handler="fscsr")
+    # Counter reads (Zicntr) and FP-environment pseudoinstructions, each on
+    # one named CSR.
+    for name, csr in (
+        ("rdcycle", "cycle"),
+        ("rdtime", "time"),
+        ("rdinstret", "instret"),
+        ("frcsr", "fcsr"),
+        ("frrm", "frm"),
+        ("frflags", "fflags"),
+    ):
+        specs[name] = RiscvMnemonicSpec(handler="csr_read", csr=csr)
+    for name, csr in (("fscsr", "fcsr"), ("fsrm", "frm"), ("fsflags", "fflags")):
+        specs[name] = RiscvMnemonicSpec(handler="csr_swap", csr=csr)
+    for name, csr in (("fsrmi", "frm"), ("fsflagsi", "fflags")):
+        specs[name] = RiscvMnemonicSpec(handler="csr_swap_imm", csr=csr)
 
     # Fences, hints, system, traps.
     specs["fence"] = RiscvMnemonicSpec(handler="fence")
     specs["fence.i"] = RiscvMnemonicSpec(handler="nop")
     specs["fence.tso"] = RiscvMnemonicSpec(handler="nop")
     specs["nop"] = RiscvMnemonicSpec(handler="nop")
-    specs["c.nop"] = RiscvMnemonicSpec(handler="nop")
     specs["pause"] = RiscvMnemonicSpec(handler="nop")
     specs["ecall"] = RiscvMnemonicSpec(handler="nop", kind=InstructionKind.OTHER)
-    for name in ("ebreak", "c.ebreak", "unimp"):
+    for name in ("ebreak", "unimp"):
         specs[name] = RiscvMnemonicSpec(handler="nop", kind=InstructionKind.TRAP)
 
     return specs

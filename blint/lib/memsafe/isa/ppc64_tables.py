@@ -41,7 +41,7 @@ def make_ppc64_fpr(token: str) -> RegisterUse | None:
 
 
 def make_ppc64_vr(token: str) -> RegisterUse | None:
-    """Resolve a PPC64 Altivec VR token (``0``..``31`` or ``v0``..``v31`` -> ``vs32``..``vs63``)."""
+    """Resolve an Altivec VR token (``0``..``31`` or ``v0``..``v31``) to ``vs32``..``vs63``."""
     s = (token or "").strip().lower()
     if not s:
         return None
@@ -119,14 +119,28 @@ class Ppc64Spec:
     update: bool = False
     implicit_reads: tuple[str, ...] = ()
     implicit_writes: tuple[str, ...] = ()
+    # Loads that sign-extend into the 64-bit register (lha, lwa, ...).
+    signed: bool = False
+    # Fixed conditional flag for the spellings whose condition is in the
+    # mnemonic (beqlr, bdnzlr, tweq, ...). Forms that carry BO or TO as an
+    # operand work it out from the operand instead.
+    conditional: bool = False
 
 
-def _ld(width: int, reg_class: str = "gpr", update: bool = False) -> Ppc64Spec:
-    return Ppc64Spec(pattern="load_disp", mem_width=width, reg_class=reg_class, update=update)
+def _ld(
+    width: int, reg_class: str = "gpr", update: bool = False, signed: bool = False
+) -> Ppc64Spec:
+    return Ppc64Spec(
+        pattern="load_disp", mem_width=width, reg_class=reg_class, update=update, signed=signed
+    )
 
 
-def _ldx(width: int, reg_class: str = "gpr", update: bool = False) -> Ppc64Spec:
-    return Ppc64Spec(pattern="load_idx", mem_width=width, reg_class=reg_class, update=update)
+def _ldx(
+    width: int, reg_class: str = "gpr", update: bool = False, signed: bool = False
+) -> Ppc64Spec:
+    return Ppc64Spec(
+        pattern="load_idx", mem_width=width, reg_class=reg_class, update=update, signed=signed
+    )
 
 
 def _st(width: int, reg_class: str = "gpr", update: bool = False) -> Ppc64Spec:
@@ -148,17 +162,168 @@ def _stx(
     )
 
 
+# Condition spellings of the extended branch and trap mnemonics.
+_BRANCH_CONDITIONS = ("lt", "le", "eq", "ge", "gt", "nl", "ne", "ng", "so", "ns", "un", "nu")
+_TRAP_CONDITIONS = (
+    "lt",
+    "le",
+    "eq",
+    "ge",
+    "gt",
+    "nl",
+    "ne",
+    "ng",
+    "llt",
+    "lle",
+    "lge",
+    "lgt",
+    "lnl",
+    "lng",
+)
+
+
+def _cond_register_branches() -> dict[str, Ppc64Spec]:
+    """``beqlr``, ``bnectr``, ``bgtlrl``, ``beqctrl``... with an optional CR field."""
+    specs: dict[str, Ppc64Spec] = {}
+    for cond in _BRANCH_CONDITIONS:
+        specs[f"b{cond}lr"] = Ppc64Spec(
+            pattern="opt_cr",
+            kind=InstructionKind.RETURN,
+            implicit_reads=("lr", "cr"),
+            conditional=True,
+        )
+        specs[f"b{cond}lrl"] = Ppc64Spec(
+            pattern="opt_cr",
+            kind=InstructionKind.INDIRECT_CALL,
+            implicit_reads=("lr", "cr"),
+            implicit_writes=("lr",),
+            conditional=True,
+        )
+        specs[f"b{cond}ctr"] = Ppc64Spec(
+            pattern="opt_cr",
+            kind=InstructionKind.INDIRECT_JUMP,
+            implicit_reads=("ctr", "cr"),
+            conditional=True,
+        )
+        specs[f"b{cond}ctrl"] = Ppc64Spec(
+            pattern="opt_cr",
+            kind=InstructionKind.INDIRECT_CALL,
+            implicit_reads=("ctr", "cr"),
+            implicit_writes=("lr",),
+            conditional=True,
+        )
+    return specs
+
+
+def _trap_aliases() -> dict[str, Ppc64Spec]:
+    """``tweq``, ``tdlgt``, ``twnei``, ``tdui``...; the ``u`` forms trap always."""
+    specs: dict[str, Ppc64Spec] = {}
+    for width in ("w", "d"):
+        for cond in (*_TRAP_CONDITIONS, "u"):
+            conditional = cond != "u"
+            specs[f"t{width}{cond}"] = Ppc64Spec(
+                pattern="trap_alias_reg", kind=InstructionKind.TRAP, conditional=conditional
+            )
+            specs[f"t{width}{cond}i"] = Ppc64Spec(
+                pattern="trap_alias_imm", kind=InstructionKind.TRAP, conditional=conditional
+            )
+    return specs
+
+
+# VSX register-only operations (xt, xb) and (xt, xa, xb).
+_VSX_UNARY = (
+    "xscvdpspn",
+    "xscvspdpn",
+    "xscvdpsp",
+    "xscvspdp",
+    "xscvsxddp",
+    "xscvsxdsp",
+    "xscvuxddp",
+    "xscvuxdsp",
+    "xscvdpsxws",
+    "xscvdpsxds",
+    "xscvdpuxws",
+    "xscvdpuxds",
+    "xsnegdp",
+    "xsnabsdp",
+    "xsrsp",
+    "xssqrtdp",
+    "xssqrtsp",
+    "xsrdpi",
+    "xsrdpic",
+    "xsrdpim",
+    "xsrdpip",
+    "xsrdpiz",
+    "xvcvsxwdp",
+    "xvcvuxwdp",
+    "xvcvsxddp",
+    "xvcvuxddp",
+    "xvcvdpsxws",
+    "xvcvdpsxds",
+    "xvcvdpuxws",
+    "xvcvdpuxds",
+    "xvcvdpsp",
+    "xvcvspdp",
+    "xvnegdp",
+    "xvabsdp",
+    "xvsqrtdp",
+    "xxbrd",
+    "xxbrw",
+    "xxbrh",
+    "xxbrq",
+)
+_VSX_BINARY = (
+    "xsadddp",
+    "xssubdp",
+    "xsmuldp",
+    "xsaddsp",
+    "xssubsp",
+    "xsmulsp",
+    "xsdivsp",
+    "xsmaxdp",
+    "xsmindp",
+    "xsmaxcdp",
+    "xsmincdp",
+    "xscpsgndp",
+    "xscmpeqdp",
+    "xscmpgtdp",
+    "xscmpgedp",
+    "xvadddp",
+    "xvsubdp",
+    "xvmuldp",
+    "xvdivdp",
+    "xvaddsp",
+    "xvsubsp",
+    "xvmulsp",
+    "xvdivsp",
+    "xvmaxdp",
+    "xvmindp",
+    "xvcpsgndp",
+    "xvcmpeqdp",
+    "xvcmpgtdp",
+    "xvcmpgedp",
+    "xxmrghd",
+    "xxmrgld",
+    "xxmrghw",
+    "xxlandc",
+    "xxlnor",
+    "xxlorc",
+    "xxleqv",
+    "xxlnand",
+)
+
+
 PPC64_SPECS: dict[str, Ppc64Spec] = {
     # Displacement loads
     "lbz": _ld(1),
     "lbzu": _ld(1, update=True),
     "lhz": _ld(2),
     "lhzu": _ld(2, update=True),
-    "lha": _ld(2),
-    "lhau": _ld(2, update=True),
+    "lha": _ld(2, signed=True),
+    "lhau": _ld(2, update=True, signed=True),
     "lwz": _ld(4),
     "lwzu": _ld(4, update=True),
-    "lwa": _ld(4),
+    "lwa": _ld(4, signed=True),
     "ld": _ld(8),
     "ldu": _ld(8, update=True),
     "lfs": _ld(4, reg_class="fpr"),
@@ -170,22 +335,47 @@ PPC64_SPECS: dict[str, Ppc64Spec] = {
     "lbzux": _ldx(1, update=True),
     "lhzx": _ldx(2),
     "lhzux": _ldx(2, update=True),
-    "lhax": _ldx(2),
+    "lhax": _ldx(2, signed=True),
+    "lhaux": _ldx(2, update=True, signed=True),
     "lwzx": _ldx(4),
     "lwzux": _ldx(4, update=True),
-    "lwax": _ldx(4),
+    "lwax": _ldx(4, signed=True),
+    "lwaux": _ldx(4, update=True, signed=True),
+    "lhbrx": _ldx(2),
     "lwbrx": _ldx(4),
+    "ldbrx": _ldx(8),
+    "lbarx": _ldx(1),
+    "lharx": _ldx(2),
     "lwarx": _ldx(4),
     "ldx": _ldx(8),
     "ldux": _ldx(8, update=True),
     "ldarx": _ldx(8),
     "lfsx": _ldx(4, reg_class="fpr"),
     "lfdx": _ldx(8, reg_class="fpr"),
-    "lfiwax": _ldx(4, reg_class="fpr"),
+    "lfsux": _ldx(4, reg_class="fpr", update=True),
+    "lfdux": _ldx(8, reg_class="fpr", update=True),
+    "lfiwax": _ldx(4, reg_class="fpr", signed=True),
+    "lfiwzx": _ldx(4, reg_class="fpr"),
     "lxsdx": _ldx(8, reg_class="vsr"),
     "lxsiwzx": _ldx(4, reg_class="vsr"),
+    "lxsiwax": _ldx(4, reg_class="vsr", signed=True),
+    "lxsspx": _ldx(4, reg_class="vsr"),
     "lxvd2x": _ldx(16, reg_class="vsr"),
+    "lxvw4x": _ldx(16, reg_class="vsr"),
+    "lxvx": _ldx(16, reg_class="vsr"),
+    "lxvdsx": _ldx(8, reg_class="vsr"),
     "lvx": _ldx(16, reg_class="vr"),
+    "lvebx": _ldx(1, reg_class="vr"),
+    "lvehx": _ldx(2, reg_class="vr"),
+    "lvewx": _ldx(4, reg_class="vr"),
+    # Power ISA 3.0 DQ-form and DS-form VSX loads. lxsd/lxssp name a VR
+    # (VSR 32-63) as their target.
+    "lxv": _ld(16, reg_class="vsr"),
+    "lxsd": _ld(8, reg_class="vr"),
+    "lxssp": _ld(4, reg_class="vr"),
+    # Load/store multiple word: rt..r31 from or to consecutive words.
+    "lmw": Ppc64Spec(pattern="lmw", mem_width=4),
+    "stmw": Ppc64Spec(pattern="stmw", mem_width=4),
     # Displacement stores
     "stb": _st(1),
     "stbu": _st(1, update=True),
@@ -204,6 +394,11 @@ PPC64_SPECS: dict[str, Ppc64Spec] = {
     "stbux": _stx(1, update=True),
     "sthx": _stx(2),
     "sthux": _stx(2, update=True),
+    "sthbrx": _stx(2),
+    "stwbrx": _stx(4),
+    "stdbrx": _stx(8),
+    "stbcx.": _stx(1, implicit_writes=("cr",)),
+    "sthcx.": _stx(2, implicit_writes=("cr",)),
     "stwx": _stx(4),
     "stwux": _stx(4, update=True),
     "stwcx.": _stx(4, implicit_writes=("cr",)),
@@ -212,9 +407,22 @@ PPC64_SPECS: dict[str, Ppc64Spec] = {
     "stdcx.": _stx(8, implicit_writes=("cr",)),
     "stfsx": _stx(4, reg_class="fpr"),
     "stfdx": _stx(8, reg_class="fpr"),
+    "stfsux": _stx(4, reg_class="fpr", update=True),
+    "stfdux": _stx(8, reg_class="fpr", update=True),
+    "stfiwx": _stx(4, reg_class="fpr"),
     "stxsdx": _stx(8, reg_class="vsr"),
+    "stxsiwx": _stx(4, reg_class="vsr"),
+    "stxsspx": _stx(4, reg_class="vsr"),
     "stxvd2x": _stx(16, reg_class="vsr"),
+    "stxvw4x": _stx(16, reg_class="vsr"),
+    "stxvx": _stx(16, reg_class="vsr"),
     "stvx": _stx(16, reg_class="vr"),
+    "stvebx": _stx(1, reg_class="vr"),
+    "stvehx": _stx(2, reg_class="vr"),
+    "stvewx": _stx(4, reg_class="vr"),
+    "stxv": _st(16, reg_class="vsr"),
+    "stxsd": _st(8, reg_class="vr"),
+    "stxssp": _st(4, reg_class="vr"),
     # Branches, jumps, calls, returns
     "b": Ppc64Spec(pattern="branch_target", kind=InstructionKind.JUMP),
     "bl": Ppc64Spec(
@@ -222,16 +430,30 @@ PPC64_SPECS: dict[str, Ppc64Spec] = {
         kind=InstructionKind.CALL,
         implicit_writes=("lr",),
     ),
+    # bcl BO, BI, target: a call unless it is ``bcl 20, 31, .+4``, the
+    # get-PC idiom, which only loads the next address into lr.
     "bcl": Ppc64Spec(
-        pattern="branch_bo_bi_target",
+        pattern="bcl",
+        kind=InstructionKind.CALL,
+        implicit_writes=("lr",),
+    ),
+    "btl": Ppc64Spec(
+        pattern="branch_bi_target",
         kind=InstructionKind.CALL,
         implicit_reads=("cr",),
         implicit_writes=("lr",),
+        conditional=True,
+    ),
+    "bfl": Ppc64Spec(
+        pattern="branch_bi_target",
+        kind=InstructionKind.CALL,
+        implicit_reads=("cr",),
+        implicit_writes=("lr",),
+        conditional=True,
     ),
     "bc": Ppc64Spec(
         pattern="branch_bo_bi_target",
         kind=InstructionKind.COND_BRANCH,
-        implicit_reads=("cr",),
     ),
     "bt": Ppc64Spec(
         pattern="branch_bi_target",
@@ -290,10 +512,49 @@ PPC64_SPECS: dict[str, Ppc64Spec] = {
         kind=InstructionKind.RETURN,
         implicit_reads=("lr",),
     ),
+    "blrl": Ppc64Spec(
+        pattern="none",
+        kind=InstructionKind.INDIRECT_CALL,
+        implicit_reads=("lr",),
+        implicit_writes=("lr",),
+    ),
+    # bclr/bcctr/bclrl/bcctrl BO, BI[, BH]: conditional unless BO says
+    # "branch always"; LLVM prints beqlr as ``bclr 12, 2``.
     "bclr": Ppc64Spec(
-        pattern="bclr",
+        pattern="bc_reg",
         kind=InstructionKind.RETURN,
-        implicit_reads=("lr", "cr"),
+        implicit_reads=("lr",),
+    ),
+    "bclrl": Ppc64Spec(
+        pattern="bc_reg",
+        kind=InstructionKind.INDIRECT_CALL,
+        implicit_reads=("lr",),
+        implicit_writes=("lr",),
+    ),
+    "bcctr": Ppc64Spec(
+        pattern="bc_reg",
+        kind=InstructionKind.INDIRECT_JUMP,
+        implicit_reads=("ctr",),
+    ),
+    "bcctrl": Ppc64Spec(
+        pattern="bc_reg",
+        kind=InstructionKind.INDIRECT_CALL,
+        implicit_reads=("ctr",),
+        implicit_writes=("lr",),
+    ),
+    "bdnzlr": Ppc64Spec(
+        pattern="none",
+        kind=InstructionKind.RETURN,
+        implicit_reads=("lr", "ctr"),
+        implicit_writes=("ctr",),
+        conditional=True,
+    ),
+    "bdzlr": Ppc64Spec(
+        pattern="none",
+        kind=InstructionKind.RETURN,
+        implicit_reads=("lr", "ctr"),
+        implicit_writes=("ctr",),
+        conditional=True,
     ),
     "bctr": Ppc64Spec(
         pattern="none",
@@ -306,12 +567,15 @@ PPC64_SPECS: dict[str, Ppc64Spec] = {
         implicit_reads=("ctr",),
         implicit_writes=("lr",),
     ),
-    # Traps
+    **_cond_register_branches(),
+    # Traps: tw/td TO, ra, rb and twi/tdi TO, ra, si trap when the comparison
+    # selected by TO holds; TO = 31 traps always.
     "trap": Ppc64Spec(pattern="none", kind=InstructionKind.TRAP),
     "tw": Ppc64Spec(pattern="trap_reg", kind=InstructionKind.TRAP),
     "td": Ppc64Spec(pattern="trap_reg", kind=InstructionKind.TRAP),
     "twi": Ppc64Spec(pattern="trap_imm", kind=InstructionKind.TRAP),
     "tdi": Ppc64Spec(pattern="trap_imm", kind=InstructionKind.TRAP),
+    **_trap_aliases(),
     # Special register moves
     "mflr": Ppc64Spec(pattern="dst", implicit_reads=("lr",)),
     "mtlr": Ppc64Spec(pattern="src", implicit_writes=("lr",)),
@@ -352,7 +616,9 @@ PPC64_SPECS: dict[str, Ppc64Spec] = {
     "xscmpudp": Ppc64Spec(pattern="cmp_reg", reg_class="vsr"),
     # GPR 2-operand (dst, imm)
     "li": Ppc64Spec(pattern="dst_imm"),
-    "lis": Ppc64Spec(pattern="dst_imm"),
+    # lis rt, si / addis rt, ra, si add si << 16; the immediate holds that
+    # shifted value.
+    "lis": Ppc64Spec(pattern="lis"),
     # GPR 2-operand (dst, src)
     "mr": Ppc64Spec(pattern="dst_src"),
     "neg": Ppc64Spec(pattern="dst_src"),
@@ -401,14 +667,19 @@ PPC64_SPECS: dict[str, Ppc64Spec] = {
     "slw": Ppc64Spec(pattern="dst_src_src"),
     "srw": Ppc64Spec(pattern="dst_src_src"),
     "sraw": Ppc64Spec(pattern="dst_src_src", implicit_writes=("xer",)),
+    "rotld": Ppc64Spec(pattern="dst_src_src"),
+    "rotlw": Ppc64Spec(pattern="dst_src_src"),
+    "cmpb": Ppc64Spec(pattern="dst_src_src"),
     # Integer select
-    "iselgt": Ppc64Spec(pattern="dst_src_src", implicit_reads=("cr",)),
-    "iseleq": Ppc64Spec(pattern="dst_src_src", implicit_reads=("cr",)),
-    "isellt": Ppc64Spec(pattern="dst_src_src", implicit_reads=("cr",)),
+    # isel rt, ra, rb, bc: rt = CR[bc] ? (ra|0) : rb. RA = 0 selects the
+    # constant 0, not r0. iselgt/iseleq/isellt test cr0.
+    "iselgt": Ppc64Spec(pattern="isel_alias", implicit_reads=("cr",)),
+    "iseleq": Ppc64Spec(pattern="isel_alias", implicit_reads=("cr",)),
+    "isellt": Ppc64Spec(pattern="isel_alias", implicit_reads=("cr",)),
     "isel": Ppc64Spec(pattern="isel"),
     # GPR 3-operand (dst, src, imm)
     "addi": Ppc64Spec(pattern="dst_src_imm"),
-    "addis": Ppc64Spec(pattern="dst_src_imm"),
+    "addis": Ppc64Spec(pattern="addis"),
     "addic": Ppc64Spec(pattern="dst_src_imm", implicit_writes=("xer",)),
     "subfic": Ppc64Spec(pattern="dst_src_imm", implicit_writes=("xer",)),
     "mulli": Ppc64Spec(pattern="dst_src_imm"),
@@ -439,6 +710,10 @@ PPC64_SPECS: dict[str, Ppc64Spec] = {
     "mffprd": Ppc64Spec(pattern="gpr_from_fpr"),
     "mffprwz": Ppc64Spec(pattern="gpr_from_fpr"),
     "mfvsrwz": Ppc64Spec(pattern="gpr_from_vsr"),
+    "mfvsrd": Ppc64Spec(pattern="gpr_from_vsr"),
+    "mfvsrld": Ppc64Spec(pattern="gpr_from_vsr"),
+    "mtvsrwz": Ppc64Spec(pattern="vsr_from_gpr"),
+    "mtvsrwa": Ppc64Spec(pattern="vsr_from_gpr"),
     "mtfprd": Ppc64Spec(pattern="fpr_from_gpr"),
     "mtfprwz": Ppc64Spec(pattern="fpr_from_gpr"),
     "mtfprwa": Ppc64Spec(pattern="fpr_from_gpr"),
@@ -447,11 +722,15 @@ PPC64_SPECS: dict[str, Ppc64Spec] = {
     "fmr": Ppc64Spec(pattern="dst_src", reg_class="fpr"),
     "fcfids": Ppc64Spec(pattern="dst_src", reg_class="fpr"),
     "fdiv": Ppc64Spec(pattern="dst_src_src", reg_class="fpr"),
+    "fcpsgn": Ppc64Spec(pattern="dst_src_src", reg_class="fpr"),
     # VSX instructions
     "xxswapd": Ppc64Spec(pattern="dst_src", reg_class="vsr"),
     "xscvsxdsp": Ppc64Spec(pattern="dst_src", reg_class="vsr"),
     "xscvspdpn": Ppc64Spec(pattern="dst_src", reg_class="vsr"),
     "xsabsdp": Ppc64Spec(pattern="dst_src", reg_class="vsr"),
+    **{name: Ppc64Spec(pattern="dst_src", reg_class="vsr") for name in _VSX_UNARY},
+    **{name: Ppc64Spec(pattern="dst_src_src", reg_class="vsr") for name in _VSX_BINARY},
+    "xxspltd": Ppc64Spec(pattern="dst_src_imm", reg_class="vsr"),
     "xxland": Ppc64Spec(pattern="dst_src_src", reg_class="vsr"),
     "xxlxor": Ppc64Spec(pattern="dst_src_src", reg_class="vsr"),
     "xxlor": Ppc64Spec(pattern="dst_src_src", reg_class="vsr"),
@@ -463,6 +742,11 @@ PPC64_SPECS: dict[str, Ppc64Spec] = {
     "xxpermdi": Ppc64Spec(pattern="dst_2src_imm", reg_class="vsr"),
     # Altivec / VMX instructions
     "vmr": Ppc64Spec(pattern="dst_src", reg_class="vr"),
+    **{
+        f"vupk{half}s{size}": Ppc64Spec(pattern="dst_src", reg_class="vr")
+        for half in ("h", "l")
+        for size in ("b", "h", "w")
+    },
     "vspltisb": Ppc64Spec(pattern="dst_imm", reg_class="vr"),
     "vspltisw": Ppc64Spec(pattern="dst_imm", reg_class="vr"),
     "vspltb": Ppc64Spec(pattern="dst_src_imm", reg_class="vr"),

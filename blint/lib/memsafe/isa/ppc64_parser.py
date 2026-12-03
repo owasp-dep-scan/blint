@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from blint.lib.memsafe.isa._common import (
+    all_present,
     dedup_regs,
     parse_signed_int,
     split_mnemonic_and_operands,
@@ -32,6 +33,11 @@ from blint.lib.memsafe.isa.ppc64_tables import (
 )
 
 _MEM_RE = re.compile(r"^([^\(\)]*)\(\s*([^\(\)\s]+)\s*\)$")
+
+
+def _sign_extend(value: int, bits: int) -> int:
+    value &= (1 << bits) - 1
+    return value - (1 << bits) if value >> (bits - 1) else value
 
 
 def _parse_reg_by_class(token: str, reg_class: str) -> RegisterUse | None:
@@ -80,6 +86,15 @@ def parse_ppc64_memory(expr: str) -> MemoryAccess | None:
         disp = parsed_disp
     base = None if base_reg.name == "r0" else base_reg
     return MemoryAccess(base=base, displacement=disp, direction=MemoryDirection.READ)
+
+
+def _bo_reads(bo: int) -> tuple[bool, bool]:
+    """``(tests_cr, uses_ctr)`` for a branch BO field.
+
+    BO bit 0 (0x10) set means the CR bit is ignored and BO bit 2 (0x04) set
+    means CTR is not decremented; with both set the branch is always taken.
+    """
+    return not bo & 0x10, not bo & 0x04
 
 
 def _lookup_ppc64_spec(mnemonic: str) -> tuple[Ppc64Spec | None, bool]:
@@ -152,6 +167,19 @@ def parse_ppc64(
     kind: InstructionKind = spec.kind
     target: int | None = None
     pc_relative_target: int | None = None
+    conditional = spec.conditional
+
+    def _branch_condition(bo: int, bi: int | None) -> None:
+        nonlocal conditional
+        tests_cr, uses_ctr = _bo_reads(bo)
+        conditional = tests_cr or uses_ctr
+        if tests_cr and bi is not None:
+            cr_bit = make_ppc64_cr_bit(str(bi))
+            if cr_bit is not None:
+                regs_read.append(cr_bit)
+        if uses_ctr:
+            regs_read.append(make_implicit_ppc64_reg("ctr"))
+            regs_written.append(make_implicit_ppc64_reg("ctr"))
 
     def _fail(detail: str) -> Instruction:
         return Instruction.not_parsed(
@@ -322,15 +350,63 @@ def parse_ppc64(
         regs_read.append(r1)
         immediates.extend((Immediate(value=i2), Immediate(value=i3), Immediate(value=i4)))
 
-    elif pat == "isel":
-        if len(ops) != 4:
-            return _fail(f"expected 4 operands for {mnemonic}")
+    elif pat in ("isel", "isel_alias"):
+        if len(ops) != (4 if pat == "isel" else 3):
+            return _fail(f"expected {4 if pat == 'isel' else 3} operands for {mnemonic}")
         r0, r1, r2 = make_ppc64_gpr(ops[0]), make_ppc64_gpr(ops[1]), make_ppc64_gpr(ops[2])
-        cr_bit = make_ppc64_cr_bit(ops[3])
-        if r0 is None or r1 is None or r2 is None or cr_bit is None:
+        cr_bit = make_ppc64_cr_bit(ops[3]) if pat == "isel" else None
+        if r0 is None or r1 is None or r2 is None or (pat == "isel" and cr_bit is None):
             return _fail(f"invalid operands for {mnemonic}")
         regs_written.append(r0)
-        regs_read.extend((r1, r2, cr_bit))
+        # RA = 0 selects the constant 0.
+        if r1.name != "r0":
+            regs_read.append(r1)
+        regs_read.append(r2)
+        if cr_bit is not None:
+            regs_read.append(cr_bit)
+
+    elif pat in ("lis", "addis"):
+        n_ops = 2 if pat == "lis" else 3
+        if len(ops) != n_ops:
+            return _fail(f"expected {n_ops} operands for {mnemonic}")
+        r0 = make_ppc64_gpr(ops[0])
+        imm = parse_signed_int(ops[-1])
+        if r0 is None or imm is None:
+            return _fail(f"invalid operands for {mnemonic}")
+        regs_written.append(r0)
+        if pat == "addis":
+            ra = make_ppc64_gpr(ops[1])
+            if ra is None:
+                return _fail(f"invalid operands for {mnemonic}")
+            # addis rt, 0, si is lis: RA = 0 is the constant 0.
+            if ra.name != "r0":
+                regs_read.append(ra)
+        immediates.append(Immediate(value=_sign_extend(imm, 16) << 16))
+
+    elif pat in ("lmw", "stmw"):
+        # lmw/stmw rt, d(ra): words rt..r31 at consecutive addresses.
+        if len(ops) != 2:
+            return _fail(f"expected 2 operands for {mnemonic}")
+        rt = make_ppc64_gpr(ops[0])
+        mem = parse_ppc64_memory(ops[1])
+        if rt is None or mem is None:
+            return _fail(f"invalid memory operands for {mnemonic}")
+        first = int(rt.name[1:])
+        regs = [make_ppc64_gpr(str(num)) for num in range(first, 32)]
+        memory.append(
+            MemoryAccess(
+                base=mem.base,
+                displacement=mem.displacement,
+                width=4 * (32 - first),
+                direction=MemoryDirection.READ if pat == "lmw" else MemoryDirection.WRITE,
+            )
+        )
+        if mem.base is not None:
+            regs_read.append(mem.base)
+        if pat == "lmw":
+            regs_written.extend(r for r in regs if r is not None)
+        else:
+            regs_read.extend(r for r in regs if r is not None)
 
     elif pat in ("load_disp", "store_disp"):
         if len(ops) != 2:
@@ -351,6 +427,7 @@ def parse_ppc64(
             direction=direction,
             writeback=wb,
             writeback_offset=wb_off,
+            signed=spec.signed,
         )
         memory.append(mem)
         if mem.base is not None:
@@ -382,6 +459,7 @@ def parse_ppc64(
             direction=direction,
             writeback=wb,
             writeback_offset=None,
+            signed=spec.signed,
         )
         memory.append(mem)
         if base is not None:
@@ -433,7 +511,7 @@ def parse_ppc64(
         target = resolved
         immediates.append(Immediate(value=off, resolved_address=resolved))
 
-    elif pat == "branch_bo_bi_target":
+    elif pat in ("branch_bo_bi_target", "bcl"):
         if len(ops) != 3:
             return _fail(f"expected 3 operands for {mnemonic}")
         bo = parse_signed_int(ops[0])
@@ -442,19 +520,44 @@ def parse_ppc64(
         if bo is None or bi is None or off is None:
             return _fail(f"invalid branch operands for {mnemonic}")
         resolved = address + off
-        target = resolved
         immediates.extend(
-            (Immediate(value=bo), Immediate(value=bi), Immediate(value=off, resolved_address=resolved))
+            (
+                Immediate(value=bo),
+                Immediate(value=bi),
+                Immediate(value=off, resolved_address=resolved),
+            )
         )
+        _branch_condition(bo, bi)
+        if pat == "bcl" and not conditional and off == 4:
+            # bcl 20, 31, .+4: only loads the address of the next
+            # instruction into lr (position-independent code finding itself).
+            kind = InstructionKind.OTHER
+            pc_relative_target = resolved
+        else:
+            target = resolved
+            if pat == "branch_bo_bi_target":
+                kind = InstructionKind.COND_BRANCH if conditional else InstructionKind.JUMP
+                conditional = False
 
-    elif pat == "bclr":
+    elif pat == "bc_reg":
+        # bclr/bcctr/bclrl/bcctrl BO, BI[, BH]
         if len(ops) not in (2, 3):
             return _fail(f"expected 2 or 3 operands for {mnemonic}")
-        for tok in ops:
-            val = parse_signed_int(tok)
-            if val is None:
-                return _fail(f"invalid bclr operand: {tok}")
+        vals = all_present(parse_signed_int(tok) for tok in ops)
+        if vals is None:
+            return _fail(f"invalid {mnemonic} operands")
+        for val in vals:
             immediates.append(Immediate(value=val))
+        _branch_condition(vals[0], vals[1])
+
+    elif pat == "opt_cr":
+        if len(ops) > 1:
+            return _fail(f"expected 0 or 1 operand for {mnemonic}")
+        if ops:
+            cr = make_ppc64_cr_field(ops[0])
+            if cr is None:
+                return _fail(f"invalid CR field for {mnemonic}: {ops[0]}")
+            regs_read.append(cr)
 
     elif pat == "cmp_reg":
         if len(ops) == 2:
@@ -531,25 +634,41 @@ def parse_ppc64(
         regs_written.append(bt)
         regs_read.extend((ba, bb))
 
-    elif pat == "trap_reg":
-        if len(ops) != 3:
-            return _fail(f"expected 3 operands for {mnemonic}")
-        to = parse_signed_int(ops[0])
-        ra, rb = make_ppc64_gpr(ops[1]), make_ppc64_gpr(ops[2])
-        if to is None or ra is None or rb is None:
+    elif pat in ("trap_reg", "trap_alias_reg"):
+        if pat == "trap_reg":
+            if len(ops) != 3:
+                return _fail(f"expected 3 operands for {mnemonic}")
+            to = parse_signed_int(ops[0])
+            if to is None:
+                return _fail(f"invalid trap operands for {mnemonic}")
+            immediates.append(Immediate(value=to))
+            # TO = 31 traps on every comparison result.
+            conditional = to & 0x1F != 0x1F
+            ops = ops[1:]
+        if len(ops) != 2:
+            return _fail(f"expected 2 register operands for {mnemonic}")
+        ra, rb = make_ppc64_gpr(ops[0]), make_ppc64_gpr(ops[1])
+        if ra is None or rb is None:
             return _fail(f"invalid trap operands for {mnemonic}")
-        immediates.append(Immediate(value=to))
         regs_read.extend((ra, rb))
 
-    elif pat == "trap_imm":
-        if len(ops) != 3:
-            return _fail(f"expected 3 operands for {mnemonic}")
-        to = parse_signed_int(ops[0])
-        ra = make_ppc64_gpr(ops[1])
-        si = parse_signed_int(ops[2])
-        if to is None or ra is None or si is None:
+    elif pat in ("trap_imm", "trap_alias_imm"):
+        if pat == "trap_imm":
+            if len(ops) != 3:
+                return _fail(f"expected 3 operands for {mnemonic}")
+            to = parse_signed_int(ops[0])
+            if to is None:
+                return _fail(f"invalid trap operands for {mnemonic}")
+            immediates.append(Immediate(value=to))
+            conditional = to & 0x1F != 0x1F
+            ops = ops[1:]
+        if len(ops) != 2:
+            return _fail(f"expected 2 operands for {mnemonic}")
+        ra = make_ppc64_gpr(ops[0])
+        si = parse_signed_int(ops[1])
+        if ra is None or si is None:
             return _fail(f"invalid trap operands for {mnemonic}")
-        immediates.extend((Immediate(value=to), Immediate(value=si)))
+        immediates.append(Immediate(value=si))
         regs_read.append(ra)
 
     else:
@@ -561,6 +680,11 @@ def parse_ppc64(
         regs_written.append(make_implicit_ppc64_reg(fam))
     if record_cr:
         regs_written.append(make_implicit_ppc64_reg("cr"))
+    sets_cr0 = record_cr or mnemonic.rstrip("+-").endswith(".")
+    if (sets_cr0 or pat in ("cmp_reg", "cmp_imm")) and spec.reg_class == "gpr":
+        # Fixed-point compares and fixed-point record forms copy XER[SO] into
+        # the CR field they set. Floating-point and vector forms do not.
+        regs_read.append(make_implicit_ppc64_reg("xer"))
 
     return Instruction(
         address=address,
@@ -577,4 +701,5 @@ def parse_ppc64(
         immediates=tuple(immediates),
         target=target,
         pc_relative_target=pc_relative_target,
+        conditional=conditional,
     )

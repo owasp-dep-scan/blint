@@ -1140,7 +1140,8 @@ RISCV64_ROWS: tuple[CorpusRow, ...] = (
         kind=InstructionKind.OTHER,
         write_families=("x10",),
         pc_relative_target=0x2BA0,
-        immediates=(2,),
+        # The immediate holds the offset auipc adds: 2 << 12.
+        immediates=(0x2000,),
     ),
     CorpusRow(
         label="riscv64_trap",
@@ -1301,7 +1302,8 @@ MIPS64_ROWS: tuple[CorpusRow, ...] = (
         nyxstone="teq $2, $zero, 7",
         objdump="teq $2, $zero, 0x7",
         kind=InstructionKind.TRAP,
-        read_families=("r2", "zero"),
+        # $zero is the constant 0, not a register read.
+        read_families=("r2",),
         immediates=(7,),
     ),
 )
@@ -1828,8 +1830,10 @@ def test_negative_control_undecodable_data_in_code_is_not_parsed() -> None:
     """Data bytes in code that fail to decode become ``not parsed`` records.
 
     1. x86-64: ``ret`` followed by 0x06 0x07 0x37 0x60 (invalid opcodes in 64-bit mode).
-    2. PPC64LE: ``blr`` followed by the 12-byte ELFv2 traceback table
-       ``00000000 00000001 80000000`` from ``bad_memcpy_large_const``.
+    2. PPC64LE: ``blr`` followed by data and then more code, as after an
+       inline jump table. A trailing ELFv2 traceback table after the final
+       ``blr`` (``00000000 00000001 80000000`` from ``bad_memcpy_large_const``)
+       is left out instead.
     """
     x64_insns = decode_function_bytes(
         bytes.fromhex("c306073760"),
@@ -1843,29 +1847,29 @@ def test_negative_control_undecodable_data_in_code_is_not_parsed() -> None:
     assert x64_insns[1].not_parsed_reason == UNSUPPORTED_INSTRUCTION_REASON
     assert x64_insns[1].address == 0x1001
 
-    # PPC64LE traceback table: flagged as not_parsed when stop_at_undecodable=False,
-    # excluded cleanly when stop_at_undecodable=True.
-    ppc_bytes = bytes.fromhex("2000804e000000000000000180000000")
-    ppc_raw = decode_function_bytes(
-        ppc_bytes,
+    # blr; two jump-table words (0x84, 0xb4); blr.
+    ppc_data = decode_function_bytes(
+        bytes.fromhex("2000804e" "84000000" "b4000000" "2000804e"),
         address=0xED0,
         arch_target="ppc64le-unknown-linux-gnu",
-        stop_at_undecodable=False,
     )
-    assert len(ppc_raw) == 2
-    assert ppc_raw[0].parsed is True
-    assert ppc_raw[0].kind == InstructionKind.RETURN
-    assert ppc_raw[1].parsed is False
-    assert ppc_raw[1].address == 0xED4
+    assert [(i.address, i.size, i.parsed) for i in ppc_data] == [
+        (0xED0, 4, True),
+        (0xED4, 8, False),
+        (0xEDC, 4, True),
+    ]
+    assert ppc_data[1].not_parsed_reason == UNSUPPORTED_INSTRUCTION_REASON
 
-    ppc_trimmed = decode_function_bytes(
-        ppc_bytes,
-        address=0xED0,
-        arch_target="ppc64le-unknown-linux-gnu",
-        stop_at_undecodable=True,
-    )
-    assert len(ppc_trimmed) == 1
-    assert ppc_trimmed[0].kind == InstructionKind.RETURN
+    ppc_bytes = bytes.fromhex("2000804e000000000000000180000000")
+    for stop in (False, True):
+        ppc_trimmed = decode_function_bytes(
+            ppc_bytes,
+            address=0xED0,
+            arch_target="ppc64le-unknown-linux-gnu",
+            stop_at_undecodable=stop,
+        )
+        assert len(ppc_trimmed) == 1
+        assert ppc_trimmed[0].kind == InstructionKind.RETURN
 
 
 def test_instruction_to_dict_json_serializable() -> None:

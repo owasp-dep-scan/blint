@@ -114,7 +114,14 @@ def make_implicit_mips_reg(family: str, reg_width: int = 64) -> RegisterUse:
 
 @dataclass(frozen=True)
 class MipsSpec:
-    """Semantics entry for a single MIPS mnemonic."""
+    """Semantics entry for a single MIPS mnemonic.
+
+    ``partial`` is ``"left"`` for ``lwl``/``ldl``/``swl``/``sdl`` and
+    ``"right"`` for ``lwr``/``ldr``/``swr``/``sdr``; the parser turns it into
+    ``MemoryAccess.partial_word`` for the target's byte order. ``signed``
+    marks loads that sign-extend when narrower than the register.
+    ``conditional`` marks traps and calls that may fall through.
+    """
 
     pattern: str
     kind: InstructionKind = InstructionKind.OTHER
@@ -122,54 +129,85 @@ class MipsSpec:
     implicit_reads: tuple[str, ...] = ()
     implicit_writes: tuple[str, ...] = ()
     has_delay_slot: bool = False
+    partial: str | None = None
+    signed: bool = False
+    conditional: bool = False
 
 
-def _load(width: int) -> MipsSpec:
-    return MipsSpec(pattern="load", mem_width=width)
+def _load(width: int, signed: bool = False) -> MipsSpec:
+    return MipsSpec(pattern="load", mem_width=width, signed=signed)
 
 
-def _store(width: int) -> MipsSpec:
-    return MipsSpec(pattern="store", mem_width=width)
+def _load_partial(width: int, side: str) -> MipsSpec:
+    return MipsSpec(pattern="load_partial", mem_width=width, partial=side)
+
+
+def _store(width: int, partial: str | None = None) -> MipsSpec:
+    return MipsSpec(pattern="store", mem_width=width, partial=partial)
 
 
 def _store_cond(width: int) -> MipsSpec:
     return MipsSpec(pattern="store_cond", mem_width=width)
 
 
+def _cond_branch(pattern: str, *, delay_slot: bool = True) -> MipsSpec:
+    return MipsSpec(pattern=pattern, kind=InstructionKind.COND_BRANCH, has_delay_slot=delay_slot)
+
+
+def _cond_call(pattern: str) -> MipsSpec:
+    return MipsSpec(
+        pattern=pattern,
+        kind=InstructionKind.CALL,
+        implicit_writes=("ra",),
+        has_delay_slot=True,
+        conditional=True,
+    )
+
+
+def _cond_trap(pattern: str) -> MipsSpec:
+    return MipsSpec(pattern=pattern, kind=InstructionKind.TRAP, conditional=True)
+
+
+_HILO = ("hi", "lo")
+
+
 MIPS_SPECS: dict[str, MipsSpec] = {
-    # Loads
-    "lb": _load(1),
+    # Loads. lb/lh sign-extend into the register, and on MIPS64 so do lw and
+    # ll; the parser drops the flag where the load fills the register.
+    "lb": _load(1, signed=True),
     "lbu": _load(1),
-    "lh": _load(2),
+    "lh": _load(2, signed=True),
     "lhu": _load(2),
-    "lw": _load(4),
+    "lw": _load(4, signed=True),
     "lwu": _load(4),
-    "ll": _load(4),
-    "lwl": _load(4),
-    "lwr": _load(4),
+    "ll": _load(4, signed=True),
+    "lwl": _load_partial(4, "left"),
+    "lwr": _load_partial(4, "right"),
     "lwc1": _load(4),
     "lwxc1": _load(4),
     "ld": _load(8),
     "lld": _load(8),
-    "ldl": _load(8),
-    "ldr": _load(8),
+    "ldl": _load_partial(8, "left"),
+    "ldr": _load_partial(8, "right"),
     "ldc1": _load(8),
     "ldxc1": _load(8),
     # Stores
     "sb": _store(1),
     "sh": _store(2),
     "sw": _store(4),
-    "swl": _store(4),
-    "swr": _store(4),
+    "swl": _store(4, "left"),
+    "swr": _store(4, "right"),
     "swc1": _store(4),
     "swxc1": _store(4),
     "sd": _store(8),
-    "sdl": _store(8),
-    "sdr": _store(8),
+    "sdl": _store(8, "left"),
+    "sdr": _store(8, "right"),
     "sdc1": _store(8),
     "sdxc1": _store(8),
     "sc": _store_cond(4),
     "scd": _store_cond(8),
+    # Prefetch hint: pref hint, disp(base)
+    "pref": MipsSpec(pattern="pref"),
     # Arithmetic & logical (3-register)
     "add": MipsSpec(pattern="dst_src_src"),
     "addu": MipsSpec(pattern="dst_src_src"),
@@ -194,10 +232,17 @@ MIPS_SPECS: dict[str, MipsSpec] = {
     "rotrv": MipsSpec(pattern="dst_src_src"),
     "drotrv": MipsSpec(pattern="dst_src_src"),
     "mul": MipsSpec(pattern="dst_src_src"),
-    "movn": MipsSpec(pattern="dst_src_src"),
-    "movz": MipsSpec(pattern="dst_src_src"),
-    "movf": MipsSpec(pattern="dst_src_src"),
-    "movt": MipsSpec(pattern="dst_src_src"),
+    # Conditional moves: the destination keeps its value when the condition
+    # fails, so it is read as well as written.
+    "movn": MipsSpec(pattern="cmov"),
+    "movz": MipsSpec(pattern="cmov"),
+    "movf": MipsSpec(pattern="cmov"),
+    "movt": MipsSpec(pattern="cmov"),
+    **{
+        f"{op}.{fmt}": MipsSpec(pattern="cmov")
+        for op in ("movn", "movz", "movf", "movt")
+        for fmt in ("s", "d")
+    },
     # Arithmetic, logical, shift with immediate (dst, src, imm)
     "addi": MipsSpec(pattern="dst_src_imm"),
     "addiu": MipsSpec(pattern="dst_src_imm"),
@@ -244,17 +289,24 @@ MIPS_SPECS: dict[str, MipsSpec] = {
     "wsbh": MipsSpec(pattern="dst_src"),
     "dsbh": MipsSpec(pattern="dst_src"),
     "dshd": MipsSpec(pattern="dst_src"),
-    "lui": MipsSpec(pattern="dst_imm"),
+    # lui's immediate is stored as the value written to rt (see the parser).
+    "lui": MipsSpec(pattern="lui"),
     "li": MipsSpec(pattern="dst_imm"),
+    # Read a hardware register (rdhwr $3, $29 reads the TLS pointer).
+    "rdhwr": MipsSpec(pattern="rdhwr"),
     # Multiply / divide & HI/LO transfers
-    "mult": MipsSpec(pattern="src_src", implicit_writes=("hi", "lo")),
-    "multu": MipsSpec(pattern="src_src", implicit_writes=("hi", "lo")),
-    "dmult": MipsSpec(pattern="src_src", implicit_writes=("hi", "lo")),
-    "dmultu": MipsSpec(pattern="src_src", implicit_writes=("hi", "lo")),
-    "div": MipsSpec(pattern="div_op", implicit_writes=("hi", "lo")),
-    "divu": MipsSpec(pattern="div_op", implicit_writes=("hi", "lo")),
-    "ddiv": MipsSpec(pattern="div_op", implicit_writes=("hi", "lo")),
-    "ddivu": MipsSpec(pattern="div_op", implicit_writes=("hi", "lo")),
+    "mult": MipsSpec(pattern="src_src", implicit_writes=_HILO),
+    "multu": MipsSpec(pattern="src_src", implicit_writes=_HILO),
+    "dmult": MipsSpec(pattern="src_src", implicit_writes=_HILO),
+    "dmultu": MipsSpec(pattern="src_src", implicit_writes=_HILO),
+    "madd": MipsSpec(pattern="src_src", implicit_reads=_HILO, implicit_writes=_HILO),
+    "maddu": MipsSpec(pattern="src_src", implicit_reads=_HILO, implicit_writes=_HILO),
+    "msub": MipsSpec(pattern="src_src", implicit_reads=_HILO, implicit_writes=_HILO),
+    "msubu": MipsSpec(pattern="src_src", implicit_reads=_HILO, implicit_writes=_HILO),
+    "div": MipsSpec(pattern="div_op", implicit_writes=_HILO),
+    "divu": MipsSpec(pattern="div_op", implicit_writes=_HILO),
+    "ddiv": MipsSpec(pattern="div_op", implicit_writes=_HILO),
+    "ddivu": MipsSpec(pattern="div_op", implicit_writes=_HILO),
     "mfhi": MipsSpec(pattern="dst", implicit_reads=("hi",)),
     "mflo": MipsSpec(pattern="dst", implicit_reads=("lo",)),
     "mthi": MipsSpec(pattern="src", implicit_writes=("hi",)),
@@ -262,8 +314,10 @@ MIPS_SPECS: dict[str, MipsSpec] = {
     # Coprocessor 1 (FP) transfers & arithmetic
     "mfc1": MipsSpec(pattern="dst_src"),
     "dmfc1": MipsSpec(pattern="dst_src"),
+    "mfhc1": MipsSpec(pattern="dst_src"),
     "mtc1": MipsSpec(pattern="mtc"),
     "dmtc1": MipsSpec(pattern="mtc"),
+    "mthc1": MipsSpec(pattern="mtc"),
     "mov.s": MipsSpec(pattern="dst_src"),
     "mov.d": MipsSpec(pattern="dst_src"),
     "abs.s": MipsSpec(pattern="dst_src"),
@@ -294,23 +348,34 @@ MIPS_SPECS: dict[str, MipsSpec] = {
     "mul.d": MipsSpec(pattern="dst_src_src"),
     "div.s": MipsSpec(pattern="dst_src_src"),
     "div.d": MipsSpec(pattern="dst_src_src"),
+    **{
+        f"{op}.{fmt}": MipsSpec(pattern="dst_3src")
+        for op in ("madd", "msub", "nmadd", "nmsub")
+        for fmt in ("s", "d")
+    },
     # FP comparisons
-    "c.eq.s": MipsSpec(pattern="fp_cmp"),
-    "c.eq.d": MipsSpec(pattern="fp_cmp"),
-    "c.lt.s": MipsSpec(pattern="fp_cmp"),
-    "c.lt.d": MipsSpec(pattern="fp_cmp"),
-    "c.le.s": MipsSpec(pattern="fp_cmp"),
-    "c.le.d": MipsSpec(pattern="fp_cmp"),
-    "c.un.s": MipsSpec(pattern="fp_cmp"),
-    "c.un.d": MipsSpec(pattern="fp_cmp"),
-    "c.olt.s": MipsSpec(pattern="fp_cmp"),
-    "c.olt.d": MipsSpec(pattern="fp_cmp"),
-    "c.ole.s": MipsSpec(pattern="fp_cmp"),
-    "c.ole.d": MipsSpec(pattern="fp_cmp"),
-    "c.ult.s": MipsSpec(pattern="fp_cmp"),
-    "c.ult.d": MipsSpec(pattern="fp_cmp"),
-    "c.ule.s": MipsSpec(pattern="fp_cmp"),
-    "c.ule.d": MipsSpec(pattern="fp_cmp"),
+    **{
+        f"c.{cond}.{fmt}": MipsSpec(pattern="fp_cmp")
+        for cond in (
+            "f",
+            "un",
+            "eq",
+            "ueq",
+            "olt",
+            "ult",
+            "ole",
+            "ule",
+            "sf",
+            "ngle",
+            "seq",
+            "ngl",
+            "lt",
+            "nge",
+            "le",
+            "ngt",
+        )
+        for fmt in ("s", "d")
+    },
     # Unconditional branches & jumps (with delay slot)
     "b": MipsSpec(pattern="branch_0reg", kind=InstructionKind.JUMP, has_delay_slot=True),
     "bal": MipsSpec(
@@ -333,38 +398,36 @@ MIPS_SPECS: dict[str, MipsSpec] = {
         has_delay_slot=True,
     ),
     "jr": MipsSpec(pattern="jr", kind=InstructionKind.INDIRECT_JUMP, has_delay_slot=True),
+    "jr.hb": MipsSpec(pattern="jr", kind=InstructionKind.INDIRECT_JUMP, has_delay_slot=True),
     "jalr": MipsSpec(pattern="jalr", kind=InstructionKind.INDIRECT_CALL, has_delay_slot=True),
-    # Conditional branches (with delay slot)
-    "beq": MipsSpec(pattern="branch_2reg", kind=InstructionKind.COND_BRANCH, has_delay_slot=True),
-    "bne": MipsSpec(pattern="branch_2reg", kind=InstructionKind.COND_BRANCH, has_delay_slot=True),
-    "beql": MipsSpec(pattern="branch_2reg", kind=InstructionKind.COND_BRANCH, has_delay_slot=True),
-    "bnel": MipsSpec(pattern="branch_2reg", kind=InstructionKind.COND_BRANCH, has_delay_slot=True),
-    "beqz": MipsSpec(pattern="branch_1reg", kind=InstructionKind.COND_BRANCH, has_delay_slot=True),
-    "bnez": MipsSpec(pattern="branch_1reg", kind=InstructionKind.COND_BRANCH, has_delay_slot=True),
-    "bgez": MipsSpec(pattern="branch_1reg", kind=InstructionKind.COND_BRANCH, has_delay_slot=True),
-    "bgtz": MipsSpec(pattern="branch_1reg", kind=InstructionKind.COND_BRANCH, has_delay_slot=True),
-    "blez": MipsSpec(pattern="branch_1reg", kind=InstructionKind.COND_BRANCH, has_delay_slot=True),
-    "bltz": MipsSpec(pattern="branch_1reg", kind=InstructionKind.COND_BRANCH, has_delay_slot=True),
-    "bgezl": MipsSpec(pattern="branch_1reg", kind=InstructionKind.COND_BRANCH, has_delay_slot=True),
-    "bgtzl": MipsSpec(pattern="branch_1reg", kind=InstructionKind.COND_BRANCH, has_delay_slot=True),
-    "blezl": MipsSpec(pattern="branch_1reg", kind=InstructionKind.COND_BRANCH, has_delay_slot=True),
-    "bltzl": MipsSpec(pattern="branch_1reg", kind=InstructionKind.COND_BRANCH, has_delay_slot=True),
-    "bgezal": MipsSpec(
-        pattern="branch_1reg",
-        kind=InstructionKind.COND_BRANCH,
-        implicit_writes=("ra",),
-        has_delay_slot=True,
-    ),
-    "bltzal": MipsSpec(
-        pattern="branch_1reg",
-        kind=InstructionKind.COND_BRANCH,
-        implicit_writes=("ra",),
-        has_delay_slot=True,
-    ),
-    "bc1f": MipsSpec(pattern="branch_fcc", kind=InstructionKind.COND_BRANCH, has_delay_slot=True),
-    "bc1t": MipsSpec(pattern="branch_fcc", kind=InstructionKind.COND_BRANCH, has_delay_slot=True),
-    "bc1fl": MipsSpec(pattern="branch_fcc", kind=InstructionKind.COND_BRANCH, has_delay_slot=True),
-    "bc1tl": MipsSpec(pattern="branch_fcc", kind=InstructionKind.COND_BRANCH, has_delay_slot=True),
+    "jalr.hb": MipsSpec(pattern="jalr", kind=InstructionKind.INDIRECT_CALL, has_delay_slot=True),
+    # Conditional branches (with delay slot). The branch-likely forms (``l``
+    # suffix) annul the delay slot when the branch is not taken.
+    "beq": _cond_branch("branch_2reg"),
+    "bne": _cond_branch("branch_2reg"),
+    "beql": _cond_branch("branch_2reg"),
+    "bnel": _cond_branch("branch_2reg"),
+    "beqz": _cond_branch("branch_1reg"),
+    "bnez": _cond_branch("branch_1reg"),
+    "beqzl": _cond_branch("branch_1reg"),
+    "bnezl": _cond_branch("branch_1reg"),
+    "bgez": _cond_branch("branch_1reg"),
+    "bgtz": _cond_branch("branch_1reg"),
+    "blez": _cond_branch("branch_1reg"),
+    "bltz": _cond_branch("branch_1reg"),
+    "bgezl": _cond_branch("branch_1reg"),
+    "bgtzl": _cond_branch("branch_1reg"),
+    "blezl": _cond_branch("branch_1reg"),
+    "bltzl": _cond_branch("branch_1reg"),
+    # Conditional calls: ra is written whether or not the branch is taken.
+    "bgezal": _cond_call("branch_1reg"),
+    "bltzal": _cond_call("branch_1reg"),
+    "bgezall": _cond_call("branch_1reg"),
+    "bltzall": _cond_call("branch_1reg"),
+    "bc1f": _cond_branch("branch_fcc"),
+    "bc1t": _cond_branch("branch_fcc"),
+    "bc1fl": _cond_branch("branch_fcc"),
+    "bc1tl": _cond_branch("branch_fcc"),
     # MIPS R6 compact branches (no delay slot)
     "bc": MipsSpec(pattern="branch_0reg", kind=InstructionKind.JUMP, has_delay_slot=False),
     "balc": MipsSpec(
@@ -373,8 +436,8 @@ MIPS_SPECS: dict[str, MipsSpec] = {
         implicit_writes=("ra",),
         has_delay_slot=False,
     ),
-    "beqzc": MipsSpec(pattern="branch_1reg", kind=InstructionKind.COND_BRANCH, has_delay_slot=False),
-    "bnezc": MipsSpec(pattern="branch_1reg", kind=InstructionKind.COND_BRANCH, has_delay_slot=False),
+    "beqzc": _cond_branch("branch_1reg", delay_slot=False),
+    "bnezc": _cond_branch("branch_1reg", delay_slot=False),
     "jic": MipsSpec(pattern="jr", kind=InstructionKind.INDIRECT_JUMP, has_delay_slot=False),
     "jialc": MipsSpec(
         pattern="jalr",
@@ -382,23 +445,27 @@ MIPS_SPECS: dict[str, MipsSpec] = {
         implicit_writes=("ra",),
         has_delay_slot=False,
     ),
-    # Traps
-    "teq": MipsSpec(pattern="trap_reg", kind=InstructionKind.TRAP),
-    "tne": MipsSpec(pattern="trap_reg", kind=InstructionKind.TRAP),
-    "tge": MipsSpec(pattern="trap_reg", kind=InstructionKind.TRAP),
-    "tgeu": MipsSpec(pattern="trap_reg", kind=InstructionKind.TRAP),
-    "tlt": MipsSpec(pattern="trap_reg", kind=InstructionKind.TRAP),
-    "tltu": MipsSpec(pattern="trap_reg", kind=InstructionKind.TRAP),
-    "teqi": MipsSpec(pattern="trap_imm", kind=InstructionKind.TRAP),
-    "tnei": MipsSpec(pattern="trap_imm", kind=InstructionKind.TRAP),
-    "tgei": MipsSpec(pattern="trap_imm", kind=InstructionKind.TRAP),
-    "tlti": MipsSpec(pattern="trap_imm", kind=InstructionKind.TRAP),
+    # Conditional traps
+    "teq": _cond_trap("trap_reg"),
+    "tne": _cond_trap("trap_reg"),
+    "tge": _cond_trap("trap_reg"),
+    "tgeu": _cond_trap("trap_reg"),
+    "tlt": _cond_trap("trap_reg"),
+    "tltu": _cond_trap("trap_reg"),
+    "teqi": _cond_trap("trap_imm"),
+    "tnei": _cond_trap("trap_imm"),
+    "tgei": _cond_trap("trap_imm"),
+    "tgeiu": _cond_trap("trap_imm"),
+    "tlti": _cond_trap("trap_imm"),
+    "tltiu": _cond_trap("trap_imm"),
+    # Unconditional traps
     "break": MipsSpec(pattern="opt_imm", kind=InstructionKind.TRAP),
     "sdbbp": MipsSpec(pattern="opt_imm", kind=InstructionKind.TRAP),
     # System / misc
     "syscall": MipsSpec(pattern="opt_imm"),
     "sync": MipsSpec(pattern="opt_imm"),
     "nop": MipsSpec(pattern="none"),
+    "ssnop": MipsSpec(pattern="none"),
     "ehb": MipsSpec(pattern="none"),
     "pause": MipsSpec(pattern="none"),
 }
