@@ -39,17 +39,20 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       with:
         persist-credentials: false
-    # The tests use llvm-objcopy (tests/test_debuginfo.py) and clang for small
-    # fixtures. The disassembler needs no LLVM: its wheel carries one.
+    # The tests use llvm-objcopy (tests/test_debuginfo.py), lld-link (the PE
+    # fixtures; Homebrew's llvm@18 bundled it, llvm@20 does not) and clang for small
+    # fixtures. The disassembler needs no LLVM: its wheel carries LLVM 20.
     - name: Linux packages
       run: |
         sudo apt-get update
-        sudo apt-get install llvm-18
+        sudo apt-get install llvm-20
+        echo /usr/lib/llvm-20/bin >> "$GITHUB_PATH"
       if: runner.os == 'Linux'
     - name: Packages
       run: |
-        brew install llvm@18
-        echo /opt/homebrew/opt/llvm@18/bin >> "$GITHUB_PATH"
+        brew install llvm@20 lld@20
+        echo /opt/homebrew/opt/llvm@20/bin >> "$GITHUB_PATH"
+        echo /opt/homebrew/opt/lld@20/bin >> "$GITHUB_PATH"
       if: runner.os == 'macOS'
     - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30  # v2.0.1
       with:
