@@ -1389,7 +1389,7 @@ groups = ["main", "extended"]
 files = [
     {file = "nyxstone-0.1.9.tar.gz", hash = "sha256:4379d5f50e964d63cf70c57e6f22f6edb9d5036fd4e2ea0f6994830ab45d9b33"},
 ]
-markers = {main = "extra == \"extended\""}
+markers = {main = "sys_platform != \"win32\" and extra == \"extended\""}
 
 [[package]]
 name = "oras"
@@ -2588,4 +2588,4 @@ extended = ["nyxstone"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.10,<3.16"
-content-hash = "51b17a0129310277a29df6c622c28fae7f6629f087fe1da497cf21f9154153d7"
+content-hash = "7974fcbbed966abde67c809a7ac31b73d230b64f43dbbfec9c8c24ca2f1fd080"
