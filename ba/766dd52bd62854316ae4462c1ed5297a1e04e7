@@ -1,0 +1,36 @@
+blint/lib/binary_elf.py
+  s_4103536ba0bfe0::t_09ebf606fb8699 104
+  s_4103536ba0bfe0::t_8b575ea7687ea0 1158,1329-1350
+  s_4103536ba0bfe0::t_a2d3ecf0782ceb 1375-1379
+  s_4103536ba0bfe0::t_a6ae1e2046bce6 1140
+  s_4103536ba0bfe0::t_8cb3fd51e0d454 1351-1352,1370-1374,1380-1383
+tests/data/elf-triples/README.md
+  s_4103536ba0bfe0::t_a299291c0f844b 1-11
+  s_4103536ba0bfe0::t_f39006221c6ead 12
+blint/lib/elf_linkmap.py
+  s_4103536ba0bfe0::t_15fb56e2049d0e 44
+  s_4103536ba0bfe0::t_a6ae1e2046bce6 246
+  s_4103536ba0bfe0::t_09ebf606fb8699 25-43
+tests/test_elf_triples.py
+  s_4103536ba0bfe0::t_f39006221c6ead 1-93
+tests/data/elf-triples/triples.c
+  s_4103536ba0bfe0::t_a953538d8b7515 1-16
+blint/lib/binary.py
+  s_4103536ba0bfe0::t_ba925752dd1190 429-433,443-444,449,458-459
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ba766dd52bd62854316ae4462c1ed5297a1e04e7",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
