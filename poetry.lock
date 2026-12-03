@@ -1385,10 +1385,11 @@ version = "0.1.9"
 description = ""
 optional = false
 python-versions = "*"
-groups = ["extended"]
+groups = ["main", "extended"]
 files = [
     {file = "nyxstone-0.1.9.tar.gz", hash = "sha256:4379d5f50e964d63cf70c57e6f22f6edb9d5036fd4e2ea0f6994830ab45d9b33"},
 ]
+markers = {main = "extra == \"extended\""}
 
 [[package]]
 name = "oras"
@@ -2582,8 +2583,9 @@ dev = ["pytest (>=9.0.3)", "pytest-cov (>=7.1.0)"]
 
 [extras]
 dev = ["flake8", "jsonschema", "pyinstaller", "pylint", "pyrefly", "pytest", "pytest-cov", "ruff"]
+extended = ["nyxstone"]
 
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.10,<3.16"
-content-hash = "1b49d48a8fddada8d69c0443bcc234861a562b03e98ced05a91e5958f2e29dea"
+content-hash = "51b17a0129310277a29df6c622c28fae7f6629f087fe1da497cf21f9154153d7"

@@ -10,13 +10,13 @@ For a pass-by-pass explanation of callgraph computation and analyst triage workf
 
 ## Prerequisites
 
-- LLVM 18 and g++ must be installed. Alternatively, use the blint container image.
-- blint extended with `nyxstone` library must be installed (`pip install blint[extended]`).
+- LLVM 18 and g++ must be installed (set `NYXSTONE_LLVM_PREFIX` when LLVM 18 is not the default `llvm-config` on `PATH`). Alternatively, use the blint container image.
+- The `extended` extra with the `nyxstone` library must be installed (`pip install "blint[extended]"`).
 - Invoke blint cli with `--disassemble`
 - Use `--export-callgraph-mermaid` to additionally emit per-binary Mermaid files (`*-callgraph.mmd`) and embed diagrams in `blint-output.html`.
 - Use `--export-callgraph-graphml` to emit GraphML files (`*-callgraph.graphml`) for tools like Gephi/Cytoscape.
 - Use `--export-callgraph-gexf` to emit GEXF files (`*-callgraph.gexf`) for Gephi-focused workflows.
-- `--memory-safety` turns on disassembly and runs the memory-safety rules over the disassembled functions; see [`docs/MEMORY_SAFETY.md`](./MEMORY_SAFETY.md).
+- `--memory-safety` turns on disassembly and runs the memory-safety rules over the disassembled functions; see [`docs/MEMORY_SAFETY.md`](./MEMORY_SAFETY.md) (including the structured operand model in `blint.lib.memsafe.isa`).
 - `--disassemble` also reads the DWARF debug information and adds the `compile_units`
   metadata; the source positions, function ranges and variable extents the debug-info
   reader produces are described in the [debug information guide](./DEBUG_INFO.md).

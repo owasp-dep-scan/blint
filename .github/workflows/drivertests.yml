@@ -115,7 +115,7 @@ jobs:
       - name: Install blint
         run: |
           python3 -m pip install poetry
-          poetry install --without=extended --all-extras
+          poetry install --without=extended --extras dev
       - name: Sweep inbox drivers
         shell: bash
         run: |

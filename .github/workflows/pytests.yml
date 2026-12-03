@@ -90,7 +90,7 @@ jobs:
         CPPFLAGS: "-I/opt/homebrew/include"
     - name: Install all
       run: |
-        poetry install --without=extended --all-extras
+        poetry install --without=extended --extras dev
       if: runner.os == 'Windows'
       env:
         # Needed when multi-demangle has to build from source (a Windows
