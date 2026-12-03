@@ -1,0 +1,43 @@
+.github/workflows/musl.yml
+  s_47d0c5d99dd370::t_b1ead0847c7026 78-80
+docs/MEMORY_SAFETY.md
+  s_47d0c5d99dd370::t_b1d49c01d09d7c 186,194-258
+  s_976dd0dda939cf::t_f1474bab667b1c 259
+README.md
+  s_47d0c5d99dd370::t_f784e570f3038e 74,77
+pyproject.toml
+  s_47d0c5d99dd370::t_63407863677dc8 71-76
+.github/workflows/pytests.yml
+  s_47d0c5d99dd370::t_6d7bb81d953186 93
+.github/workflows/drivertests.yml
+  s_47d0c5d99dd370::t_96674c34f48d8a 118
+docs/DISASSEMBLE.md
+  s_47d0c5d99dd370::t_065e3445f1947f 19
+  s_47d0c5d99dd370::t_a3c76792939f1a 13-14
+poetry.lock
+  s_47d0c5d99dd370::t_adba74e039bf8d 1388,1392,2586,2591
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5fca25f1b88182db45519ec30ded7ec2bde560df",
+  "prompts": {},
+  "sessions": {
+    "s_47d0c5d99dd370": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_8fb424c6-63c5-4daa-9210-d28fd8cf1100",
+        "model": "GLM-5.3-Flash"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    },
+    "s_976dd0dda939cf": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_1bbb1ced-c350-42f8-b6a3-bea8e83ad1ea",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
