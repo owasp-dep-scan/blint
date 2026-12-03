@@ -22,6 +22,26 @@ import lief
 
 from blint.logger import LOG
 
+
+def elf_dynamic_symbols(parsed_obj) -> list:
+    """The dynamic symbols, never more than the ``.dynsym`` section holds.
+
+    LIEF 1.0 does not read ``.MIPS.xhash``, which GCC and binutils emit for
+    MIPS64 by default, and then counts dynamic symbols past the end of the
+    table: 611 for a 37-entry ``.dynsym``. The extra entries are other bytes
+    read as symbols, with names taken from the middle of ``.dynstr``, and
+    they rename real functions in every later step.
+    """
+    symbols = list(parsed_obj.dynamic_symbols or [])
+    section = parsed_obj.get_section(".dynsym")
+    entry_size = int(getattr(section, "entry_size", 0) or 0) if section else 0
+    if entry_size > 0:
+        table_count = int(section.size) // entry_size
+        if 0 < table_count < len(symbols):
+            symbols = symbols[:table_count]
+    return symbols
+
+
 # The loader expands these tokens inside RPATH, RUNPATH and DT_NEEDED entries.
 ORIGIN_TOKEN_RE = re.compile(r"\$(?:ORIGIN|\{ORIGIN\})")
 LIB_TOKEN_RE = re.compile(r"\$(?:LIB|\{LIB\})")
@@ -223,7 +243,7 @@ class LinkResolver:
                     result["rpath"] = getattr(entry, "rpath", "")
                 elif tag == "RUNPATH":
                     result["runpath"] = getattr(entry, "runpath", "")
-            for symbol in parsed.dynamic_symbols:
+            for symbol in elf_dynamic_symbols(parsed):
                 try:
                     if symbol.exported and symbol.name:
                         result["exports"].add(symbol.name)
