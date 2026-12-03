@@ -35,6 +35,8 @@ their output.
 | `measure_static_linkage.py` | Member-level static-linkage attribution rates. |
 | `measure_banner_precision.py` | Vendored-banner detection precision. |
 | `measure_fuzzy_collisions.py` | Similarity-hash cross-project collision rates. |
+| `measure_isa_forms.py` | Instruction forms per architecture over the memory-safety corpus, how many the operand model in `blint/lib/memsafe/isa` parses, and with `--oracle` every disagreement with capstone and pypcode, grouped by cause. |
+| `isa_oracle.py` | The capstone and pypcode comparison used by `measure_isa_forms.py --oracle`. Neither package is a blint dependency; the script docstring shows how to run it from a throwaway environment. |
 | `build_corpus.py` | Materializes `tests/corpus/` fixtures from local toolchains. |
 | `build_static_linkage_corpus.py` | Builds the static-linkage measurement corpus. |
 | `build_fp_corpus.py` | Builds the tier-0 benign ELF/Mach-O false-positive corpus (`~/sandbox/fp-corpus`) with a PE-corpus-shaped `MANIFEST.json`. |

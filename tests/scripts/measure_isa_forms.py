@@ -5,8 +5,20 @@ Disassembles every function of the selected ``plain-O2`` builds through
 blint's nyxstone path (including ARM32 per-function Thumb/ARM mode selection
 and ``$d`` data-span skipping), groups instructions by form (mnemonic plus
 normalized operand pattern), and optionally evaluates the operand model in
-``blint.lib.memsafe.isa`` and compares parsed memory operands and branch
-targets against ``llvm-objdump``.
+``blint.lib.memsafe.isa`` and compares it with independent decoders.
+
+``--oracle`` checks every parsed instruction against capstone and pypcode
+(see ``isa_oracle.py``). Neither is a blint dependency.
+
+Install them into a throwaway environment that also sees blint's own
+packages (nyxstone, lief), never into blint's environment::
+
+    uv venv --python .venv/bin/python /tmp/isa-oracle
+    uv pip install --python /tmp/isa-oracle/bin/python capstone==5.0.6 pypcode
+    echo "$PWD/.venv/lib/python3.12/site-packages" \\
+        > /tmp/isa-oracle/lib/python3.12/site-packages/blint.pth
+    PYTHONPATH=. /tmp/isa-oracle/bin/python tests/scripts/measure_isa_forms.py \\
+        --root <corpus>/out/bin --parse --oracle
 """
 
 from __future__ import annotations
@@ -14,10 +26,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
-import os
 import re
-import shutil
-import subprocess
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -43,6 +52,7 @@ from blint.lib.disassembler import (
     _merge_features,
     _to_nyxstone_triple,
     _try_disassemble,
+    mips_cpu_from_elf,
 )
 from blint.lib.funcdisc.complete import executable_ranges
 
@@ -454,6 +464,9 @@ def disassemble_binary_functions(
         thumb_inst = pool.get(thumb_t)
         mapping_modes = _arm32_mapping_symbol_modes(parsed_obj)
         pointer_modes = _arm32_data_pointer_modes(parsed_obj, known_starts)
+    elif arch_family == "mips":
+        default_cpu = "mips64r2" if triple.startswith("mips64") else "mips32r2"
+        main_inst = pool.get(triple, mips_cpu_from_elf(parsed_obj) or default_cpu)
     else:
         main_inst = pool.get(triple)
 
@@ -572,49 +585,6 @@ def find_binaries(root: Path, opt: str, tier1_only: bool) -> list[Path]:
     return found
 
 
-def _parse_objdump_output(
-    binary: Path, arch_family: str, objdump_bin: str
-) -> dict[int, tuple[str, str]]:
-    """Map instruction address -> ``(mnemonic, operand_text)`` from llvm-objdump."""
-    cmd = [objdump_bin, "-d", "--no-show-raw-insn"]
-    if arch_family in ("x86_64", "i386"):
-        cmd.append("--x86-asm-syntax=intel")
-    cmd.append(str(binary))
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    if proc.returncode != 0:
-        return {}
-    mapping: dict[int, tuple[str, str]] = {}
-    line_re = re.compile(r"^\s*([0-9a-fA-F]+):\s+(\S+)(?:\s+(.*))?$")
-    for line in proc.stdout.splitlines():
-        m = line_re.match(line)
-        if not m:
-            continue
-        addr = int(m.group(1), 16)
-        mnem = m.group(2).strip().lower()
-        rest = (m.group(3) or "").strip()
-        if arch_family in ("x86_64", "i386") and mnem in (
-            "lock",
-            "rep",
-            "repe",
-            "repz",
-            "repne",
-            "repnz",
-            "bnd",
-            "notrack",
-            "data16",
-        ):
-            sub = rest.split(None, 1)
-            if sub:
-                mnem = f"{mnem} {sub[0].lower()}"
-                rest = sub[1] if len(sub) > 1 else ""
-        # Strip trailing objdump comments/annotations (`@ ...`, `// ...`, `; ...`;
-        # `# ...` only on non-ARM targets since `#` introduces ARM immediates).
-        comment_re = r"\s+(?://|;|@)" if arch_family in ("arm32", "aarch64") else r"\s+(?:#|//|;|@)"
-        rest = re.split(comment_re, rest, maxsplit=1)[0].strip()
-        mapping[addr] = (mnem, rest)
-    return mapping
-
-
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
@@ -649,7 +619,7 @@ def main() -> int:
     ap.add_argument(
         "--oracle",
         action="store_true",
-        help="Compare parsed memory operands and branch targets against llvm-objdump.",
+        help="Compare the parsed model with capstone and pypcode (see isa_oracle.py).",
     )
     ap.add_argument("--json-out", type=Path, help="Optional JSON report path.")
     args = ap.parse_args()
@@ -662,10 +632,18 @@ def main() -> int:
     if args.parse or args.oracle:
         from blint.lib.memsafe.isa import parse_instructions as parse_instructions_fn
 
-    objdump_bin = shutil.which("llvm-objdump") or "/opt/homebrew/opt/llvm/bin/llvm-objdump"
-    if args.oracle and not os.path.isfile(objdump_bin):
-        print(f"ERROR: llvm-objdump not found at {objdump_bin}", file=sys.stderr)
-        return 2
+    make_oracle = None
+    if args.oracle:
+        try:
+            from isa_oracle import make_oracle
+        except ImportError as exc:
+            print(
+                f"ERROR: --oracle needs capstone and pypcode ({exc}); run it through "
+                "`uv run --with capstone==5.0.6 --with pypcode`.",
+                file=sys.stderr,
+            )
+            return 2
+    oracles: dict[tuple[str, str | None], Any] = {}
 
     binaries = find_binaries(args.root, args.opt, tier1_only=not args.all_tiers)
     if args.limit > 0:
@@ -688,10 +666,10 @@ def main() -> int:
             "parsed_forms": Counter(),
             "unparsed_forms": Counter(),
             "unparsed_samples": {},
-            "oracle_branch_agree": 0,
-            "oracle_branch_disagree": Counter(),
-            "oracle_mem_agree": 0,
-            "oracle_mem_disagree": Counter(),
+            "oracle_checked": 0,
+            "oracle_agree": 0,
+            "oracle_disagree": Counter(),
+            "oracle_disagree_forms": defaultdict(Counter),
             "oracle_disagree_samples": {},
         }
     )
@@ -704,10 +682,6 @@ def main() -> int:
         st = stats[arch_family]
         st["binaries"] += 1
         st["functions"] += len(funcs)
-
-        objdump_map: dict[int, tuple[str, str]] = {}
-        if args.oracle and funcs:
-            objdump_map = _parse_objdump_output(binary, arch_family, objdump_bin)
 
         for fn in funcs:
             ins_list = fn["instructions"]
@@ -738,15 +712,18 @@ def main() -> int:
                     if parsed.parsed:
                         st["parsed_instructions"] += 1
                         st["parsed_forms"][form] += 1
-                        if args.oracle and ins["address"] in objdump_map:
-                            _check_oracle(
-                                st,
-                                arch_family,
-                                triple,
-                                parsed,
-                                objdump_map[ins["address"]],
-                                binary.name,
-                            )
+                        if make_oracle is not None:
+                            key = (triple, ins["mode"])
+                            if key not in oracles:
+                                oracles[key] = make_oracle(triple, ins["mode"])
+                            if oracles[key] is not None:
+                                _record_oracle(
+                                    st,
+                                    oracles[key].check(parsed, ins["bytes"], ins["address"]),
+                                    form,
+                                    f"{binary.parent.parent.name}/{binary.name} "
+                                    f"{ins['address']:#x} `{ins['assembly']}`",
+                                )
                     else:
                         st["unparsed_instructions"] += 1
                         st["unparsed_forms"][form] += 1
@@ -784,16 +761,18 @@ def main() -> int:
             for fm, cnt in forms_sorted[:limit]:
                 print(f"  {cnt:6d}  {fm}")
         if args.oracle:
+            checked = st["oracle_checked"]
+            agree_pct = 100.0 * st["oracle_agree"] / checked if checked else 0.0
             print(
-                f"  oracle branch_agree={st['oracle_branch_agree']} "
-                f"branch_disagree={dict(st['oracle_branch_disagree'])}"
+                f"  oracle checked={checked} agree={st['oracle_agree']} ({agree_pct:.2f}%)"
             )
-            print(
-                f"  oracle mem_agree={st['oracle_mem_agree']} "
-                f"mem_disagree={dict(st['oracle_mem_disagree'])}"
-            )
-            for cause, sample in st["oracle_disagree_samples"].items():
-                print(f"    disagree[{cause}]: {sample}")
+            for cause, cnt in st["oracle_disagree"].most_common():
+                top = ", ".join(
+                    f"{fm} x{n}"
+                    for fm, n in st["oracle_disagree_forms"][cause].most_common(3)
+                )
+                print(f"    {cnt:7d}  {cause}  [{top}]")
+                print(f"             e.g. {st['oracle_disagree_samples'][cause]}")
         report[arch] = {
             "binaries": st["binaries"],
             "functions": st["functions"],
@@ -808,10 +787,14 @@ def main() -> int:
                 {"form": fm, "count": cnt, "sample": st["unparsed_samples"].get(fm, "")}
                 for fm, cnt in unparsed_sorted
             ],
-            "oracle_branch_agree": st["oracle_branch_agree"],
-            "oracle_branch_disagree": dict(st["oracle_branch_disagree"]),
-            "oracle_mem_agree": st["oracle_mem_agree"],
-            "oracle_mem_disagree": dict(st["oracle_mem_disagree"]),
+            "oracle_checked": st["oracle_checked"],
+            "oracle_agree": st["oracle_agree"],
+            "oracle_disagree": dict(st["oracle_disagree"].most_common()),
+            "oracle_disagree_forms": {
+                cause: forms.most_common(10)
+                for cause, forms in st["oracle_disagree_forms"].items()
+            },
+            "oracle_disagree_samples": st["oracle_disagree_samples"],
         }
 
     if args.json_out:
@@ -820,111 +803,16 @@ def main() -> int:
     return 0
 
 
-_OBJDUMP_TARGET_RE = re.compile(r"\b(?:0x)?([0-9a-fA-F]+)\s+<[^>]+>")
-
-
-def _check_oracle(
-    st: dict[str, Any],
-    arch_family: str,
-    triple: str,
-    parsed: Any,
-    objdump_entry: tuple[str, str],
-    binary_name: str,
-) -> None:
-    """Compare parsed branch target and memory operand against llvm-objdump."""
-    od_mnem, od_ops = objdump_entry
-    # Branch target comparison
-    if parsed.target is not None:
-        m = _OBJDUMP_TARGET_RE.search(od_ops)
-        if m:
-            od_target = int(m.group(1), 16)
-            if od_target == parsed.target:
-                st["oracle_branch_agree"] += 1
-            else:
-                cause = "target-mismatch"
-                st["oracle_branch_disagree"][cause] += 1
-                st["oracle_disagree_samples"].setdefault(
-                    f"branch:{cause}",
-                    f"{binary_name} {parsed.address:#x}: model={parsed.target:#x} "
-                    f"objdump={od_target:#x} nyx=`{parsed.mnemonic} {parsed.operand_text}` "
-                    f"od=`{od_mnem} {od_ops}`",
-                )
-    # Memory operand comparison (explicit memory accesses and lea address_operand)
-    mem = None
-    if parsed.memory:
-        # Prefer an explicit memory operand over implicit stack access
-        mem = parsed.memory[0]
-    elif parsed.address_operand is not None:
-        mem = parsed.address_operand
-    if mem is not None:
-        # Skip implicit stack accesses (push/pop/call/ret) that objdump doesn't print as [...]/(...)
-        has_bracket_or_paren = ("[" in od_ops and "]" in od_ops) or (
-            "(" in od_ops and ")" in od_ops
-        )
-        if not has_bracket_or_paren:
-            return
-        od_mem = _extract_objdump_mem(triple, od_ops)
-        if od_mem is None:
-            return
-        od_base, od_index, od_scale, od_disp = od_mem
-        m_base = mem.base.family if mem.base else None
-        m_index = mem.index.family if mem.index else None
-        m_scale = mem.scale
-        m_disp = mem.displacement
-        if (m_base, m_index, m_scale, m_disp) == (od_base, od_index, od_scale, od_disp):
-            st["oracle_mem_agree"] += 1
-        else:
-            cause = "mem-mismatch"
-            if m_base == "rip" and od_base == "rip":
-                cause = "rip-disp-style"
-            elif m_base == od_base and m_index == od_index and m_scale == od_scale:
-                cause = "disp-mismatch"
-            elif m_base == od_index and m_index == od_base and m_scale == 1 and od_scale == 1:
-                cause = "base-index-swap"
-            st["oracle_mem_disagree"][cause] += 1
-            st["oracle_disagree_samples"].setdefault(
-                f"mem:{cause}",
-                f"{binary_name} {parsed.address:#x}: "
-                f"model=({m_base},{m_index},{m_scale},{m_disp}) "
-                f"od=({od_base},{od_index},{od_scale},{od_disp}) "
-                f"nyx=`{parsed.mnemonic} {parsed.operand_text}` od=`{od_mnem} {od_ops}`",
-            )
-
-
-def _extract_objdump_mem(
-    triple: str, od_ops: str
-) -> tuple[str | None, str | None, int, int] | None:
-    """Parse llvm-objdump's memory operand into (base_family, index_family, scale, disp)."""
-    from blint.lib.memsafe.isa import parse_memory_operand
-
-    # Strip symbol annotations like `<sym+0x10>` inside or after operands
-    cleaned = re.sub(r"\s*<[^>]+>", "", od_ops).strip()
-    parts = _split_top_level(cleaned)
-    for idx, part in enumerate(parts):
-        if "[" in part and "]" in part:
-            # Preserve ARM/AArch64 post-index forms (`[r6], r4, lsl #3` or `[x0], #8`)
-            if (
-                part.rstrip().endswith("]")
-                and idx + 1 < len(parts)
-                and triple.lower().startswith(("arm", "thumb", "aarch64"))
-            ):
-                if idx + 2 < len(parts):
-                    joined3 = f"{part}, {parts[idx + 1]}, {parts[idx + 2]}"
-                    res = parse_memory_operand(triple, joined3)
-                    if res is not None:
-                        return res
-                joined = f"{part}, {parts[idx + 1]}"
-                res = parse_memory_operand(triple, joined)
-                if res is not None:
-                    return res
-            res = parse_memory_operand(triple, part)
-            if res is not None:
-                return res
-        elif "(" in part and ")" in part:
-            res = parse_memory_operand(triple, part)
-            if res is not None:
-                return res
-    return parse_memory_operand(triple, cleaned)
+def _record_oracle(st: dict[str, Any], found: list[Any], form: str, where: str) -> None:
+    """Count one instruction's oracle result by disagreement category."""
+    st["oracle_checked"] += 1
+    if not found:
+        st["oracle_agree"] += 1
+        return
+    for item in found:
+        st["oracle_disagree"][item.category] += 1
+        st["oracle_disagree_forms"][item.category][form] += 1
+        st["oracle_disagree_samples"].setdefault(item.category, f"{where} {item.detail}")
 
 
 if __name__ == "__main__":
