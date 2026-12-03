@@ -222,7 +222,28 @@ MAX_DISASSEMBLY_WINDOW = 16 * 1024 * 1024
 # against the NDK r28c llvm-objdump oracle over the A4a fixtures; see
 # docs/DISASSEMBLE.md). The .w suffixed spellings are Thumb wide encodings.
 ARM32_CALL_INST = {"bl", "bl.w", "blx", "blx.w"}
+# Names at a stub address that carry no evidence of their own: the
+# synthesized sub_<addr> and the linkers' local thunk spellings. An import
+# name decoded from the stub's own GOT reference replaces them. GNU ld
+# spells its PowerPC stubs "0000001e.plt_call.strcpy", with the thunk
+# marker mid-name.
+_STUB_NAME_TO_REPLACE = ("sub_", "__plt_", ".plt_call.")
+_STUB_NAME_MARKER = ".plt_call."
 ARM32_UNCONDITIONAL_JMP_INST = {"b", "b.w"}
+# RISC-V, PowerPC 64 and s390x call shapes, as nyxstone prints them. The
+# RISC-V `jalr` pair-call and the PowerPC `b` tail call are resolved with
+# their own operand rules in _resolve_direct_calls; the sets here feed the
+# per-function metrics. nyxstone prints the s390x return as `br %rN` and
+# the unconditional jump as `j`/`jg`.
+RISCV_CALL_INST = {"jal"}
+RISCV_UNCONDITIONAL_JMP_INST = {"j"}
+RISCV_RET_INST = {"ret"}
+PPC64_CALL_INST = {"bl"}
+PPC64_UNCONDITIONAL_JMP_INST = {"b"}
+PPC64_RET_INST = {"blr"}
+S390X_CALL_INST = {"brasl"}
+S390X_UNCONDITIONAL_JMP_INST = {"j", "jg"}
+S390X_RET_INST = {"br"}
 ARM32_COND_SUFFIXES = (
     "eq",
     "ne",
@@ -624,6 +645,10 @@ def _arm32_mode_triples(arch_target: str) -> tuple[str, str]:
 # blint's symbol pipeline looks at them.
 _ARM32_MAPPING_SYMBOL_RE = re.compile(r"^\$[atd](\.\d+)?$")
 _ARM32_MAPPING_MODES = {"a": "arm", "t": "thumb", "d": "data"}
+# Linker and assembler local labels: GNU ld names its RISC-V PLT entries
+# ".L0 " and LLVM emits ".Lpcrel_hi0" or ".Lline_table_start0" spellings.
+# Like the ARM32 mapping symbols they mark positions, never callees.
+_LOCAL_LABEL_PREFIX = ".L"
 
 
 def _arm32_mapping_symbol_modes(parsed_obj) -> dict[int, list[tuple[int, str]]]:
@@ -1507,6 +1532,21 @@ def _analyze_instructions(
         # mnemonic-set check below consults the helper instead of RET_INST.
         RET_INST = frozenset()
         CONDITIONAL_JMP_SET = ARM32_CONDITIONAL_JMP_INST
+    elif "riscv" in lower_arch:
+        CALL_INST = RISCV_CALL_INST
+        UNCONDITIONAL_JMP_INST = RISCV_UNCONDITIONAL_JMP_INST
+        RET_INST = RISCV_RET_INST
+        CONDITIONAL_JMP_SET = set(CONDITIONAL_JMP_INST_X86)
+    elif "ppc64" in lower_arch or "powerpc64" in lower_arch:
+        CALL_INST = PPC64_CALL_INST
+        UNCONDITIONAL_JMP_INST = PPC64_UNCONDITIONAL_JMP_INST
+        RET_INST = PPC64_RET_INST
+        CONDITIONAL_JMP_SET = set(CONDITIONAL_JMP_INST_X86)
+    elif "s390" in lower_arch or "systemz" in lower_arch:
+        CALL_INST = S390X_CALL_INST
+        UNCONDITIONAL_JMP_INST = S390X_UNCONDITIONAL_JMP_INST
+        RET_INST = S390X_RET_INST
+        CONDITIONAL_JMP_SET = set(CONDITIONAL_JMP_INST_X86)
     else:
         CALL_INST = X86_CALL_INST
         UNCONDITIONAL_JMP_INST = X86_UNCONDITIONAL_JMP_INST
@@ -1689,135 +1729,17 @@ def _analyze_instructions(
 def _elf_plt_stub_names(parsed_obj) -> dict[int, str]:
     """Map each ELF PLT stub entry address to the symbol it transfers to.
 
-    Decodes each stub's own reference to its GOT slot (arm64 ``adrp x16`` +
-    ``ldr x17, [x16, #imm]``; x86-64 ``jmp [rip + disp32]``; i386
-    ``jmp *disp32(%ebx)`` against the ``.got.plt`` base the PIC ABI keeps
-    in ebx) and names it from the slot's JUMP_SLOT relocation, so no PLT
-    entry layout is assumed. On the x86 ABIs both the jump's address and
-    its 16-byte entry base are keyed. Other architectures return an empty
-    map.
+    The decoding lives in ``call_names`` so the memory-safety engine reads
+    the same names: every stub section (`.plt`, `.plt.sec`, `.plt.got`, the
+    MIPS, PowerPC, s390x and RISC-V forms) on every architecture, each
+    stub named by decoding its own reference to its GOT slot.
     """
-    got_names: dict[int, str] = {}
-    for reloc in getattr(parsed_obj, "pltgot_relocations", []) or []:
-        with contextlib.suppress(AttributeError, TypeError, ValueError):
-            if reloc.has_symbol and (reloc.symbol.name or "").strip():
-                got_names[int(reloc.address)] = reloc.symbol.name.strip()
-    if not got_names:
-        return {}
+    from blint.lib.call_names import elf_stub_names
 
-    stubs: dict[int, str] = {}
-    machine = ""
-    with contextlib.suppress(AttributeError, TypeError):
-        machine = str(parsed_obj.header.machine_type)
-    is_aarch64 = "AARCH64" in machine.upper()
-    is_x86_64 = "x86_64" in machine.lower() or "AMD64" in machine.upper()
-    is_i386 = "I386" in machine.upper() or "EM_386" in machine.upper()
-    is_arm32 = (
-        not (is_aarch64 or is_x86_64 or is_i386)
-        and "ARM" in machine.upper()
-        and "AARCH64" not in machine.upper()
-    )
-    if not (is_aarch64 or is_x86_64 or is_i386 or is_arm32):
-        return stubs
-
-    plt = parsed_obj.get_section(".plt")
-    try:
-        data = bytes(plt.content)
-        base = int(plt.virtual_address)
-    except (AttributeError, TypeError, ValueError):
-        return stubs
-    if not data or not base:
-        return stubs
-
-    if is_aarch64:
-        page = None
-        stub_start = None
-        for offset in range(0, len(data) - 3, 4):
-            word = struct.unpack_from("<I", data, offset)[0]
-            address = base + offset
-            # adrp x16, imm: begins the stub; ldr x17, [x16, #imm12]: names
-            # the GOT slot the stub jumps through.
-            if (word & 0x9F000000) == 0x90000000 and (word & 0x1F) == 16:
-                immlo = (word >> 29) & 0x3
-                immhi = (word >> 5) & 0x7FFFF
-                imm = (immhi << 2) | immlo
-                if imm & (1 << 20):
-                    imm -= 1 << 21
-                page = (address & ~0xFFF) + (imm << 12)
-                stub_start = address
-            elif (word & 0xFFC00000) == 0xF9400000 and (word & 0x1F) == 17 and page is not None:
-                slot = page + ((word >> 10) & 0xFFF) * 8
-                name = got_names.get(slot)
-                if name and stub_start is not None:
-                    stubs.setdefault(stub_start, name)
-                page = None
-                stub_start = None
-    elif is_i386:
-        # The PIC stub jumps through a GOT slot addressed from the .got.plt
-        # base (ebx at run time); a non-PIC stub names the slot's absolute
-        # address. 16-byte entries, as on x86-64.
-        gotplt = parsed_obj.get_section(".got.plt")
-        try:
-            got_base = int(gotplt.virtual_address)
-        except (AttributeError, TypeError, ValueError):
-            return stubs
-        if not got_base:
-            return stubs
-        for offset in range(len(data) - 6):
-            if data[offset] != 0xFF or data[offset + 1] not in (0xA3, 0x25):
-                continue
-            disp = struct.unpack_from("<i", data, offset + 2)[0]
-            slot = (got_base + disp) if data[offset + 1] == 0xA3 else disp & 0xFFFFFFFF
-            name = got_names.get(slot)
-            if not name:
-                continue
-            stubs.setdefault(base + offset, name)
-            stubs.setdefault(base + (offset & ~0xF), name)
-    elif is_arm32:
-        # The ARM-mode .plt entry: add ip, pc, #A; add ip, ip, #B;
-        # ldr pc, [ip, #C]! - so its GOT slot is stub + 8 + A + B + C, with
-        # the immediates in the ARM rotated form. No entry layout is assumed;
-        # the three-word shape is the signature.
-        def _rotated(imm12: int) -> int:
-            amount = ((imm12 >> 8) & 0xF) * 2
-            imm8 = imm12 & 0xFF
-            if not amount:
-                return imm8
-            return ((imm8 >> amount) | (imm8 << (32 - amount))) & 0xFFFFFFFF
-
-        for offset in range(0, len(data) - 12, 4):
-            w0 = struct.unpack_from("<I", data, offset)[0]
-            if (w0 & 0xFFFFF000) != 0xE28FC000:  # add ip, pc, #A
-                continue
-            w1 = struct.unpack_from("<I", data, offset + 4)[0]
-            if (w1 & 0xFFFFF000) != 0xE28CC000:  # add ip, ip, #B
-                continue
-            w2 = struct.unpack_from("<I", data, offset + 8)[0]
-            if (w2 & 0xFFFFF000) != 0xE5BCF000:  # ldr pc, [ip, #C]!
-                continue
-            slot = (
-                base
-                + offset
-                + 8
-                + _rotated(w0 & 0xFFF)
-                + _rotated(w1 & 0xFFF)
-                + (w2 & 0xFFF)
-            )
-            name = got_names.get(slot)
-            if name:
-                stubs.setdefault(base + offset, name)
-    else:
-        for offset in range(len(data) - 5):
-            if data[offset] != 0xFF or data[offset + 1] != 0x25:
-                continue
-            disp = struct.unpack_from("<i", data, offset + 2)[0]
-            slot = base + offset + 6 + disp
-            name = got_names.get(slot)
-            if not name:
-                continue
-            stubs.setdefault(base + offset, name)
-            stubs.setdefault(base + (offset & ~0xF), name)
-    return stubs
+    return {
+        address: import_name.name
+        for address, import_name in elf_stub_names(parsed_obj).items()
+    }
 
 
 def _build_addr_to_name_map(metadata: dict, parsed_obj=None) -> dict[int, str]:
@@ -1830,6 +1752,11 @@ def _build_addr_to_name_map(metadata: dict, parsed_obj=None) -> dict[int, str]:
             if _ARM32_MAPPING_SYMBOL_RE.match(name or ""):
                 # $a/$t/$d are mode labels; a callee named "$a.3" names
                 # nothing. They share symtab buckets with real symbols.
+                continue
+            if (name or "").startswith(_LOCAL_LABEL_PREFIX):
+                # A .L label at a PLT entry must not shadow the import name
+                # the stub decoder places there, and at a function start it
+                # must not shadow the function's own symbol.
                 continue
             if addr_str and name:
                 try:
@@ -1863,17 +1790,53 @@ def _build_addr_to_name_map(metadata: dict, parsed_obj=None) -> dict[int, str]:
                     if not sym_name:
                         continue
                     addr_to_name_map[int(reloc.address)] = sym_name
+        # MIPS binds no JUMP_SLOT relocations: one GOT entry per dynamic
+        # symbol, ordered by the dynamic tags. A call through such a slot
+        # (``ld $t9, disp($gp)`` then ``jalr $t9``) names from the slot.
+        with contextlib.suppress(Exception):
+            from blint.lib.call_names import mips_got_slots
+
+            for slot_addr, import_name in mips_got_slots(parsed_obj).items():
+                addr_to_name_map.setdefault(slot_addr, import_name.name)
         # A call to an import lands on its PLT stub, whose address is not a
         # relocation address; without the stub names such calls name no callee.
+        # A synthesized `sub_<addr>` entry (eh_frame and unwind tables hand
+        # out those names) or a linker-local thunk name (`__plt_memcpy`)
+        # may already sit at the stub address; the import name is the
+        # better evidence and replaces it.
         for stub_addr, sym_name in _elf_plt_stub_names(parsed_obj).items():
-            addr_to_name_map.setdefault(stub_addr, sym_name)
+            existing = addr_to_name_map.get(stub_addr)
+            if not existing or str(existing).startswith(
+                _STUB_NAME_TO_REPLACE
+            ) or _STUB_NAME_MARKER in str(existing):
+                addr_to_name_map[stub_addr] = sym_name
     elif isinstance(parsed_obj, lief.MachO.Binary):
         import_map = metadata.get("import_call_addresses")
         if not isinstance(import_map, dict):
             import_map = build_macho_import_address_map(parsed_obj)
         for addr_str, name in import_map.items():
             with contextlib.suppress(ValueError, TypeError):
-                addr_to_name_map.setdefault(int(addr_str, 16), name)
+                address = int(addr_str, 16)
+                existing = addr_to_name_map.get(address)
+                if not existing or str(existing).startswith("sub_"):
+                    addr_to_name_map[address] = name
+    elif isinstance(parsed_obj, lief.PE.Binary):
+        # The import table's IAT entries arrive through the imports metadata
+        # above; delay-load entries live in a second list this flow does not
+        # read, and calls also land on the `.text` thunks that jump through
+        # the IAT. Both name from the tables, never from a symbol's name.
+        for entry in metadata.get("delay_imports") or []:
+            if not isinstance(entry, dict):
+                continue
+            name = entry.get("name") or ""
+            iat_addr = entry.get("iat_address")
+            if name and iat_addr:
+                addr_to_name_map.setdefault(iat_addr, name)
+        with contextlib.suppress(Exception):
+            from blint.lib.call_names import call_name_lookup
+
+            for slot_addr, import_name in call_name_lookup(parsed_obj).items():
+                addr_to_name_map.setdefault(slot_addr, import_name.name)
     return addr_to_name_map
 
 
@@ -1951,6 +1914,8 @@ def _resolve_operand_target_addresses(
     is_aarch64: bool,
     is_mips: bool,
     is_windows: bool,
+    is_riscv: bool = False,
+    is_ppc64: bool = False,
 ) -> list[int]:
     """Parse operand forms and return normalized numeric target candidates."""
     operand = (operand or "").strip().rstrip(",")
@@ -1972,6 +1937,16 @@ def _resolve_operand_target_addresses(
             )
             val = _parse_immediate_token(immediate_token)
             is_hex_token = immediate_token.lower().lstrip("#").startswith(("0x", "+0x", "-0x"))
+            if val is not None and is_ppc64 and operand.startswith("."):
+                # nyxstone prints PowerPC branch targets as `.-delta` or
+                # `.+delta` from the instruction's own address.
+                _append_unique_target_addr(target_addrs, instr.address + val)
+                return target_addrs
+            if val is not None and is_riscv and whole_operand_is_immediate:
+                # RISC-V branch and call immediates are deltas from the
+                # instruction's own address.
+                _append_unique_target_addr(target_addrs, instr.address + val)
+                return target_addrs
             if val is not None and is_aarch64 and whole_operand_is_immediate:
                 # LLVM's AArch64 printer (nyxstone) renders these operands
                 # PC-relative in every immediate style: adrp as a delta from
@@ -2064,9 +2039,37 @@ def _extract_symbol_from_operand_cached(operand: str, arch_reg_set: frozenset[st
     if "[" in operand:
         return ""
     cleaned = _normalize_symbol(operand)
-    if cleaned and not cleaned.startswith(("0x", "#")):
+    if (
+        cleaned
+        and not cleaned.startswith(("0x", "#"))
+        and not _is_pure_immediate(cleaned)
+        and not _is_operand_text(cleaned)
+    ):
         return cleaned
     return ""
+
+
+_IMMEDIATE_RE = re.compile(r"^[.]?[+-]?(0x[0-9a-fA-F]+|\d+)$")
+
+
+def _is_pure_immediate(text: str) -> bool:
+    """True for a bare number: a displacement is not a symbol name.
+
+    Branch operands the resolver could not place (``call -149``, the
+    PowerPC ``.-268``) used to reach this fallback and their number
+    travelled as the call's callee name, landing in callgraph nodes and
+    reviews as a symbol that exists nowhere in the binary.
+    """
+    return bool(_IMMEDIATE_RE.match(text.strip()))
+
+
+def _is_operand_text(text: str) -> bool:
+    """True for text that still reads as a disassembly operand.
+
+    An unresolvable multi-operand text (``%r14, 0xac8``) is not a symbol;
+    letting it through named calls with the operand string itself.
+    """
+    return "," in text or "(" in text or "%" in text
 
 
 def _extract_symbol_from_operand(operand: str, arch_reg_set: frozenset[str] | set[str]) -> str:
@@ -2449,6 +2452,7 @@ def _resolve_direct_calls(
     arch_target: str = "",
     parsed_instrs: list | None = None,
     arm32_context: dict | None = None,
+    mips_gp_base: int | None = None,
 ) -> tuple[list, list]:
     """Identifies direct calls and returns both legacy names and rich call targets."""
     potential_callees: list[str] = []
@@ -2458,11 +2462,19 @@ def _resolve_direct_calls(
     is_mips = "mips" in lower_arch
     is_windows = "windows" in lower_arch
     is_arm32 = _is_arm32_target(lower_arch)
+    is_riscv = "riscv" in lower_arch
+    is_ppc64 = "ppc64" in lower_arch or "powerpc64" in lower_arch
+    is_s390x = "s390" in lower_arch or "systemz" in lower_arch
     arch_reg_set = get_arch_reg_set(lower_arch)
     reg_targets: dict = {}
     arm32_line_modes = arm32_context.get("modes") if arm32_context else None
     arm32_literals = arm32_context.get("literals") if arm32_context else None
     arm32_reg_state: dict[str, tuple[str, int]] = {}
+    # RISC-V call state: the page an `auipc rd, imm` computes (the direct-call
+    # pair is `auipc ra, hi` then `jalr lo(ra)`), and the GOT slot a
+    # `ld rd, off(auipc-base)` load filled for the -fno-plt indirect form.
+    riscv_pages: dict[str, int] = {}
+    riscv_slots: dict[str, int] = {}
     if parsed_instrs is None:
         parsed_instrs = [_parse_instruction_text(instr.assembly) for instr in instr_list]
 
@@ -2548,11 +2560,51 @@ def _resolve_direct_calls(
         )
         if is_arm32:
             _arm32_track(line_index, instr, parsed_instr)
+        if is_riscv and operand_text:
+            # The register state a RISC-V call needs: the auipc page (the
+            # direct-call pair's high half) and the GOT slot a load through
+            # such a page filled (-fno-plt's jalr form). Anything else that
+            # writes the register invalidates it.
+            parts = operand_text.split(",")
+            dst = parts[0].strip()
+            if mnemonic == "auipc" and len(parts) == 2:
+                imm = _parse_immediate_token(parts[1])
+                if imm is not None:
+                    riscv_pages[dst] = instr.address + (imm << 12)
+            elif mnemonic in ("ld", "lw", "sd", "sw") and len(parts) == 2:
+                offset_text, paren, base_reg = parts[1].strip().partition("(")
+                base_reg = base_reg.rstrip(")").strip()
+                if paren:
+                    page = riscv_pages.get(base_reg)
+                    offset = _parse_immediate_token(offset_text)
+                    if page is not None and offset is not None:
+                        riscv_slots[dst] = page + offset
+                    else:
+                        riscv_slots.pop(dst, None)
+            elif dst:
+                riscv_slots.pop(dst, None)
+        if is_mips and mips_gp_base and mnemonic in ("ld", "lw") and operand_text:
+            # `ld $t9, disp($gp)` loads the GOT slot an imported call goes
+            # through; $gp holds the module's _gp at run time.
+            parts = operand_text.split(",")
+            if len(parts) == 2:
+                dst = _extract_register_token(parts[0], arch_reg_set)
+                mem = parts[1].strip()
+                if dst and mem.endswith("($gp)"):
+                    disp = _parse_immediate_token(mem[: -len("($gp)")])
+                    if disp is not None:
+                        reg_targets[dst] = _build_reg_target(
+                            target_addrs=[mips_gp_base + disp],
+                            raw_operand=_raw_operand_text(operand_text),
+                        )
         is_direct_call = False
         is_indirect_call = False
         if (
             (is_aarch64 and mnemonic == "bl")
             or (is_mips and mnemonic in MIPS_CALL_INST)
+            or (is_ppc64 and mnemonic == "bl")
+            or (is_s390x and mnemonic == "brasl")
+            or (is_riscv and mnemonic == "jal")
             or (not is_aarch64 and not is_mips and mnemonic.startswith("call"))
             or (
                 is_arm32
@@ -2565,6 +2617,15 @@ def _resolve_direct_calls(
             operand_reg = _extract_register_token(operand_text, arch_reg_set)
             has_memory_operand = "[" in operand_text and "]" in operand_text
             if (is_aarch64 and mnemonic in {"blr", "blraa", "blrab"}) or (
+                is_mips
+                and mnemonic == "jalr"
+                and _extract_register_token(operand_text, arch_reg_set)
+            ):
+                # MIPS `jalr $t9`: the imported call goes through the GOT
+                # slot the preceding load filled.
+                is_indirect_call = True
+                is_direct_call = False
+            elif (
                 not is_aarch64
                 and not is_mips
                 and mnemonic.startswith("call")
@@ -2643,6 +2704,57 @@ def _resolve_direct_calls(
             )
             continue
 
+        if is_riscv and mnemonic == "jalr" and operand_text:
+            # Two shapes reach an import. The direct-call pair the linkers
+            # emit for a PLT stub: `auipc ra, hi` then `jalr lo(ra)` — the
+            # destination register is the base, or implied when nyxstone
+            # prints only `jalr lo(ra)`. The -fno-plt form: `auipc a5, hi`;
+            # `ld a5, lo(a5)`; `jalr ra, a5` — named from the loaded slot.
+            operand = operand_text.strip()
+            parts = [p.strip() for p in operand.split(",")]
+            rd = parts[0] if len(parts) == 2 else ""
+            last = parts[-1]
+            offset_text, paren, base_reg = last.partition("(")
+            base_reg = base_reg.rstrip(")").strip()
+            offset = _parse_immediate_token(offset_text)
+            page = riscv_pages.get(base_reg) if paren else None
+            if paren and page is not None and offset is not None and (not rd or rd == base_reg):
+                target_addr = page + offset
+                target_name = _lookup_target_name([target_addr], addr_to_name_map)
+                if target_name:
+                    potential_callees.append(target_name)
+                _append_call_target(
+                    direct_call_targets,
+                    kind="direct",
+                    target_name=target_name,
+                    target_addr=target_addr,
+                    target_addrs=[target_addr],
+                    raw_operand=_raw_operand_text(operand),
+                    site_index=line_index,
+                )
+                continue
+            if rd and rd != "zero":
+                slot = riscv_slots.get(rd)
+                target_name = _lookup_target_name([slot], addr_to_name_map) if slot else ""
+                _append_call_target(
+                    direct_call_targets,
+                    kind="indirect_hint",
+                    target_name=target_name,
+                    target_addr=slot,
+                    target_addrs=[slot] if slot else [],
+                    raw_operand=_raw_operand_text(operand),
+                    site_index=line_index,
+                )
+                continue
+            _append_call_target(
+                direct_call_targets,
+                kind="indirect_hint",
+                target_name="",
+                raw_operand=_raw_operand_text(operand),
+                site_index=line_index,
+            )
+            continue
+
         if is_indirect_call and operand_text:
             operand = operand_text.strip()
             reg_token = _extract_register_token(operand, arch_reg_set)
@@ -2706,7 +2818,14 @@ def _resolve_direct_calls(
         if is_direct_call and operand_text:
             operand = operand_text.strip()
             target_addrs = _resolve_operand_target_addresses(
-                mnemonic, operand, instr, is_aarch64, is_mips, is_windows
+                mnemonic,
+                operand,
+                instr,
+                is_aarch64,
+                is_mips,
+                is_windows,
+                is_riscv=is_riscv,
+                is_ppc64=is_ppc64,
             )
             target_addr = target_addrs[0] if target_addrs else None
             target_name = _lookup_target_name(target_addrs, addr_to_name_map)
@@ -2741,6 +2860,8 @@ def _resolve_direct_calls(
                 if is_mips
                 else ARM32_UNCONDITIONAL_JMP_INST
                 if is_arm32
+                else {"b"}
+                if is_ppc64
                 else X86_UNCONDITIONAL_JMP_INST
             )
             if is_arm32 and mnemonic in ARM32_UNCONDITIONAL_JMP_INST and parsed_tail.operand_text:
@@ -2813,6 +2934,8 @@ def _resolve_direct_calls(
                         is_aarch64,
                         is_mips,
                         is_windows,
+                        is_riscv=is_riscv,
+                        is_ppc64=is_ppc64,
                     )
                     target_addr = target_addrs[0] if target_addrs else None
                     target_name = _lookup_target_name(target_addrs, addr_to_name_map)
@@ -3230,6 +3353,14 @@ def disassemble_functions(
             arch_target or "<empty>",
         )
         return disassembly_results
+    # MIPS names its imported calls through the GOT layout, so the $gp base
+    # the loads are relative to is resolved once for the whole binary.
+    mips_gp_base = None
+    if "mips" in arch_target.lower():
+        with contextlib.suppress(Exception):
+            from blint.lib.call_names import mips_gp_base as _mips_gp_base
+
+            mips_gp_base = _mips_gp_base(parsed_obj)
     features = _merge_features(_default_disassembly_features(arch_target), features)
     # Nyxstone's LLVM backend only supports the ELF object format, so MachO and
     # PE triples must be remapped to an ELF-compatible triple for initialization.
@@ -3742,8 +3873,13 @@ def disassemble_functions(
                                     or None
                                 )
                             if not instr_list:
-                                instr_list = _try_disassemble(
-                                    instance, bytes_to_try, addr_to_try, 12
+                                # A full-window failure (padding or data in
+                                # the tail words) hides how far decoding got.
+                                # Take the largest prefix nyxstone decodes: a
+                                # fixed handful of instructions cut functions
+                                # off mid-body and lost their calls.
+                                instr_list = _longest_decodable_prefix(
+                                    instance, bytes_to_try, addr_to_try
                                 )
                             if not instr_list:
                                 instr_list = _try_disassemble(
@@ -3837,6 +3973,7 @@ def disassemble_functions(
                 arch_target,
                 parsed_instrs,
                 arm32_context if is_arm32 else None,
+                mips_gp_base=mips_gp_base,
             )
             if is_arm32:
                 _arm32_record_call_evidence(
