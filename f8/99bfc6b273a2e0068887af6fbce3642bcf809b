@@ -1,0 +1,21 @@
+pyproject.toml
+  s_b1aca674cffe28::t_cd18e586d833ef 26-29
+poetry.lock
+  s_b1aca674cffe28::t_ea96f37252e625 1744-1755,2589
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f899bfc6b273a2e0068887af6fbce3642bcf809b",
+  "prompts": {},
+  "sessions": {
+    "s_b1aca674cffe28": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_d4c487a2-8452-4f1d-abdc-0dc3c3e5d848",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

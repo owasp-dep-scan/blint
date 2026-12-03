@@ -1,0 +1,20 @@
+blint/lib/runners.py
+  h_6a4cc5cdf68def 368
+blint/lib/sarif.py
+  h_6a4cc5cdf68def 22-23,66-67,437-468,474,480-482,527-528,539-560,566,631,634
+docs/MEMORY_SAFETY.md
+  h_6a4cc5cdf68def 215-218
+tests/test_sarif.py
+  h_6a4cc5cdf68def 332-362
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c0fa9fa0876264315a59d89651dda716b18525ce",
+  "prompts": {},
+  "humans": {
+    "h_6a4cc5cdf68def": {
+      "author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+docs/DISASSEMBLE.md
+  s_976dd0dda939cf::t_129919f2f275a8 210-213
+  s_976dd0dda939cf::t_fe2401875211af 219-265
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "01f86a9fb94ba490114537eb1961d37af5dfc60d",
+  "prompts": {},
+  "sessions": {
+    "s_976dd0dda939cf": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_1bbb1ced-c350-42f8-b6a3-bea8e83ad1ea",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

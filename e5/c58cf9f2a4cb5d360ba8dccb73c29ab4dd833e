@@ -1,0 +1,19 @@
+tests/scripts/call_name_coverage.py
+  s_976dd0dda939cf::t_420916f953629f 283-285,944-945,948-950,953-958,1039-1040,1050-1052
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e5c58cf9f2a4cb5d360ba8dccb73c29ab4dd833e",
+  "prompts": {},
+  "sessions": {
+    "s_976dd0dda939cf": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_1bbb1ced-c350-42f8-b6a3-bea8e83ad1ea",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

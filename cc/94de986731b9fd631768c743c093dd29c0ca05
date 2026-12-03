@@ -1,0 +1,43 @@
+blint/lib/debuginfo/reader.py
+  s_b1aca674cffe28::t_16a066c24d2a2e 268,489,510
+  s_b1aca674cffe28::t_d0569a46590773 463
+  s_b1aca674cffe28::t_71f7b64fb0ec11 441-445
+blint/lib/debuginfo/model.py
+  s_b1aca674cffe28::t_8fa4e5254c3c58 265-271,287,291,293-295
+  s_b1aca674cffe28::t_02a6e493c4b507 205-209,217,233,237,243-251,253-264,296,306,309-314,323-324,330-331
+  s_b1aca674cffe28::t_fc25a5d67b288b 27-33
+  s_b1aca674cffe28::t_2a9eaa45e258f4 218-227,230-232,238-242
+  s_b1aca674cffe28::t_981e3f765b8550 281
+  s_b1aca674cffe28::t_f95e1b79d1da38 228,297-305,307-308,315-322,325-329
+  s_b1aca674cffe28::t_6284f0771dbcdf 183-184
+  s_b1aca674cffe28::t_25c22878c30463 17
+  s_b1aca674cffe28::t_8b5522932f2801 229,234-236
+  s_b1aca674cffe28::t_32201fa9e012b3 252
+  s_b1aca674cffe28::t_916659d357c694 289
+  s_b1aca674cffe28::t_a27c3b39e659ce 120-125,134
+tests/scripts/debuginfo_truth_check.py
+  s_b1aca674cffe28::t_dbb3c2580bc54e 294-296,311,313-314,329,337-339
+  s_b1aca674cffe28::t_957bc16a974687 188-196,199,202
+  s_b1aca674cffe28::t_e6c492d312a6e2 197
+  s_b1aca674cffe28::t_5d62a849ef8321 208-224,227,233-234,239,250
+  s_b1aca674cffe28::t_02d87dde4719a4 56-70
+  s_b1aca674cffe28::t_01f6d560ffa778 101,103
+  s_b1aca674cffe28::t_07e56ad4305706 1-55,71-100,102,104-126,131,133-142,147,149-158,160-161,163,172-187,198,200-201,203-207,225-226,228-232,235-238,240-249,251-293,297-310,312,315-328,330-336,340-347
+  s_b1aca674cffe28::t_1aed54a74b6670 127-130,132,143-146,148,159,162,164-171
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cc94de986731b9fd631768c743c093dd29c0ca05",
+  "prompts": {},
+  "sessions": {
+    "s_b1aca674cffe28": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_d4c487a2-8452-4f1d-abdc-0dc3c3e5d848",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

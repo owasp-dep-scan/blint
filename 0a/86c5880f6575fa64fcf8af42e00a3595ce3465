@@ -1,0 +1,33 @@
+blint/lib/memsafe/isa/__init__.py
+  s_47d0c5d99dd370::t_2d71ba72163aa5 1-41
+blint/lib/memsafe/isa/decode.py
+  s_47d0c5d99dd370::t_2f4a8bf189f32f 1-406
+blint/lib/memsafe/isa/riscv_parser.py
+  s_976dd0dda939cf::t_63c0121d3324a8 1-648
+blint/lib/memsafe/isa/riscv_tables.py
+  s_976dd0dda939cf::t_51eb9d1f6386e6 1-552
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0a86c5880f6575fa64fcf8af42e00a3595ce3465",
+  "prompts": {},
+  "sessions": {
+    "s_47d0c5d99dd370": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_8fb424c6-63c5-4daa-9210-d28fd8cf1100",
+        "model": "GLM-5.3-Flash"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    },
+    "s_976dd0dda939cf": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_1bbb1ced-c350-42f8-b6a3-bea8e83ad1ea",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
