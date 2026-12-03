@@ -68,7 +68,7 @@ Primary workflows:
 - Keep heavy operations behind explicit flags (`--disassemble`, `--deep`, `--use-blintdb`).
 - Avoid weakening error handling around malformed binaries.
 - Always check for Windows path separators/characters (`\` vs `/`, drive letters, basename handling) when writing or updating filesystem logic, fixtures, and especially unit tests; avoid POSIX-only raw-string assertions when the behavior is path-based.
-- Nyxstone currently provides disassembly text, but not structured operand/register metadata; register usage and call-target heuristics in `blint/lib/disassembler.py` must therefore remain text-based.
+- blint reads nyxstone's disassembly text, and register usage and call-target heuristics in `blint/lib/disassembler.py` stay text-based. The `appthreat-nyxstone` package also returns a structured result (`Nyxstone.disassemble_to_structured`: operands, registers read and written, memory accesses), which blint does not use yet. The package installs the module name `nyxstone`, so it replaces upstream's `nyxstone` and the two cannot be installed together. Its LLVM is statically linked: nothing needs LLVM installed to disassemble.
 - For blintdb-backed SBOM matching, prefer exact project evidence over permissive fuzzy expansion. False positives in SBOM output are harder to review than missed low-confidence hints.
 - Keep `blint/lib/indicators.py` high-signal and avoid turning it into a generic phrase dump. Prefer compact technical tokens over broad prose/CVE strings, and prefer high-quality disassembly-based detection or `FUNCTION_REVIEWS` heuristics when those can express the behavior reliably.
 
@@ -156,10 +156,9 @@ without checking the others for silent drift.
 callgraph collapsed.** Two causes, both silent, and the script reports the zeros as a
 full-scale regression against the baseline rather than as an error:
 
-- nyxstone imports successfully but disassembles nothing unless LLVM 18 is on `PATH`
-  with `NYXSTONE_LLVM_PREFIX` set (see the environment section below). A plain
-  `bash`/`sh` wrapper that does not inherit the interactive shell's environment hits
-  this.
+- `appthreat-nyxstone` (the `extended` extra) is not installed in the environment that
+  runs the script, so nothing is disassembled. A plain `bash`/`sh` wrapper that does
+  not use the project's virtual environment hits this.
 - `parse()` on a path that does not exist returns near-empty metadata instead of
   raising. The fixture directories are named `wasm-tools-1.247.0-<arch>-<os>`
   (for example `wasm-tools-1.247.0-aarch64-macos`), and the Windows binaries are

@@ -10,8 +10,7 @@ For a pass-by-pass explanation of callgraph computation and analyst triage workf
 
 ## Prerequisites
 
-- LLVM 18 and g++ must be installed (set `NYXSTONE_LLVM_PREFIX` when LLVM 18 is not the default `llvm-config` on `PATH`). Alternatively, use the blint container image.
-- The `extended` extra with the `nyxstone` library must be installed (`pip install "blint[extended]"`).
+- The `extended` extra must be installed (`pip install "blint[extended]"`). It brings the `appthreat-nyxstone` package, which carries LLVM 20 statically linked in its wheels for Linux (glibc and musl), macOS and Windows, so neither LLVM nor a compiler is needed. The package installs the same `nyxstone` module as upstream's `nyxstone` package; the two cannot share an environment.
 - Invoke blint cli with `--disassemble`
 - Use `--export-callgraph-mermaid` to additionally emit per-binary Mermaid files (`*-callgraph.mmd`) and embed diagrams in `blint-output.html`.
 - Use `--export-callgraph-graphml` to emit GraphML files (`*-callgraph.graphml`) for tools like Gephi/Cytoscape.

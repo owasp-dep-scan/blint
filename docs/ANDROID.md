@@ -38,8 +38,8 @@ By default (`blint -i app.apk`):
   decoding and `RegisterNatives` table recovery need no disassembly;
 - `blint sbom` builds a CycloneDX 1.6 document (below).
 
-With `--disassemble` (requires the nyxstone extension with LLVM 18 on
-the path; see `docs/DISASSEMBLE.md`), additionally:
+With `--disassemble` (requires the `extended` extra; see `docs/DISASSEMBLE.md`),
+additionally:
 
 - every native function is disassembled, function metrics computed, and
   the native callgraph exported (with `--deep`: the dex callgraph too);

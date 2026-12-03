@@ -71,7 +71,7 @@ flowchart TD
 pip install blint
 ```
 
-For **disassembly support**, which enables instruction-level analysis of functions, install the `extended` extra. This includes the [nyxstone](https://github.com/emproof-com/nyxstone) disassembler (which builds from source against LLVM 18; set `NYXSTONE_LLVM_PREFIX` if LLVM 18 is not the default `llvm-config` on `PATH`).
+For **disassembly support**, which enables instruction-level analysis of functions, install the `extended` extra. This includes the [nyxstone](https://github.com/emproof-com/nyxstone) disassembler through [`appthreat-nyxstone`](https://github.com/AppThreat/nyxstone), AppThreat's build of it. The package ships wheels for Linux (glibc and musl), macOS and Windows with LLVM linked in, so no LLVM or compiler is needed. It installs the same `nyxstone` module as upstream's package, so do not install both in one environment.
 
 ```shell
 pip install "blint[extended]"
