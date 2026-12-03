@@ -1,0 +1,20 @@
+docs/DISASSEMBLE.md
+  s_4103536ba0bfe0::t_75415b4926fa13 231,233-236,247-249
+  s_4103536ba0bfe0::t_ca00b46b5657ac 284-295
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "23d73e2b7df44bcf257e5d77c2a7700fc5c7d3a1",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
