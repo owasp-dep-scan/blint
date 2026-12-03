@@ -207,12 +207,62 @@ NDK r28c `llvm-objdump` oracle on the A4a fixtures:
   (JNIEnv-style double indirection resolves no name; that is the JNI
   wave's model, not a guess).
 - **PLT thunks.** A direct call or tail call to a `.plt` stub resolves the
-  stub's exact address; the imported name is a relocation, so the edge
-  surfaces in the callgraph as an external edge rather than a named target.
+  stub's exact address and names it from the import the stub transfers to,
+  so the callgraph edge carries the imported name. The decoding lives in
+  [`blint/lib/call_names.py`](../blint/lib/call_names.py) and covers every
+  stub section; see [Named calls](#named-calls) below.
 - **Function identity.** ARM32 function identity is the 2-byte-aligned
   address: symbol `st_value`s carry the Thumb bit, resolved call targets do
   not, and the discovery/promotion/window sets all work in the aligned
   space so a Thumb callee is never re-discovered as its own twin.
+
+## Named calls
+
+Every call whose target reaches an imported function carries the imported
+name on its `direct_call_targets` record (`target_name`), and the call
+graph surfaces it as an external `import` edge. The names come from the
+binary's own tables only, through `blint/lib/call_names.py`: relocation
+slots, the MIPS GOT layout, the dyld binding and indirect symbol tables,
+and the PE import directories. Stripping a binary changes no name,
+because stripping removes the static symbol table and none of these.
+
+| Form | Formats and architectures | Where the name comes from |
+| --- | --- | --- |
+| `.plt`, `.plt.got`, `.iplt` | ELF, every architecture blint disassembles (x86-64, i386, AArch64, ARM32, RISC-V 64, MIPS64, PowerPC 64, s390x) | The stub's own GOT reference: the `jmp [rip + disp]` (plain, endbr or bound prefix; on i386 the absolute `jmp *abs32` and the PIC `jmp *disp(%ebx)` against `.got.plt`), the AArch64 `adrp x16`/`ldr x17` pair (keyed at the `bti c` that opens a BTI entry), the ARM32 `add ip, pc` entry with two `add`s or, from GNU ld's `--long-plt`, three (and the `bx pc; nop` Thumb veneer in front of it), the RISC-V `auipc`/`ld` pair, the PowerPC TOC-loading thunk (`addis 12, 2`/`ld 12`, or its short `ld 12, disp(2)` form), the s390x `larl`/`lg` entry. The GOT slot's relocation names the import. `.MIPS.stubs` entries load the lazy resolver, not the import, so they are named by the dynamic symbol index the entry passes in `$t8`. |
+| `.plt.sec` | ELF x86-64 (CET builds) | The same rip-relative jump under `endbr64`; the `.rela.plt` slot names it. `llvm-objdump` prints these entries unnamed, so the corpus scorer checks them against the relocations. |
+| GOT without a PLT (`-fno-plt`) | ELF x86-64 (`call [rip + slot]`), MIPS (`lw`/`ld $t9, disp(base)` then `jalr $t9`), AArch64 and RISC-V 64 loads through a computed page | The slot's relocation; on MIPS the GOT layout is derived from the dynamic tags (`DT_MIPS_LOCAL_GOTNO`, `DT_MIPS_GOTSYM`) and the dynamic symbol table, because MIPS binds no JUMP_SLOT relocations. `$gp` comes from the static `_gp` symbol while it is present and from the linkers' `.got + 0x7ff0` convention once stripped. The base may be any register whose value the function computed from `$gp`, or from `_gp_disp` and the entry address in `$t9`, the way clang's o32 code keeps the GOT pointer in `$16`. |
+| PowerPC 64 thunks | ELF ppc64 and ppc64le, ELFv1 and ELFv2, both linkers | lld's `__plt_*` thunks in `.text` and GNU ld's `.glink` and `.init` entries load their slot TOC-relatively (r2 is TOC + 0x8000): `addis 12, 2, ha` then `ld 12, lo(12)` (`addis 11` and `ld 12, lo(11)` on ELFv1, whose slot is a function descriptor), or the short `ld 12, disp(2)` when the displacement fits, and then branch through CTR (`mtctr 12`, `bctr`); a TOC load without that branch is a local function and keeps its own name. The call usually lands on the thunk's TOC save (`std r2, 24(1)`, `40(1)` on ELFv1) one instruction earlier, which carries the same name. The slot's relocation names the import. The lazy `.glink` branch entries carry no slot reference and stay unnamed rather than being paired with relocations by position. |
+| Mach-O `__stubs`, `__auth_stubs` | Mach-O x86_64, arm64, arm64e | The section's `reserved1` indexes the indirect symbol table and `reserved2` states the entry size, so both stub sections decode the same way. The binding table supplies the dylib through the two-level namespace. Only the one underscore Mach-O adds to C symbols is dropped: `___error` is `__error`. |
+| PE IAT thunks and `__imp_` calls | PE x64, i386, ARM64 | The `.text` thunk's `jmp [rip + disp]` (absolute on i386; the `adrp x17`/`ldr x17`/`br x17` triple on ARM64) resolves onto an IAT entry, which the import directory names with its DLL, and the call reads the same `dll::name` as a call through the slot. A REX.W `jmp [rip + disp]` is a compiler's tail call inside a function, not a thunk. Linkers emit thunks without symbols, often after the last function, so a thunk that a direct `call` or `jmp` targets is also a function boundary. A `call [iat]` through a delay-load slot names from the delay-load directory: LIEF gives delay-load entries no slot address, so the slot is the descriptor's IAT plus the entry's position, and the `delay_imports` metadata rows carry it as `iat_address`. |
+
+A stub whose reference cannot be decoded stays unnamed and is never named
+from its position in the section; the corpus measurement
+(`tests/scripts/call_name_coverage.py`) counts such sites under
+`reference_gap`. A name that sits at a stub address without evidence of
+its own (the synthesized `sub_<addr>`, the linkers' `__plt_*` and
+`.plt_call.*` thunk spellings) is replaced by the import name.
+
+The RISC-V, PowerPC 64 and s390x call shapes are recognized directly:
+`auipc` + `jalr` with the destination as base (the PLT pair) is a direct
+call and `auipc` + `jr` a tail call (nyxstone prints the `auipc` immediate
+unsigned, so it is sign-extended); a `jalr` through a register a load
+filled from a computed page is an `indirect_hint` named from the slot; `bl` (PowerPC, including nyxstone's
+`.-delta` operand form) and `brasl` (s390x) are direct calls; a trailing
+PowerPC `b` outside the function is a tail call. A number the resolver
+cannot place never travels as a callee name.
+
+### Symbol versions and libraries
+
+The metadata records stay name-only; the engine reads versions and
+libraries through `call_name_lookup(parsed_obj, metadata)`, keyed by the
+address a call lands on (stub, slot or thunk), which returns the name, the
+symbol version, and the supplying library. The version comes from the GNU
+version tables behind the relocation's symbol (`memcpy` binds
+`GLIBC_2.14`). The library comes from the binary where it can: the Mach-O
+two-level namespace names the dylib, the PE import directory names the
+DLL, and ELF needs the resolved dependency closure, which the lookup takes
+from the metadata's symbol-provider map. Intermediate state stays out of
+the metadata JSON.
 
 ### `instruction_metrics` Sub-structure
 
@@ -230,6 +280,18 @@ The `instruction_metrics` dictionary contains counts for specific categories of 
 | `simd_fpu_count`            | Integer | Number of `simd` instructions.                                                                |
 | `unique_regs_read_count`    | Integer | Number of unique registers read within the function (aggregated from all instructions).       |
 | `unique_regs_written_count` | Integer | Number of unique registers written to within the function (aggregated from all instructions). |
+
+The call, branch and return counts use each architecture's own spellings,
+as nyxstone prints them: `bl`/`blr` on AArch64; `jal`/`jalr` and
+`beqz`-style branches on RISC-V; `jal`/`jalr $t9` and `beq`/`bnez` on
+MIPS; `bl`/`bctrl`, `bt`/`bf`/`bdnz` and `blr` on PowerPC 64;
+`brasl`/`basr`, the masked `jne`/`jgne`/`ber` and compare-and-branch
+forms, and `br` on s390x. Loop detection reads their branch targets the
+same way: offsets from the branch on RISC-V, MIPS (`bnez $2, -4`) and
+PowerPC (`.-8`), absolute addresses on s390x. `has_indirect_call` on these
+targets means a transfer through a register: a RISC-V `jalr`/`jr` whose
+base no `auipc` set just before, a PowerPC transfer through CTR, an
+s390x `basr`.
 
 ### `instructions_with_registers` Sub-structure
 
