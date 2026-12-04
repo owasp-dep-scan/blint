@@ -760,14 +760,18 @@ def _branch_family_target(family: str, address: int, operand_text: str) -> int |
 
     RISC-V and MIPS print the offset from the branch itself (`bnez a0, -4`),
     PowerPC 64 prints it as `.+N`/`.-N`, and s390x prints the absolute
-    target (`cijlh %r2, 0, 0x1000`). The target is the last operand.
+    target up to LLVM 22 (`cijlh %r2, 0, 0x1000`) and the offset from the
+    branch on LLVM 23 and later (`brasl %r14, -426`), like the other
+    families. The target is the last operand.
     """
     token = (operand_text or "").rsplit(",", 1)[-1].strip()
     if not token:
         return None
     try:
         if family == "s390x":
-            return int(token, 16) if token.lower().startswith("0x") else None
+            if token.lower().startswith("0x"):
+                return int(token, 16)
+            return address + int(token, 0)
         if family == "ppc64":
             return address + int(token[1:], 0) if token.startswith(".") else None
         return address + int(token, 0)
@@ -2143,6 +2147,7 @@ def _resolve_operand_target_addresses(
     is_windows: bool,
     is_riscv: bool = False,
     is_ppc64: bool = False,
+    is_s390x: bool = False,
 ) -> list[int]:
     """Parse operand forms and return normalized numeric target candidates."""
     operand = (operand or "").strip().rstrip(",")
@@ -2172,6 +2177,13 @@ def _resolve_operand_target_addresses(
             if val is not None and is_riscv and whole_operand_is_immediate:
                 # RISC-V branch and call immediates are deltas from the
                 # instruction's own address.
+                _append_unique_target_addr(target_addrs, instr.address + val)
+                return target_addrs
+            if val is not None and is_s390x and not is_hex_token:
+                # LLVM 23's SystemZ printer renders PC-relative branch and
+                # `larl` operands as the offset from the instruction's own
+                # address; LLVM 22 and earlier render the absolute target,
+                # which the hex path below handles.
                 _append_unique_target_addr(target_addrs, instr.address + val)
                 return target_addrs
             if val is not None and is_aarch64 and whole_operand_is_immediate:
@@ -3119,6 +3131,7 @@ def _resolve_direct_calls(
                 is_windows,
                 is_riscv=is_riscv,
                 is_ppc64=is_ppc64,
+                is_s390x=is_s390x,
             )
             target_addr = target_addrs[0] if target_addrs else None
             target_name = _lookup_target_name(target_addrs, addr_to_name_map)
