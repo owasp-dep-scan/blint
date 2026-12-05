@@ -1,0 +1,38 @@
+blint/lib/memsafe/isa/structured_x86.py
+  s_9ead73ae3653e7::t_f2d13cc3ada66b 444-452
+  s_9ead73ae3653e7::t_23df47100e3bcd 330-332,336-344
+tests/scripts/measure_isa_forms.py
+  s_9ead73ae3653e7::t_44dd1eadf4d106 641,863-931
+  s_9ead73ae3653e7::t_5567c108642961 721-729
+  s_9ead73ae3653e7::t_a2a23d3ae4f584 734-750
+  s_9ead73ae3653e7::t_0f5cb110d831c1 783
+  s_9ead73ae3653e7::t_580714e34e3327 58,800-815
+  s_9ead73ae3653e7::t_3c49556e23bbd2 625-631,639,683-688
+  s_9ead73ae3653e7::t_8912fef86e105a 932-933
+blint/lib/memsafe/isa/structured_aarch64.py
+  s_9ead73ae3653e7::t_51f143a441dec7 122-123,125,127-128,132,136
+  s_9ead73ae3653e7::t_253ecc2cde86a9 124,126,129-131,133-135
+blint/lib/memsafe/isa/structured_arm32.py
+  s_9ead73ae3653e7::t_5b32cb391c0fef 491-499,528-530,537-544
+  s_9ead73ae3653e7::t_24258ae9e54473 545-550,598-611
+  s_9ead73ae3653e7::t_c81fc4bd752daf 264-269,288-295,297,299,503-506
+  s_9ead73ae3653e7::t_253ecc2cde86a9 536
+  s_9ead73ae3653e7::t_23df47100e3bcd 489,534-535,553,561,570
+  s_9ead73ae3653e7::t_4040ff847e8c70 612-614
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cb0fc55fb13a4157bf78cfaa9cc0b620ab3288d0",
+  "prompts": {},
+  "sessions": {
+    "s_9ead73ae3653e7": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_fec36ef0-ff59-4f38-b7b8-e2f51f7998d2",
+        "model": "GLM-5.3-Flash"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
