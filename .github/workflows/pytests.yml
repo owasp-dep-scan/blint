@@ -92,9 +92,12 @@ jobs:
       run: |
         poetry install --all-groups --all-extras
       if: runner.os != 'Windows'
+    # Windows takes the dev and extended extras but not the other groups. The
+    # extended extra is the appthreat-nyxstone wheel, so the disassembler
+    # tests run on Windows too.
     - name: Install all
       run: |
-        poetry install --extras dev
+        poetry install --extras "dev extended"
       if: runner.os == 'Windows'
       env:
         # Needed when multi-demangle has to build from source (a Windows
