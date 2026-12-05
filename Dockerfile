@@ -42,8 +42,7 @@ COPY --link --from=system-build /mnt/sys-root/ /
 
 ENV ANDROID_HOME=/opt/android-sdk-linux \
     PYTHONUNBUFFERED=1 \
-    PYTHONIOENCODING="utf-8" \
-    NYXSTONE_LLVM_PREFIX="/usr/lib64/llvm18"
+    PYTHONIOENCODING="utf-8"
 ENV PATH=${PATH}:/usr/local/bin/:/root/.local/bin:${ANDROID_HOME}/cmdline-tools/latest/bin:${ANDROID_HOME}/tools:${ANDROID_HOME}/tools/bin:${ANDROID_HOME}/platform-tools:
 
 RUN microdnf install -y make gcc g++ ncurses \
@@ -52,8 +51,6 @@ RUN microdnf install -y make gcc g++ ncurses \
     && python3 -m pip install --upgrade pip \
     && python3 -m pip install setuptools --upgrade \
     && python3 -m pip install poetry \
-    && microdnf install -y epel-release \
-    && microdnf install -y --enablerepo=epel llvm18 llvm18-devel \
     && mkdir -p ${ANDROID_HOME}/cmdline-tools \
     && curl -L https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip -o ${ANDROID_HOME}/cmdline-tools/android_tools.zip \
     && unzip ${ANDROID_HOME}/cmdline-tools/android_tools.zip -d ${ANDROID_HOME}/cmdline-tools/ \

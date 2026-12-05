@@ -553,7 +553,7 @@ def _normalize_arch_target(arch_target: str) -> str:
 # nyxstone starts from the generic CPU, so every extension a shipped binary
 # uses has to be named. Disassembly of an existing binary never needs to
 # withhold an instruction - llvm-objdump enables all AArch64 extensions for
-# the same reason - so each list is every extension LLVM 18 decodes for that
+# the same reason - so each list is every extension LLVM decodes for that
 # architecture, minus the ones whose encodings collide with another
 # extension's. Measured on shipped binaries (macOS 27 arm64e/arm64e.x1,
 # Android system and app libraries, the wasm-tools fixtures): without these,
@@ -565,7 +565,7 @@ AARCH64_DISASSEMBLY_FEATURES = (
     "+fullfp16,+fp16fml,+dotprod,+bf16,+i8mm,+rdm,+jsconv,+complxnum,+sve,+sve2,"
     "+sve2-bitperm,+sve2-aes,+sve2-sha3,+sve2-sm4,+sve2p1,+sme,+sme2,+sme2p1,+sme-f64f64,"
     "+sme-i16i64,+sme-f16f16,+mte,+mops,+cssc,+cpa,+d128,+the,+lse128,+gcs,+ls64,+hbc,"
-    "+rand,+tme,+spe,+fp8,+faminmax,+lut"
+    "+rand,+spe,+fp8,+faminmax,+lut"
 )
 # Zcmp/Zcmt reuse the compressed double-precision load/store encodings and
 # XTheadVector the V encodings, so they stay off: with D and V on, those
@@ -759,15 +759,19 @@ def _branch_family_target(family: str, address: int, operand_text: str) -> int |
     """Return the target of a branch whose operand nyxstone printed.
 
     RISC-V and MIPS print the offset from the branch itself (`bnez a0, -4`),
-    PowerPC 64 prints it as `.+N`/`.-N`, and s390x prints the absolute
-    target (`cijlh %r2, 0, 0x1000`). The target is the last operand.
+    PowerPC 64 prints it as `.+N`/`.-N`, and s390x prints the offset from
+    the branch as well (`brasl %r14, -426`). An s390x operand in hex is
+    read as the absolute target, which is how LLVM printed it before
+    release 23. The target is the last operand.
     """
     token = (operand_text or "").rsplit(",", 1)[-1].strip()
     if not token:
         return None
     try:
         if family == "s390x":
-            return int(token, 16) if token.lower().startswith("0x") else None
+            if token.lower().startswith("0x"):
+                return int(token, 16)
+            return address + int(token, 0)
         if family == "ppc64":
             return address + int(token[1:], 0) if token.startswith(".") else None
         return address + int(token, 0)
@@ -2143,6 +2147,7 @@ def _resolve_operand_target_addresses(
     is_windows: bool,
     is_riscv: bool = False,
     is_ppc64: bool = False,
+    is_s390x: bool = False,
 ) -> list[int]:
     """Parse operand forms and return normalized numeric target candidates."""
     operand = (operand or "").strip().rstrip(",")
@@ -2172,6 +2177,13 @@ def _resolve_operand_target_addresses(
             if val is not None and is_riscv and whole_operand_is_immediate:
                 # RISC-V branch and call immediates are deltas from the
                 # instruction's own address.
+                _append_unique_target_addr(target_addrs, instr.address + val)
+                return target_addrs
+            if val is not None and is_s390x and not is_hex_token:
+                # The SystemZ printer renders PC-relative branch and `larl`
+                # operands as the offset from the instruction's own address.
+                # A hex operand is an absolute target and takes the hex path
+                # below.
                 _append_unique_target_addr(target_addrs, instr.address + val)
                 return target_addrs
             if val is not None and is_aarch64 and whole_operand_is_immediate:
@@ -3119,6 +3131,7 @@ def _resolve_direct_calls(
                 is_windows,
                 is_riscv=is_riscv,
                 is_ppc64=is_ppc64,
+                is_s390x=is_s390x,
             )
             target_addr = target_addrs[0] if target_addrs else None
             target_name = _lookup_target_name(target_addrs, addr_to_name_map)

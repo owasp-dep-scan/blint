@@ -39,15 +39,32 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       with:
         persist-credentials: false
+    # The tests use llvm-objcopy (tests/test_debuginfo.py), lld-link (the PE
+    # fixtures; Homebrew ships lld as its own formula) and clang for small
+    # fixtures. They take LLVM 23, the release the appthreat-nyxstone wheel
+    # carries, although the disassembler itself needs no LLVM on the runner.
     - name: Linux packages
       run: |
+        sudo install -d -m 0755 /etc/apt/keyrings
+        curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o llvm-snapshot.gpg.key
+        # The fingerprint of the apt.llvm.org signing key, as published on https://apt.llvm.org.
+        gpg --show-keys --with-colons llvm-snapshot.gpg.key | grep -q '^fpr:::::::::6084F3CF814B57C1CF12EFD515CF4D18AF4F7421:$'
+        sudo gpg --dearmor -o /etc/apt/keyrings/apt.llvm.org.gpg llvm-snapshot.gpg.key
+        rm llvm-snapshot.gpg.key
+        # The repository must match the runner's release: ubuntu-latest moves between releases, and the packages
+        # built for one depend on library versions that another may not ship.
+        codename="$(. /etc/os-release && echo "$VERSION_CODENAME")"
+        echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.gpg] https://apt.llvm.org/${codename}/ llvm-toolchain-${codename}-23 main" \
+          | sudo tee /etc/apt/sources.list.d/llvm-23.list
         sudo apt-get update
-        sudo apt-get install zlib1g-dev libzstd-dev llvm-18 llvm-18-dev
+        sudo apt-get install -y llvm-23
+        echo /usr/lib/llvm-23/bin >> "$GITHUB_PATH"
       if: runner.os == 'Linux'
     - name: Packages
       run: |
-        brew install llvm@18
-        echo /opt/homebrew/opt/llvm@18/bin >> "$GITHUB_PATH"
+        brew install llvm@23 lld@23
+        echo "$(brew --prefix llvm@23)/bin" >> "$GITHUB_PATH"
+        echo "$(brew --prefix lld@23)/bin" >> "$GITHUB_PATH"
       if: runner.os == 'macOS'
     - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30  # v2.0.1
       with:
@@ -77,20 +94,13 @@ jobs:
     - name: Install all
       run: |
         poetry install --all-groups --all-extras
-      if: runner.os == 'Linux'
-      env:
-        NYXSTONE_LLVM_PREFIX: /usr/lib/llvm-18
-    - name: Install all
-      run: |        
-        poetry install --all-groups --all-extras
-      if: runner.os == 'macOS'
-      env:
-        NYXSTONE_LLVM_PREFIX: /opt/homebrew/opt/llvm@18
-        LDFLAGS: "-L/opt/homebrew/lib"
-        CPPFLAGS: "-I/opt/homebrew/include"
+      if: runner.os != 'Windows'
+    # Windows takes the dev and extended extras but not the other groups. The
+    # extended extra is the appthreat-nyxstone wheel, so the disassembler
+    # tests run on Windows too.
     - name: Install all
       run: |
-        poetry install --without=extended --extras dev
+        poetry install --extras "dev extended"
       if: runner.os == 'Windows'
       env:
         # Needed when multi-demangle has to build from source (a Windows
@@ -108,8 +118,7 @@ jobs:
         # exit-zero treats all errors as warnings. The GitHub editor is 127 chars wide
         poetry run flake8 . --count --exit-zero --statistics
     - name: Type check with pyrefly
-      # The Windows legs install without the extended group, so the lazy
-      # nyxstone imports cannot resolve there; one Linux leg is enough.
+      # One Linux leg is enough.
       if: runner.os == 'Linux'
       run: |
         poetry run pyrefly check .
@@ -117,5 +126,3 @@ jobs:
       run: |  
         poetry build --no-cache
       if: runner.os == 'Linux'
-      env:
-        NYXSTONE_LLVM_PREFIX: /usr/lib/llvm-18

@@ -47,3 +47,22 @@ def _no_blintdb_env_leak(monkeypatch):
     monkeypatch.setenv("USE_BLINTDB", "")
     monkeypatch.delenv("USE_BLINTDB")
     yield
+
+
+@pytest.fixture
+def pause_coverage(request):
+    """Pause coverage measurement for one test, when coverage is being measured.
+
+    pytest-cov's own `no_cover` fixture raises an AttributeError when the run
+    uses --no-cov, because the plugin has no controller to pause.
+    """
+    plugin = request.config.pluginmanager.get_plugin("_cov")
+    controller = getattr(plugin, "cov_controller", None)
+    if controller is None:
+        yield
+        return
+    controller.pause()
+    try:
+        yield
+    finally:
+        controller.resume()

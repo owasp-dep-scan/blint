@@ -50,6 +50,38 @@ files = [
 ]
 
 [[package]]
+name = "appthreat-nyxstone"
+version = "0.3.0"
+description = "Python bindings for the nyxstone assembler and disassembler, with structured disassembly. A fork by AppThreat."
+optional = false
+python-versions = ">=3.10"
+groups = ["main", "extended"]
+files = [
+    {file = "appthreat_nyxstone-0.3.0-cp310-cp310-macosx_10_15_x86_64.whl", hash = "sha256:ecaf12e455389b3626de16bca7f143a00b981829fdda38e83a58f124a6d238d5"},
+    {file = "appthreat_nyxstone-0.3.0-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:526512112cd2b722a3a6cb9f1a8c1def5bd338cd2e1e064e2f66976d68d37542"},
+    {file = "appthreat_nyxstone-0.3.0-cp310-cp310-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:746e5aa04794f0da49062cfbe36549d83df89fb6f61665376a5858f4ca62ea16"},
+    {file = "appthreat_nyxstone-0.3.0-cp310-cp310-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:792c2f7349cd13accdcaa3813160902f9e7e3b057eb3d89ff69b930ea1f18f99"},
+    {file = "appthreat_nyxstone-0.3.0-cp310-cp310-musllinux_1_2_aarch64.whl", hash = "sha256:2d1b66172ca73dbdd0ddde833ba1ef305e1729884add42eb18509dc9d0760e36"},
+    {file = "appthreat_nyxstone-0.3.0-cp310-cp310-musllinux_1_2_x86_64.whl", hash = "sha256:b48080a6543dee0b2679c8f82f5063238f09693808a36b6ec857fd3b621fc076"},
+    {file = "appthreat_nyxstone-0.3.0-cp310-cp310-win_amd64.whl", hash = "sha256:4268980f43525e7cf9b82558f57597e24de205eda96be55aaf96988d8cd98339"},
+    {file = "appthreat_nyxstone-0.3.0-cp311-cp311-macosx_10_15_x86_64.whl", hash = "sha256:ae1de86a6787fcd9bb6fa8eb73d1d4d3303ed5bf4551821b3e95a11635686fa0"},
+    {file = "appthreat_nyxstone-0.3.0-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:0379aa8bb1a2ac848769cad65ea5067490f1cfa65868c0f83631162889841194"},
+    {file = "appthreat_nyxstone-0.3.0-cp311-cp311-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:8caa31c97bdec18db328fbb977a143972d8e8a66e8d9b3de6a7c56f5b8014af6"},
+    {file = "appthreat_nyxstone-0.3.0-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:81f5a12534ae8261728da4c14c6acaf77c906bfa5850a1b09669a748151dfae7"},
+    {file = "appthreat_nyxstone-0.3.0-cp311-cp311-musllinux_1_2_aarch64.whl", hash = "sha256:c9c1df948b0c305cfd70014132605b10b5981fcb15fe30896ac35585ae980cc8"},
+    {file = "appthreat_nyxstone-0.3.0-cp311-cp311-musllinux_1_2_x86_64.whl", hash = "sha256:d24336c4c6202538fa9df4ba2f8c9b3eb3cd9a5982183882b32e40f4c78402bb"},
+    {file = "appthreat_nyxstone-0.3.0-cp311-cp311-win_amd64.whl", hash = "sha256:1a58eb7266bdc6f1fc1d9d431d0652602a558cc3c2b7366fe311ae2fb159f0e0"},
+    {file = "appthreat_nyxstone-0.3.0-cp312-abi3-macosx_10_15_x86_64.whl", hash = "sha256:8f6eb6de4880898f7cdfe7131d4d86a76667f27fe67a78e4ca21e392c77a4373"},
+    {file = "appthreat_nyxstone-0.3.0-cp312-abi3-macosx_11_0_arm64.whl", hash = "sha256:ef03ba0cff83d2eb7de6c53d160e4ee1826a7edd14761f1efa3895b76344bf87"},
+    {file = "appthreat_nyxstone-0.3.0-cp312-abi3-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:a45d6aa98bb401f89243369a017338cf73de35d8509f891a698e7681befc532c"},
+    {file = "appthreat_nyxstone-0.3.0-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:7c79ad9b8d10b4e6e3b926448c562eb278ca153372bb67fb29c84992ecb5bec1"},
+    {file = "appthreat_nyxstone-0.3.0-cp312-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:0848c3343c901058fbb0c198505afe5a66c0457cfc7ee8b8fb429745db348709"},
+    {file = "appthreat_nyxstone-0.3.0-cp312-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:aa93a50f5154e2d3ad85825d8d614b2ab706fe07803e09395b8d076d805323a3"},
+    {file = "appthreat_nyxstone-0.3.0-cp312-abi3-win_amd64.whl", hash = "sha256:13097d46d2ebba80b8d2f82c2742da329f767d07c9a8db36067e79b496b3b714"},
+]
+markers = {main = "extra == \"extended\""}
+
+[[package]]
 name = "apsw"
 version = "3.54.0.0"
 description = "Another Python SQLite Wrapper"
@@ -1542,18 +1574,6 @@ files = [
 ]
 
 [[package]]
-name = "nyxstone"
-version = "0.1.9"
-description = ""
-optional = false
-python-versions = "*"
-groups = ["main", "extended"]
-files = [
-    {file = "nyxstone-0.1.9.tar.gz", hash = "sha256:4379d5f50e964d63cf70c57e6f22f6edb9d5036fd4e2ea0f6994830ab45d9b33"},
-]
-markers = {main = "sys_platform != \"win32\" and extra == \"extended\""}
-
-[[package]]
 name = "oras"
 version = "0.2.44"
 description = "OCI Registry as Storage Python SDK"
@@ -2772,9 +2792,9 @@ dev = ["pytest (>=9.0.3)", "pytest-cov (>=7.1.0)"]
 
 [extras]
 dev = ["flake8", "jsonschema", "pyinstaller", "pylint", "pyrefly", "pytest", "pytest-cov", "ruff"]
-extended = ["nyxstone"]
+extended = ["appthreat-nyxstone"]
 
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.10,<3.16"
-content-hash = "fcc17f9a2a6a772b5f9fc4541f34bda97e9625b905b37223dc9dbb640c0e0bfe"
+content-hash = "b572bae01b7c991060cba1b7ed5cb7e595c5ba97185bf03bf100d86e1c5b33ae"
