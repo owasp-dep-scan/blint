@@ -1,0 +1,21 @@
+blint/lib/memsafe/isa/structured.py
+  s_9ead73ae3653e7::t_dae1dd33aa30c9 22,24,413
+blint/lib/memsafe/isa/structured_mips.py
+  s_9ead73ae3653e7::t_869767fb8860ae 26-32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fc05a20062269773fa31002204e08044bb332003",
+  "prompts": {},
+  "sessions": {
+    "s_9ead73ae3653e7": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_fec36ef0-ff59-4f38-b7b8-e2f51f7998d2",
+        "model": "GLM-5.3-Flash"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
