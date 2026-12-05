@@ -1,0 +1,81 @@
+docs/MEMORY_SAFETY.md
+  s_9ead73ae3653e7::t_d1f996eb1bc37e 196,198,200-225
+  s_9ead73ae3653e7::t_9fa503b74940f8 432-458
+docs/DISASSEMBLE.md
+  s_9ead73ae3653e7::t_0d6eb121c598db 18
+blint/lib/memsafe/isa/structured.py
+  s_9ead73ae3653e7::t_ffe4c6c19b9453 26,176
+tests/test_memsafe_isa_arm.py
+  s_9ead73ae3653e7::t_9f187dc9dbc5e9 955
+tests/test_memsafe_isa_rmp.py
+  s_9ead73ae3653e7::t_9f187dc9dbc5e9 1241,1272,1343,1360,1418,1431,1436,1445,1447,1455
+blint/lib/memsafe/isa/structured_x86.py
+  s_9ead73ae3653e7::t_54c368279b68b3 469
+  s_9ead73ae3653e7::t_b7028fdf5f3a24 499-500,516
+  s_9ead73ae3653e7::t_f6c9a2c542e02f 502-515
+  s_9ead73ae3653e7::t_0b5e30e16fb1e0 527
+  s_9ead73ae3653e7::t_f0dc2bf7c01136 523,534
+  s_9ead73ae3653e7::t_691130e15d1ce6 524-526,528-533
+  s_9ead73ae3653e7::t_a6ff1ce7f0897e 501
+tests/test_memsafe_isa_x86.py
+  s_9ead73ae3653e7::t_9f187dc9dbc5e9 525,534
+tests/scripts/measure_isa_forms.py
+  s_9ead73ae3653e7::t_8acbb9c0a3227d 732,734-742,747-754
+  s_9ead73ae3653e7::t_683cf5562af547 542,556
+  s_9ead73ae3653e7::t_056d81514e39d5 725-731,733
+  s_9ead73ae3653e7::t_5b50a590eaab94 755,759
+blint/lib/memsafe/isa/structured_arm32.py
+  s_9ead73ae3653e7::t_67d06f38974291 385-389,393-396,633,638-642
+  s_9ead73ae3653e7::t_0ce0947bc2093b 620-626
+  s_9ead73ae3653e7::t_03e194189bd366 205-212,214,216-225,227-243,404
+  s_9ead73ae3653e7::t_0b5e30e16fb1e0 199-203,262-269
+  s_9ead73ae3653e7::t_a9b0da5f3f30d5 158-160,164-168,397-403,405-407
+  s_9ead73ae3653e7::t_df93d23c0fc6f6 270-274
+  s_9ead73ae3653e7::t_f0dc2bf7c01136 392
+tests/test_memsafe_isa.py
+  s_9ead73ae3653e7::t_9f187dc9dbc5e9 1580,1840,1852,1866
+blint/lib/memsafe/isa/structured_riscv.py
+  s_9ead73ae3653e7::t_9d63eb424745c4 84
+  s_9ead73ae3653e7::t_bb5199d2643e56 81-83,85-98
+  s_9ead73ae3653e7::t_1eb0b810fd21c8 358-359
+blint/lib/memsafe/isa/structured_aarch64.py
+  s_9ead73ae3653e7::t_0e42390fbf3836 135-136,140-143
+  s_9ead73ae3653e7::t_bfec08ac405857 272
+  s_9ead73ae3653e7::t_929b1f5f7a4ce5 406-417
+  s_9ead73ae3653e7::t_c31e954c85bc02 130-134,137-139
+  s_9ead73ae3653e7::t_e3850549739a8c 255
+  s_9ead73ae3653e7::t_bd57d62972b67f 435-441
+  s_9ead73ae3653e7::t_a7a06e31933244 432-434,443-444
+  s_9ead73ae3653e7::t_44c2f43c96c1e6 445-452
+  s_9ead73ae3653e7::t_8f746363098c36 386-399,453-457
+  s_9ead73ae3653e7::t_ffe4c6c19b9453 70-86
+blint/lib/memsafe/isa/structured_mips.py
+  s_9ead73ae3653e7::t_224950cbce360f 183-191,197,233-237,245-251
+  s_9ead73ae3653e7::t_decc74de86bd4e 135-139
+  s_9ead73ae3653e7::t_85cca1c4aea35e 192-196
+blint/lib/memsafe/isa/structured_ppc64.py
+  s_9ead73ae3653e7::t_85cca1c4aea35e 227-257,268-289,298-299,321,385-386,388-389,623-627
+  s_9ead73ae3653e7::t_224950cbce360f 317-320
+  s_9ead73ae3653e7::t_423ea9ca2f8b5f 104-123
+  s_9ead73ae3653e7::t_6d192c8a77ca74 628-629
+tests/test_memsafe_isa_structured.py
+  s_9ead73ae3653e7::t_c19d88da6724e2 1-14,22,25,29-32,34-39,41-43,46-48,55-82,84,86,88,90-92,94,96-97,99,104-109,111-112,114-118,120,122,125-133,135,137-143,145-146,148-150
+  s_9ead73ae3653e7::t_feb61e509cac10 40
+  s_9ead73ae3653e7::t_2593e5949e6de0 15-21,23-24,26-28,33,44-45,49-54,83,85,87,89,93,95,98,100-103,110,113,119,121,123-124,134,136,144,147,151-188
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4edbc70fdf157c6b0f1b734a739657407243b301",
+  "prompts": {},
+  "sessions": {
+    "s_9ead73ae3653e7": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_fec36ef0-ff59-4f38-b7b8-e2f51f7998d2",
+        "model": "GLM-5.3-Flash"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
