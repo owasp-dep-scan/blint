@@ -1,0 +1,20 @@
+AGENTS.md
+  h_6a4cc5cdf68def 71,159-161
+README.md
+  h_6a4cc5cdf68def 74
+docs/ANDROID.md
+  h_6a4cc5cdf68def 41-42
+docs/DISASSEMBLE.md
+  h_6a4cc5cdf68def 13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d131625311bb3adde589e398d1780849973b7d0c",
+  "prompts": {},
+  "humans": {
+    "h_6a4cc5cdf68def": {
+      "author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
