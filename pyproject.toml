@@ -73,7 +73,7 @@ dev = [
 # works on Linux, macOS and Windows without a compiler. The package installs
 # the same `nyxstone` module as upstream's nyxstone and replaces it.
 extended = [
-    "appthreat-nyxstone>=0.2.0",
+    "appthreat-nyxstone>=0.3.0",
 ]
 
 [tool.ruff]
@@ -114,7 +114,7 @@ quote-style = "double"
 indent-style = "space"
 
 [tool.poetry.group.extended.dependencies]
-appthreat-nyxstone = ">=0.2.0"
+appthreat-nyxstone = ">=0.3.0"
 
 [build-system]
 requires = ["poetry-core>=2.0.0"]
