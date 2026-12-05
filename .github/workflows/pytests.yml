@@ -51,7 +51,10 @@ jobs:
         gpg --show-keys --with-colons llvm-snapshot.gpg.key | grep -q '^fpr:::::::::6084F3CF814B57C1CF12EFD515CF4D18AF4F7421:$'
         sudo gpg --dearmor -o /etc/apt/keyrings/apt.llvm.org.gpg llvm-snapshot.gpg.key
         rm llvm-snapshot.gpg.key
-        echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-23 main" \
+        # The repository must match the runner's release: ubuntu-latest moves between releases, and the packages
+        # built for one depend on library versions that another may not ship.
+        codename="$(. /etc/os-release && echo "$VERSION_CODENAME")"
+        echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.gpg] https://apt.llvm.org/${codename}/ llvm-toolchain-${codename}-23 main" \
           | sudo tee /etc/apt/sources.list.d/llvm-23.list
         sudo apt-get update
         sudo apt-get install -y llvm-23
