@@ -1,0 +1,23 @@
+blint/lib/memsafe/isa/structured_mips.py
+  s_60960f6cf6e901::t_a0a230d636a1c4 121,140-142,192-193
+blint/lib/memsafe/isa/mips_tables.py
+  s_60960f6cf6e901::t_a0a230d636a1c4 110,116,125-129,134-138,204-206,362-373,378-385,387
+tests/test_memsafe_isa_expected_mips.py
+  s_60960f6cf6e901::t_07e1f4357f574f 60-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "eff05f5d82aee61f7401298e69aea6d38fc11883",
+  "prompts": {},
+  "sessions": {
+    "s_60960f6cf6e901": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "deb23541-4d1f-47ad-afa2-1dbaf8a27408",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
