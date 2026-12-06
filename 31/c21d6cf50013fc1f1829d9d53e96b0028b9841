@@ -11,6 +11,10 @@ blint/lib/memsafe/isa/aarch64_parser.py
 blint/lib/memsafe/isa/aarch64_tables.py
   s_60960f6cf6e901::t_b2c6d62e90c7f4 68
   s_60960f6cf6e901::t_930908901c8372 60-67,69
+tests/test_memsafe_isa_structured.py
+  s_60960f6cf6e901::t_ffa4fb1dd5d14a 265-266,269-279,398,406,411,416
+tests/test_memsafe_isa_expected_aarch64.py
+  s_60960f6cf6e901::t_ffa4fb1dd5d14a 107-129,142-144,196-201,243-249
 ---
 {
   "schema_version": "authorship/3.0.0",
