@@ -1,0 +1,21 @@
+pyproject.toml
+  s_60960f6cf6e901::t_c35863565f4951 76,117
+poetry.lock
+  s_60960f6cf6e901::t_30f9b73ad52194 54,60-80,2800
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2d9e879e8268edfb80bd78589b2f414b6047d3d7",
+  "prompts": {},
+  "sessions": {
+    "s_60960f6cf6e901": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "deb23541-4d1f-47ad-afa2-1dbaf8a27408",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
