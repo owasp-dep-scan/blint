@@ -1,0 +1,22 @@
+blint/lib/memsafe/isa/structured_aarch64.py
+  s_60960f6cf6e901::t_f4c562a7ada64d 121,183-185
+  s_60960f6cf6e901::t_562ec9fd0feff0 186
+tests/test_memsafe_isa_expected_aarch64.py
+  s_60960f6cf6e901::t_bb9950a3fc6846 279-299
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "faa18496c7de6920257d9c77a7f855dd7c0ffaab",
+  "prompts": {},
+  "sessions": {
+    "s_60960f6cf6e901": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "deb23541-4d1f-47ad-afa2-1dbaf8a27408",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
