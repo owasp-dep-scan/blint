@@ -1,0 +1,36 @@
+tests/test_memsafe_isa_expected_x86.py
+  s_60960f6cf6e901::t_e673764ceb61f4 89-91,259-262
+  s_60960f6cf6e901::t_00c9beb14b5bc7 258,263,269-270,273-282,287-304,377,379,383-384
+  s_60960f6cf6e901::t_ce5a39d3d52883 265-268,283-286
+  s_60960f6cf6e901::t_d9280374183296 264
+  s_60960f6cf6e901::t_6b74d4526ddda3 30,92-93
+blint/lib/memsafe/isa/x86_parser.py
+  s_60960f6cf6e901::t_a2d6ab133b6584 31,555-560
+tests/test_memsafe_isa_x86.py
+  s_60960f6cf6e901::t_d9280374183296 249
+blint/lib/memsafe/isa/x86_tables.py
+  s_60960f6cf6e901::t_a2d6ab133b6584 33-35
+  s_60960f6cf6e901::t_10faf6a97f3a66 328
+blint/lib/memsafe/isa/structured_x86.py
+  s_60960f6cf6e901::t_a2d6ab133b6584 356
+  s_60960f6cf6e901::t_da0a567d311e7a 61
+  s_60960f6cf6e901::t_3aeba97822c8e1 264-268,295-296,298,381,383,558-559
+  s_60960f6cf6e901::t_e9247adc93470d 269-271
+  s_60960f6cf6e901::t_c67d8332157b68 209-214,222,224-226,228-229,425,427-428,430,433-434
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "967d818bced9012483607e6194f265dd3daf2d4b",
+  "prompts": {},
+  "sessions": {
+    "s_60960f6cf6e901": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "deb23541-4d1f-47ad-afa2-1dbaf8a27408",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": null
+    }
+  }
+}
