@@ -239,6 +239,10 @@ class Instruction:
     operand_text: str
     arch: str
     parsed: bool
+    # Which builder filled this record: ``"structured"`` when nyxstone's
+    # structured disassembly result filled it, ``"text"`` when the text
+    # parsers did. Every other field is identical whichever builder ran.
+    source: str = "text"
     kind: InstructionKind = InstructionKind.OTHER
     regs_read: tuple[RegisterUse, ...] = ()
     regs_written: tuple[RegisterUse, ...] = ()
@@ -287,6 +291,7 @@ class Instruction:
         arch: str,
         detail: str,
         isa_mode: str | None = None,
+        source: str = "text",
     ) -> Instruction:
         """Build a not-parsed record with no partial model."""
         return cls(
@@ -297,6 +302,7 @@ class Instruction:
             operand_text=operand_text,
             arch=arch,
             parsed=False,
+            source=source,
             kind=InstructionKind.OTHER,
             extras=ArchExtras(isa_mode=isa_mode),
             not_parsed_reason=UNSUPPORTED_INSTRUCTION_REASON,
@@ -312,6 +318,7 @@ class Instruction:
             "operand_text": self.operand_text,
             "arch": self.arch,
             "parsed": self.parsed,
+            "source": self.source,
             "kind": self.kind.value,
             "regs_read": [r.to_dict() for r in self.regs_read],
             "regs_written": [r.to_dict() for r in self.regs_written],

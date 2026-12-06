@@ -1442,7 +1442,7 @@ PPC64LE_ROWS: tuple[CorpusRow, ...] = (
         nyxstone="bt+ 30, .+12",
         objdump="bt+ 30, 0xb6c <_init+0x2c>",
         kind=InstructionKind.COND_BRANCH,
-        implicit_reads=("cr",),
+        read_families=("cr",),
         target=0xB6C,
         immediates=(12,),
     ),
@@ -1501,6 +1501,12 @@ def _assert_corpus_row(row: CorpusRow) -> None:
         raw_bytes=raw,
         mode=row.mode,
     )
+    check_corpus_row(row, ins)
+
+
+def check_corpus_row(row: CorpusRow, ins: Instruction) -> None:
+    """Compare a decoded record with the row's hand-checked fields."""
+    raw = bytes.fromhex(row.raw_hex)
     assert ins.parsed is True, f"{row.label}: unexpected not_parsed ({ins.not_parsed_detail})"
     assert ins.address == row.address
     assert ins.size == len(raw)
@@ -1577,8 +1583,7 @@ def test_nyxstone_still_matches_recorded_corpus_rows(row: CorpusRow) -> None:
         raw,
         address=row.address,
         arch_target=row.triple,
-        mode=row.mode,
-    )
+        mode=row.mode, source="text")
     assert len(decoded) == 1
     ins = decoded[0]
     rendered = f"{ins.mnemonic} {ins.operand_text}".strip()
@@ -1838,8 +1843,7 @@ def test_negative_control_undecodable_data_in_code_is_not_parsed() -> None:
     x64_insns = decode_function_bytes(
         bytes.fromhex("c306073760"),
         address=0x1000,
-        arch_target="x86_64-unknown-linux-gnu",
-    )
+        arch_target="x86_64-unknown-linux-gnu", source="text")
     assert len(x64_insns) == 2
     assert x64_insns[0].parsed is True
     assert x64_insns[0].kind == InstructionKind.RETURN
@@ -1851,8 +1855,7 @@ def test_negative_control_undecodable_data_in_code_is_not_parsed() -> None:
     ppc_data = decode_function_bytes(
         bytes.fromhex("2000804e" "84000000" "b4000000" "2000804e"),
         address=0xED0,
-        arch_target="ppc64le-unknown-linux-gnu",
-    )
+        arch_target="ppc64le-unknown-linux-gnu", source="text")
     assert [(i.address, i.size, i.parsed) for i in ppc_data] == [
         (0xED0, 4, True),
         (0xED4, 8, False),
@@ -1866,8 +1869,7 @@ def test_negative_control_undecodable_data_in_code_is_not_parsed() -> None:
             ppc_bytes,
             address=0xED0,
             arch_target="ppc64le-unknown-linux-gnu",
-            stop_at_undecodable=stop,
-        )
+            stop_at_undecodable=stop, source="text")
         assert len(ppc_trimmed) == 1
         assert ppc_trimmed[0].kind == InstructionKind.RETURN
 

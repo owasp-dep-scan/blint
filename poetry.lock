@@ -51,33 +51,33 @@ files = [
 
 [[package]]
 name = "appthreat-nyxstone"
-version = "0.3.0"
+version = "0.3.5"
 description = "Python bindings for the nyxstone assembler and disassembler, with structured disassembly. A fork by AppThreat."
 optional = false
 python-versions = ">=3.10"
 groups = ["main", "extended"]
 files = [
-    {file = "appthreat_nyxstone-0.3.0-cp310-cp310-macosx_10_15_x86_64.whl", hash = "sha256:ecaf12e455389b3626de16bca7f143a00b981829fdda38e83a58f124a6d238d5"},
-    {file = "appthreat_nyxstone-0.3.0-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:526512112cd2b722a3a6cb9f1a8c1def5bd338cd2e1e064e2f66976d68d37542"},
-    {file = "appthreat_nyxstone-0.3.0-cp310-cp310-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:746e5aa04794f0da49062cfbe36549d83df89fb6f61665376a5858f4ca62ea16"},
-    {file = "appthreat_nyxstone-0.3.0-cp310-cp310-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:792c2f7349cd13accdcaa3813160902f9e7e3b057eb3d89ff69b930ea1f18f99"},
-    {file = "appthreat_nyxstone-0.3.0-cp310-cp310-musllinux_1_2_aarch64.whl", hash = "sha256:2d1b66172ca73dbdd0ddde833ba1ef305e1729884add42eb18509dc9d0760e36"},
-    {file = "appthreat_nyxstone-0.3.0-cp310-cp310-musllinux_1_2_x86_64.whl", hash = "sha256:b48080a6543dee0b2679c8f82f5063238f09693808a36b6ec857fd3b621fc076"},
-    {file = "appthreat_nyxstone-0.3.0-cp310-cp310-win_amd64.whl", hash = "sha256:4268980f43525e7cf9b82558f57597e24de205eda96be55aaf96988d8cd98339"},
-    {file = "appthreat_nyxstone-0.3.0-cp311-cp311-macosx_10_15_x86_64.whl", hash = "sha256:ae1de86a6787fcd9bb6fa8eb73d1d4d3303ed5bf4551821b3e95a11635686fa0"},
-    {file = "appthreat_nyxstone-0.3.0-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:0379aa8bb1a2ac848769cad65ea5067490f1cfa65868c0f83631162889841194"},
-    {file = "appthreat_nyxstone-0.3.0-cp311-cp311-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:8caa31c97bdec18db328fbb977a143972d8e8a66e8d9b3de6a7c56f5b8014af6"},
-    {file = "appthreat_nyxstone-0.3.0-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:81f5a12534ae8261728da4c14c6acaf77c906bfa5850a1b09669a748151dfae7"},
-    {file = "appthreat_nyxstone-0.3.0-cp311-cp311-musllinux_1_2_aarch64.whl", hash = "sha256:c9c1df948b0c305cfd70014132605b10b5981fcb15fe30896ac35585ae980cc8"},
-    {file = "appthreat_nyxstone-0.3.0-cp311-cp311-musllinux_1_2_x86_64.whl", hash = "sha256:d24336c4c6202538fa9df4ba2f8c9b3eb3cd9a5982183882b32e40f4c78402bb"},
-    {file = "appthreat_nyxstone-0.3.0-cp311-cp311-win_amd64.whl", hash = "sha256:1a58eb7266bdc6f1fc1d9d431d0652602a558cc3c2b7366fe311ae2fb159f0e0"},
-    {file = "appthreat_nyxstone-0.3.0-cp312-abi3-macosx_10_15_x86_64.whl", hash = "sha256:8f6eb6de4880898f7cdfe7131d4d86a76667f27fe67a78e4ca21e392c77a4373"},
-    {file = "appthreat_nyxstone-0.3.0-cp312-abi3-macosx_11_0_arm64.whl", hash = "sha256:ef03ba0cff83d2eb7de6c53d160e4ee1826a7edd14761f1efa3895b76344bf87"},
-    {file = "appthreat_nyxstone-0.3.0-cp312-abi3-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:a45d6aa98bb401f89243369a017338cf73de35d8509f891a698e7681befc532c"},
-    {file = "appthreat_nyxstone-0.3.0-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:7c79ad9b8d10b4e6e3b926448c562eb278ca153372bb67fb29c84992ecb5bec1"},
-    {file = "appthreat_nyxstone-0.3.0-cp312-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:0848c3343c901058fbb0c198505afe5a66c0457cfc7ee8b8fb429745db348709"},
-    {file = "appthreat_nyxstone-0.3.0-cp312-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:aa93a50f5154e2d3ad85825d8d614b2ab706fe07803e09395b8d076d805323a3"},
-    {file = "appthreat_nyxstone-0.3.0-cp312-abi3-win_amd64.whl", hash = "sha256:13097d46d2ebba80b8d2f82c2742da329f767d07c9a8db36067e79b496b3b714"},
+    {file = "appthreat_nyxstone-0.3.5-cp310-cp310-macosx_10_15_x86_64.whl", hash = "sha256:6cfe85044d01fed0782bf94cc16056a0d7ce815f9ecb8afb74b3897b5b8092cd"},
+    {file = "appthreat_nyxstone-0.3.5-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:0bdc945c89e5e5d82960f380596973cf59d14244fa686c60b9d2dab74e4796ab"},
+    {file = "appthreat_nyxstone-0.3.5-cp310-cp310-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:f733a4834e7261135da685eaac0e2ff75bd1958057a146d9813d45571ec84f4b"},
+    {file = "appthreat_nyxstone-0.3.5-cp310-cp310-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:6a9f34322bfc36cbd87095730119f4c7c5543c549923e0a809e974e99906acbf"},
+    {file = "appthreat_nyxstone-0.3.5-cp310-cp310-musllinux_1_2_aarch64.whl", hash = "sha256:daeaa4416d7e1f0d4d29a9199157cce1ab8777bdf557b693dcc1e352015ae7f0"},
+    {file = "appthreat_nyxstone-0.3.5-cp310-cp310-musllinux_1_2_x86_64.whl", hash = "sha256:37ee8d7bb6e1574e8af63c5da12c934f18fa8233221e3a536f5b14167205d7ec"},
+    {file = "appthreat_nyxstone-0.3.5-cp310-cp310-win_amd64.whl", hash = "sha256:7fbfd9c46d42c440c2c51078267729b52defe36438a0099d51c7b872a68d340c"},
+    {file = "appthreat_nyxstone-0.3.5-cp311-cp311-macosx_10_15_x86_64.whl", hash = "sha256:75a2940e7ae5691b6f0dbbebdbe96d667ee2befbac82d4655b133a93e114cab3"},
+    {file = "appthreat_nyxstone-0.3.5-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:dfab7b10035a0d89d6c4e8930365013fbd8b10cca20b61a0cf3c302ecb8888de"},
+    {file = "appthreat_nyxstone-0.3.5-cp311-cp311-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:5be0f4bd50e9e7daaf977bb697c8b0a4941219f6cc99a1e22239d32138754f63"},
+    {file = "appthreat_nyxstone-0.3.5-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:42f51728298e9e3b981dbd48a3dd5cdb9a911ff639f31d4362778bff009f808d"},
+    {file = "appthreat_nyxstone-0.3.5-cp311-cp311-musllinux_1_2_aarch64.whl", hash = "sha256:3b1118e462a86e587224c4f15c70dc1f5af9be2ae0fdb0cd998cc5c5f01be7b5"},
+    {file = "appthreat_nyxstone-0.3.5-cp311-cp311-musllinux_1_2_x86_64.whl", hash = "sha256:f3be79c4a937e3ab8d111ce856b0a7e000c1237bb856fddd7409c928b7b7969b"},
+    {file = "appthreat_nyxstone-0.3.5-cp311-cp311-win_amd64.whl", hash = "sha256:e6edd6b6e0a398c5eaffcdaee1c21c8153bca0e2104744b5a6e9593fe245d0e0"},
+    {file = "appthreat_nyxstone-0.3.5-cp312-abi3-macosx_10_15_x86_64.whl", hash = "sha256:add1f5ebc67964110c81909cf149266141f0d652fd03e7de34ae268bcad8805d"},
+    {file = "appthreat_nyxstone-0.3.5-cp312-abi3-macosx_11_0_arm64.whl", hash = "sha256:17a79fed478271e6fa5a4540a432c189fbab6df783ee6bd4f3f3cba9b416921d"},
+    {file = "appthreat_nyxstone-0.3.5-cp312-abi3-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:525223c7754f5b035e9f217e1d901c6706886870e3d1e267f14fb300463aef39"},
+    {file = "appthreat_nyxstone-0.3.5-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:26b0b07bc6395911b3c04c5e81a2c3f9a0cea40515d7cb799795b7a4f6ccb88a"},
+    {file = "appthreat_nyxstone-0.3.5-cp312-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:ae4882e6bd22447e2631b38b409801ff02d4615c5451652f2a3d32df7276bb8f"},
+    {file = "appthreat_nyxstone-0.3.5-cp312-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:65ff1bae86a435a75f0c2b5a48c83ef9ade5e5998c054894f845bfde38707c98"},
+    {file = "appthreat_nyxstone-0.3.5-cp312-abi3-win_amd64.whl", hash = "sha256:4beb744a3e0e55bb00668b46e64f22b26e77583d90deebfe3c5101037aeaffdc"},
 ]
 markers = {main = "extra == \"extended\""}
 
@@ -2797,4 +2797,4 @@ extended = ["appthreat-nyxstone"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.10,<3.16"
-content-hash = "b572bae01b7c991060cba1b7ed5cb7e595c5ba97185bf03bf100d86e1c5b33ae"
+content-hash = "463ff323360a5b95b193aa7d597aed539eb204ec51ff05f17f9a5498bfd97b03"

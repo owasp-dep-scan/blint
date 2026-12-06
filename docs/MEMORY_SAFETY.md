@@ -193,14 +193,36 @@ the function-level entries equals `functions_known`.
 
 ## The operand model
 
-`blint.lib.memsafe.isa` turns nyxstone's disassembly text into typed, frozen
+`blint.lib.memsafe.isa` turns nyxstone's output into typed, frozen
 `Instruction` records without adding a second decoder. Each instruction set has
-its own tokenizer-based parser and semantics table (`x86_64` and `i386`,
+its own semantics table (`x86_64` and `i386`,
 `aarch64`, `arm32` for ARM/Thumb/Thumb-2, `riscv64` with the compressed
-extension, `mips32` and `mips64` little and big endian, and `ppc64le`). The
-parsers take text and architecture (plus the ARM/Thumb mode blint decided for
-the function) and never call nyxstone; `decode_function_bytes` and
-`decode_binary_function` run blint's nyxstone path and feed the parsers.
+extension, `mips32` and `mips64` little and big endian, and `ppc64le`) and two
+builders that fill the same record. The structured builder reads nyxstone's
+structured disassembly result (`Nyxstone.disassemble_to_structured` on the
+`appthreat-nyxstone` fork): instruction boundaries, the mnemonic and operand
+text, the control-flow kind and flags, registers read and written with the
+implicit ones, memory accesses decomposed into base, index, scale,
+displacement, width and direction, resolved branch targets, the ARM condition
+and IT state, and the MIPS delay slot. The semantics table layers the facts
+the structured result does not carry: sign extension, MIPS partial-word
+sides, x86 `rep` count registers, tag-only stores, prefetch directions, the
+ARM `pc` read value, the IT mask, and PowerPC's `hi`/`lo` accumulator
+registers. The text builder runs the tokenizer-based parsers over nyxstone's
+printed text with the same tables; it stays as the fallback for an
+installation without the structured API and as an independent check.
+
+`decode_function_bytes` and `decode_binary_function` take a `source` keyword:
+`"structured"` (the default when the installed nyxstone has
+`disassemble_to_structured`), `"text"`, or `None` for the default. Every
+record carries a `source` field naming the builder that filled it; the
+engine cannot otherwise tell which builder ran. Instruction boundaries are
+identical between the builders because both decode through the same LLVM
+layer, so a function's records come from one builder and never mix. An
+instruction the structured builder cannot map in full (a load or store whose
+access the fork did not decompose) is recorded as `not parsed` with
+`UNSUPPORTED_INSTRUCTION_REASON`, exactly as on the text path, and never
+falls back to the text parser mid-function.
 
 ### Instruction fields and kinds
 
@@ -407,3 +429,33 @@ python tests/scripts/memsafe_score.py reports/ --by target --by opt
 scanned binaries if another tool needs them. A binary with a binary-level
 not-assessed entry is not counted as scanned, so its labels are not counted as
 misses.
+
+### Where each field comes from
+
+| Field | Structured builder | Text builder |
+| ----- | ------------------ | ------------ |
+| `address`, `size`, `bytes`, `mnemonic`, `operand_text` | The structured result (its text is the text path's). | nyxstone's printed text. |
+| `kind`, `conditional` | The fork's control-flow kind and flags; the table sets the model kinds the fork cannot know (the get-PC `bcl` idiom, a conditional trap). | The table's kind per mnemonic, with the fall-through rules per form. |
+| `regs_read`, `regs_written` | The fork's register lists through the table's register spelling; the flags and the other registers the table names layer on top. | The printed operands plus the table's implicit lists. |
+| `memory` | The fork's decomposed accesses, with the writeback and its offset the fork reports. | The printed operand through the table's addressing modes. |
+| `immediates` | The fork's operand values; the branch displacement carries the resolved target. | The printed values. |
+| `target`, `pc_relative_target` | The fork's resolved branch targets; MIPS `j`/`jal` and ARM32 resolve per the manual where the analysis does not. | Resolved from the printed operands with the state-correct PC base. |
+| `count_register` | The fork's count register of the `rep` operation (the address-size prefix narrows it to `ecx` or `cx`). | The printed operands and the prefix. |
+| `locked` | The `lock` prefix record, read from the printed text. | The same record. |
+| `signed`, `partial_word`, `address_unknown`, `pc_value`, `it_mask`, `operand_shift` | The semantics table (the structured result carries none of them). | The same table. |
+| `tag_only` | The fork's allocation-tags flag on the access. | The printed mnemonic. |
+| `source` | `"structured"`. | `"text"`. |
+
+### Not parsed on each path
+
+Both builders record an instruction they cannot map in full as `not parsed`
+with `UNSUPPORTED_INSTRUCTION_REASON` and no partial model, and the engine
+treats the function as not assessed. On the text path that is an unknown
+mnemonic, unreadable operand text, or bytes nyxstone cannot decode. On the
+structured path it is the same set plus a load or store whose memory access
+the fork did not decompose (`memory_incomplete`) and every form the fork marks
+`unpredictable`. The refusals, with their bytes, are listed in
+`tests/test_memsafe_isa_expected.py`. The forms only one builder
+parses are counted by the corpus script
+(`tests/scripts/measure_isa_forms.py --source both`), which runs both
+builders over every function and compares the two records field by field.

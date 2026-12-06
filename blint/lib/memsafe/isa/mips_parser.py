@@ -16,6 +16,7 @@ from blint.lib.memsafe.isa._common import (
     all_present,
     dedup_regs,
     parse_signed_int,
+    sign_extend,
     split_mnemonic_and_operands,
     split_operands_balanced,
 )
@@ -74,11 +75,6 @@ def _partial_word(side: str | None, big_endian: bool) -> str | None:
     if side == "left":
         return "from-ea" if left_is_from_ea else "to-ea"
     return "to-ea" if left_is_from_ea else "from-ea"
-
-
-def _sign_extend(value: int, bits: int) -> int:
-    value &= (1 << bits) - 1
-    return value - (1 << bits) if value >> (bits - 1) else value
 
 
 def _instruction_line(assembly: str) -> str:
@@ -181,6 +177,7 @@ def parse_mips(
         )
 
     reg_width = _reg_width_for_arch(arch)
+    addr_mask = (1 << reg_width) - 1
     regs_read: list[RegisterUse] = []
     regs_written: list[RegisterUse] = []
     memory: list[MemoryAccess] = []
@@ -272,7 +269,7 @@ def parse_mips(
         if r0 is None or imm is None:
             return _fail(f"invalid operands for {mnemonic}")
         regs_written.append(r0)
-        immediates.append(Immediate(value=_sign_extend(imm << 16, 32)))
+        immediates.append(Immediate(value=sign_extend(imm << 16, 32)))
 
     elif pat == "rdhwr":
         if len(ops) not in (2, 3):
@@ -370,6 +367,9 @@ def parse_mips(
         sz = parse_signed_int(ops[3])
         if r0 is None or r1 is None or pos is None or sz is None:
             return _fail(f"invalid operands for {mnemonic}")
+        if sz <= 0 or pos < 0 or pos + sz > (32 if mnemonic in ("ins", "ext") else 64):
+            # msb < lsb, or a field past the register: UNPREDICTABLE.
+            return _fail(f"{mnemonic} has an unpredictable bit-field position and size")
         regs_written.append(r0)
         if pat == "bitfield_ins":
             regs_read.append(r0)
@@ -434,7 +434,7 @@ def parse_mips(
         off = parse_signed_int(ops[0])
         if off is None:
             return _fail(f"invalid branch offset: {ops[0]}")
-        resolved = address + off
+        resolved = (address + off) & addr_mask
         target = resolved
         immediates.append(Immediate(value=off, resolved_address=resolved))
 
@@ -446,9 +446,13 @@ def parse_mips(
         if r0 is None or off is None:
             return _fail(f"invalid branch operands for {mnemonic}")
         regs_read.append(r0)
-        resolved = address + off
+        resolved = (address + off) & addr_mask
         target = resolved
         immediates.append(Immediate(value=off, resolved_address=resolved))
+        if mnemonic in ("beqz", "beqzl") and r0.family == "zero":
+            # ``beql $zero, $zero`` always branches; the likely form still
+            # prints as ``beqzl $zero``.
+            kind = InstructionKind.JUMP
 
     elif pat == "branch_2reg":
         if len(ops) != 3:
@@ -458,7 +462,7 @@ def parse_mips(
         if r0 is None or r1 is None or off is None:
             return _fail(f"invalid branch operands for {mnemonic}")
         regs_read.extend((r0, r1))
-        resolved = address + off
+        resolved = (address + off) & addr_mask
         target = resolved
         immediates.append(Immediate(value=off, resolved_address=resolved))
 
@@ -476,7 +480,7 @@ def parse_mips(
             regs_read.append(r0)
         else:
             return _fail(f"expected 1 or 2 operands for {mnemonic}")
-        resolved = address + off
+        resolved = (address + off) & addr_mask
         target = resolved
         immediates.append(Immediate(value=off, resolved_address=resolved))
 
@@ -486,7 +490,7 @@ def parse_mips(
         imm = parse_signed_int(ops[0])
         if imm is None:
             return _fail(f"invalid jump target: {ops[0]}")
-        resolved = ((address + 4) & ~0x0FFFFFFF) | (imm & 0x0FFFFFFF)
+        resolved = (((address + 4) & ~0x0FFFFFFF) | (imm & 0x0FFFFFFF)) & addr_mask
         target = resolved
         immediates.append(Immediate(value=imm, resolved_address=resolved))
 

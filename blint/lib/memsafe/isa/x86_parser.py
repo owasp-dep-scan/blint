@@ -22,13 +22,15 @@ from blint.lib.memsafe.isa.model import (
 )
 from blint.lib.memsafe.isa.x86_tables import (
     X86_64_GPR_FAMILIES,
-    X86_BASED_SEGMENTS,
+    X86_LEGACY_SSE_COMPARES,
     X86_NO_INDEX_REGISTERS,
     X86_PREFIXES,
     X86_REP_PREFIXES,
+    X86_RESERVED_IMM8_DETAIL,
     X86_SEGMENTS,
     X86_SIZE_KEYWORDS,
     X86_SPECS,
+    X86_STRING_ES_BASES,
     X86_TRAP_INT_VECTORS,
     X86Spec,
     is_x86_64_arch,
@@ -56,18 +58,73 @@ _FAR_LOAD_SEGMENTS: dict[str, str] = {
 }
 
 
-def _has_operand_size_prefix(raw_bytes: bytes) -> bool:
-    """Return True when the encoding carries a 0x66 operand-size prefix.
+def _has_operand_size_prefix(raw_bytes: bytes, arch: str = "x86_64") -> bool:
+    """Return True when the encoding has a 0x66 operand-size prefix in effect.
 
     Nyxstone prints ``push 1`` and ``push fs`` the same way with and without
     the prefix, so the stack slot size of those forms comes from the bytes.
+    In 64-bit mode a REX or REX2 prefix with W=1 directly before the opcode
+    takes precedence over 0x66 (SDM Vol. 2, 2.2.1.2), and a REX byte ahead
+    of a legacy prefix has no effect.
     """
+    has_66 = False
+    rex_w = False
+    is_64 = arch != "i386"
+    index = 0
+    while index < len(raw_bytes):
+        byte = raw_bytes[index]
+        if byte in _LEGACY_PREFIX_BYTES:
+            has_66 = has_66 or byte == 0x66
+            rex_w = False
+        elif is_64 and 0x40 <= byte <= 0x4F:
+            rex_w = bool(byte & 0x08)
+        elif is_64 and byte == 0xD5 and index + 1 < len(raw_bytes):
+            rex_w = bool(raw_bytes[index + 1] & 0x08)
+            break
+        else:
+            break
+        index += 1
+    return has_66 and not rex_w
+
+
+def _address_size_register_names(raw_bytes: bytes, arch: str) -> tuple[str, str, str] | None:
+    """Return the (source, destination, count) register names a 0x67 prefix selects."""
     for byte in raw_bytes:
-        if byte == 0x66:
-            return True
-        if byte not in _LEGACY_PREFIX_BYTES:
-            return False
-    return False
+        if byte == 0x67:
+            if arch == "x86_64":
+                return ("esi", "edi", "ecx")
+            return ("si", "di", "cx")
+        if byte not in _LEGACY_PREFIX_BYTES and not 0x40 <= byte <= 0x4F:
+            return None
+    return None
+
+
+_SEGMENT_PREFIXES: dict[int, str] = {
+    0x2E: "cs",
+    0x36: "ss",
+    0x3E: "ds",
+    0x26: "es",
+    0x64: "fs",
+    0x65: "gs",
+}
+
+
+def _prefix_segment(raw_bytes: bytes) -> str | None:
+    """Return the segment a segment-override prefix selects, if any."""
+    segment = None
+    for byte in raw_bytes:
+        if byte in _SEGMENT_PREFIXES:
+            segment = _SEGMENT_PREFIXES[byte]
+        elif byte not in _LEGACY_PREFIX_BYTES and not 0x40 <= byte <= 0x4F:
+            break
+    return segment
+
+
+def _address_narrowed(role: str, raw_bytes: bytes, arch: str) -> str:
+    """Return the register role, or its narrowed name under a 0x67 prefix."""
+    if _address_size_register_names(raw_bytes, arch) is None:
+        return f"@{role}"
+    return ("e" if arch == "x86_64" else "") + role
 
 
 @dataclass(frozen=True)
@@ -357,6 +414,8 @@ def _infer_mem_width(
     spec: X86Spec,
     ops: list[_X86Operand],
     ptr_size: int,
+    *,
+    operand_size_16: bool = False,
 ) -> int:
     """Resolve memory access width in bytes.
 
@@ -365,6 +424,8 @@ def _infer_mem_width(
     """
     if access.width is not None:
         return access.width
+    if operand_size_16 and spec.prefixed_mem_width is not None:
+        return spec.prefixed_mem_width
     if spec.default_mem_width is not None:
         return spec.default_mem_width
     for op in ops:
@@ -397,6 +458,14 @@ def _select_spec(
         if is_sse:
             return X86Spec(pattern="rmw_r_r", default_mem_width=8)
     return X86_SPECS.get(base_mnem)
+
+
+_SSE_COMPARE_PREDICATES = ("eq", "lt", "le", "unord", "neq", "nlt", "nle", "ord")
+_SSE_COMPARE_ALIASES: dict[str, int] = {
+    f"cmp{pred}{suffix}": number
+    for number, pred in enumerate(_SSE_COMPARE_PREDICATES)
+    for suffix in ("ps", "pd", "ss", "sd")
+}
 
 
 def parse_x86(
@@ -453,6 +522,21 @@ def parse_x86(
     if raw_ops is None:
         return _fail("unbalanced operand syntax")
 
+    # An EVEX destination can carry an opmask, ``ymm0 {k1}`` or ``ymm0 {k1} {z}``.
+    mask_reg: RegisterUse | None = None
+    zeroing = False
+    if raw_ops and "{" in raw_ops[0]:
+        head, *decorations = raw_ops[0].replace("}", "").split("{")
+        for decoration in decorations:
+            decoration = decoration.strip()
+            if decoration == "z":
+                zeroing = True
+            else:
+                mask_reg = lookup_x86_register(decoration, arch)
+        if mask_reg is None:
+            return _fail(f"unrecognized operand: {raw_ops[0]}")
+        raw_ops[0] = head.strip()
+
     parsed_ops: list[_X86Operand] = []
     for raw_op in raw_ops:
         op = _parse_x86_operand(raw_op, arch, address=address, size=size)
@@ -463,11 +547,19 @@ def parse_x86(
     spec = _select_spec(base_mnem, prefixes, parsed_ops)
     if spec is None:
         return _fail(f"unsupported mnemonic: {full_mnemonic}")
+    if (
+        base_mnem in X86_LEGACY_SSE_COMPARES
+        and len(parsed_ops) == 3
+        and isinstance(parsed_ops[2], _ImmOp)
+        and parsed_ops[2].value & 0xF8
+    ):
+        return _fail(X86_RESERVED_IMM8_DETAIL)
 
     is_64 = is_x86_64_arch(arch)
     ptr_size = 8 if is_64 else 4
     addr_mask = (1 << (8 * ptr_size)) - 1
     has_rep = any(p in X86_REP_PREFIXES for p in prefixes)
+    operand_size_16 = _has_operand_size_prefix(raw_bytes, arch)
 
     regs_read: list[RegisterUse] = []
     regs_written: list[RegisterUse] = []
@@ -481,9 +573,17 @@ def parse_x86(
     def _imp(role: str) -> RegisterUse:
         return make_implicit_x86_reg(role, arch)
 
-    def _record_mem_addr_regs(m: MemoryAccess) -> None:
+    def _record_mem_addr_regs(m: MemoryAccess, *, uses_segment: bool = True) -> None:
         nonlocal pc_relative_target
-        if m.segment in X86_BASED_SEGMENTS:
+        # A printed segment is an override that the access uses; the ``es:``
+        # of a string destination is the architectural one.
+        string_destination = (
+            spec.pattern.startswith("string_")
+            and m.segment == "es"
+            and m.base is not None
+            and m.base.family in X86_STRING_ES_BASES
+        )
+        if uses_segment and m.segment is not None and not string_destination:
             seg_reg = lookup_x86_register(m.segment, arch)
             if seg_reg is not None:
                 regs_read.append(seg_reg)
@@ -497,19 +597,24 @@ def parse_x86(
     def _branch_target(disp: int) -> int | None:
         # A relative target needs the instruction length, and wraps at the
         # address size (a backward i386 branch near zero lands near 4 GiB).
-        return (address + size + disp) & addr_mask if size > 0 else None
+        if size <= 0:
+            return None
+        # A 0x66 prefix on a near branch in 32-bit mode makes the offset 16
+        # bits wide: the new instruction pointer is truncated to 16 bits.
+        mask = 0xFFFF if arch == "i386" and _has_operand_size_prefix(raw_bytes, arch) else addr_mask
+        return (address + size + disp) & mask
 
     def _stack_slot(op: _X86Operand) -> int:
         """Stack slot size of a push/pop operand."""
         if isinstance(op, _RegOp):
             if op.reg.family in X86_SEGMENTS:
-                return 2 if _has_operand_size_prefix(raw_bytes) else ptr_size
+                return 2 if _has_operand_size_prefix(raw_bytes, arch) else ptr_size
             if op.reg.width in (16, 32, 64):
                 return op.reg.width // 8
             return ptr_size
         if isinstance(op, _MemOp):
             return op.access.width if op.access.width is not None else ptr_size
-        return 2 if _has_operand_size_prefix(raw_bytes) else ptr_size
+        return 2 if _has_operand_size_prefix(raw_bytes, arch) else ptr_size
 
     def _use_read(op: _X86Operand, width_override: int | None = None) -> None:
         if isinstance(op, _RegOp):
@@ -518,7 +623,9 @@ def parse_x86(
             w = (
                 width_override
                 if width_override is not None
-                else _infer_mem_width(op.access, spec, parsed_ops, ptr_size)
+                else _infer_mem_width(
+                    op.access, spec, parsed_ops, ptr_size, operand_size_16=operand_size_16
+                )
             )
             memory.append(_with_mem_meta(op.access, width=w, direction=MemoryDirection.READ))
             _record_mem_addr_regs(op.access)
@@ -533,7 +640,9 @@ def parse_x86(
             w = (
                 width_override
                 if width_override is not None
-                else _infer_mem_width(op.access, spec, parsed_ops, ptr_size)
+                else _infer_mem_width(
+                    op.access, spec, parsed_ops, ptr_size, operand_size_16=operand_size_16
+                )
             )
             memory.append(_with_mem_meta(op.access, width=w, direction=MemoryDirection.WRITE))
             _record_mem_addr_regs(op.access)
@@ -549,7 +658,9 @@ def parse_x86(
             w = (
                 width_override
                 if width_override is not None
-                else _infer_mem_width(op.access, spec, parsed_ops, ptr_size)
+                else _infer_mem_width(
+                    op.access, spec, parsed_ops, ptr_size, operand_size_16=operand_size_16
+                )
             )
             memory.append(_with_mem_meta(op.access, width=w, direction=MemoryDirection.READ_WRITE))
             _record_mem_addr_regs(op.access)
@@ -566,7 +677,9 @@ def parse_x86(
         if isinstance(op, _RegOp):
             width = op.reg.width // 8
         elif isinstance(op, _MemOp):
-            width = _infer_mem_width(op.access, spec, parsed_ops, ptr_size)
+            width = _infer_mem_width(
+                op.access, spec, parsed_ops, ptr_size, operand_size_16=operand_size_16
+            )
         else:
             width = 4
         is_div = base_mnem in ("div", "idiv")
@@ -680,6 +793,7 @@ def parse_x86(
         if len(parsed_ops) != 1:
             return _fail(f"expected 1 operand for {full_mnemonic}")
         op0 = parsed_ops[0]
+        far_call = False
         if isinstance(op0, _ImmOp):
             kind = InstructionKind.CALL
             target = _branch_target(op0.value)
@@ -689,23 +803,32 @@ def parse_x86(
             regs_read.append(op0.reg)
         elif isinstance(op0, _MemOp):
             kind = InstructionKind.INDIRECT_CALL
-            w = op0.access.width if op0.access.width is not None else ptr_size
+            # Printed without a size keyword, the memory form is the far
+            # call: a 16-bit selector and a 32-bit offset, six bytes.
+            far_call = op0.access.width is None
+            w = op0.access.width if op0.access.width is not None else 6
             memory.append(_with_mem_meta(op0.access, width=w, direction=MemoryDirection.READ))
             _record_mem_addr_regs(op0.access)
         elif isinstance(op0, _FarPtrOp):
             kind = InstructionKind.CALL
             immediates.append(Immediate(value=op0.offset))
+        # The return address slot is 16 bits wide when the prefix makes the
+        # near call 16-bit in 32-bit mode.
+        slot = 2 if arch == "i386" and _has_operand_size_prefix(raw_bytes, arch) else ptr_size
+        if far_call:
+            # The far call pushes the selector and the offset, a 4-byte slot each.
+            slot = 8
         sp_reg = _imp("@sp")
         regs_read.append(sp_reg)
         regs_written.append(sp_reg)
         memory.append(
             MemoryAccess(
                 base=sp_reg,
-                displacement=-ptr_size,
-                width=ptr_size,
+                displacement=-slot,
+                width=slot,
                 direction=MemoryDirection.WRITE,
                 writeback=WritebackMode.PRE,
-                writeback_offset=-ptr_size,
+                writeback_offset=-slot,
             )
         )
 
@@ -722,7 +845,8 @@ def parse_x86(
             regs_read.append(op0.reg)
         elif isinstance(op0, _MemOp):
             kind = InstructionKind.INDIRECT_JUMP
-            w = op0.access.width if op0.access.width is not None else ptr_size
+            # Without a size keyword the memory form is the six-byte far jump.
+            w = op0.access.width if op0.access.width is not None else 6
             memory.append(_with_mem_meta(op0.access, width=w, direction=MemoryDirection.READ))
             _record_mem_addr_regs(op0.access)
         elif isinstance(op0, _FarPtrOp):
@@ -744,6 +868,10 @@ def parse_x86(
                 return _fail(f"expected immediate pop count for {full_mnemonic}")
             extra_pop = parsed_ops[0].value
             immediates.append(Immediate(value=extra_pop))
+        # A 0x66 prefix makes a near return pop a 16-bit offset. In 64-bit
+        # mode the manuals differ (AMD pops 2 bytes, Intel ignores the prefix
+        # and pops 8); the 2-byte AMD and LLVM reading is used for both modes.
+        slot = 2 if _has_operand_size_prefix(raw_bytes, arch) else ptr_size
         sp_reg = _imp("@sp")
         regs_read.append(sp_reg)
         regs_written.append(sp_reg)
@@ -751,10 +879,10 @@ def parse_x86(
             MemoryAccess(
                 base=sp_reg,
                 displacement=0,
-                width=ptr_size,
+                width=slot,
                 direction=MemoryDirection.READ,
                 writeback=WritebackMode.POST,
-                writeback_offset=ptr_size + extra_pop,
+                writeback_offset=slot + extra_pop,
             )
         )
 
@@ -768,8 +896,11 @@ def parse_x86(
             extra_pop = parsed_ops[0].value
             immediates.append(Immediate(value=extra_pop))
         # Far returns default to a 32-bit operand size even in 64-bit mode;
-        # they pop the return offset and the code selector.
-        slot = {"retfq": 8, "retfw": 2}.get(base_mnem, 4)
+        # they pop the return offset and the code selector. A 0x66 prefix
+        # selects the 16-bit form that nyxstone prints without a suffix.
+        slot = {"retfq": 8, "retfw": 2}.get(
+            base_mnem, 2 if _has_operand_size_prefix(raw_bytes, arch) else 4
+        )
         sp_reg = _imp("@sp")
         regs_read.append(sp_reg)
         regs_written.append(sp_reg)
@@ -847,6 +978,15 @@ def parse_x86(
         )
         if not _use_write(parsed_ops[0], width_override=slot):
             return _fail(f"invalid destination operand for {full_mnemonic}")
+        # A destination addressed through the stack pointer is computed after
+        # the pop has incremented it.
+        stored = memory[-1]
+        if (
+            isinstance(parsed_ops[0], _MemOp)
+            and stored.base is not None
+            and stored.base.family in ("rsp", "esp")
+        ):
+            memory[-1] = replace(stored, displacement=stored.displacement + slot)
 
     elif pat == "leave":
         if parsed_ops:
@@ -917,23 +1057,25 @@ def parse_x86(
     elif pat == "pushf":
         if parsed_ops:
             return _fail(f"expected 0 operands for {full_mnemonic}")
+        slot = 2 if _has_operand_size_prefix(raw_bytes, arch) else ptr_size
         sp_reg = _imp("@sp")
         regs_read.append(sp_reg)
         regs_written.append(sp_reg)
         memory.append(
             MemoryAccess(
                 base=sp_reg,
-                displacement=-ptr_size,
-                width=ptr_size,
+                displacement=-slot,
+                width=slot,
                 direction=MemoryDirection.WRITE,
                 writeback=WritebackMode.PRE,
-                writeback_offset=-ptr_size,
+                writeback_offset=-slot,
             )
         )
 
     elif pat == "popf":
         if parsed_ops:
             return _fail(f"expected 0 operands for {full_mnemonic}")
+        slot = 2 if _has_operand_size_prefix(raw_bytes, arch) else ptr_size
         sp_reg = _imp("@sp")
         regs_read.append(sp_reg)
         regs_written.append(sp_reg)
@@ -941,10 +1083,10 @@ def parse_x86(
             MemoryAccess(
                 base=sp_reg,
                 displacement=0,
-                width=ptr_size,
+                width=slot,
                 direction=MemoryDirection.READ,
                 writeback=WritebackMode.POST,
-                writeback_offset=ptr_size,
+                writeback_offset=slot,
             )
         )
 
@@ -952,17 +1094,26 @@ def parse_x86(
         if parsed_ops:
             return _fail(f"expected 0 operands for {full_mnemonic}")
         sp_reg = _imp("@sp")
-        for rname in ("eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi"):
-            regs_read.append(_imp(rname))
+        wide = not (base_mnem.endswith("w") or _has_operand_size_prefix(raw_bytes, arch))
+        names = ("eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi")
+        if not wide:
+            names = tuple(n[1:] for n in names)
+        block = 32 if wide else 16
+        # The stack pointer is read at the stack-address size (SS.B), whatever
+        # the operand size, so it is not listed again at the narrower width.
+        regs_read.append(sp_reg)
+        for rname in names:
+            if rname not in ("esp", "sp"):
+                regs_read.append(_imp(rname))
         regs_written.append(sp_reg)
         memory.append(
             MemoryAccess(
                 base=sp_reg,
-                displacement=-32,
-                width=32,
+                displacement=-block,
+                width=block,
                 direction=MemoryDirection.WRITE,
                 writeback=WritebackMode.PRE,
-                writeback_offset=-32,
+                writeback_offset=-block,
             )
         )
 
@@ -971,23 +1122,32 @@ def parse_x86(
             return _fail(f"expected 0 operands for {full_mnemonic}")
         sp_reg = _imp("@sp")
         regs_read.append(sp_reg)
-        for rname in ("edi", "esi", "ebp", "ebx", "edx", "ecx", "eax", "esp"):
-            regs_written.append(_imp(rname))
+        wide = not (base_mnem.endswith("w") or _has_operand_size_prefix(raw_bytes, arch))
+        names = ("edi", "esi", "ebp", "ebx", "edx", "ecx", "eax", "esp")
+        if not wide:
+            names = tuple(n[1:] for n in names)
+        block = 32 if wide else 16
+        for rname in names:
+            if rname not in ("esp", "sp"):
+                regs_written.append(_imp(rname))
+        regs_written.append(sp_reg)
         memory.append(
             MemoryAccess(
                 base=sp_reg,
                 displacement=0,
-                width=32,
+                width=block,
                 direction=MemoryDirection.READ,
                 writeback=WritebackMode.POST,
-                writeback_offset=32,
+                writeback_offset=block,
             )
         )
 
     elif pat == "xlat":
         if len(parsed_ops) > 1:
             return _fail(f"expected 0 or 1 operand for {full_mnemonic}")
-        bx_reg = _imp("@bx")
+        # A 0x67 prefix narrows the table base to ebx (64-bit mode) or bx
+        # (32-bit mode); a segment prefix selects the table's segment.
+        bx_reg = _imp(_address_narrowed("bx", raw_bytes, arch))
         al_reg = _imp("al")
         regs_read.extend((bx_reg, al_reg))
         regs_written.append(al_reg)
@@ -998,7 +1158,13 @@ def parse_x86(
             _record_mem_addr_regs(parsed_ops[0].access)
         else:
             memory.append(
-                MemoryAccess(base=bx_reg, index=al_reg, width=1, direction=MemoryDirection.READ)
+                MemoryAccess(
+                    base=bx_reg,
+                    index=al_reg,
+                    width=1,
+                    direction=MemoryDirection.READ,
+                    segment=_prefix_segment(raw_bytes),
+                )
             )
 
     elif pat == "lea":
@@ -1008,7 +1174,8 @@ def parse_x86(
         if not isinstance(op0, _RegOp) or not isinstance(op1, _MemOp):
             return _fail(f"invalid lea operands: {operand_text}")
         regs_written.append(op0.reg)
-        _record_mem_addr_regs(op1.access)
+        # lea computes an offset, so the segment of its operand is not used.
+        _record_mem_addr_regs(op1.access, uses_segment=False)
         address_operand = MemoryAccess(
             base=op1.access.base,
             index=op1.access.index,
@@ -1026,6 +1193,11 @@ def parse_x86(
         if not _use_write(parsed_ops[0]):
             return _fail(f"invalid destination operand for {full_mnemonic}")
         _use_read(parsed_ops[1])
+        if base_mnem in ("bsf", "bsr") and isinstance(parsed_ops[0], _RegOp):
+            # On a zero source BSF and BSR leave the destination as it
+            # was, so it is an input: LLVM ties the operands, and the
+            # model reads it (AMD64 APM, BSF/BSR).
+            regs_read.append(parsed_ops[0].reg)
 
     elif pat == "mov_half":
         if len(parsed_ops) != 2:
@@ -1048,6 +1220,13 @@ def parse_x86(
             return _fail(f"expected 1 or 2 operands for {full_mnemonic}")
         for op in parsed_ops:
             _use_read(op)
+
+    elif pat == "bound":
+        # bound reads the lower and the upper bound: twice the register width.
+        if len(parsed_ops) != 2 or not isinstance(parsed_ops[0], _RegOp):
+            return _fail(f"expected a register and a memory operand for {full_mnemonic}")
+        _use_read(parsed_ops[0])
+        _use_read(parsed_ops[1], width_override=parsed_ops[0].reg.width // 4)
 
     elif pat == "rmw_1":
         if len(parsed_ops) != 1:
@@ -1118,6 +1297,12 @@ def parse_x86(
         if not _use_rmw(parsed_ops[0]):
             return _fail(f"invalid destination operand for {full_mnemonic}")
         _use_read(parsed_ops[1])
+        if isinstance(parsed_ops[1], _RegOp):
+            # The accumulator compared with the destination has the operand width.
+            accumulator = {8: "al", 16: "ax", 32: "eax", 64: "rax"}.get(parsed_ops[1].reg.width)
+            if accumulator is not None:
+                regs_read.append(_imp(accumulator))
+                regs_written.append(_imp(accumulator))
 
     elif pat == "w_r_r":
         if len(parsed_ops) != 3:
@@ -1204,8 +1389,11 @@ def parse_x86(
 
     elif pat.startswith("string_"):
         w = spec.string_width or ptr_size
-        si_reg = _imp("@si")
-        di_reg = _imp("@di")
+        # A 0x67 prefix narrows the pointer and count registers to the other
+        # address size: esi/edi/ecx in 64-bit mode, si/di/cx in 32-bit mode.
+        asz = _address_size_register_names(raw_bytes, arch)
+        si_reg = _imp(asz[0] if asz else "@si")
+        di_reg = _imp(asz[1] if asz else "@di")
         ax_reg = _imp("@ax")
         dx_reg = _imp("dx")
 
@@ -1369,7 +1557,7 @@ def parse_x86(
             regs_written.append(si_reg)
 
         if has_rep:
-            cx_reg = _imp("@cx")
+            cx_reg = _imp(asz[2] if asz else "@cx")
             regs_read.append(cx_reg)
             regs_written.append(cx_reg)
             memory[:] = [replace(m, count_register=cx_reg) for m in memory]
@@ -1377,14 +1565,33 @@ def parse_x86(
     else:
         return _fail(f"unhandled semantics pattern {pat!r} for {full_mnemonic}")
 
+    if base_mnem in ("aam", "aad") and not immediates:
+        # The printer drops the base operand when it is the default 10.
+        immediates.append(Immediate(value=10))
+
+    if not immediates and base_mnem in _SSE_COMPARE_ALIASES:
+        # The printer folds the predicate of ``cmpps`` and its siblings into
+        # the mnemonic; the encoded operand is the predicate number.
+        immediates.append(Immediate(value=_SSE_COMPARE_ALIASES[base_mnem]))
+
+    # The loop family counts in cx, and a 0x67 prefix narrows the counter.
+    counter = _address_narrowed("cx", raw_bytes, arch) if base_mnem.startswith("loop") else "@cx"
     for role in spec.implicit_reads:
-        regs_read.append(_imp(role))
+        regs_read.append(_imp(counter if role == "@cx" else role))
     for role in spec.implicit_writes:
-        regs_written.append(_imp(role))
+        regs_written.append(_imp(counter if role == "@cx" else role))
     if spec.reads_flags:
         regs_read.append(_imp("@flags"))
     if spec.writes_flags:
         regs_written.append(_imp("@flags"))
+
+    if mask_reg is not None:
+        regs_read.append(mask_reg)
+        # Merge masking keeps the masked-out lanes of the destination, so the
+        # old value is read; zeroing masking and a mask destination do not.
+        dest = parsed_ops[0]
+        if isinstance(dest, _RegOp) and not zeroing and not dest.reg.family.startswith("k"):
+            regs_read.append(dest.reg)
 
     if (
         base_mnem in _BIT_TEST_MNEMONICS

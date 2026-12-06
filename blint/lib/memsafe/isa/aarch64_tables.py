@@ -35,28 +35,35 @@ AARCH64_EXTEND_OPS: frozenset[str] = frozenset(
     {"uxtb", "uxth", "uxtw", "uxtx", "sxtb", "sxth", "sxtw", "sxtx"}
 )
 
-AARCH64_MODIFIER_OPS: frozenset[str] = AARCH64_SHIFT_OPS | AARCH64_EXTEND_OPS
-
 AARCH64_BTI_TARGETS: frozenset[str] = frozenset({"c", "j", "jc"})
 
 AARCH64_SM_MODES: frozenset[str] = frozenset({"sm", "za"})
 
-AARCH64_BARRIER_OPTS: frozenset[str] = frozenset(
-    {
-        "sy",
-        "osh",
-        "oshld",
-        "oshst",
-        "nsh",
-        "nshld",
-        "nshst",
-        "ish",
-        "ishld",
-        "ishst",
-        "ld",
-        "st",
-    }
-)
+# The CRm field each barrier option names; a bare ``isb`` means ``sy``.
+AARCH64_BARRIER_CODES: dict[str, int] = {
+    "oshld": 1,
+    "oshst": 2,
+    "osh": 3,
+    "nshld": 5,
+    "nshst": 6,
+    "nsh": 7,
+    "ishld": 9,
+    "ishst": 10,
+    "ish": 11,
+    "ld": 13,
+    "st": 14,
+    "sy": 15,
+}
+
+# The 5-bit prefetch operation: type (pld, pli, pst), target level (l1 to
+# l3, slc) and policy (keep, strm), as ``type:target:policy``.
+AARCH64_PREFETCH_OPS: dict[str, int] = {
+    f"{kind}{level}{policy}": (type_code << 3) | (level_code << 1) | policy_code
+    for type_code, kind in enumerate(("pld", "pli", "pst"))
+    for level_code, level in enumerate(("l1", "l2", "l3", "slc"))
+    for policy_code, policy in enumerate(("keep", "strm"))
+}
+AARCH64_PREFETCH_OPS["ir"] = 24  # the instruction-region prefetch (FEAT_PRFMSLC)
 
 # Element widths in bits for SIMD vector arrangements and lanes.
 _VECTOR_ARRANGEMENT_BITS: dict[str, int] = {
@@ -212,6 +219,42 @@ def make_implicit_aarch64_reg(role: str) -> RegisterUse:
     if reg is None:
         return RegisterUse(name=role, family=role, width=64, implicit=True)
     return RegisterUse(name=reg.name, family=reg.family, width=reg.width, implicit=True)
+
+
+# The FP status and control registers and the SVE vector-granule register
+# (``vg``) the fork lists as accessed.
+_AARCH64_FP_STATE_REGS: frozenset[str] = frozenset({"fpsr", "fpcr", "vg"})
+
+
+def lookup_aarch64_structured_register(
+    asm_name: str, *, implicit: bool = False
+) -> RegisterUse | None:
+    """Map a register of nyxstone's structured result to the operand model.
+
+    ``asm_name`` is the register spelling the instruction printer uses, the
+    same spelling the text parsers key on (``x29``, ``w0``, ``d0``, ...).
+    Returns None for registers the model does not carry.
+    """
+    name = (asm_name or "").strip().lower()
+    if not name:
+        return None
+    if name in _AARCH64_FP_STATE_REGS:
+        return RegisterUse(name=name, family=name, width=64, implicit=implicit)
+    if name in ("nzcv", "flags"):
+        # blint models NZCV as an implicit width-0 ``flags`` family entry.
+        return RegisterUse(name="nzcv", family="flags", width=0, implicit=implicit)
+    if name == "pc":
+        return RegisterUse(name="pc", family="pc", width=64, implicit=implicit)
+    # The register tuples of the structure and exclusive-pair forms
+    # (``Q0_Q1``, ``X6_X7``) reach the operands as one wide register; the
+    # fork expands the members into its register lists, so the operand
+    # maps onto the first member and the lists supply the rest.
+    if "_" in name:
+        name = name.split("_", 1)[0]
+    reg = lookup_aarch64_register(name)
+    if reg is None:
+        return None
+    return RegisterUse(name=reg.name, family=reg.family, width=reg.width, implicit=implicit)
 
 
 @dataclass(frozen=True)
@@ -691,16 +734,6 @@ def _build_aarch64_specs() -> dict[str, AArch64Spec]:
             "fcmgt",
             "fcmle",
             "fcmlt",
-            "cmpgt",
-            "cmpeq",
-            "cmpge",
-            "cmplt",
-            "cmple",
-            "cmplo",
-            "cmpls",
-            "cmphi",
-            "cmphs",
-            "cmpne",
             "dup",
             "umov",
             "smov",
@@ -789,7 +822,132 @@ def _build_aarch64_specs() -> dict[str, AArch64Spec]:
         AArch64Spec(pattern="alu"),
     )
 
+    # The SVE predicate compares set NZCV from the result predicate.
+    add(
+        tuple(f"cmp{cc}" for cc in ("gt", "eq", "ge", "lt", "le", "lo", "ls", "hi", "hs", "ne")),
+        AArch64Spec(pattern="alu", writes_flags=True),
+    )
     return specs
 
 
 AARCH64_SPECS: dict[str, AArch64Spec] = _build_aarch64_specs()
+
+
+# Floating-point instructions that round or can raise an exception read FPCR
+# (rounding mode, trap and flush controls) and accumulate into FPSR. The
+# moves, sign changes and selects are exact and touch neither.
+_FP_STATE_MNEMONICS: frozenset[str] = frozenset(
+    [
+        "fadd",
+        "faddp",
+        "fccmp",
+        "fccmpe",
+        "fcmeq",
+        "fcmge",
+        "fcmgt",
+        "fcmle",
+        "fcmlt",
+        "fcmp",
+        "fcmpe",
+        "fcvt",
+        "fcvtas",
+        "fcvtau",
+        "fcvtl",
+        "fcvtl2",
+        "fcvtms",
+        "fcvtmu",
+        "fcvtn",
+        "fcvtn2",
+        "fcvtns",
+        "fcvtnu",
+        "fcvtps",
+        "fcvtpu",
+        "fcvtxn",
+        "fcvtxn2",
+        "fcvtzs",
+        "fcvtzu",
+        "fdiv",
+        "fmadd",
+        "fmax",
+        "fmaxnm",
+        "fmaxnmp",
+        "fmaxp",
+        "fmaxv",
+        "fmin",
+        "fminnm",
+        "fminnmp",
+        "fminp",
+        "fminv",
+        "fmla",
+        "fmls",
+        "fmsub",
+        "fmul",
+        "fnmadd",
+        "fnmla",
+        "fnmls",
+        "fnmsub",
+        "fnmul",
+        "frinta",
+        "frinti",
+        "frintm",
+        "frintn",
+        "frintp",
+        "frintx",
+        "frintz",
+        "fsqrt",
+        "fsub",
+        "scvtf",
+        "ucvtf",
+        "bfcvtn2",
+    ]
+)
+# The Advanced SIMD saturating forms set FPSR.QC; the SVE forms of the
+# non-narrowing ones do not.
+_SATURATING_MNEMONICS: frozenset[str] = frozenset(
+    [
+        "sqadd",
+        "sqsub",
+        "uqadd",
+        "uqsub",
+        "sqrshrn",
+        "sqrshrn2",
+        "sqrshrun",
+        "sqrshrun2",
+        "sqshrn",
+        "sqshrn2",
+        "sqshrun",
+        "sqshrun2",
+        "sqxtn",
+        "sqxtn2",
+        "sqxtun",
+        "sqxtun2",
+        "uqrshrn",
+        "uqrshrn2",
+        "uqshrn",
+        "uqshrn2",
+        "uqxtn",
+        "uqxtn2",
+    ]
+)
+
+
+def aarch64_fp_state_access(mnemonic: str, *, sve: bool) -> tuple[bool, bool]:
+    """Whether the instruction reads FPCR and whether it writes FPSR."""
+    if mnemonic in _FP_STATE_MNEMONICS:
+        return True, True
+    return False, mnemonic in _SATURATING_MNEMONICS and not sve
+
+
+def aarch64_store_exclusive_unpredictable(
+    status: RegisterUse, sources: list[RegisterUse], base: RegisterUse | None
+) -> bool:
+    """Whether a store-exclusive names its status register as a source or its base.
+
+    The manual makes ``stxr``, ``stlxr``, ``stxp`` and ``stlxp`` CONSTRAINED
+    UNPREDICTABLE when the status register ``s`` equals a transferred register
+    ``t`` or ``t2``, or equals the base register ``n`` while ``n`` is not the
+    stack pointer (register number 31 is ``sp`` there, ``wzr`` as the status).
+    """
+    if any(source.family == status.family for source in sources):
+        return True
+    return base is not None and base.family != "sp" and base.family == status.family

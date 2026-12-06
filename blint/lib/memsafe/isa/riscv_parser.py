@@ -18,6 +18,7 @@ from blint.lib.memsafe.isa._common import (
     all_present,
     dedup_regs,
     parse_signed_int,
+    sign_extend,
     split_mnemonic_and_operands,
     split_operands_balanced,
 )
@@ -32,11 +33,14 @@ from blint.lib.memsafe.isa.model import (
 from blint.lib.memsafe.isa.riscv_tables import (
     REG_RA_IMPLICIT,
     RISCV_ROUNDING_MODES,
+    XLEN_MASK,
+    RiscvMnemonicSpec,
     is_riscv_fence_ordering,
     lookup_riscv_csr,
     lookup_riscv_register,
     lookup_riscv_spec,
     make_implicit_riscv_csr,
+    riscv_fp_environment,
 )
 
 __all__ = [
@@ -54,12 +58,7 @@ _RISCV_MEM_RE = re.compile(r"^([^(]*)\(([^)]+)\)$")
 # writes x0 as a return.
 _LINK_FAMILIES = frozenset({"x1", "x5"})
 _ZERO_FAMILY = "x0"
-_XLEN_MASK = (1 << 64) - 1
-
-
-def _sign_extend(value: int, bits: int) -> int:
-    value &= (1 << bits) - 1
-    return value - (1 << bits) if value >> (bits - 1) else value
+_ZERO_REG = lookup_riscv_register("zero")
 
 
 def _parse_riscv_memory_expr(expr: str) -> MemoryAccess | None:
@@ -114,11 +113,27 @@ def _strip_optional_rm(ops: list[str], expected_base: int) -> list[str] | None:
 
 def _jalr_kind(rd_family: str, base_family: str) -> InstructionKind:
     """Classify ``jalr rd, disp(base)`` by the ISA's link-register hints."""
+    if base_family == _ZERO_FAMILY:
+        # The base is the constant zero: the jump goes to the immediate
+        # itself, a direct jump or call.
+        return InstructionKind.JUMP if rd_family == _ZERO_FAMILY else InstructionKind.CALL
     if rd_family == _ZERO_FAMILY:
         if base_family in _LINK_FAMILIES:
             return InstructionKind.RETURN
         return InstructionKind.INDIRECT_JUMP
     return InstructionKind.INDIRECT_CALL
+
+
+def _add_fp_environment(
+    spec: RiscvMnemonicSpec,
+    static_rounding: bool,
+    regs_read: list[RegisterUse],
+    regs_written: list[RegisterUse],
+) -> None:
+    """Add ``frm`` and ``fflags`` for an FP instruction (see ``riscv_fp_environment``)."""
+    reads, writes = riscv_fp_environment(spec, dynamic_rounding=not static_rounding)
+    regs_read.extend(reads)
+    regs_written.extend(writes)
 
 
 def parse_riscv(
@@ -179,7 +194,7 @@ def parse_riscv(
         imm = parse_signed_int(ops[0])
         if imm is None:
             return _fail(f"invalid jump target: {ops[0]}")
-        target = address + imm
+        target = (address + imm) & XLEN_MASK
         immediates.append(Immediate(imm, resolved_address=target))
         kind = InstructionKind.JUMP
 
@@ -188,7 +203,7 @@ def parse_riscv(
             imm = parse_signed_int(ops[0])
             if imm is None:
                 return _fail(f"invalid jal target: {ops[0]}")
-            target = address + imm
+            target = (address + imm) & XLEN_MASK
             immediates.append(Immediate(imm, resolved_address=target))
             regs_written.append(REG_RA_IMPLICIT)
             kind = InstructionKind.CALL
@@ -197,7 +212,7 @@ def parse_riscv(
             imm = parse_signed_int(ops[1])
             if rd is None or imm is None:
                 return _fail("invalid jal operands")
-            target = address + imm
+            target = (address + imm) & XLEN_MASK
             immediates.append(Immediate(imm, resolved_address=target))
             regs_written.append(rd)
             kind = InstructionKind.JUMP if rd.family == _ZERO_FAMILY else InstructionKind.CALL
@@ -212,12 +227,14 @@ def parse_riscv(
         disp = 0
         if rs1 is None:
             mem = _parse_riscv_memory_expr(ops[0])
-            if mem is None or mem.base is None:
+            if mem is None:
                 return _fail(f"invalid jr operand: {ops[0]}")
-            rs1, disp = mem.base, mem.displacement
+            rs1, disp = mem.base or _ZERO_REG, mem.displacement
             immediates.append(Immediate(disp))
         regs_read.append(rs1)
-        kind = _jalr_kind(_ZERO_FAMILY, rs1.family) if disp == 0 else InstructionKind.INDIRECT_JUMP
+        kind = _jalr_kind(_ZERO_FAMILY, rs1.family)
+        if rs1.family == _ZERO_FAMILY:
+            target = disp & ~1 & XLEN_MASK
 
     elif handler == "jalr":
         # One operand: jalr rs1 / jalr disp(rs1) with rd = ra. Two operands:
@@ -248,18 +265,17 @@ def parse_riscv(
             immediates.append(Immediate(disp))
         elif base_reg is None and disp_tok is None:
             mem = _parse_riscv_memory_expr(base_tok)
-            if mem is None or mem.base is None:
+            if mem is None:
                 return _fail(f"invalid jalr target operand: {base_tok}")
-            base_reg, disp = mem.base, mem.displacement
+            base_reg, disp = mem.base or _ZERO_REG, mem.displacement
             immediates.append(Immediate(disp))
         elif base_reg is None:
             return _fail(f"invalid jalr target operand: {base_tok}")
         regs_read.append(base_reg)
         regs_written.append(rd)
-        if rd.family == _ZERO_FAMILY and disp != 0:
-            kind = InstructionKind.INDIRECT_JUMP
-        else:
-            kind = _jalr_kind(rd.family, base_reg.family)
+        kind = _jalr_kind(rd.family, base_reg.family)
+        if base_reg.family == _ZERO_FAMILY:
+            target = disp & ~1 & XLEN_MASK
 
     elif handler == "branch2":
         if len(ops) != 2:
@@ -269,7 +285,7 @@ def parse_riscv(
         if rs1 is None or imm is None:
             return _fail(f"invalid {mnemonic} operands")
         regs_read.append(rs1)
-        target = address + imm
+        target = (address + imm) & XLEN_MASK
         immediates.append(Immediate(imm, resolved_address=target))
         kind = InstructionKind.COND_BRANCH
 
@@ -282,7 +298,7 @@ def parse_riscv(
         if rs1 is None or rs2 is None or imm is None:
             return _fail(f"invalid {mnemonic} operands")
         regs_read.extend((rs1, rs2))
-        target = address + imm
+        target = (address + imm) & XLEN_MASK
         immediates.append(Immediate(imm, resolved_address=target))
         kind = InstructionKind.COND_BRANCH
 
@@ -295,9 +311,9 @@ def parse_riscv(
         imm = parse_signed_int(ops[1])
         if rd is None or imm is None:
             return _fail("invalid auipc operands")
-        offset = _sign_extend(imm, 20) << 12
+        offset = sign_extend(imm, 20) << 12
         regs_written.append(rd)
-        pc_relative_target = (address + offset) & _XLEN_MASK
+        pc_relative_target = (address + offset) & XLEN_MASK
         immediates.append(Immediate(offset, resolved_address=pc_relative_target))
 
     elif handler == "lui":
@@ -310,7 +326,7 @@ def parse_riscv(
         if rd is None or imm is None:
             return _fail("invalid lui operands")
         regs_written.append(rd)
-        immediates.append(Immediate(_sign_extend(imm << 12, 32)))
+        immediates.append(Immediate(sign_extend(imm << 12, 32)))
 
     elif handler in ("load", "store"):
         if len(ops) != 2:
@@ -424,6 +440,7 @@ def parse_riscv(
             return _fail(f"invalid {mnemonic} operands")
         regs_written.append(rd)
         regs_read.append(rs1)
+        _add_fp_environment(spec, len(core) != len(ops), regs_read, regs_written)
 
     elif handler == "fp_binary":
         core = _strip_optional_rm(ops, 3)
@@ -436,6 +453,7 @@ def parse_riscv(
             return _fail(f"invalid {mnemonic} operands")
         regs_written.append(rd)
         regs_read.extend((rs1, rs2))
+        _add_fp_environment(spec, len(core) != len(ops), regs_read, regs_written)
 
     elif handler == "fp_ternary":
         core = _strip_optional_rm(ops, 4)
@@ -446,6 +464,7 @@ def parse_riscv(
             return _fail(f"invalid {mnemonic} operands")
         regs_written.append(regs[0])
         regs_read.extend(regs[1:])
+        _add_fp_environment(spec, len(core) != len(ops), regs_read, regs_written)
 
     elif handler == "csrr":
         if len(ops) != 2:
@@ -464,7 +483,9 @@ def parse_riscv(
         rs1 = lookup_riscv_register(ops[1])
         if csr is None or rs1 is None:
             return _fail(f"invalid {mnemonic} operands")
-        regs_written.append(csr)
+        # csrs/csrc with rs1 = x0 only read the CSR (Zicsr: no write).
+        if mnemonic == "csrw" or rs1.family != "x0":
+            regs_written.append(csr)
         regs_read.append(rs1)
         if mnemonic in ("csrs", "csrc"):
             regs_read.append(csr)
@@ -476,7 +497,9 @@ def parse_riscv(
         imm = parse_signed_int(ops[1])
         if csr is None or imm is None:
             return _fail(f"invalid {mnemonic} operands")
-        regs_written.append(csr)
+        # csrsi/csrci with a zero immediate only read the CSR.
+        if mnemonic == "csrwi" or imm != 0:
+            regs_written.append(csr)
         if mnemonic in ("csrsi", "csrci"):
             regs_read.append(csr)
         immediates.append(Immediate(imm))
@@ -489,7 +512,10 @@ def parse_riscv(
         rs1 = lookup_riscv_register(ops[2])
         if rd is None or csr is None or rs1 is None:
             return _fail(f"invalid {mnemonic} operands")
-        regs_written.extend((rd, csr))
+        regs_written.append(rd)
+        # csrrs/csrrc with rs1 = x0 only read the CSR (Zicsr: no write).
+        if mnemonic == "csrrw" or rs1.family != "x0":
+            regs_written.append(csr)
         regs_read.extend((csr, rs1))
 
     elif handler == "csrrwi":
@@ -500,7 +526,10 @@ def parse_riscv(
         imm = parse_signed_int(ops[2])
         if rd is None or csr is None or imm is None:
             return _fail(f"invalid {mnemonic} operands")
-        regs_written.extend((rd, csr))
+        regs_written.append(rd)
+        # csrrsi/csrrci with a zero immediate only read the CSR.
+        if mnemonic == "csrrwi" or imm != 0:
+            regs_written.append(csr)
         regs_read.append(csr)
         immediates.append(Immediate(imm))
 
@@ -630,7 +659,7 @@ def parse_riscv_sequence(instructions: Sequence[Instruction]) -> list[Instructio
         if known and mnemonic in ("jalr", "jr"):
             base_disp = _jalr_base_and_disp(ins)
             if base_disp is not None and base_disp[0] in known:
-                dest = (known[base_disp[0]] + base_disp[1]) & _XLEN_MASK
+                dest = (known[base_disp[0]] + base_disp[1]) & XLEN_MASK
                 if ins.kind == InstructionKind.INDIRECT_CALL:
                     updated = replace(ins, kind=InstructionKind.CALL, target=dest)
                 elif ins.kind in (InstructionKind.INDIRECT_JUMP, InstructionKind.RETURN):
@@ -640,12 +669,12 @@ def parse_riscv_sequence(instructions: Sequence[Instruction]) -> list[Instructio
             if base in known and ins.immediates:
                 updated = replace(
                     ins,
-                    pc_relative_target=(known[base] + ins.immediates[0].value) & _XLEN_MASK,
+                    pc_relative_target=(known[base] + ins.immediates[0].value) & XLEN_MASK,
                 )
         elif known and len(ins.memory) == 1:
             mem = ins.memory[0]
             if mem.base is not None and mem.base.family in known:
-                resolved = (known[mem.base.family] + mem.displacement) & _XLEN_MASK
+                resolved = (known[mem.base.family] + mem.displacement) & XLEN_MASK
                 updated = replace(ins, memory=(replace(mem, pc_relative_address=resolved),))
         out.append(updated)
         if updated.kind != InstructionKind.OTHER:

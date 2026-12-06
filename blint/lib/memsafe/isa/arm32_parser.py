@@ -11,6 +11,7 @@ from blint.lib.memsafe.isa._common import (
     all_present,
     dedup_regs,
     parse_signed_int,
+    sign_extend,
     split_mnemonic_and_operands,
     split_operands_balanced,
 )
@@ -23,7 +24,10 @@ from blint.lib.memsafe.isa.arm32_tables import (
     REG_FPSCR_IMPLICIT,
     REG_LR_IMPLICIT,
     REG_SP_IMPLICIT,
+    UNPREDICTABLE_DETAIL,
+    USER_BANK_DETAIL,
     Arm32MnemonicSpec,
+    arm32_unpredictable,
     invert_arm32_condition,
     lookup_arm32_register,
     parse_arm32_reg_or_lane,
@@ -103,6 +107,14 @@ _CONTROL_KINDS: frozenset[InstructionKind] = frozenset(
 )
 
 
+def _pc_destination_kind(sets_flags: bool, regs_read: list) -> InstructionKind:
+    """Kind of a data-processing write to pc; the flag-setting form returns from an exception."""
+    if not sets_flags:
+        return InstructionKind.INDIRECT_JUMP
+    regs_read.append(RegisterUse(name="spsr", family="spsr", width=0, implicit=True))
+    return InstructionKind.RETURN
+
+
 def _arm32_pc_base(address: int, mode: str | None, *, align_thumb: bool = False) -> int | None:
     """Compute the value an ARM32 instruction reads from PC.
 
@@ -123,6 +135,33 @@ def _arm32_pc_base(address: int, mode: str | None, *, align_thumb: bool = False)
 
 def _is_float_imm(token: str) -> bool:
     return bool(_FLOAT_IMM_RE.match((token or "").strip()))
+
+
+def _is_coprocessor_selector(reg: RegisterUse) -> bool:
+    """True for the coprocessor number and register operands (``p15``, ``c7``)."""
+    return reg.family[:1] in ("p", "c") and reg.family[1:].isdigit()
+
+
+def _rotated_immediate(imm8: int, rotation: int) -> int | None:
+    """The value of the ``#imm8, #rotation`` pair a modified immediate prints as.
+
+    LLVM prints a modified immediate whose rotation it cannot fold into one
+    constant as the two fields; the operand's value is the byte rotated
+    right by the (even) rotation, as the signed 32-bit number LLVM prints.
+    """
+    if not 0 <= imm8 <= 255 or rotation < 0 or rotation > 30 or rotation % 2:
+        return None
+    value = ((imm8 >> rotation) | (imm8 << (32 - rotation))) & 0xFFFFFFFF if rotation else imm8
+    return value - (1 << 32) if value & 0x80000000 else value
+
+
+def _status_register(reg: RegisterUse) -> RegisterUse:
+    """A status register under its architectural name, whatever field mask the text names."""
+    if reg.family == "flags":
+        return replace(reg, name="cpsr")
+    if reg.family in ("spsr", "fpscr"):
+        return replace(reg, name=reg.family)
+    return reg
 
 
 def _parse_shift_operand(
@@ -183,6 +222,20 @@ def _expand_reg_range(start_tok: str, end_tok: str) -> list[RegisterUse] | None:
         return out
 
     return None
+
+
+_D_REGISTER_RE = re.compile(r"^d\d+$", re.IGNORECASE)
+
+
+def _list_runs_past_d31(token: str) -> bool:
+    """True for a ``{d31, fpinst2, ...}`` list: it starts at a d register and names others after it."""
+    inner = (token or "").strip().strip("{}")
+    items = [item.strip() for item in inner.split(",")]
+    return (
+        len(items) > 1
+        and bool(_D_REGISTER_RE.match(items[0]))
+        and not all(_D_REGISTER_RE.match(item) for item in items)
+    )
 
 
 def _parse_reglist(token: str) -> tuple[list[RegisterUse], str | None] | None:
@@ -350,10 +403,10 @@ def _parse_arm32_memory_expr(
             return None
 
     pc_rel: int | None = None
-    if base_reg.family == "pc" and reg_offset is None and writeback == WritebackMode.NONE:
+    if base_reg.family == "pc" and reg_offset is None:
         pc_base = _arm32_pc_base(address, mode, align_thumb=True)
         if pc_base is not None:
-            pc_rel = pc_base + displacement
+            pc_rel = (pc_base + displacement) & 0xFFFFFFFF
 
     # A register offset in the offset and pre-indexed forms is ``index``; in
     # the post-indexed form the address is the base alone and the register
@@ -538,7 +591,9 @@ def parse_arm32(
     target: int | None = None
     pc_relative_target: int | None = None
     operand_shift: tuple[str, int] | None = None
-    extra_cond: str | None = cond
+    # bkpt and udf execute whatever the IT state says; only the guarded
+    # data and branch instructions carry the condition.
+    extra_cond: str | None = None if base in ("bkpt", "udf") else cond
     pc_value: int | None = None
 
     handler = spec.handler
@@ -577,7 +632,7 @@ def parse_arm32(
         if imm is None:
             return _fail(f"unparseable branch target: {ops[0]}")
         pc_base = _arm32_pc_base(address, mode)
-        target = pc_base + imm if pc_base is not None else None
+        target = (pc_base + imm) & 0xFFFFFFFF if pc_base is not None else None
         immediates.append(Immediate(imm, resolved_address=target))
         kind = InstructionKind.COND_BRANCH if cond is not None else InstructionKind.JUMP
 
@@ -588,7 +643,7 @@ def parse_arm32(
         if imm is None:
             return _fail(f"unparseable call target: {ops[0]}")
         pc_base = _arm32_pc_base(address, mode)
-        target = pc_base + imm if pc_base is not None else None
+        target = (pc_base + imm) & 0xFFFFFFFF if pc_base is not None else None
         immediates.append(Immediate(imm, resolved_address=target))
         regs_written.append(REG_LR_IMPLICIT)
         kind = InstructionKind.CALL
@@ -606,7 +661,7 @@ def parse_arm32(
             if imm is None:
                 return _fail(f"unparseable blx operand: {ops[0]}")
             pc_base = _arm32_pc_base(address, mode, align_thumb=True)
-            target = pc_base + imm if pc_base is not None else None
+            target = (pc_base + imm) & 0xFFFFFFFF if pc_base is not None else None
             immediates.append(Immediate(imm, resolved_address=target))
             regs_written.append(REG_LR_IMPLICIT)
             kind = InstructionKind.CALL
@@ -629,7 +684,7 @@ def parse_arm32(
             return _fail("unparseable cbz/cbnz operands")
         regs_read.append(reg)
         # cbz/cbnz exist only in Thumb state, so PC reads address + 4.
-        target = (address + 4) + imm
+        target = ((address + 4) + imm) & 0xFFFFFFFF
         immediates.append(Immediate(imm, resolved_address=target))
         kind = InstructionKind.COND_BRANCH
 
@@ -713,6 +768,12 @@ def parse_arm32(
         mem = _parse_arm32_memory_expr(", ".join(ops[2:]), address=address, mode=mode)
         if mem is None:
             return _fail("invalid strd memory operand")
+        if (
+            mem.writeback != WritebackMode.NONE
+            and mem.base is not None
+            and mem.base.family in (src1.family, src2.family)
+        ):
+            return _fail(UNPREDICTABLE_DETAIL)
         mem = _with_mem_attrs(mem, width=spec.mem_width, direction=MemoryDirection.WRITE)
         memory.append(mem)
         regs_read.extend((src1, src2))
@@ -801,11 +862,22 @@ def parse_arm32(
         base_tok = ops[0].strip()
         has_wb = base_tok.endswith("!")
         base_reg = lookup_arm32_register(base_tok[:-1] if has_wb else base_tok)
-        rl = _parse_reglist(ops[1])
+        list_tok = ops[1].strip()
+        user_bank = list_tok.endswith("^")
+        rl = _parse_reglist(list_tok[:-1].strip() if user_bank else list_tok)
         if base_reg is None or rl is None:
             return _fail("invalid ldm operands")
         rlist, _ = rl
         total_bytes = sum(r.width // 8 for r in rlist)
+        if user_bank:
+            if base_reg.family == "pc":
+                return _fail(UNPREDICTABLE_DETAIL)
+            if not any(r.family == "pc" for r in rlist):
+                return _fail(USER_BANK_DETAIL)
+            # ``ldm rN, {..., pc}^`` loads the current registers and
+            # copies SPSR to CPSR.
+            regs_read.append(RegisterUse(name="spsr", family="spsr", width=0, implicit=True))
+            regs_written.append(REG_FLAGS_IMPLICIT)
         if has_wb:
             regs_written.append(base_reg)
         regs_read.append(base_reg)
@@ -822,7 +894,7 @@ def parse_arm32(
         if any(r.family == "pc" for r in rlist):
             kind = (
                 InstructionKind.RETURN
-                if base_reg.family == "sp"
+                if base_reg.family == "sp" or user_bank
                 else InstructionKind.INDIRECT_JUMP
             )
 
@@ -832,6 +904,8 @@ def parse_arm32(
         base_tok = ops[0].strip()
         has_wb = base_tok.endswith("!")
         base_reg = lookup_arm32_register(base_tok[:-1] if has_wb else base_tok)
+        if ops[1].strip().endswith("^") and base_reg is not None:
+            return _fail(UNPREDICTABLE_DETAIL if base_reg.family == "pc" else USER_BANK_DETAIL)
         rl = _parse_reglist(ops[1])
         if base_reg is None or rl is None:
             return _fail("invalid stm operands")
@@ -899,21 +973,21 @@ def parse_arm32(
         creg = lookup_arm32_register(ops[1])
         if coproc is None or creg is None:
             return _fail("invalid ldc/stc coprocessor operands")
-        mem = _parse_arm32_memory_expr(", ".join(ops[2:]), address=address, mode=mode)
+        # The unindexed form ``[rN], {option}`` has no writeback; the
+        # option belongs to the coprocessor.
+        mem_ops = ops[2:-1] if ops[-1].startswith("{") else ops[2:]
+        mem = _parse_arm32_memory_expr(", ".join(mem_ops), address=address, mode=mode)
         if mem is None:
             return _fail("invalid ldc/stc memory operand")
         direction = MemoryDirection.READ if handler == "ldc" else MemoryDirection.WRITE
         mem = _with_mem_attrs(mem, width=spec.mem_width, direction=direction)
         memory.append(mem)
-        if handler == "ldc":
-            regs_written.append(creg)
-        else:
-            regs_read.append(creg)
         _record_mem_regs(mem, regs_read, regs_written)
 
     elif handler in ("mcr", "mrc"):
         if len(ops) < 5:
             return _fail("mcr/mrc expects at least 5 operands")
+        pair = base in ("mcrr", "mcrr2", "mrrc", "mrrc2")
         for idx, tok in enumerate(ops):
             imm = parse_signed_int(tok)
             if imm is not None:
@@ -922,16 +996,18 @@ def parse_arm32(
             reg = lookup_arm32_register(tok)
             if reg is None:
                 return _fail(f"invalid mcr/mrc operand: {tok}")
-            if idx == 2:
+            if _is_coprocessor_selector(reg):
+                # CRn and CRm select a coprocessor register; they are not
+                # registers of the instruction's own state.
+                continue
+            # MCR reads Rt and MRC writes it; the pair forms treat Rt2 (the
+            # fourth operand) the same way: MRRC writes both, MCRR reads
+            # both. The coprocessor registers are selectors, skipped above.
+            if idx == 2 or (idx == 3 and pair):
                 if handler == "mcr":
                     regs_read.append(reg)
                 else:
                     regs_written.append(reg)
-            elif idx in (3, 4):
-                if handler == "mcr":
-                    regs_written.append(reg)
-                else:
-                    regs_read.append(reg)
 
     elif handler == "cdp":
         if len(ops) < 5:
@@ -941,13 +1017,8 @@ def parse_arm32(
             if imm is not None:
                 immediates.append(Immediate(imm))
                 continue
-            reg = lookup_arm32_register(tok)
-            if reg is None:
+            if lookup_arm32_register(tok) is None:
                 return _fail(f"invalid cdp operand: {tok}")
-            if idx == 2:
-                regs_written.append(reg)
-            elif idx in (3, 4):
-                regs_read.append(reg)
 
     # Data processing.
     elif handler == "alu":
@@ -992,12 +1063,15 @@ def parse_arm32(
                         regs_read.append(sh_reg)
                 else:
                     rot = parse_signed_int(ops[3])
-                    if rot is None:
+                    if rot is None or src2_reg is not None or not immediates:
                         return _fail(f"invalid fourth operand: {ops[3]}")
-                    immediates.append(Immediate(rot))
+                    value = _rotated_immediate(immediates.pop().value, rot)
+                    if value is None:
+                        return _fail(f"invalid rotated immediate: {ops[2]}, {ops[3]}")
+                    immediates.append(Immediate(value))
             # ``add``/``sub`` of an immediate to PC is the ADR calculation.
             if (
-                len(ops) == 3
+                len(ops) in (3, 4)
                 and base in ("add", "sub", "addw", "subw")
                 and not sets_flags
                 and src1.family == "pc"
@@ -1012,6 +1086,8 @@ def parse_arm32(
             # A flag-setting data-processing write to PC (``subs pc, lr, #4``)
             # is an exception return: it copies SPSR to CPSR.
             kind = InstructionKind.RETURN if sets_flags else InstructionKind.INDIRECT_JUMP
+            if sets_flags:
+                regs_read.append(RegisterUse(name="spsr", family="spsr", width=0, implicit=True))
 
     elif handler == "mov":
         if len(ops) not in (2, 3):
@@ -1030,15 +1106,22 @@ def parse_arm32(
             immediates.append(Immediate(imm))
         if len(ops) == 3:
             sh = _parse_shift_operand(ops[2])
-            if sh is None:
+            rot = parse_signed_int(ops[2]) if sh is None else None
+            if rot is not None and src_reg is None and immediates:
+                value = _rotated_immediate(immediates.pop().value, rot)
+                if value is None:
+                    return _fail(f"invalid rotated immediate: {ops[1]}, {ops[2]}")
+                immediates.append(Immediate(value))
+            elif sh is None:
                 return _fail(f"invalid mov shift: {ops[2]}")
-            sh_op, sh_amt, sh_reg = sh
-            if sh_op == "rrx":
-                regs_read.append(REG_FLAGS_IMPLICIT)
-            elif sh_amt is not None:
-                operand_shift = (sh_op, sh_amt)
-            elif sh_reg is not None:
-                regs_read.append(sh_reg)
+            else:
+                sh_op, sh_amt, sh_reg = sh
+                if sh_op == "rrx":
+                    regs_read.append(REG_FLAGS_IMPLICIT)
+                elif sh_amt is not None:
+                    operand_shift = (sh_op, sh_amt)
+                elif sh_reg is not None:
+                    regs_read.append(sh_reg)
         if dst.family == "pc":
             # ``mov pc, lr`` returns; ``movs pc, lr`` (any flag-setting form)
             # is an exception return.
@@ -1048,6 +1131,8 @@ def parse_arm32(
                 kind = InstructionKind.RETURN
             else:
                 kind = InstructionKind.INDIRECT_JUMP
+            if sets_flags:
+                regs_read.append(RegisterUse(name="spsr", family="spsr", width=0, implicit=True))
 
     elif handler == "movt":
         if len(ops) != 2:
@@ -1069,7 +1154,7 @@ def parse_arm32(
             return _fail("invalid adr operands")
         regs_written.append(dst)
         pc_base = _arm32_pc_base(address, mode, align_thumb=True)
-        pc_relative_target = pc_base + imm if pc_base is not None else None
+        pc_relative_target = (pc_base + imm) & 0xFFFFFFFF if pc_base is not None else None
         immediates.append(Immediate(imm, resolved_address=pc_relative_target))
 
     elif handler == "shift":
@@ -1096,6 +1181,8 @@ def parse_arm32(
             if imm is None:
                 return _fail(f"invalid shift amount: {amt_tok}")
             immediates.append(Immediate(imm))
+        if dst.family == "pc":
+            kind = _pc_destination_kind(sets_flags, regs_read)
 
     elif handler == "rrx":
         if len(ops) != 2:
@@ -1105,7 +1192,9 @@ def parse_arm32(
         if dst is None or src is None:
             return _fail("invalid rrx operands")
         regs_written.append(dst)
-        regs_read.append(src)
+        regs_read.extend((src, REG_FLAGS_IMPLICIT))
+        if dst.family == "pc":
+            kind = _pc_destination_kind(sets_flags, regs_read)
 
     elif handler == "unary":
         if len(ops) not in (2, 3):
@@ -1252,15 +1341,22 @@ def parse_arm32(
             immediates.append(Immediate(imm))
         if len(ops) == 3:
             sh = _parse_shift_operand(ops[2])
-            if sh is None:
+            rot = parse_signed_int(ops[2]) if sh is None else None
+            if rot is not None and src2_reg is None and immediates:
+                value = _rotated_immediate(immediates.pop().value, rot)
+                if value is None:
+                    return _fail(f"invalid rotated immediate: {ops[1]}, {ops[2]}")
+                immediates.append(Immediate(value))
+            elif sh is None:
                 return _fail(f"invalid {base} shift: {ops[2]}")
-            sh_op, sh_amt, sh_reg = sh
-            if sh_op == "rrx":
-                regs_read.append(REG_FLAGS_IMPLICIT)
-            elif sh_amt is not None:
-                operand_shift = (sh_op, sh_amt)
-            elif sh_reg is not None:
-                regs_read.append(sh_reg)
+            else:
+                sh_op, sh_amt, sh_reg = sh
+                if sh_op == "rrx":
+                    regs_read.append(REG_FLAGS_IMPLICIT)
+                elif sh_amt is not None:
+                    operand_shift = (sh_op, sh_amt)
+                elif sh_reg is not None:
+                    regs_read.append(sh_reg)
 
     # Barriers, hints, traps, system.
     elif handler == "nop":
@@ -1295,22 +1391,29 @@ def parse_arm32(
         if dst is None or src is None:
             return _fail("invalid mrs operands")
         regs_written.append(dst)
-        regs_read.append(src)
+        regs_read.append(_status_register(src))
 
     elif handler == "msr":
-        if len(ops) != 2:
+        if len(ops) not in (2, 3):
             return _fail("msr expects two operands")
         dst = lookup_arm32_register(ops[0])
         if dst is None:
             return _fail("invalid msr destination")
-        regs_written.append(dst)
+        regs_written.append(_status_register(dst))
         src = lookup_arm32_register(ops[1])
-        if src is not None:
+        if src is not None and len(ops) == 2:
             regs_read.append(src)
         else:
             imm = parse_signed_int(ops[1])
             if imm is None:
                 return _fail("invalid msr source")
+            if len(ops) == 3:
+                rot = parse_signed_int(ops[2])
+                imm = _rotated_immediate(imm, rot) if rot is not None else None
+                if imm is None:
+                    return _fail("invalid msr rotated immediate")
+                # The field mask value is not an arithmetic constant.
+                imm &= 0xFFFFFFFF
             immediates.append(Immediate(imm))
 
     elif handler == "cps":
@@ -1338,8 +1441,8 @@ def parse_arm32(
         src = lookup_arm32_register(ops[1])
         if dst is None or src is None:
             return _fail("invalid vmrs operands")
-        regs_written.append(dst)
-        regs_read.append(src)
+        regs_written.append(_status_register(dst))
+        regs_read.append(_status_register(src))
 
     elif handler == "vmsr":
         if len(ops) != 2:
@@ -1348,8 +1451,8 @@ def parse_arm32(
         src = lookup_arm32_register(ops[1])
         if dst is None or src is None:
             return _fail("invalid vmsr operands")
-        regs_written.append(dst)
-        regs_read.append(src)
+        regs_written.append(_status_register(dst))
+        regs_read.append(_status_register(src))
 
     elif handler == "vcmp":
         if len(ops) != 2:
@@ -1415,6 +1518,9 @@ def parse_arm32(
         if dst_parsed is None:
             return _fail(f"invalid {base} destination")
         regs_written.append(dst_parsed[0])
+        if base in ("vcvtb", "vcvtt") and (dtype or "").lower().startswith((".f16", ".bf16")):
+            # The conversion to half precision writes half of the register.
+            regs_read.append(dst_parsed[0])
         src_parsed = parse_arm32_reg_or_lane(ops[1])
         if src_parsed is not None:
             regs_read.append(src_parsed[0])
@@ -1459,7 +1565,10 @@ def parse_arm32(
                 elif not _is_float_imm(ops[1]):
                     return _fail(f"invalid {base} immediate: {ops[1]}")
         else:
-            if handler == "vaccum":
+            # The accumulate forms read their destination: the insert and
+            # multiply-accumulate shifts (VSRA/VRSRA) add into Vd the way
+            # the VMLA family and the insert shifts (VSLI/VSRI) do.
+            if handler == "vaccum" or base in ("vsra", "vrsra"):
                 regs_read.append(dst)
             s1 = parse_arm32_reg_or_lane(ops[1])
             if s1 is None:
@@ -1494,6 +1603,9 @@ def parse_arm32(
         dst = lookup_arm32_register(ops[0])
         rl = _parse_reglist(ops[1])
         idx_reg = lookup_arm32_register(ops[2])
+        if dst is not None and rl is None and idx_reg is not None and _list_runs_past_d31(ops[1]):
+            # The list runs past d31, which the manual calls UNPREDICTABLE.
+            return _fail(UNPREDICTABLE_DETAIL)
         if dst is None or rl is None or idx_reg is None:
             return _fail("invalid vtbl/vtbx operands")
         regs_written.append(dst)
@@ -1511,6 +1623,14 @@ def parse_arm32(
     if spec.writes_flags or sets_flags:
         regs_written.append(REG_FLAGS_IMPLICIT)
 
+    # The ARM-state modified immediates are 32-bit signed numbers; LLVM prints
+    # them unsigned when the destination is pc.
+    if mode != "thumb" and handler in ("alu", "mov", "cmp") and base != "msr":
+        immediates = [
+            Immediate(sign_extend(im.value, 32)) if 0x80000000 <= im.value <= 0xFFFFFFFF else im
+            for im in immediates
+        ]
+
     # An explicit PC source that is not a resolved literal address reads the
     # instruction address + 8 (ARM) or + 4 (Thumb).
     if (
@@ -1522,6 +1642,9 @@ def parse_arm32(
 
     # A guarded call, return, jump or trap may fall through.
     conditional = extra_cond is not None and kind in _CONTROL_KINDS
+
+    if arm32_unpredictable(base, memory, regs_read, regs_written, thumb=mode == "thumb"):
+        return _fail(UNPREDICTABLE_DETAIL)
 
     return Instruction(
         address=address,

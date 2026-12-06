@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 
 from blint.lib.memsafe.isa._common import (
@@ -11,17 +12,21 @@ from blint.lib.memsafe.isa._common import (
     split_operands_balanced,
 )
 from blint.lib.memsafe.isa.aarch64_tables import (
-    AARCH64_BARRIER_OPTS,
+    AARCH64_BARRIER_CODES,
     AARCH64_BTI_TARGETS,
     AARCH64_CONDITIONS,
     AARCH64_EXTEND_OPS,
+    AARCH64_PREFETCH_OPS,
     AARCH64_SHIFT_OPS,
     AARCH64_SM_MODES,
     AARCH64_SPECS,
+    aarch64_fp_state_access,
+    aarch64_store_exclusive_unpredictable,
     lookup_aarch64_register,
     make_implicit_aarch64_reg,
     vector_element_bytes,
 )
+from blint.lib.memsafe.isa.arm32_tables import UNPREDICTABLE_DETAIL
 from blint.lib.memsafe.isa.model import (
     ArchExtras,
     Immediate,
@@ -32,28 +37,21 @@ from blint.lib.memsafe.isa.model import (
     WritebackMode,
 )
 
+_SVE_OPERAND = re.compile(r"\bz\d")
 _LITERAL_LOAD_MNEMONICS: frozenset[str] = frozenset({"ldr", "ldrsw", "prfm"})
-_SVE_PRED_PATTERNS: frozenset[str] = frozenset(
-    {
-        "pow2",
-        "vl1",
-        "vl2",
-        "vl3",
-        "vl4",
-        "vl5",
-        "vl6",
-        "vl7",
-        "vl8",
-        "vl16",
-        "vl32",
-        "vl64",
-        "vl128",
-        "vl256",
-        "mul4",
-        "mul3",
-        "all",
-    }
-)
+# The encoded value of each named SVE predicate pattern.
+_SVE_PRED_PATTERNS: dict[str, int] = {
+    "pow2": 0,
+    **{f"vl{n}": n for n in range(1, 9)},
+    "vl16": 9,
+    "vl32": 10,
+    "vl64": 11,
+    "vl128": 12,
+    "vl256": 13,
+    "mul4": 29,
+    "mul3": 30,
+    "all": 31,
+}
 
 
 def _parse_shift_extend(token: str) -> tuple[str, int] | None:
@@ -108,7 +106,8 @@ def _expand_vector_range(start_tok: str, end_tok: str) -> list[RegisterUse] | No
         return None
     s_base, s_arr = s.split(".", 1)
     e_base, e_arr = e.split(".", 1)
-    if s_arr != e_arr or not s_base.startswith("v") or not e_base.startswith("v"):
+    kind = s_base[:1]
+    if s_arr != e_arr or kind not in ("v", "z") or not e_base.startswith(kind):
         return None
     if not s_base[1:].isdigit() or not e_base[1:].isdigit():
         return None
@@ -121,7 +120,7 @@ def _expand_vector_range(start_tok: str, end_tok: str) -> list[RegisterUse] | No
         return None
     regs: list[RegisterUse] = []
     for offset in range(count):
-        reg = lookup_aarch64_register(f"v{(s_idx + offset) % 32}.{s_arr}")
+        reg = lookup_aarch64_register(f"{kind}{(s_idx + offset) % 32}.{s_arr}")
         if reg is None:
             return None
         regs.append(reg)
@@ -191,7 +190,7 @@ def parse_aarch64_memory(expr: str, address: int = 0) -> MemoryAccess | None:
             base=make_implicit_aarch64_reg("pc"),
             displacement=imm,
             direction=MemoryDirection.READ,
-            pc_relative_address=address + imm,
+            pc_relative_address=(address + imm) & 0xFFFFFFFFFFFFFFFF,
         )
 
     close_idx = text.find("]")
@@ -383,7 +382,9 @@ def parse_aarch64(
     if spec is None:
         return _fail(f"unsupported mnemonic: {mnemonic}")
 
-    raw_ops = split_operands_balanced(operand_text)
+    # The printer appends a note to some atomics ("// acquire semantics
+    # dropped since destination is zero"); it is not an operand.
+    raw_ops = split_operands_balanced(operand_text.split("//", 1)[0])
     if raw_ops is None:
         return _fail("unbalanced operand syntax")
 
@@ -476,11 +477,16 @@ def parse_aarch64(
             return _fail(f"expected 0 or 1 operand for {mnemonic}")
         if len(ops) == 1:
             low = ops[0].strip().lower()
-            if low not in AARCH64_BARRIER_OPTS:
+            if low in AARCH64_BARRIER_CODES:
+                immediates.append(Immediate(value=AARCH64_BARRIER_CODES[low]))
+            else:
                 val = parse_signed_int(low)
                 if val is None:
                     return _fail(f"invalid barrier option: {ops[0]}")
                 immediates.append(Immediate(value=val))
+        elif mnemonic == "isb":
+            # A bare ``isb`` is ``isb sy``.
+            immediates.append(Immediate(value=AARCH64_BARRIER_CODES["sy"]))
 
     elif pat == "branch_imm":
         if len(ops) != 1:
@@ -488,7 +494,7 @@ def parse_aarch64(
         imm = parse_signed_int(ops[0])
         if imm is None:
             return _fail(f"invalid branch offset: {ops[0]}")
-        target = address + imm
+        target = (address + imm) & 0xFFFFFFFFFFFFFFFF
         immediates.append(Immediate(value=imm, resolved_address=target))
 
     elif pat == "branch_reg":
@@ -516,7 +522,7 @@ def parse_aarch64(
         if r0 is None or imm is None:
             return _fail(f"invalid operands for {mnemonic}")
         regs_read.append(r0)
-        target = address + imm
+        target = (address + imm) & 0xFFFFFFFFFFFFFFFF
         immediates.append(Immediate(value=imm, resolved_address=target))
 
     elif pat == "tbz":
@@ -528,7 +534,7 @@ def parse_aarch64(
         if r0 is None or bit is None or imm is None:
             return _fail(f"invalid operands for {mnemonic}")
         regs_read.append(r0)
-        target = address + imm
+        target = (address + imm) & 0xFFFFFFFFFFFFFFFF
         immediates.extend((Immediate(value=bit), Immediate(value=imm, resolved_address=target)))
 
     elif pat == "ret":
@@ -550,7 +556,10 @@ def parse_aarch64(
         if r0 is None or imm is None:
             return _fail(f"invalid operands for {mnemonic}")
         regs_written.append(r0)
-        resolved = ((address & ~0xFFF) + imm) if pat == "adrp" else (address + imm)
+        # The address wraps in 64 bits when the page lies below zero.
+        resolved = (
+            ((address & ~0xFFF) + imm) if pat == "adrp" else (address + imm)
+        ) & 0xFFFFFFFFFFFFFFFF
         pc_relative_target = resolved
         immediates.append(Immediate(value=imm, resolved_address=resolved))
 
@@ -634,6 +643,8 @@ def parse_aarch64(
             return _fail(f"expected 2 operands for {mnemonic}")
         rt = lookup_aarch64_register(ops[0])
         if rt is None:
+            if ops[0].lower().startswith("za"):
+                return _fail("register operand 'za' is not in the model")
             return _fail(f"invalid source register for {mnemonic}: {ops[0]}")
         width = _scalar_width(spec.mem_width, rt)
         if not _attach_mem(ops[1], width=width, direction=MemoryDirection.WRITE):
@@ -662,6 +673,8 @@ def parse_aarch64(
         width = spec.mem_width if spec.mem_width is not None else max(1, rt.width // 8)
         if not _attach_mem(ops[2], width=width, direction=MemoryDirection.WRITE):
             return _fail(f"invalid memory operand for {mnemonic}: {ops[2]}")
+        if aarch64_store_exclusive_unpredictable(ws, [rt], memory[-1].base):
+            return _fail(UNPREDICTABLE_DETAIL)
         regs_written.append(ws)
         regs_read.append(rt)
 
@@ -676,6 +689,8 @@ def parse_aarch64(
         width = 2 * max(1, rt1.width // 8)
         if not _attach_mem(ops[3], width=width, direction=MemoryDirection.WRITE):
             return _fail(f"invalid memory operand for {mnemonic}: {ops[3]}")
+        if aarch64_store_exclusive_unpredictable(ws, [rt1, rt2], memory[-1].base):
+            return _fail(UNPREDICTABLE_DETAIL)
         regs_written.append(ws)
         regs_read.extend((rt1, rt2))
 
@@ -760,6 +775,8 @@ def parse_aarch64(
         if len(ops) != 2:
             return _fail(f"expected 2 operands for {mnemonic}")
         prf_imm = parse_signed_int(ops[0])
+        if prf_imm is None:
+            prf_imm = AARCH64_PREFETCH_OPS.get(ops[0].strip().lower())
         if prf_imm is not None:
             immediates.append(Immediate(value=prf_imm))
         elif not _is_sysreg_name(ops[0]):
@@ -914,18 +931,30 @@ def parse_aarch64(
         core = _extract_trailing_shift(ops)
         if not core:
             return _fail(f"expected at least 1 operand for {mnemonic}")
-        rd = lookup_aarch64_register(core[0])
-        if rd is None:
-            return _fail(f"invalid destination register for {mnemonic}: {core[0]}")
-        regs_written.append(rd)
+        dest_list = _parse_reg_list(core[0]) if core[0].startswith("{") else None
+        if dest_list is not None:
+            # SVE2.1 multi-vector forms write a register list.
+            rd = dest_list[0][0]
+            regs_written.extend(dest_list[0])
+        else:
+            rd = lookup_aarch64_register(core[0])
+            if rd is None:
+                return _fail(f"invalid destination register for {mnemonic}: {core[0]}")
+            regs_written.append(rd)
         # SIMD 2-operand immediate ``bic``/``orr`` read and modify the destination
         # vector, and a lane destination (``mov v0.s[1], w1``, ``fmov v0.d[1], x1``)
-        # keeps the other lanes.
+        # keeps the other lanes. The scalar immediate forms overwrite
+        # their destination without reading it (``orr x0, x1, #0x100``).
+        # The SVE merging forms (``mov z0.s, p0/m, z1.s``) keep the
+        # destination where the predicate is false, so they read it.
+        merging = any("/m" in src_tok for src_tok in core[1:])
         if (
             pat == "rmw_alu"
+            or merging
             or "[" in rd.name
             or (
                 mnemonic in ("bic", "orr")
+                and rd.family.startswith(("v", "z"))
                 and len(core) == 2
                 and parse_signed_int(core[1]) is not None
             )
@@ -948,20 +977,58 @@ def parse_aarch64(
                 continue
             if _parse_float_imm(src_tok) is not None:
                 continue
-            if mnemonic in ("cntb", "cnth", "cntw", "cntd") and (
-                src_tok.strip().lower() in _SVE_PRED_PATTERNS
-                or src_tok.strip().lower().startswith("mul ")
-            ):
-                continue
+            if mnemonic in ("cntb", "cnth", "cntw", "cntd"):
+                token = src_tok.strip().lower()
+                if token.startswith("mul "):
+                    multiplier = parse_signed_int(token[4:])
+                    if multiplier is not None:
+                        immediates.append(Immediate(value=multiplier))
+                        continue
+                if token in _SVE_PRED_PATTERNS:
+                    immediates.append(Immediate(value=_SVE_PRED_PATTERNS[token]))
+                    continue
+                if token.startswith("mul "):
+                    continue
             return _fail(f"unrecognized operand for {mnemonic}: {src_tok}")
+        if mnemonic in ("cntb", "cnth", "cntw", "cntd"):
+            # The printer leaves out the pattern ``all`` and the multiplier 1;
+            # the encoded instruction carries both.
+            if not immediates:
+                immediates.append(Immediate(value=_SVE_PRED_PATTERNS["all"]))
+            if len(immediates) == 1:
+                immediates.append(Immediate(value=1))
 
     else:
         return _fail(f"unhandled semantics pattern {pat!r} for {mnemonic}")
+
+    if (
+        pat in ("load", "load_pair", "store", "store_pair")
+        and not spec.tag_only
+        and memory
+        and memory[-1].writeback in (WritebackMode.PRE, WritebackMode.POST)
+        and memory[-1].base is not None
+        and memory[-1].base.family != "sp"
+    ):
+        # A load or store with base update whose transferred register is the
+        # base is CONSTRAINED UNPREDICTABLE (the manual's ``wback && n == t``).
+        transferred = [lookup_aarch64_register(op) for op in ops[: 2 if "pair" in pat else 1]]
+        if any(reg is not None and reg.family == memory[-1].base.family for reg in transferred):
+            return _fail(UNPREDICTABLE_DETAIL)
 
     for role in spec.implicit_reads:
         regs_read.append(make_implicit_aarch64_reg(role))
     for role in spec.implicit_writes:
         regs_written.append(make_implicit_aarch64_reg(role))
+    reads_fpcr, writes_fpsr = aarch64_fp_state_access(
+        mnemonic, sve=_SVE_OPERAND.search(operand_text) is not None
+    )
+    if reads_fpcr:
+        regs_read.append(make_implicit_aarch64_reg("fpcr"))
+    if writes_fpsr:
+        regs_written.append(make_implicit_aarch64_reg("fpsr"))
+    if mnemonic in ("cntb", "cnth", "cntw", "cntd"):
+        # The element counts scale by the vector length, which VG holds.
+        regs_read.append(make_implicit_aarch64_reg("vg"))
     # ``al`` and ``nv`` hold without reading NZCV (ConditionHolds).
     if spec.reads_flags and condition not in ("al", "nv"):
         regs_read.append(make_implicit_aarch64_reg("flags"))

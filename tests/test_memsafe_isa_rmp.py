@@ -12,6 +12,7 @@ model.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -29,6 +30,7 @@ from blint.lib.memsafe.isa import (
     parse_instruction,
     parse_instructions,
 )
+from blint.lib.memsafe.isa.model import WritebackMode
 
 DATA = Path(__file__).parent / "data" / "elf-triples"
 
@@ -44,6 +46,52 @@ W = MemoryDirection.WRITE
 P = MemoryDirection.PREFETCH
 
 
+# The registers the printed form omits, by row label, for the MIPS and RISC-V
+# rows: the link register of the alias forms, the condition code of the short
+# compare and branch, and the control registers and accumulators the table
+# adds. Every other register on those rows is explicit.
+IMPLICIT_REGISTERS: dict[str, tuple[str, ...]] = {
+    "rv_jalr_via_t0": ("ra",),
+    "rv_jal_ra": ("ra",),
+    "rv_jalr_ra_disp": ("ra",),
+    "rv_jalr_x0_base_ra": ("ra",),
+    "rv_jalr_x0_base_disp": ("ra",),
+    "rv_rdtime": ("time",),
+    "rv_rdcycle": ("cycle",),
+    "rv_rdinstret": ("instret",),
+    "rv_fsrmi": ("frm",),
+    "rv_fsrm": ("frm",),
+    "rv_frrm": ("frm",),
+    "rv_fsflags": ("fflags",),
+    "rv_fsflagsi": ("fflags",),
+    "rv_fadd_d_dynamic": ("fflags", "frm"),
+    "rv_fadd_d_rtz": ("fflags",),
+    "rv_feq_d_flags_only": ("fflags",),
+    "rv_fcvt_w_d_dynamic": ("fflags", "frm"),
+    "rv_fmax_d_flags_only": ("fflags",),
+    "rv_fsqrt_d_dynamic": ("fflags", "frm"),
+    "rv_fcvt_d_s_flags_only": ("fflags",),
+    "mips_c_eq_d_fcc": ("$fcsr",),
+    "mips_c_eq_s_fcc0": ("$fcc0", "$fcsr"),
+    "mips_c_eq_s_fcc7": ("$fcsr",),
+    "mips_bc1t_fcc0": ("$fcc0",),
+    "mips_madd": ("hi", "lo"),
+    "mips_msubu": ("hi", "lo"),
+    "mips_mul_writes_hi_lo": ("hi", "lo"),
+    "mips_bgezal": ("$ra",),
+    "mips_bltzal": ("$ra",),
+    "mips_bal": ("$ra",),
+    "mips_jalr_hb": ("$ra",),
+    "mips_jalr_ra_alias": ("$ra",),
+    "mips_mul_s_reads_fcsr": ("$fcsr",),
+    "mips_add_d_reads_fcsr": ("$fcsr",),
+    "mips_sqrt_s_reads_fcsr": ("$fcsr",),
+    "mips_cvt_s_d_reads_fcsr": ("$fcsr",),
+    "mips_madd_s_reads_fcsr": ("$fcsr",),
+    "mips_trunc_w_s_no_fcsr": ("$fcsr",),
+}
+
+
 @dataclass(frozen=True)
 class Mem:
     base: str | None
@@ -53,6 +101,8 @@ class Mem:
     index: str | None = None
     signed: bool = False
     partial: str | None = None
+    writeback: WritebackMode = WritebackMode.NONE
+    writeback_offset: int | None = None
 
 
 @dataclass(frozen=True)
@@ -66,7 +116,7 @@ class Row:
     reads: tuple[str, ...] = ()
     writes: tuple[str, ...] = ()
     mem: tuple[Mem, ...] = ()
-    imms: tuple[int, ...] | None = None
+    imms: tuple[int, ...] | None = ()
     target: int | None = None
     pcrel: int | None = None
     conditional: bool = False
@@ -221,6 +271,29 @@ ROWS: tuple[Row, ...] = (
     ),
     Row("rv_frrm", RV, 0x1000, "73252000", "frrm a0", reads=("frm",), writes=("a0",)),
     Row("rv_fsflags", RV, 0x1000, "73101500", "fsflags a0", reads=("a0",), writes=("fflags",)),
+    # The FP compare forms write the printed condition-code register,
+    # the trap comparisons are traps, and the bitfield insert reads the
+    # destination it modifies.
+    Row(
+        "mips_c_eq_d_fcc",
+        MIPS64EL,
+        0x1000,
+        "32222646",
+        "c.eq.d $fcc2, $f4, $f6",
+        reads=("$f4", "$f6"),
+        writes=("$fcc2", "$fcsr"),
+    ),
+    Row("mips_tltiu", MIPS64EL, 0x1000, "08008b04", "tltiu $4, 8", reads=("$4",), imms=(8,), kind=K.TRAP, conditional=True),
+    Row(
+        "mips_dins",
+        MIPS64EL,
+        0x1000,
+        "4771627c",
+        "dins $2, $3, 5, 10",
+        reads=("$2", "$3"),
+        writes=("$2",),
+        imms=(5, 10),
+    ),
     # Zba .uw, Zicond.
     Row(
         "rv_add_uw",
@@ -269,9 +342,9 @@ ROWS: tuple[Row, ...] = (
         writes=("a0",),
     ),
     # Cache-block operations and prefetch hints.
-    Row("rv_cbo_clean", RV, 0x1000, "0f201500", "cbo.clean (a0)", reads=("a0",)),
-    Row("rv_cbo_flush", RV, 0x1000, "0f202500", "cbo.flush (a0)", reads=("a0",)),
-    Row("rv_cbo_inval", RV, 0x1000, "0f200500", "cbo.inval (a0)", reads=("a0",)),
+    Row("rv_cbo_clean", RV, 0x1000, "0f201500", "cbo.clean (a0)", reads=("a0",), mem=(Mem("a0", 0, None, W),)),
+    Row("rv_cbo_flush", RV, 0x1000, "0f202500", "cbo.flush (a0)", reads=("a0",), mem=(Mem("a0", 0, None, W),)),
+    Row("rv_cbo_inval", RV, 0x1000, "0f200500", "cbo.inval (a0)", reads=("a0",), mem=(Mem("a0", 0, None, W),)),
     Row(
         "rv_cbo_zero",
         RV,
@@ -816,7 +889,7 @@ ROWS: tuple[Row, ...] = (
         "11008241",
         "btl 2, .+16",
         K.CALL,
-        reads=("cr0", "cr"),
+        reads=("cr0",),
         writes=("lr",),
         imms=(16,),
         target=0x10010,
@@ -832,9 +905,10 @@ ROWS: tuple[Row, ...] = (
         "tweq 3, 4",
         K.TRAP,
         reads=("r3", "r4"),
+        imms=(4,),
         conditional=True,
     ),
-    Row("ppc_twu", PPC, 0x10000, "0820e37f", "twu 3, 4", K.TRAP, reads=("r3", "r4")),
+    Row("ppc_twu", PPC, 0x10000, "0820e37f", "twu 3, 4", K.TRAP, reads=("r3", "r4"), imms=(31,)),
     Row(
         "ppc_tw_to12",
         PPC,
@@ -854,7 +928,7 @@ ROWS: tuple[Row, ...] = (
         "tdnei 3, 0",
         K.TRAP,
         reads=("r3",),
-        imms=(0,),
+        imms=(24, 0),
         conditional=True,
     ),
     Row(
@@ -865,10 +939,10 @@ ROWS: tuple[Row, ...] = (
         "twgti 3, 7",
         K.TRAP,
         reads=("r3",),
-        imms=(7,),
+        imms=(8, 7),
         conditional=True,
     ),
-    Row("ppc_twui", PPC, 0x10000, "0000e00f", "twui 0, 0", K.TRAP, reads=("r0",), imms=(0,)),
+    Row("ppc_twui", PPC, 0x10000, "0000e00f", "twui 0, 0", K.TRAP, reads=("r0",), imms=(31, 0)),
     Row(
         "ppc_tdi",
         PPC,
@@ -887,7 +961,7 @@ ROWS: tuple[Row, ...] = (
         0x10000,
         "9e20607c",
         "iseleq 3, 0, 4",
-        reads=("r4", "cr"),
+        reads=("r4", "cr0"),
         writes=("r3",),
     ),
     Row(
@@ -927,7 +1001,7 @@ ROWS: tuple[Row, ...] = (
         "152a647c",
         "add. 3, 4, 5",
         reads=("r4", "r5", "xer"),
-        writes=("r3", "cr"),
+        writes=("r3", "cr0"),
     ),
     Row(
         "ppc_andi_record_reads_so",
@@ -936,7 +1010,7 @@ ROWS: tuple[Row, ...] = (
         "01002971",
         "andi. 9, 9, 1",
         reads=("r9", "xer"),
-        writes=("r9", "cr"),
+        writes=("r9", "cr0"),
         imms=(1,),
     ),
     Row(
@@ -1197,6 +1271,25 @@ ROWS: tuple[Row, ...] = (
 )
 
 
+_RISCV_REGISTER_NAME = re.compile(r"^(x\d+|[astf][a-z]?\d+|zero|ra|sp|gp|tp|fp)$")
+
+
+def _register_width(triple: str, name: str) -> int:
+    """The width in bits the model records for a MIPS or RISC-V register.
+
+    The general-purpose registers, the accumulator halves and the hardware
+    registers have the width of the ISA; the FP registers are 64 bits; the
+    condition codes, FP control register and CSRs have no width (0).
+    """
+    if "riscv" in triple:
+        return 64 if _RISCV_REGISTER_NAME.match(name) else 0
+    if name.startswith(("$fcc", "$fcsr")):
+        return 0
+    if name.startswith("$f"):
+        return 64
+    return 32 if triple.startswith(("mipsel", "mips-")) else 64
+
+
 def _assert_row(row: Row, ins: Instruction) -> None:
     assert ins.parsed is True, f"{row.label}: {ins.not_parsed_detail}"
     assert ins.kind == row.kind
@@ -1207,6 +1300,11 @@ def _assert_row(row: Row, ins: Instruction) -> None:
     assert len(write_names) == len(set(write_names))
     assert set(read_names) == set(row.reads)
     assert set(write_names) == set(row.writes)
+    if "mips" in row.triple or "riscv" in row.triple:
+        for reg in (*ins.regs_read, *ins.regs_written):
+            assert reg.width == _register_width(row.triple, reg.name), (row.label, reg.name, reg.width)
+        implicit = {r.name for r in (*ins.regs_read, *ins.regs_written) if r.implicit}
+        assert implicit == set(IMPLICIT_REGISTERS.get(row.label, ())), row.label
     # Every write on these ISAs is a full-register write.
     assert not any(r.zero_extends for r in ins.regs_written)
     assert len(ins.memory) == len(row.mem)
@@ -1218,6 +1316,8 @@ def _assert_row(row: Row, ins: Instruction) -> None:
         assert got.direction == want.direction
         assert got.signed is want.signed
         assert got.partial_word == want.partial
+        assert got.writeback == want.writeback
+        assert got.writeback_offset == want.writeback_offset
         assert got.pc_relative_address is None
     if row.imms is not None:
         assert tuple(im.value for im in ins.immediates) == row.imms
@@ -1238,7 +1338,7 @@ def test_rows_parse_from_text(row: Row) -> None:
 @pytest.mark.parametrize("row", ROWS, ids=lambda r: r.label)
 def test_rows_decode_from_bytes(row: Row) -> None:
     raw = bytes.fromhex(row.raw_hex)
-    decoded = decode_function_bytes(raw, address=row.address, arch_target=row.triple)
+    decoded = decode_function_bytes(raw, address=row.address, arch_target=row.triple, source="text")
     assert len(decoded) == 1
     ins = decoded[0]
     if "\n" not in row.text:
@@ -1269,7 +1369,7 @@ AUIPC_CASES = (
 @pytest.mark.parametrize("case", AUIPC_CASES, ids=lambda c: c[0])
 def test_riscv_auipc_pairs(case) -> None:
     _label, raw_hex, address, idx, kind, target, pcrel, mem_addr = case
-    insns = decode_function_bytes(bytes.fromhex(raw_hex), address=address, arch_target=RV)
+    insns = decode_function_bytes(bytes.fromhex(raw_hex), address=address, arch_target=RV, source="text")
     assert [i.parsed for i in insns] == [True, True]
     ins = insns[idx]
     assert ins.kind == kind
@@ -1340,7 +1440,7 @@ def test_ppc64_inline_jump_table_keeps_the_code_after_it() -> None:
         "00000001"
         "80000000"
     )
-    insns = decode_function_bytes(raw, address=0x2000, arch_target=PPC)
+    insns = decode_function_bytes(raw, address=0x2000, arch_target=PPC, source="text")
     assert [(i.address, i.size, i.parsed, i.mnemonic) for i in insns] == [
         (0x2000, 4, True, "mtctr"),
         (0x2004, 4, True, "bctr"),
@@ -1357,7 +1457,7 @@ def test_ppc64_branch_target_after_the_last_blr_is_not_a_traceback() -> None:
     """A trailing run that a branch in the function targets is kept."""
     # bt 2, .+8 (to 0x3008); blr; one zero word up to the end.
     raw = bytes.fromhex("080082412000804e00000000")
-    insns = decode_function_bytes(raw, address=0x3000, arch_target=PPC)
+    insns = decode_function_bytes(raw, address=0x3000, arch_target=PPC, source="text")
     assert insns[0].target == 0x3008
     assert [(i.address, i.parsed) for i in insns] == [
         (0x3000, True),
@@ -1415,7 +1515,7 @@ def test_normalize_arch_aliases() -> None:
 @pytest.mark.needs_disassembler
 @pytest.mark.parametrize("alias", ["x64", "x86", "x86_32", "x86_64h", "amd64-unknown-linux-gnu"])
 def test_decode_accepts_every_normalized_alias(alias: str) -> None:
-    insns = decode_function_bytes(bytes.fromhex("90c3"), address=0x1000, arch_target=alias)
+    insns = decode_function_bytes(bytes.fromhex("90c3"), address=0x1000, arch_target=alias, source="text")
     assert [(i.mnemonic, i.parsed) for i in insns] == [("nop", True), ("ret", True)]
     assert insns[1].kind == K.RETURN
 
@@ -1428,12 +1528,12 @@ def test_decode_rejected_target_gives_one_not_parsed_record(monkeypatch) -> None
         raise ValueError("Invalid architecture / LLVM target triple")
 
     monkeypatch.setattr(decode, "_nyxstone_instance", _reject)
-    insns = decode_function_bytes(bytes(8), address=0x1000, arch_target=RV)
+    insns = decode_function_bytes(bytes(8), address=0x1000, arch_target=RV, source="text")
     assert len(insns) == 1
     assert insns[0].parsed is False
     assert insns[0].size == 8
     assert "rejected" in (insns[0].not_parsed_detail or "")
-    unknown = decode_function_bytes(bytes(4), address=0x1000, arch_target="sparc-unknown-linux")
+    unknown = decode_function_bytes(bytes(4), address=0x1000, arch_target="sparc-unknown-linux", source="text")
     assert len(unknown) == 1
     assert unknown[0].parsed is False
 
@@ -1442,9 +1542,9 @@ def test_decode_rejected_target_gives_one_not_parsed_record(monkeypatch) -> None
 def test_decode_reuses_nyxstone_instances() -> None:
     from blint.lib.memsafe.isa import decode
 
-    decode_function_bytes(bytes.fromhex("2000804e"), address=0, arch_target=PPC)
+    decode_function_bytes(bytes.fromhex("2000804e"), address=0, arch_target=PPC, source="text")
     before = decode._nyxstone_instance.cache_info().hits
-    decode_function_bytes(bytes.fromhex("2000804e"), address=0, arch_target=PPC)
+    decode_function_bytes(bytes.fromhex("2000804e"), address=0, arch_target=PPC, source="text")
     assert decode._nyxstone_instance.cache_info().hits == before + 1
 
 
@@ -1452,6 +1552,5 @@ def test_decode_reuses_nyxstone_instances() -> None:
 def test_x86_lock_prefix_is_folded_by_parse_instructions() -> None:
     # lock add dword ptr [rdi], 1
     insns = decode_function_bytes(
-        bytes.fromhex("f0830701"), address=0x1000, arch_target="x86_64-unknown-linux-gnu"
-    )
+        bytes.fromhex("f0830701"), address=0x1000, arch_target="x86_64-unknown-linux-gnu", source="text")
     assert insns[-1].extras.locked is True
