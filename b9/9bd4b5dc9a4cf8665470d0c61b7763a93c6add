@@ -1,0 +1,20 @@
+blint/lib/memsafe/isa/riscv_tables.py
+  s_60960f6cf6e901::t_568ddcdc573a5f 115-120,126-137,139-158,166-204,210-363,367-395,402-405,410-411
+  s_60960f6cf6e901::t_8bf4efdf71d955 97-99,108,110,413-414
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b99bd4b5dc9a4cf8665470d0c61b7763a93c6add",
+  "prompts": {},
+  "sessions": {
+    "s_60960f6cf6e901": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "deb23541-4d1f-47ad-afa2-1dbaf8a27408",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
