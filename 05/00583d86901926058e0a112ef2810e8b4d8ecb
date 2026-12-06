@@ -1,0 +1,19 @@
+blint/lib/memsafe/isa/aarch64_parser.py
+  s_60960f6cf6e901::t_f3beee7c5dfe39 39-51,980-983
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0500583d86901926058e0a112ef2810e8b4d8ecb",
+  "prompts": {},
+  "sessions": {
+    "s_60960f6cf6e901": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "deb23541-4d1f-47ad-afa2-1dbaf8a27408",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
