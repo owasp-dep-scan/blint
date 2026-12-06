@@ -1,0 +1,19 @@
+tests/scripts/measure_isa_forms.py
+  s_42a93aa08d1fa8::t_683acfef95d1f3 765-771
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c725c4a2ddd17518a58c96c419152ecf5d2d7095",
+  "prompts": {},
+  "sessions": {
+    "s_42a93aa08d1fa8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_88ed30c5-d468-4bf6-991b-ca492bc250b9",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
