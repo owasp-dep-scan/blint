@@ -1,0 +1,20 @@
+blint/lib/memsafe/isa/x86_parser.py
+  s_60960f6cf6e901::t_9c191eeca1d293 505-519,1534-1540
+  s_60960f6cf6e901::t_1568ecf37b4d86 1541
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4860a5505d049e1d48de663da6a44f641eb8cb11",
+  "prompts": {},
+  "sessions": {
+    "s_60960f6cf6e901": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "deb23541-4d1f-47ad-afa2-1dbaf8a27408",
+        "model": "unknown"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
