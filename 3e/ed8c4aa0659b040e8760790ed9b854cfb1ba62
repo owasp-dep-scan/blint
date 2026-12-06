@@ -1,0 +1,46 @@
+tests/test_memsafe_isa_expected_aarch64.py
+  s_60960f6cf6e901::t_75d168bfe26876 18
+  s_60960f6cf6e901::t_589c148aa400b3 1,3-5,10-17,19-34
+blint/lib/memsafe/isa/aarch64_fields.py
+  s_60960f6cf6e901::t_8b5d2567b70723 1-116
+blint/lib/memsafe/isa/aarch64_tables.py
+  s_60960f6cf6e901::t_75eff168a78f19 218
+tests/test_memsafe_isa_expected.py
+  s_60960f6cf6e901::t_3fae58b4a2013b 60-61
+blint/lib/memsafe/isa/structured_aarch64.py
+  s_60960f6cf6e901::t_97672fe926a28c 192
+  s_60960f6cf6e901::t_684cc5825cfe3d 526
+  s_60960f6cf6e901::t_5aa5bb2848b7bb 288,292,294-297
+  s_60960f6cf6e901::t_55689ddd541a6e 489-490
+  s_60960f6cf6e901::t_a77e4605fa2683 371-382
+  s_60960f6cf6e901::t_6ff692c6d8359a 307
+  s_60960f6cf6e901::t_a48b5300695314 149
+  s_60960f6cf6e901::t_90f368abc288b8 286,290-291
+  s_60960f6cf6e901::t_38db00c25b8430 4-25,30,39-48,69,75,78-89,96-105,107-126,139-148,150-155,164-191,193-285,287,289,293,298,300-306,308-316,319-347,386-387,391-392,394-395,399-401,406,411,434-435,437-459,461-464,466,470-472,474-488,492-501,527-540,562-563,567-569,576,591,594-595,597-598,600
+  s_60960f6cf6e901::t_37f4f64359938c 299
+  s_60960f6cf6e901::t_8cdda964e94f8a 156
+  s_60960f6cf6e901::t_66f75afb3373a3 317-318
+  s_60960f6cf6e901::t_fb1ee28c879d3c 157-163
+  s_60960f6cf6e901::t_fe82a3f2668417 127-138
+  s_60960f6cf6e901::t_d2ed41e4700a75 408,410
+  s_60960f6cf6e901::t_9c138db49b57cf 348-352,362,383-385,407,414,417,431,502-506,601,605-606,608,618-621,623
+tests/test_memsafe_isa_structured.py
+  s_60960f6cf6e901::t_75d168bfe26876 419
+  s_60960f6cf6e901::t_a819cab4de0687 265,268-282,389-398,400,403,406,408-418
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3eed8c4aa0659b040e8760790ed9b854cfb1ba62",
+  "prompts": {},
+  "sessions": {
+    "s_60960f6cf6e901": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "deb23541-4d1f-47ad-afa2-1dbaf8a27408",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
