@@ -1,0 +1,41 @@
+blint/lib/memsafe/isa/structured_mips.py
+  s_60960f6cf6e901::t_bd5123b888af43 54-55,134-136,215-219,246-249,319-321
+  s_60960f6cf6e901::t_3e205bee725179 322-323,328-329
+blint/lib/memsafe/isa/structured_arm32.py
+  s_60960f6cf6e901::t_bd5123b888af43 66-68
+  s_60960f6cf6e901::t_3e205bee725179 608-610,655
+blint/lib/memsafe/isa/structured_aarch64.py
+  s_60960f6cf6e901::t_3e205bee725179 677-679,683,692
+  s_60960f6cf6e901::t_bd5123b888af43 76-78,136-151,228-230,337-342,401-408,426-428,498-500,569-571,646-648,715-717,723-725,739-742
+blint/lib/memsafe/isa/structured_ppc64.py
+  s_60960f6cf6e901::t_bd5123b888af43 55-57
+  s_60960f6cf6e901::t_3e205bee725179 308,311-312
+blint/lib/memsafe/isa/structured_riscv.py
+  s_60960f6cf6e901::t_bd5123b888af43 53-54,97,109-111,205-207
+  s_60960f6cf6e901::t_3e205bee725179 327-328
+docs/MEMORY_SAFETY.md
+  s_60960f6cf6e901::t_7ae399aef1345e 438-440,443-446
+  s_60960f6cf6e901::t_40eb30050d3bed 456-458
+docs/DISASSEMBLE.md
+  s_60960f6cf6e901::t_7ae399aef1345e 18
+blint/lib/memsafe/isa/structured.py
+  s_60960f6cf6e901::t_c88884a0b48934 26-33,36-37,39,41-44,46-48
+  s_60960f6cf6e901::t_bd5123b888af43 248,567-569,624-626,809-811
+  s_60960f6cf6e901::t_3e205bee725179 585-623
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fb7e7afd3990e569f8f12aba312eeec655f088a9",
+  "prompts": {},
+  "sessions": {
+    "s_60960f6cf6e901": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "deb23541-4d1f-47ad-afa2-1dbaf8a27408",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
