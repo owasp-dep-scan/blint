@@ -1,0 +1,29 @@
+blint/lib/memsafe/isa/structured_aarch64.py
+  s_60960f6cf6e901::t_98f890df83adea 560-562
+blint/lib/memsafe/isa/structured_arm32.py
+  s_60960f6cf6e901::t_98f890df83adea 382-384,395-397,430-432
+tests/test_memsafe_isa_expected_arm32.py
+  s_60960f6cf6e901::t_5939f5afd8e705 1099-1110
+blint/lib/memsafe/isa/aarch64_parser.py
+  s_60960f6cf6e901::t_1749fd8ad9db0b 193,497,525,537
+blint/lib/memsafe/isa/arm32_parser.py
+  s_60960f6cf6e901::t_98f890df83adea 409,635,646,664,687,1157
+tests/test_memsafe_isa_expected_aarch64.py
+  s_60960f6cf6e901::t_5939f5afd8e705 354-381
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "baaa5cb8cb77abc14d130f8f0a9417ad8c6c4b3a",
+  "prompts": {},
+  "sessions": {
+    "s_60960f6cf6e901": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "deb23541-4d1f-47ad-afa2-1dbaf8a27408",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
