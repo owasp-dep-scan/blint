@@ -10,6 +10,14 @@ blint/lib/memsafe/isa/riscv_parser.py
   s_60960f6cf6e901::t_49cbeb01141d26 61,230,232,268,270
   s_60960f6cf6e901::t_f165f698c225c3 21,116-119,235-237,276-278
   s_60960f6cf6e901::t_5cf3c3e668b2cb 36,314,329
+blint/lib/memsafe/isa/mips_tables.py
+  s_60960f6cf6e901::t_1efe0cfe93af4a 299-301
+tests/test_memsafe_isa_rmp.py
+  s_60960f6cf6e901::t_1efe0cfe93af4a 32,48-93,103-104,285,1283-1285,1297-1298
+tests/test_memsafe_isa_expected_ppc64.py
+  s_60960f6cf6e901::t_1efe0cfe93af4a 13,16-17,140,142,146
+tests/test_memsafe_isa_expected_mips.py
+  s_60960f6cf6e901::t_1efe0cfe93af4a 62-63
 ---
 {
   "schema_version": "authorship/3.0.0",
