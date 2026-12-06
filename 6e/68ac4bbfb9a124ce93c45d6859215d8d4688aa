@@ -1,0 +1,25 @@
+blint/lib/memsafe/isa/structured_aarch64.py
+  s_42a93aa08d1fa8::t_19a3c22bbbdbd9 137-145,154-170,204-212,225-239,243-245,343,345,454-457,459-462,477,487-492,496-501,504-536
+blint/lib/memsafe/isa/structured_arm32.py
+  s_42a93aa08d1fa8::t_dd3c613ed27d51 115,130,172-180,313,321-330,354-367,369-370,452,462-466,511-515,535-537,539-556,632,637-639,647-651,669-675,771-785,789,794
+blint/lib/memsafe/isa/structured_mips.py
+  s_42a93aa08d1fa8::t_2611bf6fed1a6c 28-33,187-194
+blint/lib/memsafe/isa/structured_ppc64.py
+  s_42a93aa08d1fa8::t_0133ebb3997b27 281-288,468-475
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6e68ac4bbfb9a124ce93c45d6859215d8d4688aa",
+  "prompts": {},
+  "sessions": {
+    "s_42a93aa08d1fa8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_88ed30c5-d468-4bf6-991b-ca492bc250b9",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+blint/lib/memsafe/isa/structured_riscv.py
+  s_42a93aa08d1fa8::t_890c607cc97ba6 295-298
+  s_42a93aa08d1fa8::t_f31691b8e710e5 124-128
+  s_42a93aa08d1fa8::t_f22e39837fd72d 48-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "23bf1cefa7453d1a658cde6a70fed6c800e2d9db",
+  "prompts": {},
+  "sessions": {
+    "s_42a93aa08d1fa8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_88ed30c5-d468-4bf6-991b-ca492bc250b9",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
