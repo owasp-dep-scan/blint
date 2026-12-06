@@ -1,0 +1,26 @@
+tests/test_memsafe_isa_expected_riscv.py
+  s_60960f6cf6e901::t_5a40670545fd5a 1,4-5,10-40
+blint/lib/memsafe/isa/riscv_parser.py
+  s_60960f6cf6e901::t_34747249820fc5 468,498
+  s_60960f6cf6e901::t_740d606423de84 467,469,481-483,496-497,499,510-513
+blint/lib/memsafe/isa/structured_riscv.py
+  s_60960f6cf6e901::t_d4e8bd603763f6 8-10,37,40,45,54,59-63,91,127-131,153-155,164,175,233,268-272,282,284-288,290-294,296-307,309,324
+blint/lib/memsafe/isa/riscv_tables.py
+  s_60960f6cf6e901::t_5225c2f52af216 146-195,242-253
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8325f2963cd09bee08fd634cb3dc3a488c6e68ff",
+  "prompts": {},
+  "sessions": {
+    "s_60960f6cf6e901": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "deb23541-4d1f-47ad-afa2-1dbaf8a27408",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
