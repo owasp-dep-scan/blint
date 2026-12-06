@@ -1,0 +1,19 @@
+blint/lib/memsafe/isa/structured_x86.py
+  s_42a93aa08d1fa8::t_73d0a849405324 215-218,279,341-368,375,377-379,393-414,435-448,454-463,534-583,614-625,629,632-636,639-641,645-666,668-669,673-719,827-850,909-910,912-929,933,959-977
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3dde8ff1dbe52da431ddaa9c56ea1b39e9f2ede7",
+  "prompts": {},
+  "sessions": {
+    "s_42a93aa08d1fa8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_88ed30c5-d468-4bf6-991b-ca492bc250b9",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
