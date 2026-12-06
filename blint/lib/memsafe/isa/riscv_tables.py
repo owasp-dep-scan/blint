@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from blint.lib.memsafe.isa._common import parse_signed_int
 from blint.lib.memsafe.isa.model import InstructionKind, MemoryDirection, RegisterUse
@@ -94,56 +94,327 @@ def _build_riscv_registers() -> dict[str, tuple[str, int]]:
 
 RISCV_REGISTERS: dict[str, tuple[str, int]] = _build_riscv_registers()
 
-RISCV_CSRS: frozenset[str] = frozenset(
-    {
-        "fflags",
-        "frm",
-        "fcsr",
-        "cycle",
-        "time",
-        "instret",
-        "cycleh",
-        "timeh",
-        "instreth",
-        "vstart",
-        "vxsat",
-        "vxrm",
-        "vcsr",
-        "vl",
-        "vtype",
-        "vlenb",
-        "sstatus",
-        "sie",
-        "stvec",
-        "scounteren",
-        "sscratch",
-        "sepc",
-        "scause",
-        "stval",
-        "sip",
-        "satp",
-        "mstatus",
-        "misa",
-        "medeleg",
-        "mideleg",
-        "mie",
-        "mtvec",
-        "mcounteren",
-        "mscratch",
-        "mepc",
-        "mcause",
-        "mtval",
-        "mip",
-        "mvendorid",
-        "marchid",
-        "mimpid",
-        "mhartid",
-        "seed",
-        *(f"hpmcounter{i}" for i in range(3, 32)),
-    }
-)
+# Every CSR name the LLVM printer gives a 12-bit address, with that address.
+# LLVM hands the structured result the address, and the model records the
+# name the printer uses; an address without a name stays numeric.
+RISCV_CSR_ADDRESSES: dict[str, int] = {
+    "fflags": 0x001,
+    "frm": 0x002,
+    "fcsr": 0x003,
+    "vstart": 0x008,
+    "vxsat": 0x009,
+    "vxrm": 0x00A,
+    "vcsr": 0x00F,
+    "ssp": 0x011,
+    "seed": 0x015,
+    "jvt": 0x017,
+    "sstatus": 0x100,
+    "sie": 0x104,
+    "stvec": 0x105,
+    "scounteren": 0x106,
+    "senvcfg": 0x10A,
+    "sstateen0": 0x10C,
+    "sstateen1": 0x10D,
+    "sstateen2": 0x10E,
+    "sstateen3": 0x10F,
+    "scountinhibit": 0x120,
+    "sscratch": 0x140,
+    "sepc": 0x141,
+    "scause": 0x142,
+    "stval": 0x143,
+    "sip": 0x144,
+    "stimecmp": 0x14D,
+    "sctrctl": 0x14E,
+    "sctrstatus": 0x14F,
+    "siselect": 0x150,
+    "sireg": 0x151,
+    "sireg2": 0x152,
+    "sireg3": 0x153,
+    "sireg4": 0x155,
+    "sireg5": 0x156,
+    "sireg6": 0x157,
+    "stopei": 0x15C,
+    "sctrdepth": 0x15F,
+    "satp": 0x180,
+    "srmcfg": 0x181,
+    "vsstatus": 0x200,
+    "vsie": 0x204,
+    "vstvec": 0x205,
+    "vsscratch": 0x240,
+    "vsepc": 0x241,
+    "vscause": 0x242,
+    "vstval": 0x243,
+    "vsip": 0x244,
+    "vstimecmp": 0x24D,
+    "vsctrctl": 0x24E,
+    "vsiselect": 0x250,
+    "vsireg": 0x251,
+    "vsireg2": 0x252,
+    "vsireg3": 0x253,
+    "vsireg4": 0x255,
+    "vsireg5": 0x256,
+    "vsireg6": 0x257,
+    "vstopei": 0x25C,
+    "vsatp": 0x280,
+    "mstatus": 0x300,
+    "misa": 0x301,
+    "medeleg": 0x302,
+    "mideleg": 0x303,
+    "mie": 0x304,
+    "mtvec": 0x305,
+    "mcounteren": 0x306,
+    "mvien": 0x308,
+    "mvip": 0x309,
+    "menvcfg": 0x30A,
+    "mstateen0": 0x30C,
+    "mstateen1": 0x30D,
+    "mstateen2": 0x30E,
+    "mstateen3": 0x30F,
+    "mcountinhibit": 0x320,
+    "mcyclecfg": 0x321,
+    "minstretcfg": 0x322,
+    "mhpmevent3": 0x323,
+    "mhpmevent4": 0x324,
+    "mhpmevent5": 0x325,
+    "mhpmevent6": 0x326,
+    "mhpmevent7": 0x327,
+    "mhpmevent8": 0x328,
+    "mhpmevent9": 0x329,
+    "mhpmevent10": 0x32A,
+    "mhpmevent11": 0x32B,
+    "mhpmevent12": 0x32C,
+    "mhpmevent13": 0x32D,
+    "mhpmevent14": 0x32E,
+    "mhpmevent15": 0x32F,
+    "mhpmevent16": 0x330,
+    "mhpmevent17": 0x331,
+    "mhpmevent18": 0x332,
+    "mhpmevent19": 0x333,
+    "mhpmevent20": 0x334,
+    "mhpmevent21": 0x335,
+    "mhpmevent22": 0x336,
+    "mhpmevent23": 0x337,
+    "mhpmevent24": 0x338,
+    "mhpmevent25": 0x339,
+    "mhpmevent26": 0x33A,
+    "mhpmevent27": 0x33B,
+    "mhpmevent28": 0x33C,
+    "mhpmevent29": 0x33D,
+    "mhpmevent30": 0x33E,
+    "mhpmevent31": 0x33F,
+    "mscratch": 0x340,
+    "mepc": 0x341,
+    "mcause": 0x342,
+    "mtval": 0x343,
+    "mip": 0x344,
+    "mtinst": 0x34A,
+    "mtval2": 0x34B,
+    "mctrctl": 0x34E,
+    "miselect": 0x350,
+    "mireg": 0x351,
+    "mireg2": 0x352,
+    "mireg3": 0x353,
+    "mireg4": 0x355,
+    "mireg5": 0x356,
+    "mireg6": 0x357,
+    "mtopei": 0x35C,
+    "pmpcfg0": 0x3A0,
+    "pmpcfg2": 0x3A2,
+    "pmpcfg4": 0x3A4,
+    "pmpcfg6": 0x3A6,
+    "pmpcfg8": 0x3A8,
+    "pmpcfg10": 0x3AA,
+    "pmpcfg12": 0x3AC,
+    "pmpcfg14": 0x3AE,
+    "pmpaddr0": 0x3B0,
+    "pmpaddr1": 0x3B1,
+    "pmpaddr2": 0x3B2,
+    "pmpaddr3": 0x3B3,
+    "pmpaddr4": 0x3B4,
+    "pmpaddr5": 0x3B5,
+    "pmpaddr6": 0x3B6,
+    "pmpaddr7": 0x3B7,
+    "pmpaddr8": 0x3B8,
+    "pmpaddr9": 0x3B9,
+    "pmpaddr10": 0x3BA,
+    "pmpaddr11": 0x3BB,
+    "pmpaddr12": 0x3BC,
+    "pmpaddr13": 0x3BD,
+    "pmpaddr14": 0x3BE,
+    "pmpaddr15": 0x3BF,
+    "pmpaddr16": 0x3C0,
+    "pmpaddr17": 0x3C1,
+    "pmpaddr18": 0x3C2,
+    "pmpaddr19": 0x3C3,
+    "pmpaddr20": 0x3C4,
+    "pmpaddr21": 0x3C5,
+    "pmpaddr22": 0x3C6,
+    "pmpaddr23": 0x3C7,
+    "pmpaddr24": 0x3C8,
+    "pmpaddr25": 0x3C9,
+    "pmpaddr26": 0x3CA,
+    "pmpaddr27": 0x3CB,
+    "pmpaddr28": 0x3CC,
+    "pmpaddr29": 0x3CD,
+    "pmpaddr30": 0x3CE,
+    "pmpaddr31": 0x3CF,
+    "pmpaddr32": 0x3D0,
+    "pmpaddr33": 0x3D1,
+    "pmpaddr34": 0x3D2,
+    "pmpaddr35": 0x3D3,
+    "pmpaddr36": 0x3D4,
+    "pmpaddr37": 0x3D5,
+    "pmpaddr38": 0x3D6,
+    "pmpaddr39": 0x3D7,
+    "pmpaddr40": 0x3D8,
+    "pmpaddr41": 0x3D9,
+    "pmpaddr42": 0x3DA,
+    "pmpaddr43": 0x3DB,
+    "pmpaddr44": 0x3DC,
+    "pmpaddr45": 0x3DD,
+    "pmpaddr46": 0x3DE,
+    "pmpaddr47": 0x3DF,
+    "pmpaddr48": 0x3E0,
+    "pmpaddr49": 0x3E1,
+    "pmpaddr50": 0x3E2,
+    "pmpaddr51": 0x3E3,
+    "pmpaddr52": 0x3E4,
+    "pmpaddr53": 0x3E5,
+    "pmpaddr54": 0x3E6,
+    "pmpaddr55": 0x3E7,
+    "pmpaddr56": 0x3E8,
+    "pmpaddr57": 0x3E9,
+    "pmpaddr58": 0x3EA,
+    "pmpaddr59": 0x3EB,
+    "pmpaddr60": 0x3EC,
+    "pmpaddr61": 0x3ED,
+    "pmpaddr62": 0x3EE,
+    "pmpaddr63": 0x3EF,
+    "scontext": 0x5A8,
+    "hstatus": 0x600,
+    "hedeleg": 0x602,
+    "hideleg": 0x603,
+    "hie": 0x604,
+    "htimedelta": 0x605,
+    "hcounteren": 0x606,
+    "hgeie": 0x607,
+    "hvien": 0x608,
+    "hvictl": 0x609,
+    "henvcfg": 0x60A,
+    "hstateen0": 0x60C,
+    "hstateen1": 0x60D,
+    "hstateen2": 0x60E,
+    "hstateen3": 0x60F,
+    "htval": 0x643,
+    "hip": 0x644,
+    "hvip": 0x645,
+    "hviprio1": 0x646,
+    "hviprio2": 0x647,
+    "htinst": 0x64A,
+    "hgatp": 0x680,
+    "hcontext": 0x6A8,
+    "mnscratch": 0x740,
+    "mnepc": 0x741,
+    "mncause": 0x742,
+    "mnstatus": 0x744,
+    "mseccfg": 0x747,
+    "tselect": 0x7A0,
+    "tdata1": 0x7A1,
+    "tdata2": 0x7A2,
+    "tdata3": 0x7A3,
+    "tinfo": 0x7A4,
+    "tcontrol": 0x7A5,
+    "mcontext": 0x7A8,
+    "mscontext": 0x7AA,
+    "dcsr": 0x7B0,
+    "dpc": 0x7B1,
+    "dscratch0": 0x7B2,
+    "dscratch1": 0x7B3,
+    "mcycle": 0xB00,
+    "minstret": 0xB02,
+    "mhpmcounter3": 0xB03,
+    "mhpmcounter4": 0xB04,
+    "mhpmcounter5": 0xB05,
+    "mhpmcounter6": 0xB06,
+    "mhpmcounter7": 0xB07,
+    "mhpmcounter8": 0xB08,
+    "mhpmcounter9": 0xB09,
+    "mhpmcounter10": 0xB0A,
+    "mhpmcounter11": 0xB0B,
+    "mhpmcounter12": 0xB0C,
+    "mhpmcounter13": 0xB0D,
+    "mhpmcounter14": 0xB0E,
+    "mhpmcounter15": 0xB0F,
+    "mhpmcounter16": 0xB10,
+    "mhpmcounter17": 0xB11,
+    "mhpmcounter18": 0xB12,
+    "mhpmcounter19": 0xB13,
+    "mhpmcounter20": 0xB14,
+    "mhpmcounter21": 0xB15,
+    "mhpmcounter22": 0xB16,
+    "mhpmcounter23": 0xB17,
+    "mhpmcounter24": 0xB18,
+    "mhpmcounter25": 0xB19,
+    "mhpmcounter26": 0xB1A,
+    "mhpmcounter27": 0xB1B,
+    "mhpmcounter28": 0xB1C,
+    "mhpmcounter29": 0xB1D,
+    "mhpmcounter30": 0xB1E,
+    "mhpmcounter31": 0xB1F,
+    "cycle": 0xC00,
+    "time": 0xC01,
+    "instret": 0xC02,
+    "hpmcounter3": 0xC03,
+    "hpmcounter4": 0xC04,
+    "hpmcounter5": 0xC05,
+    "hpmcounter6": 0xC06,
+    "hpmcounter7": 0xC07,
+    "hpmcounter8": 0xC08,
+    "hpmcounter9": 0xC09,
+    "hpmcounter10": 0xC0A,
+    "hpmcounter11": 0xC0B,
+    "hpmcounter12": 0xC0C,
+    "hpmcounter13": 0xC0D,
+    "hpmcounter14": 0xC0E,
+    "hpmcounter15": 0xC0F,
+    "hpmcounter16": 0xC10,
+    "hpmcounter17": 0xC11,
+    "hpmcounter18": 0xC12,
+    "hpmcounter19": 0xC13,
+    "hpmcounter20": 0xC14,
+    "hpmcounter21": 0xC15,
+    "hpmcounter22": 0xC16,
+    "hpmcounter23": 0xC17,
+    "hpmcounter24": 0xC18,
+    "hpmcounter25": 0xC19,
+    "hpmcounter26": 0xC1A,
+    "hpmcounter27": 0xC1B,
+    "hpmcounter28": 0xC1C,
+    "hpmcounter29": 0xC1D,
+    "hpmcounter30": 0xC1E,
+    "hpmcounter31": 0xC1F,
+    "vl": 0xC20,
+    "vtype": 0xC21,
+    "vlenb": 0xC22,
+    "scountovf": 0xDA0,
+    "stopi": 0xDB0,
+    "hgeip": 0xE12,
+    "vstopi": 0xEB0,
+    "mvendorid": 0xF11,
+    "marchid": 0xF12,
+    "mimpid": 0xF13,
+    "mhartid": 0xF14,
+    "mconfigptr": 0xF15,
+    "mtopi": 0xFB0,
+}
+
+RISCV_CSRS: frozenset[str] = frozenset(RISCV_CSR_ADDRESSES)
+_RISCV_CSR_NAMES: dict[int, str] = {addr: name for name, addr in RISCV_CSR_ADDRESSES.items()}
 
 RISCV_ROUNDING_MODES: frozenset[str] = frozenset({"rne", "rtz", "rdn", "rup", "rmm", "dyn"})
+
+# The address space of the 64-bit hart: every computed target wraps here.
+XLEN_MASK = (1 << 64) - 1
 
 REG_RA_IMPLICIT = RegisterUse(name="ra", family="x1", width=64, implicit=True)
 
@@ -163,6 +434,24 @@ def lookup_riscv_register(token: str) -> RegisterUse | None:
     return RegisterUse(name=key, family=family, width=width)
 
 
+def lookup_riscv_structured_register(asm_name: str, *, implicit: bool = False) -> RegisterUse | None:
+    """Map a register of nyxstone's structured result to the operand model.
+
+    ``asm_name`` is the register spelling the instruction printer uses, the
+    ABI name (``a0``, ``sp``) or the numeric name (``x10``) depending on the
+    form; both spellings resolve through the same table. Returns None for
+    spellings outside the table, which the structured builder drops.
+    """
+    reg = lookup_riscv_register(asm_name)
+    if reg is None:
+        # The FP control registers the fork lists on FP instructions.
+        key = (asm_name or "").strip().lower()
+        if key in RISCV_CSRS:
+            return RegisterUse(name=key, family=key, width=0, implicit=implicit)
+        return None
+    return RegisterUse(name=reg.name, family=reg.family, width=reg.width, implicit=implicit)
+
+
 def lookup_riscv_csr(token: str) -> RegisterUse | None:
     """Resolve a RISC-V CSR name or 12-bit CSR address to ``RegisterUse``."""
     key = (token or "").strip().lower()
@@ -173,6 +462,18 @@ def lookup_riscv_csr(token: str) -> RegisterUse | None:
         name = f"csr_{imm:#x}"
         return RegisterUse(name=name, family=name, width=0)
     return None
+
+
+def lookup_riscv_csr_address(address: int, *, implicit: bool = False) -> RegisterUse | None:
+    """The CSR at a 12-bit address, named as the printer names it.
+
+    An address outside the table is recorded as ``csr_0x<address>``, the
+    spelling the text path gives a CSR the printer prints as a number.
+    """
+    if not 0 <= address <= 0xFFF:
+        return None
+    name = _RISCV_CSR_NAMES.get(address, f"csr_{address:#x}")
+    return RegisterUse(name=name, family=name, width=0, implicit=implicit)
 
 
 def is_riscv_fence_ordering(token: str) -> bool:
@@ -192,7 +493,10 @@ class RiscvMnemonicSpec:
 
     ``signed`` marks loads that sign-extend into the destination. ``csr``
     names the CSR an FP-environment or counter pseudoinstruction reads or
-    writes (``frm``, ``fflags``, ``fcsr``, ``time``, ...).
+    writes (``frm``, ``fflags``, ``fcsr``, ``time``, ...). ``uses_rounding``
+    marks the FP instructions that round with the dynamic mode when no
+    static mode is encoded (they read ``frm``), and ``raises_flags`` the ones
+    that can set an accrued exception flag (they write ``fflags``).
     """
 
     handler: str
@@ -201,6 +505,61 @@ class RiscvMnemonicSpec:
     kind: InstructionKind = InstructionKind.OTHER
     signed: bool = False
     csr: str | None = None
+    uses_rounding: bool = False
+    raises_flags: bool = False
+
+
+def _fp_names(*patterns: str) -> frozenset[str]:
+    """Expand ``fadd.{}`` style patterns over the single and double formats."""
+    return frozenset(p.format(fmt) for p in patterns for fmt in ("s", "d"))
+
+
+# The FP instructions whose result is rounded, which round with ``frm``
+# unless a static mode is encoded: arithmetic, the conversions to and from
+# integers (except the exact ``fcvt.d.w`` and ``fcvt.d.wu``), the narrowing
+# conversions and the round-to-integral forms.
+_FP_ROUNDING = (
+    _fp_names("fadd.{}", "fsub.{}", "fmul.{}", "fdiv.{}", "fsqrt.{}")
+    | _fp_names("fmadd.{}", "fmsub.{}", "fnmsub.{}", "fnmadd.{}")
+    | _fp_names("fcvt.w.{}", "fcvt.wu.{}", "fcvt.l.{}", "fcvt.lu.{}")
+    | _fp_names("fround.{}", "froundnx.{}")
+    | frozenset(
+        {
+            "fcvt.s.w",
+            "fcvt.s.wu",
+            "fcvt.s.l",
+            "fcvt.s.lu",
+            "fcvt.d.l",
+            "fcvt.d.lu",
+            "fcvt.s.d",
+            "fcvt.h.s",
+            "fcvt.h.d",
+        }
+    )
+)
+
+# The FP instructions that can set an accrued exception flag: everything
+# that rounds, the comparisons and min/max (invalid on a signalling NaN),
+# and the exact widening conversions (invalid on a signalling NaN).
+_FP_FLAGS = (
+    _FP_ROUNDING
+    | _fp_names("fmin.{}", "fmax.{}", "fminm.{}", "fmaxm.{}")
+    | _fp_names("feq.{}", "flt.{}", "fle.{}", "fltq.{}", "fleq.{}")
+    | frozenset({"fcvt.d.s", "fcvt.s.h", "fcvt.d.h", "fcvtmod.w.d"})
+)
+
+
+def riscv_fp_environment(
+    spec: RiscvMnemonicSpec, *, dynamic_rounding: bool
+) -> tuple[list[RegisterUse], list[RegisterUse]]:
+    """The implicit FP control registers an FP instruction reads and writes.
+
+    ``dynamic_rounding`` says the instruction takes its rounding mode from
+    ``frm`` (no static mode is encoded).
+    """
+    reads = [make_implicit_riscv_csr("frm")] if spec.uses_rounding and dynamic_rounding else []
+    writes = [make_implicit_riscv_csr("fflags")] if spec.raises_flags else []
+    return reads, writes
 
 
 # LLVM's RISC-V instruction printer always prints compressed instructions as
@@ -301,12 +660,13 @@ def _build_riscv_semantics() -> dict[str, RiscvMnemonicSpec]:
     # Cache-block operations (Zicbom, Zicboz) and prefetch hints (Zicbop).
     # cbo.zero writes zeros to the whole cache block holding the address; the
     # block size is not known from the instruction, so its width is None.
-    for name in ("cbo.clean", "cbo.flush", "cbo.inval"):
-        specs[name] = RiscvMnemonicSpec(handler="cbo")
-    specs["cbo.zero"] = RiscvMnemonicSpec(
-        handler="cbo",
-        mem_direction=MemoryDirection.WRITE,
-    )
+    # The clean, flush and invalidate forms are Write accesses as well: they
+    # move or discard the block's data.
+    for name in ("cbo.clean", "cbo.flush", "cbo.inval", "cbo.zero"):
+        specs[name] = RiscvMnemonicSpec(
+            handler="cbo",
+            mem_direction=MemoryDirection.WRITE,
+        )
     for name in ("prefetch.r", "prefetch.w", "prefetch.i"):
         specs[name] = RiscvMnemonicSpec(
             handler="cbo",
@@ -569,6 +929,11 @@ def _build_riscv_semantics() -> dict[str, RiscvMnemonicSpec]:
     specs["ecall"] = RiscvMnemonicSpec(handler="nop", kind=InstructionKind.OTHER)
     for name in ("ebreak", "unimp"):
         specs[name] = RiscvMnemonicSpec(handler="nop", kind=InstructionKind.TRAP)
+
+    for name, spec in list(specs.items()):
+        rounds, flags = name in _FP_ROUNDING, name in _FP_FLAGS
+        if rounds or flags:
+            specs[name] = replace(spec, uses_rounding=rounds, raises_flags=flags)
 
     return specs
 

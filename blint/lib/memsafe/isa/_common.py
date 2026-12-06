@@ -125,3 +125,9 @@ def dedup_regs(regs: list[RegisterUse]) -> tuple[RegisterUse, ...]:
         elif seen[key].implicit and not reg.implicit:
             seen[key] = reg
     return tuple(seen[k] for k in order)
+
+
+def sign_extend(value: int, bits: int) -> int:
+    """The two's-complement value of the low ``bits`` of ``value``."""
+    value &= (1 << bits) - 1
+    return value - (1 << bits) if value >> (bits - 1) else value

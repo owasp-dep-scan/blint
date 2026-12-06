@@ -3354,16 +3354,27 @@ def _mem_bytes_len(b) -> int | None:
     return None
 
 
-def _try_disassemble(instance, byte_list, address: int, inst_count: int = 0) -> list | None:
-    """Helper to safely call Nyxstone and handle immediate failures."""
+def _try_disassemble(
+    instance, byte_list, address: int, inst_count: int = 0, *, structured: bool = False
+) -> list | None:
+    """Helper to safely call Nyxstone and handle immediate failures.
+
+    With ``structured`` the call goes to ``disassemble_to_structured``.
+    Both entry points share the LLVM decode layer, so boundaries and
+    failures are identical and the helpers below work on either record
+    shape: they only read ``len(ins.bytes)``.
+    """
     try:
-        instructions = instance.disassemble_to_instructions(byte_list, address, inst_count)
+        if structured:
+            instructions = instance.disassemble_to_structured(byte_list, address, inst_count)
+        else:
+            instructions = instance.disassemble_to_instructions(byte_list, address, inst_count)
         return instructions if instructions else None
     except ValueError:
         return None
 
 
-def _longest_decodable_prefix(instance, byte_list, address: int) -> list:
+def _longest_decodable_prefix(instance, byte_list, address: int, *, structured: bool = False) -> list:
     """The largest instruction prefix of ``byte_list`` nyxstone can decode.
 
     A full-call failure hides how far decoding got, so probe with rising
@@ -3373,7 +3384,7 @@ def _longest_decodable_prefix(instance, byte_list, address: int) -> list:
     lower, upper = 0, 1
     instructions = []
     while True:
-        probe = _try_disassemble(instance, byte_list, address, upper)
+        probe = _try_disassemble(instance, byte_list, address, upper, structured=structured)
         if probe is None or len(probe) < upper:
             instructions = probe or []
             break
@@ -3382,11 +3393,11 @@ def _longest_decodable_prefix(instance, byte_list, address: int) -> list:
         lower, upper = upper, upper * 2
     if len(instructions) == upper:
         return instructions
-    good = _try_disassemble(instance, byte_list, address, lower) or []
+    good = _try_disassemble(instance, byte_list, address, lower, structured=structured) or []
     # Binary search the largest count that still decodes cleanly.
     while lower + 1 < upper:
         mid = (lower + upper) // 2
-        probe = _try_disassemble(instance, byte_list, address, mid)
+        probe = _try_disassemble(instance, byte_list, address, mid, structured=structured)
         if probe is not None and len(probe) == mid:
             lower, good = mid, probe
         else:

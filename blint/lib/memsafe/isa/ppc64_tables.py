@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 
 from blint.lib.memsafe.isa.model import InstructionKind, RegisterUse
 
@@ -101,11 +103,97 @@ def make_ppc64_cr_bit(token: str) -> RegisterUse | None:
     return make_ppc64_cr_field(s)
 
 
+# The CR field an instruction writes without naming it: CR0 for the fixed-point
+# record forms and the store-conditional forms, CR1 for the floating-point record
+# forms, CR6 for the vector compare record forms (Power ISA 3.0B, 1.3.2 and 4.3.1).
+_IMPLICIT_CR_FIELDS = frozenset({"cr0", "cr1", "cr6"})
+RECORD_CR_FIELD_BY_CLASS: dict[str, str] = {"gpr": "cr0", "fpr": "cr1", "vr": "cr6", "vsr": "cr6"}
+
+
 def make_implicit_ppc64_reg(family: str) -> RegisterUse:
     """Construct an implicit ``RegisterUse`` for PPC64 special registers."""
     if family == "cr":
         return RegisterUse(name="cr", family="cr", width=0, implicit=True)
+    if family in _IMPLICIT_CR_FIELDS:
+        return RegisterUse(name=family, family="cr", width=0, implicit=True)
     return RegisterUse(name=family, family=family, width=64, implicit=True)
+
+
+_CR_BIT_NAME = re.compile(r"^CR([0-7])(LT|GT|EQ|UN)$")
+_CR_BIT_OFFSET = {"LT": 0, "GT": 1, "EQ": 2, "UN": 3}
+
+
+def ppc64_cr_bit_index(llvm_name: str) -> int | None:
+    """The CR bit number (0-31) an LLVM CR bit register names (``CR3EQ`` is 14)."""
+    match = _CR_BIT_NAME.match((llvm_name or "").strip().upper())
+    if match is None:
+        return None
+    return int(match.group(1)) * 4 + _CR_BIT_OFFSET[match.group(2)]
+
+
+def ppc64_ocr_mask(llvm_name: str) -> int | None:
+    """The one-hot FXM mask of ``mfocrf``/``mtocrf`` for the CR field ``CRn`` it names."""
+    match = re.match(r"^CR([0-7])$", (llvm_name or "").strip().upper())
+    return None if match is None else 0x80 >> int(match.group(1))
+
+
+# LLVM register spellings the PPC64 operand model does not carry: the
+# rounding-mode pseudo register that the branch instructions read, the
+# vector-status and save registers, and the timebase.
+_PPC64_UNMODELLED_LLVM_REGS: frozenset[str] = frozenset(
+    {"**rounding mode**", "vscr", "vrsave", "tb"}
+)
+
+
+def lookup_ppc64_structured_register(
+    asm_name: str, *, llvm_name: str = "", implicit: bool = False
+) -> RegisterUse | None:
+    """Map a register of nyxstone's structured result to the operand model.
+
+    ``asm_name`` is the register spelling the instruction printer uses
+    (``r3``, ``f0``, ``vs4``, ``lr``, ``ctr``, ``xer``, ``cr0``) and
+    ``llvm_name`` the name in LLVM's register table, which differs on the
+    CR bits of the conditional branches: the printer prints the bit index
+    (``2``), while the table names the CR field condition (``CR0EQ``).
+    Returns None for registers the model does not carry (see
+    ``_PPC64_UNMODELLED_LLVM_REGS``); the structured builder drops those.
+    """
+    name = (asm_name or "").strip().lower()
+    table_name = (llvm_name or "").strip()
+    if not name:
+        return None
+    if name in _PPC64_UNMODELLED_LLVM_REGS:
+        return None
+    if name == "cr":
+        return RegisterUse(name="cr", family="cr", width=0, implicit=implicit)
+    if name in ("lr", "ctr", "xer", "srr0", "srr1"):
+        return RegisterUse(name=name, family=name, width=64, implicit=implicit)
+    upper = table_name.upper()
+    if upper.startswith("CR") and len(upper) > 2 and upper[2].isdigit():
+        # A CR field or a CR bit: LLVM names both after their field
+        # (``CR0EQ``, the bit the printer prints as ``2``, sits in CR0),
+        # and the model records the field either way.
+        field = make_ppc64_cr_field(str(int(upper[2])))
+        if field is not None:
+            return RegisterUse(name=field.name, family=field.family, width=0, implicit=implicit)
+    if upper.startswith("VSR") and upper[3:].isdigit():
+        # The VSX registers print under their Altivec aliases (``vs33``
+        # prints as ``v1``), so the spelling comes from LLVM's table name.
+        reg = make_ppc64_vsr(upper.lower())
+        if reg is not None:
+            return RegisterUse(
+                name=reg.name, family=reg.family, width=reg.width, implicit=implicit
+            )
+    for make in (make_ppc64_gpr, make_ppc64_fpr, make_ppc64_vr, make_ppc64_vsr):
+        reg = make(name)
+        if reg is not None:
+            return RegisterUse(
+                name=reg.name, family=reg.family, width=reg.width, implicit=implicit
+            )
+    field = make_ppc64_cr_field(name)
+    if field is not None:
+        return RegisterUse(name=field.name, family=field.family, width=0, implicit=implicit)
+    return None
 
 
 @dataclass(frozen=True)
@@ -125,6 +213,9 @@ class Ppc64Spec:
     # mnemonic (beqlr, bdnzlr, tweq, ...). Forms that carry BO or TO as an
     # operand work it out from the operand instead.
     conditional: bool = False
+    # An absolute branch (``ba``, ``bla``, ``bta``): the printed operand is
+    # the target address, not an offset from the instruction.
+    absolute: bool = False
 
 
 def _ld(
@@ -189,26 +280,26 @@ def _cond_register_branches() -> dict[str, Ppc64Spec]:
         specs[f"b{cond}lr"] = Ppc64Spec(
             pattern="opt_cr",
             kind=InstructionKind.RETURN,
-            implicit_reads=("lr", "cr"),
+            implicit_reads=("lr", "cr0"),
             conditional=True,
         )
         specs[f"b{cond}lrl"] = Ppc64Spec(
             pattern="opt_cr",
             kind=InstructionKind.INDIRECT_CALL,
-            implicit_reads=("lr", "cr"),
+            implicit_reads=("lr", "cr0"),
             implicit_writes=("lr",),
             conditional=True,
         )
         specs[f"b{cond}ctr"] = Ppc64Spec(
             pattern="opt_cr",
             kind=InstructionKind.INDIRECT_JUMP,
-            implicit_reads=("ctr", "cr"),
+            implicit_reads=("ctr", "cr0"),
             conditional=True,
         )
         specs[f"b{cond}ctrl"] = Ppc64Spec(
             pattern="opt_cr",
             kind=InstructionKind.INDIRECT_CALL,
-            implicit_reads=("ctr", "cr"),
+            implicit_reads=("ctr", "cr0"),
             implicit_writes=("lr",),
             conditional=True,
         )
@@ -397,14 +488,14 @@ PPC64_SPECS: dict[str, Ppc64Spec] = {
     "sthbrx": _stx(2),
     "stwbrx": _stx(4),
     "stdbrx": _stx(8),
-    "stbcx.": _stx(1, implicit_writes=("cr",)),
-    "sthcx.": _stx(2, implicit_writes=("cr",)),
+    "stbcx.": _stx(1, implicit_writes=("cr0",)),
+    "sthcx.": _stx(2, implicit_writes=("cr0",)),
     "stwx": _stx(4),
     "stwux": _stx(4, update=True),
-    "stwcx.": _stx(4, implicit_writes=("cr",)),
+    "stwcx.": _stx(4, implicit_writes=("cr0",)),
     "stdx": _stx(8),
     "stdux": _stx(8, update=True),
-    "stdcx.": _stx(8, implicit_writes=("cr",)),
+    "stdcx.": _stx(8, implicit_writes=("cr0",)),
     "stfsx": _stx(4, reg_class="fpr"),
     "stfdx": _stx(8, reg_class="fpr"),
     "stfsux": _stx(4, reg_class="fpr", update=True),
@@ -440,14 +531,12 @@ PPC64_SPECS: dict[str, Ppc64Spec] = {
     "btl": Ppc64Spec(
         pattern="branch_bi_target",
         kind=InstructionKind.CALL,
-        implicit_reads=("cr",),
         implicit_writes=("lr",),
         conditional=True,
     ),
     "bfl": Ppc64Spec(
         pattern="branch_bi_target",
         kind=InstructionKind.CALL,
-        implicit_reads=("cr",),
         implicit_writes=("lr",),
         conditional=True,
     ),
@@ -458,42 +547,40 @@ PPC64_SPECS: dict[str, Ppc64Spec] = {
     "bt": Ppc64Spec(
         pattern="branch_bi_target",
         kind=InstructionKind.COND_BRANCH,
-        implicit_reads=("cr",),
     ),
     "bf": Ppc64Spec(
         pattern="branch_bi_target",
         kind=InstructionKind.COND_BRANCH,
-        implicit_reads=("cr",),
     ),
     "beq": Ppc64Spec(
         pattern="branch_opt_cr_target",
         kind=InstructionKind.COND_BRANCH,
-        implicit_reads=("cr",),
+        implicit_reads=("cr0",),
     ),
     "bne": Ppc64Spec(
         pattern="branch_opt_cr_target",
         kind=InstructionKind.COND_BRANCH,
-        implicit_reads=("cr",),
+        implicit_reads=("cr0",),
     ),
     "blt": Ppc64Spec(
         pattern="branch_opt_cr_target",
         kind=InstructionKind.COND_BRANCH,
-        implicit_reads=("cr",),
+        implicit_reads=("cr0",),
     ),
     "bgt": Ppc64Spec(
         pattern="branch_opt_cr_target",
         kind=InstructionKind.COND_BRANCH,
-        implicit_reads=("cr",),
+        implicit_reads=("cr0",),
     ),
     "ble": Ppc64Spec(
         pattern="branch_opt_cr_target",
         kind=InstructionKind.COND_BRANCH,
-        implicit_reads=("cr",),
+        implicit_reads=("cr0",),
     ),
     "bge": Ppc64Spec(
         pattern="branch_opt_cr_target",
         kind=InstructionKind.COND_BRANCH,
-        implicit_reads=("cr",),
+        implicit_reads=("cr0",),
     ),
     "bdnz": Ppc64Spec(
         pattern="branch_target",
@@ -585,8 +672,8 @@ PPC64_SPECS: dict[str, Ppc64Spec] = {
     "mtxer": Ppc64Spec(pattern="src", implicit_writes=("xer",)),
     "mfcr": Ppc64Spec(pattern="dst", implicit_reads=("cr",)),
     "mtcr": Ppc64Spec(pattern="src", implicit_writes=("cr",)),
-    "mfocrf": Ppc64Spec(pattern="dst_imm", implicit_reads=("cr",)),
-    "mtocrf": Ppc64Spec(pattern="imm_src", implicit_writes=("cr",)),
+    "mfocrf": Ppc64Spec(pattern="dst_imm"),
+    "mtocrf": Ppc64Spec(pattern="imm_src"),
     "mfspr": Ppc64Spec(pattern="dst_imm"),
     "mtspr": Ppc64Spec(pattern="imm_src"),
     "mcrf": Ppc64Spec(pattern="cr_2field"),
@@ -672,10 +759,10 @@ PPC64_SPECS: dict[str, Ppc64Spec] = {
     "cmpb": Ppc64Spec(pattern="dst_src_src"),
     # Integer select
     # isel rt, ra, rb, bc: rt = CR[bc] ? (ra|0) : rb. RA = 0 selects the
-    # constant 0, not r0. iselgt/iseleq/isellt test cr0.
-    "iselgt": Ppc64Spec(pattern="isel_alias", implicit_reads=("cr",)),
-    "iseleq": Ppc64Spec(pattern="isel_alias", implicit_reads=("cr",)),
-    "isellt": Ppc64Spec(pattern="isel_alias", implicit_reads=("cr",)),
+    # constant 0, not r0. iselgt/iseleq/isellt test the bits of cr0.
+    "iselgt": Ppc64Spec(pattern="isel_alias"),
+    "iseleq": Ppc64Spec(pattern="isel_alias"),
+    "isellt": Ppc64Spec(pattern="isel_alias"),
     "isel": Ppc64Spec(pattern="isel"),
     # GPR 3-operand (dst, src, imm)
     "addi": Ppc64Spec(pattern="dst_src_imm"),
@@ -683,8 +770,8 @@ PPC64_SPECS: dict[str, Ppc64Spec] = {
     "addic": Ppc64Spec(pattern="dst_src_imm", implicit_writes=("xer",)),
     "subfic": Ppc64Spec(pattern="dst_src_imm", implicit_writes=("xer",)),
     "mulli": Ppc64Spec(pattern="dst_src_imm"),
-    "andi.": Ppc64Spec(pattern="dst_src_imm", implicit_writes=("cr",)),
-    "andis.": Ppc64Spec(pattern="dst_src_imm", implicit_writes=("cr",)),
+    "andi.": Ppc64Spec(pattern="dst_src_imm", implicit_writes=("cr0",)),
+    "andis.": Ppc64Spec(pattern="dst_src_imm", implicit_writes=("cr0",)),
     "ori": Ppc64Spec(pattern="dst_src_imm"),
     "oris": Ppc64Spec(pattern="dst_src_imm"),
     "xori": Ppc64Spec(pattern="dst_src_imm"),
@@ -767,4 +854,105 @@ PPC64_SPECS: dict[str, Ppc64Spec] = {
     "lwsync": Ppc64Spec(pattern="none"),
     "isync": Ppc64Spec(pattern="none"),
     "eieio": Ppc64Spec(pattern="none"),
+}
+
+
+_ABSOLUTE_BRANCH_PATTERNS = frozenset(
+    {"branch_target", "branch_bi_target", "branch_bo_bi_target", "bcl", "branch_opt_cr_target"}
+)
+
+
+def lookup_ppc64_spec(mnemonic: str) -> tuple[Ppc64Spec | None, bool]:
+    """Look up a mnemonic's spec as ``(spec, record_cr)``.
+
+    Handles the ``+``/``-`` branch hints, the ``.`` record forms, and the
+    absolute branch spellings (``ba``, ``bla``, ``bta``), which are the
+    relative branch's name with an ``a`` appended.
+    """
+    spec = PPC64_SPECS.get(mnemonic)
+    if spec is not None:
+        return spec, False
+    if mnemonic.endswith(("+", "-")):
+        spec = PPC64_SPECS.get(mnemonic[:-1])
+        if spec is not None:
+            return spec, False
+    if mnemonic.endswith("."):
+        spec = PPC64_SPECS.get(mnemonic[:-1])
+        if spec is not None:
+            return spec, True
+    if mnemonic.endswith("a"):
+        spec = PPC64_SPECS.get(mnemonic[:-1])
+        if spec is not None and spec.pattern in _ABSOLUTE_BRANCH_PATTERNS:
+            return replace(spec, absolute=True), False
+    return None, False
+
+
+# The TO field of the trap mnemonics whose condition is in the name
+# (Power ISA 3.0B, 3.3.13, extended mnemonics): ``tweq`` is ``tw 4, ra,
+# rb``. The fork carries TO as an operand; the text parser derives it
+# from the mnemonic.
+_TRAP_TO_BY_CONDITION: dict[str, int] = {
+    "lt": 16,
+    "le": 20,
+    "eq": 4,
+    "ge": 12,
+    "gt": 8,
+    "nl": 12,
+    "ne": 24,
+    "ng": 20,
+    "llt": 2,
+    "lle": 6,
+    "lge": 5,
+    "lgt": 1,
+    "lnl": 5,
+    "lng": 6,
+    "u": 31,
+}
+
+
+def ppc64_trap_alias_to(mnemonic: str) -> int | None:
+    """The TO field a ``tw<cond>``/``td<cond>`` mnemonic (``i`` suffix: immediate form) encodes."""
+    if mnemonic[:2] not in ("tw", "td"):
+        return None
+    cond = mnemonic[2:]
+    if cond in _TRAP_TO_BY_CONDITION:
+        return _TRAP_TO_BY_CONDITION[cond]
+    if cond.endswith("i") and cond[:-1] in _TRAP_TO_BY_CONDITION:
+        return _TRAP_TO_BY_CONDITION[cond[:-1]]
+    return None
+
+
+# The immediates of the rotate and shift mnemonics the printer shows in
+# their short spelling, as the fields the underlying rotate instruction
+# encodes (the fork carries those fields): ``slwi 3, 4, 5`` is ``rlwinm
+# 3, 4, 5, 0, 26``. Each entry maps the printed amount ``n`` to them.
+RAW_ROTATE_FIELDS: dict[str, Callable[[int], tuple[int, ...]]] = {
+    "sldi": lambda n: (n, 63 - n),
+    "srdi": lambda n: (64 - n, n),
+    "slwi": lambda n: (n, 0, 31 - n),
+    "srwi": lambda n: (32 - n, n, 31),
+    "clrldi": lambda n: (0, n),
+    "clrlwi": lambda n: (0, n, 31),
+    "rotldi": lambda n: (n, 0),
+    "rotlwi": lambda n: (n, 0, 31),
+    # xxspltd n is xxpermdi with DM = 3n.
+    "xxspltd": lambda n: (3 * n,),
+}
+
+# The fields of the mnemonics whose short spelling prints none of them
+# (``rotld`` is ``rldcl`` with MB = 0, ``xxswapd`` is ``xxpermdi`` with
+# DM = 2, ``sync`` is L = 0); the fork carries the fields.
+HIDDEN_RAW_FIELDS: dict[str, tuple[int, ...]] = {
+    "rotld": (0,),
+    "rotlw": (0, 31),
+    "xxswapd": (2,),
+    "xxmrghd": (0,),
+    "xxmrgld": (3,),
+    # The fork carries the L field of sync and lwsync, the SPR field of
+    # mfxer and mtxer, and the FXM mask of mtcr, none of which print.
+    "sync": (0,),
+    "lwsync": (1,),
+    "mfxer": (1,),
+    "mtxer": (1,),
+    "mtcr": (255,),
 }

@@ -30,9 +30,15 @@ X86_REP_PREFIXES: frozenset[str] = frozenset({"rep", "repe", "repz", "repne", "r
 # Pseudo-registers printed for a SIB byte that encodes no index register.
 X86_NO_INDEX_REGISTERS: frozenset[str] = frozenset({"riz", "eiz"})
 
-# Segment overrides whose base is not forced to zero in 64-bit mode (TLS and
-# per-CPU data); a memory operand that names one reads that segment register.
-X86_BASED_SEGMENTS: frozenset[str] = frozenset({"fs", "gs"})
+# The legacy SSE compares take a predicate in imm8[2:0] and reserve the rest
+# (the AVX forms define the bits up to imm8[4]); the printer shows the full
+# byte when it exceeds the named predicates.
+X86_LEGACY_SSE_COMPARES: frozenset[str] = frozenset({"cmpps", "cmppd", "cmpss", "cmpsd"})
+X86_RESERVED_IMM8_DETAIL = "the encoding is UNPREDICTABLE (reserved imm8 bits)"
+
+# The families of the destination pointer of the string instructions, which
+# always addresses ``es:`` (the printer shows the segment without an override).
+X86_STRING_ES_BASES: tuple[str, ...] = ("rdi", "edi")
 
 # Families of the x86_64 general-purpose registers.
 X86_64_GPR_FAMILIES: frozenset[str] = frozenset(
@@ -187,6 +193,9 @@ def lookup_x86_register(token: str, arch: str) -> RegisterUse | None:
     if entry is None:
         return None
     family, width, high_byte = entry
+    if family.startswith("st") and family[2:].isdigit():
+        # The printer spells ST0 both ``st`` and ``st(0)`` for one register.
+        name = f"st({family[2:]})"
     return RegisterUse(name=name, family=family, width=width, high_byte=high_byte)
 
 
@@ -235,6 +244,45 @@ def make_implicit_x86_reg(role: str, arch: str) -> RegisterUse:
     )
 
 
+# LLVM register spellings the x86 operand model does not carry. The
+# structured result reports them on instructions whose text form blint
+# already models without them (the direction flag of the string
+# instructions, the x87 and MXCSR status words).
+X86_UNMODELLED_LLVM_REGS: frozenset[str] = frozenset({"dirflag", "fpsr", "fpcr", "mxcsr"})
+
+
+def lookup_x86_structured_register(
+    asm_name: str, arch: str, *, implicit: bool = False
+) -> RegisterUse | None:
+    """Map a register of nyxstone's structured result to the operand model.
+
+    ``asm_name`` is the register spelling the instruction printer uses, the
+    same spelling the text parsers key on. Returns None for registers the
+    model does not carry (see ``X86_UNMODELLED_LLVM_REGS``); the structured
+    builder drops those.
+    """
+    name = (asm_name or "").strip().lower()
+    if not name:
+        return None
+    if name in X86_UNMODELLED_LLVM_REGS:
+        return None
+    if name in ("flags", "eflags"):
+        # EFLAGS is spelled ``flags`` in LLVM's register table; blint models
+        # it under the arch-specific role spelling with width 0.
+        reg = make_implicit_x86_reg("@flags", arch)
+        return RegisterUse(name=reg.name, family=reg.family, width=0, implicit=implicit)
+    reg = lookup_x86_register(name, arch)
+    if reg is None:
+        return None
+    return RegisterUse(
+        name=reg.name,
+        family=reg.family,
+        width=reg.width,
+        implicit=implicit,
+        high_byte=reg.high_byte,
+    )
+
+
 @dataclass(frozen=True)
 class X86Spec:
     """Semantics entry for a single x86/x86_64 mnemonic."""
@@ -244,6 +292,9 @@ class X86Spec:
     implicit_reads: tuple[str, ...] = ()
     implicit_writes: tuple[str, ...] = ()
     default_mem_width: int | None = None
+    # The width under a 0x66 prefix, for the x87 state images (``fnstenv``,
+    # ``fnsave``) whose size follows the operand size.
+    prefixed_mem_width: int | None = None
     reads_flags: bool = False
     writes_flags: bool = False
     string_width: int | None = None
@@ -277,14 +328,11 @@ def _build_x86_specs() -> dict[str, X86Spec]:
             "lfence",
             "mfence",
             "sfence",
-            "emms",
-            "femms",
-            "clflush",
-            "clflushopt",
-            "clwb",
         ),
         X86Spec(pattern="nop"),
     )
+    add(("emms", "femms"), X86Spec(pattern="nop"))
+    add(("clflush", "clflushopt", "clwb"), X86Spec(pattern="prefetch"))
     add(
         (
             "prefetcht0",
@@ -312,13 +360,15 @@ def _build_x86_specs() -> dict[str, X86Spec]:
         ("iret", "iretd", "iretq"),
         X86Spec(pattern="iret", kind=InstructionKind.RETURN, writes_flags=True),
     )
-    # sysret loads rip from rcx and rflags from r11.
+    # sysret loads rip from rcx, rflags from r11 and the code and stack
+    # selectors.
     add(
         ("sysret", "sysretq"),
         X86Spec(
             pattern="no_ops",
             kind=InstructionKind.RETURN,
             implicit_reads=("rcx", "r11"),
+            implicit_writes=("rip", "cs", "ss"),
             writes_flags=True,
         ),
     )
@@ -426,8 +476,10 @@ def _build_x86_specs() -> dict[str, X86Spec]:
     specs["cmc"] = X86Spec(pattern="no_ops", reads_flags=True, writes_flags=True)
     specs["sahf"] = X86Spec(pattern="no_ops", implicit_reads=("ah",), writes_flags=True)
     specs["lahf"] = X86Spec(pattern="no_ops", implicit_writes=("ah",), reads_flags=True)
+    # aaa and aas adjust AX (AH changes with the carry); daa and das work
+    # on AL alone.
     add(
-        ("aaa", "aas", "daa", "das"),
+        ("aaa", "aas"),
         X86Spec(
             pattern="no_ops",
             implicit_reads=("ax",),
@@ -437,13 +489,27 @@ def _build_x86_specs() -> dict[str, X86Spec]:
         ),
     )
     add(
-        ("aad", "aam"),
+        ("daa", "das"),
         X86Spec(
-            pattern="opt_imm",
-            implicit_reads=("ax",),
-            implicit_writes=("ax",),
+            pattern="no_ops",
+            implicit_reads=("al",),
+            implicit_writes=("al",),
+            reads_flags=True,
             writes_flags=True,
         ),
+    )
+    # aam divides AL into AH and AL, aad folds AH into AL.
+    specs["aad"] = X86Spec(
+        pattern="opt_imm",
+        implicit_reads=("ax",),
+        implicit_writes=("ax",),
+        writes_flags=True,
+    )
+    specs["aam"] = X86Spec(
+        pattern="opt_imm",
+        implicit_reads=("al",),
+        implicit_writes=("ax",),
+        writes_flags=True,
     )
     specs["salc"] = X86Spec(pattern="no_ops", implicit_writes=("al",), reads_flags=True)
     add(("xlat", "xlatb"), X86Spec(pattern="xlat"))
@@ -536,6 +602,8 @@ def _build_x86_specs() -> dict[str, X86Spec]:
     # of the destination register, so they also read it.
     add(("cvtsi2ss", "cvtsi2sd", "cvtss2sd"), X86Spec(pattern="rmw_2", default_mem_width=4))
     specs["cvtsd2ss"] = X86Spec(pattern="rmw_2", default_mem_width=8)
+    # cvtpi2ps converts into the low two floats and keeps the high two.
+    specs["cvtpi2ps"] = X86Spec(pattern="rmw_2", default_mem_width=8)
     add(
         (
             "cvtsd2si",
@@ -543,7 +611,6 @@ def _build_x86_specs() -> dict[str, X86Spec]:
             "cvtdq2pd",
             "cvtps2pd",
             "cvtpi2pd",
-            "cvtpi2ps",
             "cvtps2pi",
             "cvttps2pi",
         ),
@@ -602,7 +669,7 @@ def _build_x86_specs() -> dict[str, X86Spec]:
     # Port I/O and bounds check.
     specs["in"] = X86Spec(pattern="mov")
     specs["out"] = X86Spec(pattern="read_only")
-    specs["bound"] = X86Spec(pattern="read_only")
+    specs["bound"] = X86Spec(pattern="bound")
 
     # 1-operand read-modify-write.
     add(("inc", "dec", "neg"), X86Spec(pattern="rmw_1", writes_flags=True))
@@ -637,12 +704,8 @@ def _build_x86_specs() -> dict[str, X86Spec]:
     # Atomic exchange / compare-and-exchange.
     specs["xchg"] = X86Spec(pattern="xchg", writes_flags=False)
     specs["xadd"] = X86Spec(pattern="xchg", writes_flags=True)
-    specs["cmpxchg"] = X86Spec(
-        pattern="cmpxchg",
-        implicit_reads=("@ax",),
-        implicit_writes=("@ax",),
-        writes_flags=True,
-    )
+    # The accumulator is as wide as the operands; the parser picks it.
+    specs["cmpxchg"] = X86Spec(pattern="cmpxchg", writes_flags=True)
     specs["cmpxchg8b"] = X86Spec(
         pattern="rmw_1",
         implicit_reads=("eax", "edx", "ebx", "ecx"),
@@ -957,15 +1020,18 @@ def _build_x86_specs() -> dict[str, X86Spec]:
             "fscale",
             "fprem",
             "fprem1",
-            "ftst",
-            "fxam",
             "fdecstp",
             "fincstp",
-            "fcompp",
-            "fucompp",
         ),
         X86Spec(pattern="no_ops", implicit_reads=("st0",), implicit_writes=("st0",)),
     )
+    # The double-pop compares read ST0 and ST1 and write only status bits.
+    add(
+        ("fcompp", "fucompp"),
+        X86Spec(pattern="no_ops", implicit_reads=("st0", "st1")),
+    )
+    # ftst and fxam only set the condition codes from ST0.
+    add(("ftst", "fxam"), X86Spec(pattern="no_ops", implicit_reads=("st0",)))
     add(
         ("fld1", "fldz", "fldpi", "fldl2e", "fldl2t", "fldlg2", "fldln2"),
         X86Spec(pattern="no_ops", implicit_writes=("st0",)),
@@ -1014,10 +1080,15 @@ def _build_x86_specs() -> dict[str, X86Spec]:
     )
     specs["fldcw"] = X86Spec(pattern="read_only", default_mem_width=2)
     add(("fnstcw", "fstcw", "fnstsw", "fstsw"), X86Spec(pattern="write_only", default_mem_width=2))
-    add(("fldenv", "frstor"), X86Spec(pattern="read_only", default_mem_width=28))
+    specs["fldenv"] = X86Spec(pattern="read_only", default_mem_width=28, prefixed_mem_width=14)
+    specs["frstor"] = X86Spec(pattern="read_only", default_mem_width=108, prefixed_mem_width=94)
     add(
-        ("fstenv", "fnstenv", "fsave", "fnsave"),
-        X86Spec(pattern="write_only", default_mem_width=28),
+        ("fstenv", "fnstenv"),
+        X86Spec(pattern="write_only", default_mem_width=28, prefixed_mem_width=14),
+    )
+    add(
+        ("fsave", "fnsave"),
+        X86Spec(pattern="write_only", default_mem_width=108, prefixed_mem_width=94),
     )
     add(("fxrstor", "fxrstor64"), X86Spec(pattern="read_only", default_mem_width=512))
     add(("fxsave", "fxsave64"), X86Spec(pattern="write_only", default_mem_width=512))

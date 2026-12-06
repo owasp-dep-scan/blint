@@ -115,14 +115,13 @@ def _build_arm32_registers() -> dict[str, tuple[str, int]]:
         "cpsr_c",
         "cpsr_fc",
         "cpsr_fsxc",
-        "spsr",
-        "spsr_f",
-        "spsr_c",
-        "spsr_fc",
-        "spsr_fsxc",
     ):
         regs[name] = ("flags", 0)
-    for name in ("fpscr", "fpsid", "fpexc", "mvfr0", "mvfr1"):
+    # The saved program status register is a different register from the
+    # flags the current one holds.
+    for name in ("spsr", "spsr_f", "spsr_c", "spsr_fc", "spsr_fsxc"):
+        regs[name] = ("spsr", 0)
+    for name in ("fpscr", "fpscr_nzcv", "fpsid", "fpexc", "mvfr0", "mvfr1"):
         regs[name] = ("fpscr", 0)
 
     # Coprocessor identifiers and registers.
@@ -143,6 +142,29 @@ REG_PC_IMPLICIT = RegisterUse(name="pc", family="pc", width=32, implicit=True)
 REG_FLAGS_IMPLICIT = RegisterUse(name="flags", family="flags", width=0, implicit=True)
 REG_FPSCR_IMPLICIT = RegisterUse(name="fpscr", family="fpscr", width=0, implicit=True)
 
+
+def lookup_arm32_structured_register(
+    asm_name: str, *, implicit: bool = False
+) -> RegisterUse | None:
+    """Map a register of nyxstone's structured result to the operand model.
+
+    ``asm_name`` is the register spelling the instruction printer uses
+    (``r4``, ``lr``, ``sp``, ``d0``, ``s3``, ``cpsr``). Returns None for
+    registers outside the register table, which the structured builder
+    drops; on ARM32 that is only the VFP system registers the text path
+    never names.
+    """
+    name = (asm_name or "").strip().lower()
+    if not name:
+        return None
+    reg = lookup_arm32_register(name)
+    if reg is None:
+        return None
+    if name == "fpscr_nzcv":
+        return RegisterUse(name="fpscr", family="fpscr", width=0, implicit=implicit)
+    return RegisterUse(name=reg.name, family=reg.family, width=reg.width, implicit=implicit)
+
+
 ARM32_SHIFT_OPS: frozenset[str] = frozenset({"lsl", "lsr", "asr", "ror", "rrx"})
 
 ARM32_BARRIER_OPTIONS: frozenset[str] = frozenset(
@@ -162,6 +184,9 @@ ARM32_BARRIER_OPTIONS: frozenset[str] = frozenset(
     }
 )
 
+# A program status register with the field mask an ``msr`` prints
+# (``cpsr_fxc``, ``spsr_sc``, ``apsr_nzcvq``).
+_STATUS_FIELDS_RE = re.compile(r"^(apsr|cpsr|spsr)_(?:[fsxc]{1,4}|(?:nzcvq?g?|g))$")
 _LANE_REG_RE = re.compile(r"^([sdq]\d+)\[(\d+)\]$")
 _IT_MNEMONIC_RE = re.compile(r"^it[te]{0,3}$")
 
@@ -171,7 +196,10 @@ def lookup_arm32_register(token: str) -> RegisterUse | None:
     key = (token or "").strip().lower()
     entry = ARM32_REGISTERS.get(key)
     if entry is None:
-        return None
+        match = _STATUS_FIELDS_RE.match(key)
+        if match is None:
+            return None
+        entry = ("spsr" if match.group(1) == "spsr" else "flags", 0)
     family, width = entry
     return RegisterUse(name=key, family=family, width=width)
 
@@ -354,12 +382,12 @@ def _build_arm32_semantics() -> dict[str, Arm32MnemonicSpec]:
         "sxtab16",
         "pkhbt",
         "pkhtb",
-        "qadd",
-        "qsub",
-        "qdadd",
-        "qdsub",
     ):
         specs[name] = Arm32MnemonicSpec(handler="ternary_alu")
+    # The saturating arithmetic sets APSR.Q on saturation. The fork lists
+    # the write; the text parser, which has no such list, takes it from here.
+    for name in ("qadd", "qsub", "qdadd", "qdsub"):
+        specs[name] = Arm32MnemonicSpec(handler="ternary_alu", writes_flags=True)
 
     # Parallel add and subtract. The plain signed and unsigned forms set the
     # APSR.GE bits; the saturating and halving forms leave them alone.
@@ -395,20 +423,12 @@ def _build_arm32_semantics() -> dict[str, Arm32MnemonicSpec]:
         specs[name] = Arm32MnemonicSpec(handler="mul")
 
     specs["mla"] = Arm32MnemonicSpec(handler="mla", allows_s=True)
-    for name in (
-        "mls",
-        "smmla",
-        "smmlar",
-        "smmls",
-        "smmlsr",
-        "smlabb",
-        "smlabt",
-        "smlatb",
-        "smlatt",
-        "smlawb",
-        "smlawt",
-    ):
+    for name in ("mls", "smmla", "smmlar", "smmls", "smmlsr"):
         specs[name] = Arm32MnemonicSpec(handler="mla")
+    # The accumulating halfword multiplies set APSR.Q when the sum overflows;
+    # the fork lists the write, the text parser takes it from here.
+    for name in ("smlabb", "smlabt", "smlatb", "smlatt", "smlawb", "smlawt"):
+        specs[name] = Arm32MnemonicSpec(handler="mla", writes_flags=True)
 
     for name in ("umull", "smull"):
         specs[name] = Arm32MnemonicSpec(handler="mull", allows_s=True)
@@ -470,7 +490,6 @@ def _build_arm32_semantics() -> dict[str, Arm32MnemonicSpec]:
         "vclz",
         "vcls",
         "vpaddl",
-        "vpadal",
         "vqabs",
         "vqneg",
         "vrintz",
@@ -554,6 +573,7 @@ def _build_arm32_semantics() -> dict[str, Arm32MnemonicSpec]:
         "vmlsl",
         "vsli",
         "vsri",
+        "vpadal",
     ):
         specs[name] = Arm32MnemonicSpec(handler="vaccum")
 
@@ -635,3 +655,95 @@ def split_arm32_mnemonic(
             return cand, True, (None if cond == "al" else cond), dtype, None
 
     return None
+
+
+UNPREDICTABLE_DETAIL = "the encoding is UNPREDICTABLE"
+USER_BANK_DETAIL = "the user-bank block transfers name registers the model does not carry"
+
+_MULTIPLY_PREFIXES = (
+    "mul",
+    "mla",
+    "mls",
+    "umull",
+    "umlal",
+    "umaal",
+    "smul",
+    "smla",
+    "smlal",
+    "smlsl",
+    "smmul",
+    "smmla",
+    "smmls",
+    "smuad",
+    "smusd",
+    "smlsd",
+    "usad",
+)
+
+
+_SINGLE_TARGET_TRANSFERS = frozenset(
+    {
+        "ldr", "ldrb", "ldrh", "ldrsb", "ldrsh", "ldrt", "ldrbt", "ldrht", "ldrsbt", "ldrsht",
+        "str", "strb", "strh", "strt", "strbt", "strht",
+    }
+)  # fmt: skip
+_NEON_STRUCTURE_RE = re.compile(r"^v(ld|st)[1-4]$")
+
+
+def _explicit(regs) -> list:
+    return [r for r in regs if not r.implicit and r.family != "flags"]
+
+
+def arm32_unpredictable(base: str, memory, regs_read, regs_written, *, thumb: bool) -> bool:
+    """Whether the architecture manual calls this encoding UNPREDICTABLE.
+
+    The text parser has no marker from the fork, so it applies the manual's
+    own decode rules: a base register of the pc with writeback, for the
+    block transfers and the NEON structure transfers; the pc as the offset
+    register; the pc as the target of ``ldrd`` or a load-exclusive; the pc as
+    the operand of ``blx``; a multiply that writes the pc; a store-exclusive
+    whose status register is also a source; a single-register transfer (or
+    ``ldrd``) with writeback whose data register is its base register, or an
+    ``ldrd`` whose two targets are one register; a store-exclusive based on
+    pc; and a Thumb ``ldm`` or ``pop`` that lists both lr and pc.
+    """
+    written = _explicit(regs_written)
+    written_families = {r.family for r in written}
+    read_families = {r.family for r in _explicit(regs_read)}
+    writes_pc = "pc" in written_families
+    pc_base = any(m.base is not None and m.base.family == "pc" for m in memory)
+    if any(
+        m.writeback.value != "none" and m.base is not None and m.base.family == "pc"
+        for m in memory
+    ):
+        return True
+    if pc_base and (base.startswith(("ldm", "stm")) or _NEON_STRUCTURE_RE.match(base)):
+        return True
+    if any(
+        (m.index is not None and m.index.family == "pc")
+        or (m.offset_register is not None and m.offset_register.family == "pc")
+        for m in memory
+    ):
+        return True
+    if base == "blx" and "pc" in read_families:
+        return True
+    if writes_pc and (base == "ldrd" or base.startswith(("ldrex", "ldaex"))):
+        return True
+    if writes_pc and base.startswith(_MULTIPLY_PREFIXES):
+        return True
+    if base.startswith(("strex", "stlex")) and (pc_base or written_families & read_families):
+        return True
+    if base == "ldrd":
+        # The two targets and the base, or the two targets without writeback,
+        # are distinct registers.
+        expected = 3 if any(m.writeback.value != "none" for m in memory) else 2
+        if len(written_families) < expected:
+            return True
+    if any(m.writeback.value != "none" for m in memory):
+        if (
+            base in _SINGLE_TARGET_TRANSFERS
+            and len(written_families if base.startswith("ldr") else read_families) == 1
+        ):
+            return True
+
+    return thumb and base.startswith(("ldm", "pop")) and {"lr", "pc"} <= written_families

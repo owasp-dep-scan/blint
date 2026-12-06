@@ -442,8 +442,15 @@ def decode_function_bytes(
     cpu: str = "",
     features: str = "",
     stop_at_undecodable: bool = False,
+    source: str | None = None,
 ) -> list[Instruction]:
     """Disassemble a function's bytes through blint's nyxstone path and parse them.
+
+    ``source`` selects the builder: ``"structured"`` fills the model from
+    nyxstone's structured disassembly result, ``"text"`` runs the text
+    parsers, and None picks the structured builder when the installed
+    nyxstone has ``disassemble_to_structured`` and the text parsers
+    otherwise (see ``structured.resolve_source``).
 
     Raises ``RuntimeError`` when nyxstone is not installed. An architecture
     the operand model does not cover, or one LLVM rejects, gives a single
@@ -460,6 +467,19 @@ def decode_function_bytes(
       is appended as one ``not parsed`` record, so data in code is never
       silently dropped or guessed.
     """
+    from blint.lib.memsafe.isa.structured import decode_function_bytes as decode_structured
+    from blint.lib.memsafe.isa.structured import resolve_source
+
+    if resolve_source(source) == "structured":
+        return decode_structured(
+            raw_bytes,
+            address=address,
+            arch_target=arch_target,
+            mode=mode,
+            cpu=cpu,
+            features=features,
+            stop_at_undecodable=stop_at_undecodable,
+        )
     from blint.lib.disassembler import NYXSTONE_AVAILABLE, _merge_features
 
     if not NYXSTONE_AVAILABLE:
@@ -526,8 +546,11 @@ def decode_binary_function(
     arch_target: str,
     raw_address: int | None = None,
     has_symbol: bool = True,
+    source: str | None = None,
 ) -> list[Instruction]:
     """Disassemble one function from a LIEF binary using blint's mode decisions.
+
+    ``source`` selects the builder exactly as for ``decode_function_bytes``.
 
     On ARM32 ELF binaries this honours ``$a``/``$t``/``$d`` mapping symbols so
     inline literal pools (``$d``) are excluded instead of decoded as
@@ -566,6 +589,7 @@ def decode_binary_function(
             address=aligned,
             arch_target=arch_target,
             cpu=cpu,
+            source=source,
         )
 
     mapping_modes = _arm32_mapping_symbol_modes(parsed_obj)
@@ -590,6 +614,7 @@ def decode_binary_function(
                 address=span_start,
                 arch_target=arch_target,
                 mode=span_mode,
+                source=source,
             )
         )
     return results

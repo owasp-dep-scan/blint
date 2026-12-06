@@ -55,6 +55,7 @@ from blint.lib.disassembler import (
     mips_cpu_from_elf,
 )
 from blint.lib.funcdisc.complete import executable_ranges
+from blint.lib.memsafe.isa import decode_function_bytes
 
 TIER1_PREFIXES = ("binary__", "c__", "cpp__")
 NATIVE_EXTS = {".so", ".dylib", ".dll", ".exe", ""}
@@ -538,6 +539,7 @@ def disassemble_binary_functions(
                                 "bytes": bytes(ins.bytes),
                                 "assembly": ins.assembly,
                                 "mode": span_used,
+                                "span": span_start,
                             }
                         )
         else:
@@ -551,6 +553,7 @@ def disassemble_binary_functions(
                         "bytes": bytes(ins.bytes),
                         "assembly": ins.assembly,
                         "mode": None,
+                        "span": va,
                     }
                 )
 
@@ -621,6 +624,13 @@ def main() -> int:
         action="store_true",
         help="Compare the parsed model with capstone and pypcode (see isa_oracle.py).",
     )
+    ap.add_argument(
+        "--source",
+        choices=("text", "structured", "both"),
+        default="text",
+        help="Which builder decodes the functions: the text parsers, the "
+        "structured nyxstone result, or both compared field by field.",
+    )
     ap.add_argument("--json-out", type=Path, help="Optional JSON report path.")
     args = ap.parse_args()
 
@@ -628,8 +638,9 @@ def main() -> int:
         print("ERROR: nyxstone is not installed in this environment.", file=sys.stderr)
         return 2
 
+    compare_sources = args.source == "both"
     parse_instructions_fn = None
-    if args.parse or args.oracle:
+    if args.parse or args.oracle or compare_sources:
         from blint.lib.memsafe.isa import parse_instructions as parse_instructions_fn
 
     make_oracle = None
@@ -671,6 +682,12 @@ def main() -> int:
             "oracle_disagree": Counter(),
             "oracle_disagree_forms": defaultdict(Counter),
             "oracle_disagree_samples": {},
+            "compared_instructions": 0,
+            "agreeing_instructions": 0,
+            "field_disagreements": Counter(),
+            "field_samples": {},
+            "parsed_text_only": Counter(),
+            "parsed_structured_only": Counter(),
         }
     )
 
@@ -703,12 +720,70 @@ def main() -> int:
                 if parse_instructions_fn is not None
                 else None
             )
+            structured_list = None
+            if compare_sources:
+                spans: list[tuple[Any, str | None, list[dict[str, Any]]]] = []
+                for item in ins_list:
+                    item_span = item.get("span")
+                    if spans and spans[-1][0] == item_span:
+                        spans[-1][2].append(item)
+                    else:
+                        spans.append((item_span, item["mode"], [item]))
+                structured_list = []
+                for _span, span_mode, span_items in spans:
+                    structured_list.extend(
+                        decode_function_bytes(
+                            [byte for i in span_items for byte in i["bytes"]],
+                            address=span_items[0]["address"],
+                            arch_target=triple,
+                            mode=span_mode,
+                            source="structured",
+                        )
+                    )
             for idx, ins in enumerate(ins_list):
                 st["instructions"] += 1
                 form = instruction_form(arch_family, ins["assembly"])
                 st["forms"][form] += 1
+                structured = (
+                    structured_list[idx]
+                    if compare_sources
+                    and structured_list is not None
+                    and idx < len(structured_list)
+                    and structured_list[idx].address == ins["address"]
+                    else None
+                )
+                if structured is not None:
+                    st["compared_instructions"] += 1
+                    disagreements = _compare_models(
+                        parsed_list[idx] if parsed_list is not None else None,
+                        structured,
+                    )
+                    if disagreements is None:
+                        st["agreeing_instructions"] += 1
+                    else:
+                        for field, detail in disagreements:
+                            # A record only one side parses counts under
+                            # its own counter, by form, not among the
+                            # field disagreements.
+                            if field in ("parsed_text_only", "parsed_structured_only"):
+                                st[field][form] += 1
+                            else:
+                                st["field_disagreements"][field] += 1
+                            st["field_samples"].setdefault(
+                                field,
+                                f"{binary.parent.parent.name}/{binary.name} "
+                                f"{ins['address']:#x} `{ins['assembly']}`\n"
+                                f"    text={detail[0]}\n    structured={detail[1]}",
+                            )
                 if parsed_list is not None:
-                    parsed = parsed_list[idx]
+                    # With --source both the oracle checks the record the
+                    # structured builder filled (the engine's default
+                    # input); without it, the text parse.
+                    parsed = (
+                        structured
+                        if structured is not None
+                        else parsed_list[idx]
+                    )
                     if parsed.parsed:
                         st["parsed_instructions"] += 1
                         st["parsed_forms"][form] += 1
@@ -739,7 +814,7 @@ def main() -> int:
             f"\n=== {arch} === binaries={st['binaries']} functions={st['functions']} "
             f"instructions={st['instructions']} forms={len(forms_sorted)}"
         )
-        if args.parse or args.oracle:
+        if args.parse or args.oracle or compare_sources:
             pct = (
                 100.0 * st["parsed_instructions"] / st["instructions"]
                 if st["instructions"]
@@ -756,6 +831,22 @@ def main() -> int:
                 for fm, cnt in unparsed_sorted[: (args.top or len(unparsed_sorted))]:
                     sample = st["unparsed_samples"].get(fm, "")
                     print(f"    {cnt:6d}  {fm}   e.g. `{sample}`")
+            if compare_sources:
+                compared = st["compared_instructions"]
+                agreeing = st["agreeing_instructions"]
+                pct = 100.0 * agreeing / compared if compared else 0.0
+                print(
+                    f"  compared={compared} agree={agreeing} ({pct:.2f}%) "
+                    f"text_only_parsed={sum(st['parsed_text_only'].values())} "
+                    f"structured_only_parsed={sum(st['parsed_structured_only'].values())}"
+                )
+                for field, cnt in st["field_disagreements"].most_common(
+                    args.top or len(st["field_disagreements"])
+                ):
+                    print(f"    {cnt:7d}  {field}")
+                    sample = st["field_samples"].get(field, "")
+                    if sample:
+                        print(f"             e.g. {sample}")
         else:
             limit = args.top if args.top > 0 else len(forms_sorted)
             for fm, cnt in forms_sorted[:limit]:
@@ -801,6 +892,77 @@ def main() -> int:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
         args.json_out.write_text(json.dumps(report, indent=2), encoding="utf-8")
     return 0
+
+
+_REGISTERS_AS_SETS = ("regs_read", "regs_written")
+
+
+def _compare_models(
+    text: Any | None, structured: Any
+) -> list[tuple[str, tuple[Any, Any]]] | None:
+    """Compare one text-path model record with one structured one.
+
+    Returns a list of ``(field, (text_value, structured_value))`` pairs for
+    every field that differs, or None when the two records agree. The
+    register lists compare as sets of their recorded parts, and a
+    not-parsed pair compares on the parsed flag alone.
+    """
+    if text is None or not text.parsed or not structured.parsed:
+        if bool(text is not None and text.parsed) != bool(structured.parsed):
+            side = "parsed_text_only" if (text is not None and text.parsed) else "parsed_structured_only"
+            return [(side, (text, structured))]
+        return None
+    differences: list[tuple[str, tuple[Any, Any]]] = []
+    for field in (
+        "kind",
+        "regs_read",
+        "regs_written",
+        "memory",
+        "immediates",
+        "target",
+        "pc_relative_target",
+        "conditional",
+        "address_operand",
+        "extras",
+    ):
+        text_value = getattr(text, field)
+        structured_value = getattr(structured, field)
+        if field in _REGISTERS_AS_SETS:
+            text_value = {(r.name, r.family, r.width, r.implicit, r.high_byte, r.zero_extends) for r in text_value}
+            structured_value = {
+                (r.name, r.family, r.width, r.implicit, r.high_byte, r.zero_extends)
+                for r in structured_value
+            }
+        elif field == "memory":
+            text_value = [_memory_key(mem) for mem in text_value]
+            structured_value = [_memory_key(mem) for mem in structured_value]
+        if text_value != structured_value:
+            differences.append((field, (text_value, structured_value)))
+    return differences or None
+
+
+def _memory_key(mem: Any) -> tuple[Any, ...]:
+    return (
+        mem.base.name if mem.base else None,
+        mem.base.family if mem.base else None,
+        mem.index.name if mem.index else None,
+        mem.scale,
+        mem.displacement,
+        mem.width,
+        mem.direction.value,
+        mem.segment,
+        mem.writeback.value,
+        mem.writeback_offset,
+        mem.pc_relative_address,
+        mem.shift_op,
+        mem.offset_register.name if mem.offset_register else None,
+        mem.offset_subtract,
+        mem.count_register.name if mem.count_register else None,
+        mem.signed,
+        mem.partial_word,
+        mem.address_unknown,
+        mem.tag_only,
+    )
 
 
 def _record_oracle(st: dict[str, Any], found: list[Any], form: str, where: str) -> None:

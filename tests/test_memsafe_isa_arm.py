@@ -74,6 +74,18 @@ class Row:
     pc_relative_target: int | None = None
     target: int | None = None
     condition: str | None = None
+    # Optional fields: None leaves the record's value unchecked.
+    # The values of ``Instruction.immediates``, in order.
+    imms: tuple[int, ...] | None = None
+    # Every register use as ``name:width``, ``*`` after the name for an
+    # implicit one, sorted; ``reads`` and ``writes`` give the families.
+    read_regs: tuple[str, ...] | None = None
+    write_regs: tuple[str, ...] | None = None
+    # Families of the implicit register uses.
+    implicit_reads: tuple[str, ...] | None = None
+    implicit_writes: tuple[str, ...] | None = None
+    # ``ArchExtras.operand_shift`` as ``(op, amount)``; ``()`` expects none.
+    operand_shift: tuple = None  # type: ignore[assignment]
 
 
 def a64(label: str, raw_hex: str | None, text: str, **kw) -> Row:
@@ -90,26 +102,95 @@ def thumb(label: str, raw_hex: str | None, text: str, **kw) -> Row:
 
 AARCH64_ROWS: tuple[Row, ...] = (
     # Partial vector writes keep the rest of Vd, so they read it.
-    a64("ins_gpr_lane", "201c0c4e", "mov v0.s[1], w1", reads=("v0", "x1"), writes=("v0",)),
+    a64(
+        "ins_gpr_lane",
+        "201c0c4e",
+        "mov v0.s[1], w1",
+        reads=("v0", "x1"),
+        writes=("v0",),
+        read_regs=("v0.s[1]:32", "w1:32"),
+        write_regs=("v0.s[1]:32",),
+        imms=(),
+    ),
     a64(
         "ins_elem_lane",
         "012c056e",
         "mov v1.b[2], v0.b[5]",
         reads=("v0", "v1"),
         writes=("v1",),
+        read_regs=("v0.b[5]:8", "v1.b[2]:8"),
+        write_regs=("v1.b[2]:8",),
+        imms=(),
     ),
-    a64("fmov_upper_d", "2000af9e", "fmov v0.d[1], x1", reads=("v0", "x1"), writes=("v0",)),
-    a64("xtn2", "2028214e", "xtn2 v0.16b, v1.8h", reads=("v0", "v1"), writes=("v0",)),
-    a64("sqxtn2", "2048214e", "sqxtn2 v0.16b, v1.8h", reads=("v0", "v1"), writes=("v0",)),
-    a64("uqxtn2", "2048216e", "uqxtn2 v0.16b, v1.8h", reads=("v0", "v1"), writes=("v0",)),
-    a64("rshrn2", "208c0d4f", "rshrn2 v0.16b, v1.8h, #3", reads=("v0", "v1"), writes=("v0",)),
-    a64("fcvtxn2", "2068616e", "fcvtxn2 v0.4s, v1.2d", reads=("v0", "v1"), writes=("v0",)),
+    a64(
+        "fmov_upper_d",
+        "2000af9e",
+        "fmov v0.d[1], x1",
+        reads=("v0", "x1"),
+        writes=("v0",),
+        read_regs=("v0.d[1]:64", "x1:64"),
+        write_regs=("v0.d[1]:64",),
+        imms=(),
+    ),
+    a64(
+        "xtn2",
+        "2028214e",
+        "xtn2 v0.16b, v1.8h",
+        reads=("v0", "v1"),
+        writes=("v0",),
+        read_regs=("v0.16b:128", "v1.8h:128"),
+        write_regs=("v0.16b:128",),
+        imms=(),
+    ),
+    a64(
+        "sqxtn2",
+        "2048214e",
+        "sqxtn2 v0.16b, v1.8h",
+        reads=("v0", "v1"),
+        writes=("v0", "fpsr"),
+        read_regs=("v0.16b:128", "v1.8h:128"),
+        write_regs=("fpsr*:64", "v0.16b:128"),
+        imms=(),
+    ),
+    a64(
+        "uqxtn2",
+        "2048216e",
+        "uqxtn2 v0.16b, v1.8h",
+        reads=("v0", "v1"),
+        writes=("v0", "fpsr"),
+        read_regs=("v0.16b:128", "v1.8h:128"),
+        write_regs=("fpsr*:64", "v0.16b:128"),
+        imms=(),
+    ),
+    a64(
+        "rshrn2",
+        "208c0d4f",
+        "rshrn2 v0.16b, v1.8h, #3",
+        reads=("v0", "v1"),
+        writes=("v0",),
+        read_regs=("v0.16b:128", "v1.8h:128"),
+        write_regs=("v0.16b:128",),
+        imms=(3,),
+    ),
+    a64(
+        "fcvtxn2",
+        "2068616e",
+        "fcvtxn2 v0.4s, v1.2d",
+        reads=("v0", "v1", "fpcr"),
+        writes=("v0", "fpsr"),
+        read_regs=("fpcr*:64", "v0.4s:128", "v1.2d:128"),
+        write_regs=("fpsr*:64", "v0.4s:128"),
+        imms=(),
+    ),
     a64(
         "addhn2",
         "2040224e",
         "addhn2 v0.16b, v1.8h, v2.8h",
         reads=("v0", "v1", "v2"),
         writes=("v0",),
+        read_regs=("v0.16b:128", "v1.8h:128", "v2.8h:128"),
+        write_regs=("v0.16b:128",),
+        imms=(),
     ),
     a64(
         "subhn2",
@@ -117,9 +198,21 @@ AARCH64_ROWS: tuple[Row, ...] = (
         "subhn2 v0.16b, v1.8h, v2.8h",
         reads=("v0", "v1", "v2"),
         writes=("v0",),
+        read_regs=("v0.16b:128", "v1.8h:128", "v2.8h:128"),
+        write_regs=("v0.16b:128",),
+        imms=(),
     ),
     # Bitfield moves insert into Rd.
-    a64("bfm_as_bfxil", "201043b3", "bfxil x0, x1, #3, #2", reads=("x0", "x1"), writes=("x0",)),
+    a64(
+        "bfm_as_bfxil",
+        "201043b3",
+        "bfxil x0, x1, #3, #2",
+        reads=("x0", "x1"),
+        writes=("x0",),
+        read_regs=("x0:64", "x1:64"),
+        write_regs=("x0:64",),
+        imms=(3, 2),
+    ),
     a64(
         "bfi_w",
         "200c1d33",
@@ -127,9 +220,20 @@ AARCH64_ROWS: tuple[Row, ...] = (
         reads=("x0", "x1"),
         writes=("x0",),
         zero_extended=("x0",),
+        read_regs=("w0:32", "w1:32"),
+        write_regs=("w0:32",),
+        imms=(3, 4),
     ),
     a64(
-        "bfc_w", "e00f1d33", "bfc w0, #3, #4", reads=("x0",), writes=("x0",), zero_extended=("x0",)
+        "bfc_w",
+        "e00f1d33",
+        "bfc w0, #3, #4",
+        reads=("x0",),
+        writes=("x0",),
+        zero_extended=("x0",),
+        read_regs=("w0:32",),
+        write_regs=("w0:32",),
+        imms=(3, 4),
     ),
     # Prefetch names an address but touches no bytes.
     a64(
@@ -138,6 +242,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         "prfm pldl1keep, [x0, #8]",
         reads=("x0",),
         mem=(Mem("x0", disp=8, direction=P),),
+        read_regs=("x0:64",),
+        write_regs=(),
+        imms=(0,),
     ),
     a64(
         "prfum",
@@ -145,6 +252,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         "prfum pldl1keep, [x0, #1]",
         reads=("x0",),
         mem=(Mem("x0", disp=1, direction=P),),
+        read_regs=("x0:64",),
+        write_regs=(),
+        imms=(0,),
     ),
     a64(
         "prfm_literal",
@@ -153,6 +263,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         reads=("pc",),
         mem=(Mem("pc", disp=64, direction=P, pcrel=ADDR + 64),),
         pc_relative_target=ADDR + 64,
+        read_regs=("pc*:64",),
+        write_regs=(),
+        imms=(0,),
     ),
     # Load-and-replicate reads one structure: N elements.
     a64(
@@ -162,6 +275,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         reads=("x0",),
         writes=("v0",),
         mem=(Mem("x0", width=4),),
+        read_regs=("x0:64",),
+        write_regs=("v0.4s:128",),
+        imms=(),
     ),
     a64(
         "ld2r",
@@ -170,6 +286,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         reads=("x0",),
         writes=("v0", "v1"),
         mem=(Mem("x0", width=8),),
+        read_regs=("x0:64",),
+        write_regs=("v0.4s:128", "v1.4s:128"),
+        imms=(),
     ),
     a64(
         "ld3r_post_imm",
@@ -179,6 +298,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         writes=("v0", "v1", "v2", "x0"),
         mem=(Mem("x0", width=3, wb=POST, wb_offset=3),),
         zero_extended=("v0", "v1", "v2"),
+        read_regs=("x0:64",),
+        write_regs=("v0.8b:64", "v1.8b:64", "v2.8b:64", "x0:64"),
+        imms=(),
     ),
     a64(
         "ld4r_post_reg",
@@ -187,6 +309,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         reads=("x0", "x2"),
         writes=("v0", "v1", "v2", "v3", "x0"),
         mem=(Mem("x0", width=32, wb=POST, offset_register="x2"),),
+        read_regs=("x0:64", "x2:64"),
+        write_regs=("v0.2d:128", "v1.2d:128", "v2.2d:128", "v3.2d:128", "x0:64"),
+        imms=(),
     ),
     a64(
         "ld1_lane",
@@ -195,6 +320,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         reads=("v0", "x0"),
         writes=("v0",),
         mem=(Mem("x0", width=4),),
+        read_regs=("v0.s:32", "x0:64"),
+        write_regs=("v0.s:32",),
+        imms=(),
     ),
     a64(
         "st1_post_reg",
@@ -203,6 +331,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         reads=("v0", "x0", "x2"),
         writes=("x0",),
         mem=(Mem("x0", width=16, direction=W, wb=POST, offset_register="x2"),),
+        read_regs=("v0.4s:128", "x0:64", "x2:64"),
+        write_regs=("x0:64",),
+        imms=(),
     ),
     # RCpc loads.
     a64(
@@ -212,6 +343,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         reads=("x1",),
         writes=("x0",),
         mem=(Mem("x1", width=8),),
+        read_regs=("x1:64",),
+        write_regs=("x0:64",),
+        imms=(),
     ),
     a64(
         "ldaprb",
@@ -221,6 +355,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         writes=("x0",),
         mem=(Mem("x1", width=1),),
         zero_extended=("x0",),
+        read_regs=("x1:64",),
+        write_regs=("w0:32",),
+        imms=(),
     ),
     a64(
         "ldaprh",
@@ -230,6 +367,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         writes=("x0",),
         mem=(Mem("x1", width=2),),
         zero_extended=("x0",),
+        read_regs=("x1:64",),
+        write_regs=("w0:32",),
+        imms=(),
     ),
     a64(
         "ldapur",
@@ -238,6 +378,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         reads=("x1",),
         writes=("x0",),
         mem=(Mem("x1", disp=-8, width=8),),
+        read_regs=("x1:64",),
+        write_regs=("x0:64",),
+        imms=(),
     ),
     a64(
         "ldapursb",
@@ -246,6 +389,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         reads=("x1",),
         writes=("x0",),
         mem=(Mem("x1", disp=1, width=1, signed=True),),
+        read_regs=("x1:64",),
+        write_regs=("x0:64",),
+        imms=(),
     ),
     a64(
         "ldapursw",
@@ -254,6 +400,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         reads=("x1",),
         writes=("x0",),
         mem=(Mem("x1", disp=4, width=4, signed=True),),
+        read_regs=("x1:64",),
+        write_regs=("x0:64",),
+        imms=(),
     ),
     # Pointer-authenticated loads.
     a64(
@@ -263,6 +412,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         reads=("x1",),
         writes=("x0",),
         mem=(Mem("x1", disp=8, width=8),),
+        read_regs=("x1:64",),
+        write_regs=("x0:64",),
+        imms=(),
     ),
     a64(
         "ldrab_pre",
@@ -271,6 +423,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         reads=("x1",),
         writes=("x0", "x1"),
         mem=(Mem("x1", disp=-8, width=8, wb=PRE, wb_offset=-8),),
+        read_regs=("x1:64",),
+        write_regs=("x0:64", "x1:64"),
+        imms=(),
     ),
     # Branches.
     a64(
@@ -281,8 +436,21 @@ AARCH64_ROWS: tuple[Row, ...] = (
         kind=K.COND_BRANCH,
         target=ADDR + 8,
         condition="eq",
+        read_regs=("nzcv*:0",),
+        write_regs=(),
+        imms=(8,),
     ),
-    a64("b_al", "4e000054", "b.al #8", kind=K.COND_BRANCH, target=ADDR + 8, condition="al"),
+    a64(
+        "b_al",
+        "4e000054",
+        "b.al #8",
+        kind=K.COND_BRANCH,
+        target=ADDR + 8,
+        condition="al",
+        read_regs=(),
+        write_regs=(),
+        imms=(8,),
+    ),
     # Cache, TLB and system instructions.
     a64(
         "dc_zva",
@@ -290,14 +458,71 @@ AARCH64_ROWS: tuple[Row, ...] = (
         "dc zva, x0",
         reads=("x0",),
         mem=(Mem("x0", width=None, direction=W),),
+        read_regs=("x0:64",),
+        write_regs=(),
+        imms=(),
     ),
-    a64("dc_civac", "207e0bd5", "dc civac, x0", reads=("x0",)),
-    a64("ic_ivau", "20750bd5", "ic ivau, x0", reads=("x0",)),
-    a64("ic_iallu", "1f7508d5", "ic iallu"),
-    a64("tlbi_reg", "208708d5", "tlbi vae1, x0", reads=("x0",)),
-    a64("tlbi_noreg", "1f8308d5", "tlbi vmalle1is"),
-    a64("sys", "00f20bd5", "sys #3, c15, c2, #0, x0", reads=("x0",)),
-    a64("sysl", "00f22bd5", "sysl x0, #3, c15, c2, #0", writes=("x0",)),
+    a64(
+        "dc_civac",
+        "207e0bd5",
+        "dc civac, x0",
+        reads=("x0",),
+        read_regs=("x0:64",),
+        write_regs=(),
+        imms=(),
+    ),
+    a64(
+        "ic_ivau",
+        "20750bd5",
+        "ic ivau, x0",
+        reads=("x0",),
+        read_regs=("x0:64",),
+        write_regs=(),
+        imms=(),
+    ),
+    a64(
+        "ic_iallu",
+        "1f7508d5",
+        "ic iallu",
+        read_regs=(),
+        write_regs=(),
+        imms=(),
+    ),
+    a64(
+        "tlbi_reg",
+        "208708d5",
+        "tlbi vae1, x0",
+        reads=("x0",),
+        read_regs=("x0:64",),
+        write_regs=(),
+        imms=(),
+    ),
+    a64(
+        "tlbi_noreg",
+        "1f8308d5",
+        "tlbi vmalle1is",
+        read_regs=(),
+        write_regs=(),
+        imms=(),
+    ),
+    a64(
+        "sys",
+        "00f20bd5",
+        "sys #3, c15, c2, #0, x0",
+        reads=("x0",),
+        read_regs=("x0:64",),
+        write_regs=(),
+        imms=(3, 0),
+    ),
+    a64(
+        "sysl",
+        "00f22bd5",
+        "sysl x0, #3, c15, c2, #0",
+        writes=("x0",),
+        read_regs=(),
+        write_regs=("x0:64",),
+        imms=(3, 0),
+    ),
     # SIMD arithmetic that was not parsed before.
     a64(
         "sdot",
@@ -305,6 +530,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         "sdot v0.4s, v1.16b, v2.16b",
         reads=("v0", "v1", "v2"),
         writes=("v0",),
+        read_regs=("v0.4s:128", "v1.16b:128", "v2.16b:128"),
+        write_regs=("v0.4s:128",),
+        imms=(),
     ),
     a64(
         "udot_indexed",
@@ -312,13 +540,70 @@ AARCH64_ROWS: tuple[Row, ...] = (
         "udot v0.4s, v1.16b, v2.4b[1]",
         reads=("v0", "v1", "v2"),
         writes=("v0",),
+        read_regs=("v0.4s:128", "v1.16b:128", "v2.4b[1]:32"),
+        write_regs=("v0.4s:128",),
+        imms=(),
     ),
-    a64("umaxp", "20a4a26e", "umaxp v0.4s, v1.4s, v2.4s", reads=("v1", "v2"), writes=("v0",)),
-    a64("sminp", "20aca24e", "sminp v0.4s, v1.4s, v2.4s", reads=("v1", "v2"), writes=("v0",)),
-    a64("uaddw", "2010222e", "uaddw v0.8h, v1.8h, v2.8b", reads=("v1", "v2"), writes=("v0",)),
-    a64("saddw2", "2010224e", "saddw2 v0.8h, v1.8h, v2.16b", reads=("v1", "v2"), writes=("v0",)),
-    a64("usubw", "2030222e", "usubw v0.8h, v1.8h, v2.8b", reads=("v1", "v2"), writes=("v0",)),
-    a64("ssubw2", "2030224e", "ssubw2 v0.8h, v1.8h, v2.16b", reads=("v1", "v2"), writes=("v0",)),
+    a64(
+        "umaxp",
+        "20a4a26e",
+        "umaxp v0.4s, v1.4s, v2.4s",
+        reads=("v1", "v2"),
+        writes=("v0",),
+        read_regs=("v1.4s:128", "v2.4s:128"),
+        write_regs=("v0.4s:128",),
+        imms=(),
+    ),
+    a64(
+        "sminp",
+        "20aca24e",
+        "sminp v0.4s, v1.4s, v2.4s",
+        reads=("v1", "v2"),
+        writes=("v0",),
+        read_regs=("v1.4s:128", "v2.4s:128"),
+        write_regs=("v0.4s:128",),
+        imms=(),
+    ),
+    a64(
+        "uaddw",
+        "2010222e",
+        "uaddw v0.8h, v1.8h, v2.8b",
+        reads=("v1", "v2"),
+        writes=("v0",),
+        read_regs=("v1.8h:128", "v2.8b:64"),
+        write_regs=("v0.8h:128",),
+        imms=(),
+    ),
+    a64(
+        "saddw2",
+        "2010224e",
+        "saddw2 v0.8h, v1.8h, v2.16b",
+        reads=("v1", "v2"),
+        writes=("v0",),
+        read_regs=("v1.8h:128", "v2.16b:128"),
+        write_regs=("v0.8h:128",),
+        imms=(),
+    ),
+    a64(
+        "usubw",
+        "2030222e",
+        "usubw v0.8h, v1.8h, v2.8b",
+        reads=("v1", "v2"),
+        writes=("v0",),
+        read_regs=("v1.8h:128", "v2.8b:64"),
+        write_regs=("v0.8h:128",),
+        imms=(),
+    ),
+    a64(
+        "ssubw2",
+        "2030224e",
+        "ssubw2 v0.8h, v1.8h, v2.16b",
+        reads=("v1", "v2"),
+        writes=("v0",),
+        read_regs=("v1.8h:128", "v2.16b:128"),
+        write_regs=("v0.8h:128",),
+        imms=(),
+    ),
     # Memory tagging.
     a64(
         "stg",
@@ -326,6 +611,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         "stg x0, [x1, #16]",
         reads=("x0", "x1"),
         mem=(Mem("x1", disp=16, width=16, direction=W, tag_only=True),),
+        read_regs=("x0:64", "x1:64"),
+        write_regs=(),
+        imms=(),
     ),
     a64(
         "st2g_pre",
@@ -334,6 +622,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         reads=("x0", "x1"),
         writes=("x1",),
         mem=(Mem("x1", disp=32, width=32, direction=W, wb=PRE, wb_offset=32, tag_only=True),),
+        read_regs=("x0:64", "x1:64"),
+        write_regs=("x1:64",),
+        imms=(),
     ),
     a64(
         "stzg_post",
@@ -342,6 +633,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         reads=("x0", "x1"),
         writes=("x1",),
         mem=(Mem("x1", width=16, direction=W, wb=POST, wb_offset=16),),
+        read_regs=("x0:64", "x1:64"),
+        write_regs=("x1:64",),
+        imms=(),
     ),
     a64(
         "stz2g",
@@ -349,6 +643,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         "stz2g x0, [x1]",
         reads=("x0", "x1"),
         mem=(Mem("x1", width=32, direction=W),),
+        read_regs=("x0:64", "x1:64"),
+        write_regs=(),
+        imms=(),
     ),
     a64(
         "ldg",
@@ -357,6 +654,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         reads=("x0", "x1"),
         writes=("x0",),
         mem=(Mem("x1", disp=16, width=16, tag_only=True),),
+        read_regs=("x0:64", "x1:64"),
+        write_regs=("x0:64",),
+        imms=(),
     ),
     # SVE fills: the size depends on the vector length.
     a64(
@@ -366,6 +666,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         reads=("x0",),
         writes=("p0",),
         mem=(Mem("x0", width=None),),
+        read_regs=("x0:64",),
+        write_regs=("p0:16",),
+        imms=(),
     ),
     a64(
         "ldr_zreg",
@@ -374,14 +677,43 @@ AARCH64_ROWS: tuple[Row, ...] = (
         reads=("x0",),
         writes=("z0",),
         mem=(Mem("x0", width=None),),
+        read_regs=("x0:64",),
+        write_regs=("z0:128",),
+        imms=(),
     ),
     # Writes that zero the rest of the register.
-    a64("mov_w", "e003012a", "mov w0, w1", reads=("x1",), writes=("x0",), zero_extended=("x0",)),
     a64(
-        "fmov_s_w", "2000271e", "fmov s0, w1", reads=("x1",), writes=("v0",), zero_extended=("v0",)
+        "mov_w",
+        "e003012a",
+        "mov w0, w1",
+        reads=("x1",),
+        writes=("x0",),
+        zero_extended=("x0",),
+        read_regs=("w1:32",),
+        write_regs=("w0:32",),
+        imms=(),
     ),
     a64(
-        "fmov_d_x", "2000679e", "fmov d0, x1", reads=("x1",), writes=("v0",), zero_extended=("v0",)
+        "fmov_s_w",
+        "2000271e",
+        "fmov s0, w1",
+        reads=("x1",),
+        writes=("v0",),
+        zero_extended=("v0",),
+        read_regs=("w1:32",),
+        write_regs=("s0:32",),
+        imms=(),
+    ),
+    a64(
+        "fmov_d_x",
+        "2000679e",
+        "fmov d0, x1",
+        reads=("x1",),
+        writes=("v0",),
+        zero_extended=("v0",),
+        read_regs=("x1:64",),
+        write_regs=("d0:64",),
+        imms=(),
     ),
     a64(
         "add_2s",
@@ -390,8 +722,20 @@ AARCH64_ROWS: tuple[Row, ...] = (
         reads=("v1", "v2"),
         writes=("v0",),
         zero_extended=("v0",),
+        read_regs=("v1.2s:64", "v2.2s:64"),
+        write_regs=("v0.2s:64",),
+        imms=(),
     ),
-    a64("add_4s", "2084a24e", "add v0.4s, v1.4s, v2.4s", reads=("v1", "v2"), writes=("v0",)),
+    a64(
+        "add_4s",
+        "2084a24e",
+        "add v0.4s, v1.4s, v2.4s",
+        reads=("v1", "v2"),
+        writes=("v0",),
+        read_regs=("v1.4s:128", "v2.4s:128"),
+        write_regs=("v0.4s:128",),
+        imms=(),
+    ),
     a64(
         "ldr_s",
         "000040bd",
@@ -400,6 +744,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         writes=("v0",),
         mem=(Mem("x0", width=4),),
         zero_extended=("v0",),
+        read_regs=("x0:64",),
+        write_regs=("s0:32",),
+        imms=(),
     ),
     a64(
         "ldr_q",
@@ -408,6 +755,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         reads=("x0",),
         writes=("v0",),
         mem=(Mem("x0", width=16),),
+        read_regs=("x0:64",),
+        write_regs=("q0:128",),
+        imms=(),
     ),
     # Sign-extending loads.
     a64(
@@ -417,6 +767,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         reads=("x1",),
         writes=("x0",),
         mem=(Mem("x1", width=1, signed=True),),
+        read_regs=("x1:64",),
+        write_regs=("x0:64",),
+        imms=(),
     ),
     a64(
         "ldrsh_w",
@@ -426,6 +779,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         writes=("x0",),
         mem=(Mem("x1", width=2, signed=True),),
         zero_extended=("x0",),
+        read_regs=("x1:64",),
+        write_regs=("w0:32",),
+        imms=(),
     ),
     a64(
         "ldrsw_literal",
@@ -435,6 +791,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         writes=("x0",),
         mem=(Mem("pc", disp=8, width=4, signed=True, pcrel=ADDR + 8),),
         pc_relative_target=ADDR + 8,
+        read_regs=("pc*:64",),
+        write_regs=("x0:64",),
+        imms=(),
     ),
     a64(
         "ldrb_w",
@@ -444,6 +803,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         writes=("x0",),
         mem=(Mem("x1", width=1),),
         zero_extended=("x0",),
+        read_regs=("x1:64",),
+        write_regs=("w0:32",),
+        imms=(),
     ),
     a64(
         "ldpsw",
@@ -452,6 +814,9 @@ AARCH64_ROWS: tuple[Row, ...] = (
         reads=("x2",),
         writes=("x0", "x1"),
         mem=(Mem("x2", width=8, signed=True),),
+        read_regs=("x2:64",),
+        write_regs=("x0:64", "x1:64"),
+        imms=(),
     ),
 )
 
@@ -463,6 +828,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         "stmib sp, {r0, r1}",
         reads=("r0", "r1", "sp"),
         mem=(Mem("sp", disp=4, width=8, direction=W),),
+        read_regs=("r0:32", "r1:32", "sp:32"),
+        write_regs=(),
+        imms=(),
     ),
     arm(
         "ldmib_wb",
@@ -471,6 +839,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("r0",),
         writes=("r0", "r1", "r2", "r3"),
         mem=(Mem("r0", disp=4, width=12, wb=PRE, wb_offset=12),),
+        read_regs=("r0:32",),
+        write_regs=("r0:32", "r1:32", "r2:32", "r3:32"),
+        imms=(),
     ),
     arm(
         "ldmda_wb",
@@ -479,6 +850,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("r0",),
         writes=("r0", "r1", "r2"),
         mem=(Mem("r0", disp=-4, width=8, wb=POST, wb_offset=-8),),
+        read_regs=("r0:32",),
+        write_regs=("r0:32", "r1:32", "r2:32"),
+        imms=(),
     ),
     arm(
         "stmda",
@@ -486,6 +860,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         "stmda r0, {r1, r2}",
         reads=("r0", "r1", "r2"),
         mem=(Mem("r0", disp=-4, width=8, direction=W),),
+        read_regs=("r0:32", "r1:32", "r2:32"),
+        write_regs=(),
+        imms=(),
     ),
     arm(
         "ldmdb",
@@ -494,6 +871,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("r6",),
         writes=("r8", "r10"),
         mem=(Mem("r6", disp=-8, width=8),),
+        read_regs=("r6:32",),
+        write_regs=("r10:32", "r8:32"),
+        imms=(),
     ),
     arm(
         "stmdb_wb",
@@ -502,6 +882,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("r0", "r1", "r2"),
         writes=("r0",),
         mem=(Mem("r0", disp=-8, width=8, direction=W, wb=PRE, wb_offset=-8),),
+        read_regs=("r0:32", "r1:32", "r2:32"),
+        write_regs=("r0:32",),
+        imms=(),
     ),
     arm(
         "ldmia_wb",
@@ -510,6 +893,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("r0",),
         writes=("r0", "r1", "r2"),
         mem=(Mem("r0", width=8, wb=POST, wb_offset=8),),
+        read_regs=("r0:32",),
+        write_regs=("r0:32", "r1:32", "r2:32"),
+        imms=(),
     ),
     arm(
         "push",
@@ -518,6 +904,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("r4", "lr", "sp"),
         writes=("sp",),
         mem=(Mem("sp", disp=-8, width=8, direction=W, wb=PRE, wb_offset=-8),),
+        read_regs=("lr:32", "r4:32", "sp*:32"),
+        write_regs=("sp*:32",),
+        imms=(),
     ),
     arm(
         "pop_pc",
@@ -527,6 +916,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         writes=("r4", "pc", "sp"),
         kind=K.RETURN,
         mem=(Mem("sp", width=8, wb=POST, wb_offset=8),),
+        read_regs=("sp*:32",),
+        write_regs=("pc:32", "r4:32", "sp*:32"),
+        imms=(),
     ),
     arm(
         "vldmia_wb",
@@ -535,6 +927,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("r0",),
         writes=("r0", "q4"),
         mem=(Mem("r0", width=16, wb=POST, wb_offset=16),),
+        read_regs=("r0:32",),
+        write_regs=("d8:64", "d9:64", "r0:32"),
+        imms=(),
     ),
     arm(
         "vstmdb_wb",
@@ -543,6 +938,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("r0", "q0"),
         writes=("r0",),
         mem=(Mem("r0", disp=-12, width=12, direction=W, wb=PRE, wb_offset=-12),),
+        read_regs=("r0:32", "s0:32", "s1:32", "s2:32"),
+        write_regs=("r0:32",),
+        imms=(),
     ),
     arm(
         "vpush",
@@ -551,10 +949,29 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("q4", "sp"),
         writes=("sp",),
         mem=(Mem("sp", disp=-16, width=16, direction=W, wb=PRE, wb_offset=-16),),
+        read_regs=("d8:64", "d9:64", "sp*:32"),
+        write_regs=("sp*:32",),
+        imms=(),
     ),
     # llvm.trap encodings.
-    arm("trap_arm", "fedeffe7", "trap", kind=K.TRAP),
-    thumb("trap_thumb", "fede", "trap", kind=K.TRAP),
+    arm(
+        "trap_arm",
+        "fedeffe7",
+        "trap",
+        kind=K.TRAP,
+        read_regs=(),
+        write_regs=(),
+        imms=(),
+    ),
+    thumb(
+        "trap_thumb",
+        "fede",
+        "trap",
+        kind=K.TRAP,
+        read_regs=(),
+        write_regs=(),
+        imms=(),
+    ),
     # NEON single-lane and all-lanes structure loads move N elements.
     arm(
         "vld1_all_lanes_two_regs",
@@ -563,6 +980,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("r0",),
         writes=("q8",),
         mem=(Mem("r0", width=4),),
+        read_regs=("r0:32",),
+        write_regs=("d16:64", "d17:64"),
+        imms=(),
     ),
     arm(
         "vld1_all_lanes_wb",
@@ -571,6 +991,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("r0",),
         writes=("r0", "q8"),
         mem=(Mem("r0", width=4, wb=POST, wb_offset=4),),
+        read_regs=("r0:32",),
+        write_regs=("d16:64", "r0:32"),
+        imms=(),
     ),
     arm(
         "vld2_all_lanes",
@@ -579,6 +1002,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("r0",),
         writes=("q0",),
         mem=(Mem("r0", width=4),),
+        read_regs=("r0:32",),
+        write_regs=("d0:64", "d1:64"),
+        imms=(),
     ),
     arm(
         "vld3_all_lanes",
@@ -587,6 +1013,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("r0",),
         writes=("q0", "q1"),
         mem=(Mem("r0", width=3),),
+        read_regs=("r0:32",),
+        write_regs=("d0:64", "d1:64", "d2:64"),
+        imms=(),
     ),
     arm(
         "vld4_all_lanes_spaced",
@@ -595,6 +1024,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("r0",),
         writes=("q0", "q1", "q2", "q3"),
         mem=(Mem("r0", width=16),),
+        read_regs=("r0:32",),
+        write_regs=("d0:64", "d2:64", "d4:64", "d6:64"),
+        imms=(),
     ),
     arm(
         "vld1_one_lane",
@@ -603,6 +1035,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("r0", "q8"),
         writes=("q8",),
         mem=(Mem("r0", width=4),),
+        read_regs=("d16:64", "r0:32"),
+        write_regs=("d16:64",),
+        imms=(),
     ),
     arm(
         "vld2_one_lane_post_reg",
@@ -611,6 +1046,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("r0", "r2", "q0"),
         writes=("r0", "q0"),
         mem=(Mem("r0", width=4, wb=POST, offset_register="r2"),),
+        read_regs=("d0:64", "d1:64", "r0:32", "r2:32"),
+        write_regs=("d0:64", "d1:64", "r0:32"),
+        imms=(),
     ),
     # Post-indexed register increments are offset_register, not index.
     arm(
@@ -620,6 +1058,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("r1", "r2", "q8"),
         writes=("r2",),
         mem=(Mem("r2", width=16, direction=W, wb=POST, offset_register="r1"),),
+        read_regs=("d16:64", "d17:64", "r1:32", "r2:32"),
+        write_regs=("r2:32",),
+        imms=(),
     ),
     arm(
         "vld1_post_reg",
@@ -628,6 +1069,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("r3", "r4"),
         writes=("r4", "q8"),
         mem=(Mem("r4", width=16, wb=POST, offset_register="r3"),),
+        read_regs=("r3:32", "r4:32"),
+        write_regs=("d16:64", "d17:64", "r4:32"),
+        imms=(),
     ),
     arm(
         "str_post_reg_shift",
@@ -646,6 +1090,9 @@ ARM32_ROWS: tuple[Row, ...] = (
                 shift_op="lsl",
             ),
         ),
+        read_regs=("r4:32", "r5:32", "r6:32"),
+        write_regs=("r6:32",),
+        imms=(),
     ),
     arm(
         "ldr_post_neg_reg",
@@ -654,6 +1101,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("r1", "r2"),
         writes=("r0", "r1"),
         mem=(Mem("r1", width=4, wb=POST, offset_register="r2", offset_subtract=True),),
+        read_regs=("r1:32", "r2:32"),
+        write_regs=("r0:32", "r1:32"),
+        imms=(),
     ),
     arm(
         "ldr_neg_index",
@@ -662,6 +1112,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("r1", "r2"),
         writes=("r0",),
         mem=(Mem("r1", width=4, index="r2", offset_subtract=True),),
+        read_regs=("r1:32", "r2:32"),
+        write_regs=("r0:32",),
+        imms=(),
     ),
     arm(
         "ldr_pre_neg_index_shift",
@@ -680,6 +1133,9 @@ ARM32_ROWS: tuple[Row, ...] = (
                 wb=PRE,
             ),
         ),
+        read_regs=("r1:32", "r2:32"),
+        write_regs=("r0:32", "r1:32"),
+        imms=(),
     ),
     arm(
         "ldr_index_rrx",
@@ -688,6 +1144,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("r1", "r2", "flags"),
         writes=("r0",),
         mem=(Mem("r1", width=4, index="r2", shift_op="rrx"),),
+        read_regs=("flags*:0", "r1:32", "r2:32"),
+        write_regs=("r0:32",),
+        imms=(),
     ),
     # Sign-extending loads.
     arm(
@@ -697,6 +1156,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("r1",),
         writes=("r0",),
         mem=(Mem("r1", width=1, signed=True),),
+        read_regs=("r1:32",),
+        write_regs=("r0:32",),
+        imms=(),
     ),
     arm(
         "ldrsh",
@@ -705,6 +1167,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("r1",),
         writes=("r0",),
         mem=(Mem("r1", disp=2, width=2, signed=True),),
+        read_regs=("r1:32",),
+        write_regs=("r0:32",),
+        imms=(),
     ),
     arm(
         "ldrb_unsigned",
@@ -713,6 +1178,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("r1",),
         writes=("r0",),
         mem=(Mem("r1", width=1),),
+        read_regs=("r1:32",),
+        write_regs=("r0:32",),
+        imms=(),
     ),
     # PC as a source operand.
     arm(
@@ -722,6 +1190,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("pc", "r0"),
         writes=("r0",),
         pc_value=ADDR + 8,
+        read_regs=("pc:32", "r0:32"),
+        write_regs=("r0:32",),
+        imms=(),
     ),
     arm(
         "sub_pc_imm_arm",
@@ -731,6 +1202,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         writes=("r0",),
         pc_value=ADDR + 8,
         pc_relative_target=ADDR,
+        read_regs=("pc:32",),
+        write_regs=("r0:32",),
+        imms=(8,),
     ),
     arm(
         "add_pc_pc_jump_table",
@@ -740,6 +1214,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         writes=("pc",),
         kind=K.INDIRECT_JUMP,
         pc_value=ADDR + 8,
+        read_regs=("pc:32", "r0:32"),
+        write_regs=("pc:32",),
+        imms=(),
     ),
     thumb(
         "add_pc_thumb",
@@ -748,6 +1225,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("pc", "r0"),
         writes=("r0",),
         pc_value=ADDR + 4,
+        read_regs=("pc:32", "r0:32"),
+        write_regs=("r0:32",),
+        imms=(),
     ),
     thumb(
         "tbb_pc",
@@ -757,6 +1237,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         kind=K.INDIRECT_JUMP,
         mem=(Mem("pc", width=1, index="r4"),),
         pc_value=ADDR + 4,
+        read_regs=("pc:32", "r4:32"),
+        write_regs=(),
+        imms=(),
     ),
     arm(
         "ldr_literal_no_pc_value",
@@ -766,6 +1249,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         writes=("r0",),
         mem=(Mem("pc", disp=8, width=4, pcrel=ADDR + 16),),
         pc_relative_target=ADDR + 16,
+        read_regs=("pc:32",),
+        write_regs=("r0:32",),
+        imms=(),
     ),
     # Preload hints.
     arm(
@@ -774,6 +1260,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         "pld [r0, #64]",
         reads=("r0",),
         mem=(Mem("r0", disp=64, direction=P),),
+        read_regs=("r0:32",),
+        write_regs=(),
+        imms=(),
     ),
     # pldw needs the MP extension, which blint's ARM32 features turn on
     # (bytes from ``llvm-mc -mattr=+mp``).
@@ -783,6 +1272,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         "pldw [r0, r1]",
         reads=("r0", "r1"),
         mem=(Mem("r0", index="r1", direction=P),),
+        read_regs=("r0:32", "r1:32"),
+        write_regs=(),
+        imms=(),
     ),
     arm(
         "pli_neg",
@@ -790,6 +1282,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         "pli [r0, #-4]",
         reads=("r0",),
         mem=(Mem("r0", disp=-4, direction=P),),
+        read_regs=("r0:32",),
+        write_regs=(),
+        imms=(),
     ),
     arm(
         "pld_literal",
@@ -798,6 +1293,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         reads=("pc",),
         mem=(Mem("pc", disp=-8, direction=P, pcrel=ADDR),),
         pc_relative_target=ADDR,
+        read_regs=("pc:32",),
+        write_regs=(),
+        imms=(),
     ),
     thumb(
         "pld_thumb",
@@ -805,31 +1303,43 @@ ARM32_ROWS: tuple[Row, ...] = (
         "pld [r0, #4]",
         reads=("r0",),
         mem=(Mem("r0", disp=4, direction=P),),
+        read_regs=("r0:32",),
+        write_regs=(),
+        imms=(),
     ),
     # Exception returns.
     arm(
         "subs_pc_lr_arm",
         "04f05ee2",
         "subs pc, lr, #4",
-        reads=("lr",),
+        reads=("lr", "spsr"),
         writes=("pc", "flags"),
         kind=K.RETURN,
+        read_regs=("lr:32", "spsr*:0"),
+        write_regs=("flags*:0", "pc:32"),
+        imms=(4,),
     ),
     thumb(
         "subs_pc_lr_thumb",
         "def3048f",
         "subs pc, lr, #4",
-        reads=("lr",),
+        reads=("lr", "spsr"),
         writes=("pc", "flags"),
         kind=K.RETURN,
+        read_regs=("lr:32", "spsr*:0"),
+        write_regs=("flags*:0", "pc:32"),
+        imms=(4,),
     ),
     arm(
         "movs_pc_lr",
         "0ef0b0e1",
         "movs pc, lr",
-        reads=("lr",),
+        reads=("lr", "spsr"),
         writes=("pc", "flags"),
         kind=K.RETURN,
+        read_regs=("lr:32", "spsr*:0"),
+        write_regs=("flags*:0", "pc:32"),
+        imms=(),
     ),
     # Conditional control flow may fall through.
     arm(
@@ -840,6 +1350,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         kind=K.RETURN,
         conditional=True,
         condition="ne",
+        read_regs=("flags*:0", "lr:32"),
+        write_regs=(),
+        imms=(),
     ),
     arm(
         "blne",
@@ -851,6 +1364,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         conditional=True,
         condition="ne",
         target=ADDR + 16,
+        read_regs=("flags*:0",),
+        write_regs=("lr*:32",),
+        imms=(8,),
     ),
     arm(
         "popne_pc",
@@ -862,6 +1378,9 @@ ARM32_ROWS: tuple[Row, ...] = (
         conditional=True,
         condition="ne",
         mem=(Mem("sp", width=8, wb=POST, wb_offset=8),),
+        read_regs=("flags*:0", "sp*:32"),
+        write_regs=("pc:32", "r4:32", "sp*:32"),
+        imms=(),
     ),
     arm(
         "beq_cond_branch",
@@ -871,24 +1390,176 @@ ARM32_ROWS: tuple[Row, ...] = (
         kind=K.COND_BRANCH,
         condition="eq",
         target=ADDR + 16,
+        read_regs=("flags*:0",),
+        write_regs=(),
+        imms=(8,),
     ),
-    arm("svcne", "0000001f", "svcne #0", reads=("flags",), condition="ne"),
+    arm(
+        "svcne",
+        "0000001f",
+        "svcne #0",
+        reads=("flags",),
+        condition="ne",
+        read_regs=("flags*:0",),
+        write_regs=(),
+        imms=(0,),
+    ),
     # Parallel add and subtract.
-    arm("uadd8", "920f51e6", "uadd8 r0, r1, r2", reads=("r1", "r2"), writes=("r0", "flags")),
-    arm("uqsub8", "f20f61e6", "uqsub8 r0, r1, r2", reads=("r1", "r2"), writes=("r0",)),
-    arm("sadd8", "920f11e6", "sadd8 r0, r1, r2", reads=("r1", "r2"), writes=("r0", "flags")),
-    arm("shadd8", "920f31e6", "shadd8 r0, r1, r2", reads=("r1", "r2"), writes=("r0",)),
-    arm("uhsub16", "720f71e6", "uhsub16 r0, r1, r2", reads=("r1", "r2"), writes=("r0",)),
-    arm("qasx", "320f21e6", "qasx r0, r1, r2", reads=("r1", "r2"), writes=("r0",)),
-    arm("usax", "520f51e6", "usax r0, r1, r2", reads=("r1", "r2"), writes=("r0", "flags")),
-    thumb(
-        "uadd8_thumb", "81fa42f0", "uadd8 r0, r1, r2", reads=("r1", "r2"), writes=("r0", "flags")
+    arm(
+        "uadd8",
+        "920f51e6",
+        "uadd8 r0, r1, r2",
+        reads=("r1", "r2"),
+        writes=("r0", "flags"),
+        read_regs=("r1:32", "r2:32"),
+        write_regs=("flags*:0", "r0:32"),
+        imms=(),
     ),
-    arm("sel", "b20f81e6", "sel r0, r1, r2", reads=("r1", "r2", "flags"), writes=("r0",)),
+    arm(
+        "uqsub8",
+        "f20f61e6",
+        "uqsub8 r0, r1, r2",
+        reads=("r1", "r2"),
+        writes=("r0",),
+        read_regs=("r1:32", "r2:32"),
+        write_regs=("r0:32",),
+        imms=(),
+    ),
+    arm(
+        "sadd8",
+        "920f11e6",
+        "sadd8 r0, r1, r2",
+        reads=("r1", "r2"),
+        writes=("r0", "flags"),
+        read_regs=("r1:32", "r2:32"),
+        write_regs=("flags*:0", "r0:32"),
+        imms=(),
+    ),
+    arm(
+        "shadd8",
+        "920f31e6",
+        "shadd8 r0, r1, r2",
+        reads=("r1", "r2"),
+        writes=("r0",),
+        read_regs=("r1:32", "r2:32"),
+        write_regs=("r0:32",),
+        imms=(),
+    ),
+    arm(
+        "uhsub16",
+        "720f71e6",
+        "uhsub16 r0, r1, r2",
+        reads=("r1", "r2"),
+        writes=("r0",),
+        read_regs=("r1:32", "r2:32"),
+        write_regs=("r0:32",),
+        imms=(),
+    ),
+    arm(
+        "qasx",
+        "320f21e6",
+        "qasx r0, r1, r2",
+        reads=("r1", "r2"),
+        writes=("r0",),
+        read_regs=("r1:32", "r2:32"),
+        write_regs=("r0:32",),
+        imms=(),
+    ),
+    arm(
+        "usax",
+        "520f51e6",
+        "usax r0, r1, r2",
+        reads=("r1", "r2"),
+        writes=("r0", "flags"),
+        read_regs=("r1:32", "r2:32"),
+        write_regs=("flags*:0", "r0:32"),
+        imms=(),
+    ),
+    thumb(
+        "uadd8_thumb",
+        "81fa42f0",
+        "uadd8 r0, r1, r2",
+        reads=("r1", "r2"),
+        writes=("r0", "flags"),
+        read_regs=("r1:32", "r2:32"),
+        write_regs=("flags*:0", "r0:32"),
+        imms=(),
+    ),
+    arm(
+        "sel",
+        "b20f81e6",
+        "sel r0, r1, r2",
+        reads=("r1", "r2", "flags"),
+        writes=("r0",),
+        read_regs=("flags*:0", "r1:32", "r2:32"),
+        write_regs=("r0:32",),
+        imms=(),
+    ),
     # LLVM prints this encoding as ``rsbs``; ``negs`` is accepted as text.
-    thumb("negs_text", None, "negs r0, r1", reads=("r1",), writes=("r0", "flags")),
+    thumb(
+        "negs_text",
+        None,
+        "negs r0, r1",
+        reads=("r1",),
+        writes=("r0", "flags"),
+        read_regs=("r1:32",),
+        write_regs=("flags*:0", "r0:32"),
+        imms=(),
+    ),
     # The it instruction itself reads nothing.
-    thumb("it", "08bf", "it eq"),
+    thumb(
+        "it",
+        "08bf",
+        "it eq",
+        read_regs=(),
+        write_regs=(),
+        imms=(),
+    ),
+    # Coprocessor register transfers: MRRC writes both printed registers
+    # and MCRR reads both (the review's mrrc finding).
+    arm(
+        "mrrc_p15",
+        "072f53ec",
+        "mrrc p15, #0, r2, r3, c7",
+        reads=(),
+        writes=("r2", "r3"),
+        read_regs=(),
+        write_regs=("r2:32", "r3:32"),
+        imms=(0,),
+    ),
+    arm(
+        "mcrr_p15",
+        "072f43ec",
+        "mcrr p15, #0, r2, r3, c7",
+        reads=("r2", "r3"),
+        writes=(),
+        read_regs=("r2:32", "r3:32"),
+        write_regs=(),
+        imms=(0,),
+    ),
+    # The vector accumulate forms read the destination they add to.
+    arm(
+        "vsra_u32",
+        "1101bcf3",
+        "vsra.u32 d0, d1, #4",
+        reads=("q0",),
+        writes=("q0",),
+        read_regs=("d0:64", "d1:64"),
+        write_regs=("d0:64",),
+        imms=(4,),
+    ),
+    # The SVE merging forms keep the destination where the predicate is
+    # false, so they read it.
+    a64(
+        "sve_mov_merging",
+        "20c0a005",
+        "mov z0.s, p0/m, z1.s",
+        reads=("z0", "p0", "z1"),
+        writes=("z0",),
+        read_regs=("p0/m:16", "z0.s:128", "z1.s:128"),
+        write_regs=("z0.s:128",),
+        imms=(),
+    ),
 )
 
 ALL_ROWS = AARCH64_ROWS + ARM32_ROWS
@@ -908,17 +1579,38 @@ def _parse(row: Row):
 
 @pytest.mark.parametrize("row", ALL_ROWS, ids=lambda r: f"{r.arch}_{r.label}")
 def test_arm_rows(row: Row) -> None:
-    ins = _parse(row)
+    check_arm_row(row, _parse(row))
+
+
+def spell_regs(regs) -> tuple[str, ...]:
+    """The register uses as ``name:width`` (``name*`` when implicit), sorted."""
+    return tuple(sorted(f"{r.name}{'*' if r.implicit else ''}:{r.width}" for r in regs))
+
+
+def check_arm_row(row: Row, ins) -> None:
+    """Compare a decoded record with the row's hand-checked fields."""
     assert ins.parsed is True, ins.not_parsed_detail
     assert ins.kind == row.kind
     assert ins.conditional is row.conditional
     assert {r.family for r in ins.regs_read} == set(row.reads)
     assert {r.family for r in ins.regs_written} == set(row.writes)
     assert {r.family for r in ins.regs_written if r.zero_extends} == set(row.zero_extended)
+    if row.read_regs is not None:
+        assert spell_regs(ins.regs_read) == row.read_regs
+    if row.write_regs is not None:
+        assert spell_regs(ins.regs_written) == row.write_regs
     assert ins.target == row.target
     assert ins.pc_relative_target == row.pc_relative_target
     assert ins.extras.pc_value == row.pc_value
     assert ins.extras.condition == row.condition
+    if row.imms is not None:
+        assert tuple(im.value for im in ins.immediates) == row.imms
+    if row.implicit_reads is not None:
+        assert {r.family for r in ins.regs_read if r.implicit} == set(row.implicit_reads)
+    if row.implicit_writes is not None:
+        assert {r.family for r in ins.regs_written if r.implicit} == set(row.implicit_writes)
+    if row.operand_shift is not None:
+        assert (ins.extras.operand_shift or ()) == row.operand_shift
     assert len(ins.memory) == len(row.mem)
     for got, want in zip(ins.memory, row.mem):
         assert (got.base.family if got.base else None) == want.base
@@ -953,11 +1645,20 @@ def test_nyxstone_prints_recorded_text(row: Row) -> None:
         address=ADDR,
         arch_target=_TRIPLES[row.arch],
         mode=row.mode,
+        source="text",
     )
     assert len(decoded) == 1
     ins = decoded[0]
     assert f"{ins.mnemonic} {ins.operand_text}".strip() == row.text
     assert ins.parsed is True
+
+
+def test_every_row_states_its_registers_and_immediates() -> None:
+    """Rows name every register use and give the immediates, so a dropped one fails."""
+    for row in ALL_ROWS:
+        assert row.read_regs is not None, row.label
+        assert row.write_regs is not None, row.label
+        assert row.imms is not None, row.label
 
 
 def test_arm32_unknown_mode_leaves_pc_values_unset() -> None:

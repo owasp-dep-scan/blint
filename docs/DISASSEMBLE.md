@@ -15,7 +15,7 @@ For a pass-by-pass explanation of callgraph computation and analyst triage workf
 - Use `--export-callgraph-mermaid` to additionally emit per-binary Mermaid files (`*-callgraph.mmd`) and embed diagrams in `blint-output.html`.
 - Use `--export-callgraph-graphml` to emit GraphML files (`*-callgraph.graphml`) for tools like Gephi/Cytoscape.
 - Use `--export-callgraph-gexf` to emit GEXF files (`*-callgraph.gexf`) for Gephi-focused workflows.
-- `--memory-safety` turns on disassembly and runs the memory-safety rules over the disassembled functions; see [`docs/MEMORY_SAFETY.md`](./MEMORY_SAFETY.md) (including the structured operand model in `blint.lib.memsafe.isa`).
+- `--memory-safety` turns on disassembly and runs the memory-safety rules over the disassembled functions; see [`docs/MEMORY_SAFETY.md`](./MEMORY_SAFETY.md) (including the structured operand model in `blint.lib.memsafe.isa`, which the `appthreat-nyxstone` fork's structured result fills when the installed build has `disassemble_to_structured`, with the text parsers used otherwise or when `source="text"` is passed).
 - `--disassemble` also reads the DWARF debug information and adds the `compile_units`
   metadata; the source positions, function ranges and variable extents the debug-info
   reader produces are described in the [debug information guide](./DEBUG_INFO.md).

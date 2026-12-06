@@ -107,9 +107,48 @@ def make_implicit_mips_reg(family: str, reg_width: int = 64) -> RegisterUse:
         return RegisterUse(name="hi", family="hi", width=reg_width, implicit=True)
     if family == "lo":
         return RegisterUse(name="lo", family="lo", width=reg_width, implicit=True)
-    if family.startswith("fcc"):
+    if family.startswith("fcc") or family == "fcsr":
         return RegisterUse(name=f"${family}", family=family, width=0, implicit=True)
     return RegisterUse(name=family, family=family, width=reg_width, implicit=True)
+
+
+def lookup_mips_structured_register(
+    asm_name: str, reg_width: int = 64, *, implicit: bool = False, llvm_name: str = ""
+) -> RegisterUse | None:
+    """Map a register of nyxstone's structured result to the operand model.
+
+    ``asm_name`` is the register spelling the instruction printer uses
+    (``$sp``, ``$a0``, ``$f0``, ``$fcc0``). The fork's ``HI0`` and ``LO0``
+    are the model's ``hi`` and ``lo``. The whole accumulator ``$ac0``..``$ac3``
+    that ``mfhi`` and ``mflo`` read is outside the model, which takes
+    the half from the semantics table; the builder drops it.
+
+    ``llvm_name`` is the fork's register name. It separates registers that
+    print alike: FCR31 (the FP control register, ``$fcsr`` on the model)
+    prints as ``$31`` like the return address, and the hardware register
+    ``HWR29`` of ``rdhwr`` prints as ``$29`` like ``$gp``.
+    """
+    name = (asm_name or "").strip().lower()
+    if not name:
+        return None
+    if llvm_name == "FCR31":
+        return RegisterUse(name="$fcsr", family="fcsr", width=0, implicit=implicit)
+    if llvm_name in ("HI0", "LO0"):
+        # The two halves of the accumulator the multiply, divide and
+        # multiply-accumulate forms use.
+        family = llvm_name[:2].lower()
+        return RegisterUse(name=family, family=family, width=reg_width, implicit=implicit)
+    if llvm_name.startswith("HWR") and llvm_name[3:].isnumeric():
+        family = f"hwr{llvm_name[3:]}"
+        return RegisterUse(name=family, family=family, width=reg_width, implicit=implicit)
+    if name.startswith("$ac") or llvm_name.startswith("COP"):
+        # The accumulators and the coprocessor 2 registers (COP2N prints as
+        # $N, like the general-purpose register N) are outside the model.
+        return None
+    reg = lookup_mips_register(name, reg_width)
+    if reg is None:
+        return None
+    return RegisterUse(name=reg.name, family=reg.family, width=reg.width, implicit=implicit)
 
 
 @dataclass(frozen=True)
@@ -169,6 +208,9 @@ def _cond_trap(pattern: str) -> MipsSpec:
 
 
 _HILO = ("hi", "lo")
+# The FP control register (FCR31, the FCSR): arithmetic that rounds reads its
+# rounding mode and exception enables.
+_FCSR = ("fcsr",)
 
 
 MIPS_SPECS: dict[str, MipsSpec] = {
@@ -231,7 +273,7 @@ MIPS_SPECS: dict[str, MipsSpec] = {
     "dsrav": MipsSpec(pattern="dst_src_src"),
     "rotrv": MipsSpec(pattern="dst_src_src"),
     "drotrv": MipsSpec(pattern="dst_src_src"),
-    "mul": MipsSpec(pattern="dst_src_src"),
+    "mul": MipsSpec(pattern="dst_src_src", implicit_writes=_HILO),
     # Conditional moves: the destination keeps its value when the condition
     # fails, so it is read as well as written.
     "movn": MipsSpec(pattern="cmov"),
@@ -259,6 +301,9 @@ MIPS_SPECS: dict[str, MipsSpec] = {
     "dsll": MipsSpec(pattern="dst_src_imm"),
     "dsrl": MipsSpec(pattern="dst_src_imm"),
     "dsra": MipsSpec(pattern="dst_src_imm"),
+    # The +32 forms record the encoded 5-bit shift field (``dsll32 $4, $5, 3``
+    # shifts by 35 and records 3), the same encoded-field rule as every other
+    # immediate.
     "dsll32": MipsSpec(pattern="dst_src_imm"),
     "dsrl32": MipsSpec(pattern="dst_src_imm"),
     "dsra32": MipsSpec(pattern="dst_src_imm"),
@@ -324,38 +369,38 @@ MIPS_SPECS: dict[str, MipsSpec] = {
     "abs.d": MipsSpec(pattern="dst_src"),
     "neg.s": MipsSpec(pattern="dst_src"),
     "neg.d": MipsSpec(pattern="dst_src"),
-    "sqrt.s": MipsSpec(pattern="dst_src"),
-    "sqrt.d": MipsSpec(pattern="dst_src"),
-    "cvt.d.s": MipsSpec(pattern="dst_src"),
-    "cvt.s.d": MipsSpec(pattern="dst_src"),
-    "cvt.s.w": MipsSpec(pattern="dst_src"),
-    "cvt.d.w": MipsSpec(pattern="dst_src"),
-    "cvt.w.s": MipsSpec(pattern="dst_src"),
-    "cvt.w.d": MipsSpec(pattern="dst_src"),
-    "cvt.l.s": MipsSpec(pattern="dst_src"),
-    "cvt.l.d": MipsSpec(pattern="dst_src"),
-    "cvt.s.l": MipsSpec(pattern="dst_src"),
-    "cvt.d.l": MipsSpec(pattern="dst_src"),
-    "trunc.w.s": MipsSpec(pattern="dst_src"),
-    "trunc.w.d": MipsSpec(pattern="dst_src"),
-    "trunc.l.s": MipsSpec(pattern="dst_src"),
-    "trunc.l.d": MipsSpec(pattern="dst_src"),
-    "add.s": MipsSpec(pattern="dst_src_src"),
-    "add.d": MipsSpec(pattern="dst_src_src"),
-    "sub.s": MipsSpec(pattern="dst_src_src"),
-    "sub.d": MipsSpec(pattern="dst_src_src"),
-    "mul.s": MipsSpec(pattern="dst_src_src"),
-    "mul.d": MipsSpec(pattern="dst_src_src"),
-    "div.s": MipsSpec(pattern="dst_src_src"),
-    "div.d": MipsSpec(pattern="dst_src_src"),
+    "sqrt.s": MipsSpec(pattern="dst_src", implicit_reads=_FCSR, implicit_writes=_FCSR),
+    "sqrt.d": MipsSpec(pattern="dst_src", implicit_reads=_FCSR, implicit_writes=_FCSR),
+    "cvt.d.s": MipsSpec(pattern="dst_src", implicit_reads=_FCSR, implicit_writes=_FCSR),
+    "cvt.s.d": MipsSpec(pattern="dst_src", implicit_reads=_FCSR, implicit_writes=_FCSR),
+    "cvt.s.w": MipsSpec(pattern="dst_src", implicit_reads=_FCSR, implicit_writes=_FCSR),
+    "cvt.d.w": MipsSpec(pattern="dst_src", implicit_reads=_FCSR, implicit_writes=_FCSR),
+    "cvt.w.s": MipsSpec(pattern="dst_src", implicit_reads=_FCSR, implicit_writes=_FCSR),
+    "cvt.w.d": MipsSpec(pattern="dst_src", implicit_reads=_FCSR, implicit_writes=_FCSR),
+    "cvt.l.s": MipsSpec(pattern="dst_src", implicit_reads=_FCSR, implicit_writes=_FCSR),
+    "cvt.l.d": MipsSpec(pattern="dst_src", implicit_reads=_FCSR, implicit_writes=_FCSR),
+    "cvt.s.l": MipsSpec(pattern="dst_src", implicit_reads=_FCSR, implicit_writes=_FCSR),
+    "cvt.d.l": MipsSpec(pattern="dst_src", implicit_reads=_FCSR, implicit_writes=_FCSR),
+    "trunc.w.s": MipsSpec(pattern="dst_src", implicit_writes=_FCSR),
+    "trunc.w.d": MipsSpec(pattern="dst_src", implicit_writes=_FCSR),
+    "trunc.l.s": MipsSpec(pattern="dst_src", implicit_writes=_FCSR),
+    "trunc.l.d": MipsSpec(pattern="dst_src", implicit_writes=_FCSR),
+    "add.s": MipsSpec(pattern="dst_src_src", implicit_reads=_FCSR, implicit_writes=_FCSR),
+    "add.d": MipsSpec(pattern="dst_src_src", implicit_reads=_FCSR, implicit_writes=_FCSR),
+    "sub.s": MipsSpec(pattern="dst_src_src", implicit_reads=_FCSR, implicit_writes=_FCSR),
+    "sub.d": MipsSpec(pattern="dst_src_src", implicit_reads=_FCSR, implicit_writes=_FCSR),
+    "mul.s": MipsSpec(pattern="dst_src_src", implicit_reads=_FCSR, implicit_writes=_FCSR),
+    "mul.d": MipsSpec(pattern="dst_src_src", implicit_reads=_FCSR, implicit_writes=_FCSR),
+    "div.s": MipsSpec(pattern="dst_src_src", implicit_reads=_FCSR, implicit_writes=_FCSR),
+    "div.d": MipsSpec(pattern="dst_src_src", implicit_reads=_FCSR, implicit_writes=_FCSR),
     **{
-        f"{op}.{fmt}": MipsSpec(pattern="dst_3src")
+        f"{op}.{fmt}": MipsSpec(pattern="dst_3src", implicit_reads=_FCSR, implicit_writes=_FCSR)
         for op in ("madd", "msub", "nmadd", "nmsub")
         for fmt in ("s", "d")
     },
     # FP comparisons
     **{
-        f"c.{cond}.{fmt}": MipsSpec(pattern="fp_cmp")
+        f"c.{cond}.{fmt}": MipsSpec(pattern="fp_cmp", implicit_writes=_FCSR)
         for cond in (
             "f",
             "un",
