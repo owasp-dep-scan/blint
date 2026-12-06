@@ -1,0 +1,19 @@
+tests/test_memsafe_isa_rmp.py
+  s_60960f6cf6e901::t_0102af1bfd9be4 15,119,1274-1292,1304-1305
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c463220b0c0d07f6edf9d1c714cdfd5038408004",
+  "prompts": {},
+  "sessions": {
+    "s_60960f6cf6e901": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "deb23541-4d1f-47ad-afa2-1dbaf8a27408",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
