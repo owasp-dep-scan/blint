@@ -1,0 +1,33 @@
+blint/lib/memsafe/isa/aarch64_parser.py
+  s_42a93aa08d1fa8::t_14cf9fde724810 923-927,930,934
+blint/lib/memsafe/isa/structured.py
+  s_42a93aa08d1fa8::t_0a7b242dab0908 596,603-608,621-627
+  s_42a93aa08d1fa8::t_984f024edf2f92 639-642
+blint/lib/memsafe/isa/structured_aarch64.py
+  s_42a93aa08d1fa8::t_12798ca1f01140 516
+  s_42a93aa08d1fa8::t_75091c81706581 110
+  s_42a93aa08d1fa8::t_7a9939501632ac 140-142
+  s_42a93aa08d1fa8::t_ab2cd6d5fcbf9e 190-198,208-220
+  s_42a93aa08d1fa8::t_251cabf491b48b 3-4,7-13,26-27,34,45,47,49-53,56,71,89,109,122,133-139,147,289-292,304,307-313,315-319,322-324,347-363,365-372,398-399,401-402,404,406-407,409-430,432-434,438-442,445-446,448-455,463-464,477-494,502-504
+  s_42a93aa08d1fa8::t_47dd8e9e6505c0 274-276,280,282-286,295-300,305-306
+  s_42a93aa08d1fa8::t_a071773090f44e 301-303
+  s_42a93aa08d1fa8::t_48e7962b6008f3 143-146,148,161,173-176,221-227,259-261,287-288,505-506,524-529,544-545,555,608-609
+blint/lib/memsafe/isa/aarch64_tables.py
+  s_42a93aa08d1fa8::t_a4cba227c26cf5 240-245
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4e2b2132586a96f6406ffb613e4e8abb88804d5d",
+  "prompts": {},
+  "sessions": {
+    "s_42a93aa08d1fa8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_88ed30c5-d468-4bf6-991b-ca492bc250b9",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
