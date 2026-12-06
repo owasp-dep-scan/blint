@@ -1,0 +1,28 @@
+blint/lib/memsafe/isa/structured_x86.py
+  s_60960f6cf6e901::t_b14cdc4ddf4333 592-599
+blint/lib/memsafe/isa/x86_tables.py
+  s_60960f6cf6e901::t_e483d261dc2ec9 326-327,579-580,1008-1009
+  s_60960f6cf6e901::t_f7f86a507b2c3f 646
+blint/lib/memsafe/isa/x86_parser.py
+  s_60960f6cf6e901::t_4ab6bd86de724b 73-84,1256-1260,1424
+  s_60960f6cf6e901::t_f7f86a507b2c3f 1094,1096-1099
+  s_60960f6cf6e901::t_2e3db935e06965 512-517,715-717,724-725,728
+  s_60960f6cf6e901::t_7191db5f2aca78 1095,1100
+  s_60960f6cf6e901::t_b03339d7f78f81 767-770,778,781,795-797,982-987,993-994,997,1006-1011,1017,1020
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b08b3b28f097d2b33a031051d3e0c10b9eb24fc7",
+  "prompts": {},
+  "sessions": {
+    "s_60960f6cf6e901": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "deb23541-4d1f-47ad-afa2-1dbaf8a27408",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
