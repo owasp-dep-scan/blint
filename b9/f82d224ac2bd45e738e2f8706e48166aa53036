@@ -1,0 +1,24 @@
+blint/lib/memsafe/isa/structured_ppc64.py
+  s_60960f6cf6e901::t_49d43a8cef878f 253-256
+tests/test_memsafe_isa_expected_ppc64.py
+  s_60960f6cf6e901::t_49d43a8cef878f 11,29-30
+  s_60960f6cf6e901::t_0216ccd5e98c69 1,4-6,12-28,31-134
+tests/test_memsafe_isa_expected.py
+  s_60960f6cf6e901::t_92cb8849bb9a91 60-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b9f82d224ac2bd45e738e2f8706e48166aa53036",
+  "prompts": {},
+  "sessions": {
+    "s_60960f6cf6e901": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "deb23541-4d1f-47ad-afa2-1dbaf8a27408",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
