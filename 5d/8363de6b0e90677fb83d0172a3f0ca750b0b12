@@ -1,0 +1,22 @@
+blint/lib/memsafe/isa/ppc64_parser.py
+  s_60960f6cf6e901::t_045e8ba997c999 326
+tests/test_memsafe_isa_expected_ppc64.py
+  s_60960f6cf6e901::t_f1276d7654feea 11-12
+  s_60960f6cf6e901::t_d381bfa46443d6 160-174
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5d8363de6b0e90677fb83d0172a3f0ca750b0b12",
+  "prompts": {},
+  "sessions": {
+    "s_60960f6cf6e901": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "deb23541-4d1f-47ad-afa2-1dbaf8a27408",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
