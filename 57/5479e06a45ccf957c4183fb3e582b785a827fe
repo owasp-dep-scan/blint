@@ -1,0 +1,53 @@
+blint/lib/memsafe/isa/aarch64_tables.py
+  s_60960f6cf6e901::t_fc3fcab8c0eb19 44-60
+blint/lib/memsafe/isa/aarch64_parser.py
+  s_60960f6cf6e901::t_e2dadb6904a39b 561-562
+  s_60960f6cf6e901::t_70ab1d994afa66 926-935
+  s_60960f6cf6e901::t_69d68eadef9957 972-980
+  s_60960f6cf6e901::t_7745762c20370a 111-112
+  s_60960f6cf6e901::t_bf348001c28da4 125
+  s_60960f6cf6e901::t_3988aa1cdf869c 14
+  s_60960f6cf6e901::t_847490fc8e320c 387-389
+  s_60960f6cf6e901::t_224acde9dd8efe 482-484,489-491
+blint/lib/memsafe/isa/structured_aarch64.py
+  s_60960f6cf6e901::t_f284c141d21b9f 155
+  s_60960f6cf6e901::t_6e9e5cd8b1178e 214-215,217-220
+  s_60960f6cf6e901::t_4b4d9a44c5f1b6 213,216
+  s_60960f6cf6e901::t_286884024c7fd6 180-184
+  s_60960f6cf6e901::t_9baa2f11bd2fbc 153-154,161-162,164
+  s_60960f6cf6e901::t_bb580223755471 159
+  s_60960f6cf6e901::t_e90405995c982c 446-450
+  s_60960f6cf6e901::t_31e6bb00316185 195-198
+  s_60960f6cf6e901::t_c8bda6ce11d766 343,348-349
+  s_60960f6cf6e901::t_0449f4a85257c9 156-158
+  s_60960f6cf6e901::t_89cbc50b298c9c 200-202
+  s_60960f6cf6e901::t_3e1825e5b72edb 404-406
+  s_60960f6cf6e901::t_fe19ffa4a434d0 226-228
+  s_60960f6cf6e901::t_eb5c02ce5c6209 186-192,203
+  s_60960f6cf6e901::t_7a04847616f9a3 344-347,350-355
+  s_60960f6cf6e901::t_d6dc3d770c931e 574
+  s_60960f6cf6e901::t_4a99e2763abd7d 204-207
+  s_60960f6cf6e901::t_63937d6457bd1a 320
+  s_60960f6cf6e901::t_04161726f5bebb 160
+  s_60960f6cf6e901::t_1681ce837ad9a2 178-179,185
+  s_60960f6cf6e901::t_3f929931398304 322-328,334-335
+  s_60960f6cf6e901::t_befc28e7cf5405 387-391
+  s_60960f6cf6e901::t_c556933fc05d48 241-242
+  s_60960f6cf6e901::t_00256e783f76b2 336
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "575479e06a45ccf957c4183fb3e582b785a827fe",
+  "prompts": {},
+  "sessions": {
+    "s_60960f6cf6e901": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "deb23541-4d1f-47ad-afa2-1dbaf8a27408",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
