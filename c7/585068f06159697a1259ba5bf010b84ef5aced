@@ -1,0 +1,19 @@
+tests/test_android_capability_rules.py
+  s_a1304d476c5888::t_a553aff0b7ba8f 28-38,95-97,99-102,106-115,117-118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c7585068f06159697a1259ba5bf010b84ef5aced",
+  "prompts": {},
+  "sessions": {
+    "s_a1304d476c5888": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_906e6d3f-459b-4631-ae3a-c94fdb61c830",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
