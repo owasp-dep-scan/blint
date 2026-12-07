@@ -1,0 +1,31 @@
+tests/scripts/abi_callsite_measure.py
+  s_a1304d476c5888::t_cdd376f940637e 327-340,342-351
+  s_a1304d476c5888::t_46f2fc34e34746 125
+  s_a1304d476c5888::t_7da211172391d1 171-172,179,181
+  s_a1304d476c5888::t_b9f9b3cce571ee 214-215,220,231-232,234,236-252,254-256,258,274-315,317-322
+  s_a1304d476c5888::t_b86f07fffffdb4 259-273
+  s_a1304d476c5888::t_96ed09abc9493b 58-62
+  s_a1304d476c5888::t_94feba39b52f03 418-423
+  s_a1304d476c5888::t_9fa8b32267ac4b 432,438,441
+  s_a1304d476c5888::t_22707a3a4fac4d 173-178,180,182-200
+  s_a1304d476c5888::t_ba88de1c560abe 233
+  s_a1304d476c5888::t_dcb77e4148d35f 1-57,63-124,126-128,138-140,142,147-166,168-170,201-213,216-219,221-230,235,253,257,316,323-326,341,352-417,424-431,433-437,439-440,442-449
+  s_a1304d476c5888::t_40975bb4ebb00b 137,141,143-146,167
+  s_a1304d476c5888::t_1835dc84c00a1b 129-136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "64b15ccc0add32718f325b9f53765feb1cfbbbe2",
+  "prompts": {},
+  "sessions": {
+    "s_a1304d476c5888": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_906e6d3f-459b-4631-ae3a-c94fdb61c830",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
