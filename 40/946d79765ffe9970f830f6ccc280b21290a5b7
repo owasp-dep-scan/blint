@@ -1,0 +1,19 @@
+blint/lib/absint.py
+  s_a1304d476c5888::t_5bf0bb4d11c2b9 3683
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "40946d79765ffe9970f830f6ccc280b21290a5b7",
+  "prompts": {},
+  "sessions": {
+    "s_a1304d476c5888": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_906e6d3f-459b-4631-ae3a-c94fdb61c830",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
