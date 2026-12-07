@@ -1,0 +1,33 @@
+tests/scripts/cfg_corpus_measure.py
+  s_e4b7a3fbdaefd4::t_490f5b91ed2aea 254,285-287,322
+  s_e4b7a3fbdaefd4::t_2b896d2b0bf1cc 70-72,74
+  s_e4b7a3fbdaefd4::t_bfa1668095321d 298-299,304,307-310,312-313
+  s_e4b7a3fbdaefd4::t_992ec1e4605edc 300-303,305-306,311
+  s_e4b7a3fbdaefd4::t_234133bc6805fb 266-271,277-284
+  s_e4b7a3fbdaefd4::t_d2a1e392520fbf 175-182,191-193,195-207,211,221-229
+  s_e4b7a3fbdaefd4::t_75e87f53d5cacf 49,53,56,59,62,87
+blint/lib/cfg.py
+  s_e4b7a3fbdaefd4::t_08a88b70fc1061 296-343
+  s_e4b7a3fbdaefd4::t_387d2db02d8d1b 489-490,492,499,505-508
+  s_e4b7a3fbdaefd4::t_2db6c8d6e09b12 48-53
+  s_e4b7a3fbdaefd4::t_7c93c5a3c6a0d0 264-267,270,273
+  s_e4b7a3fbdaefd4::t_bcdcfe477a3ff3 592,599,613-616
+  s_e4b7a3fbdaefd4::t_8e3cca0ccc4fbe 196
+  s_e4b7a3fbdaefd4::t_cdc90dab08eef2 426
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "44824d651292f72c57744884d20b3a791ef9a324",
+  "prompts": {},
+  "sessions": {
+    "s_e4b7a3fbdaefd4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_87bab444-39d0-4cfb-a53b-f9918b110ee1",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
