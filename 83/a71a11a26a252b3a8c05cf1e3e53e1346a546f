@@ -1,0 +1,43 @@
+blint/lib/cfg.py
+  s_e4b7a3fbdaefd4::t_0379f2cb406ef3 262,278-279,284,287,292-293
+  s_e4b7a3fbdaefd4::t_d7e92d774daf9b 260-261,263,267-268,271,273,277,280-283,285-286,289,291
+  s_e4b7a3fbdaefd4::t_1d70ad49d74550 311-315,317,319,322-332
+  s_e4b7a3fbdaefd4::t_4c282ec5305578 264-266,269-270,272,274-276,288,290,294-295
+  s_e4b7a3fbdaefd4::t_b74ac17e12262c 490-494
+  s_e4b7a3fbdaefd4::t_695b1143d5e359 533-545
+  s_e4b7a3fbdaefd4::t_11913f8ae74c2d 565-568,570-571,577
+  s_e4b7a3fbdaefd4::t_6f797b9ad1fa5c 569
+  s_e4b7a3fbdaefd4::t_5ffe5c57ddc968 370-371,373
+  s_e4b7a3fbdaefd4::t_c59e22e27e921a 465,469-471,477-478,480,484-489
+  s_e4b7a3fbdaefd4::t_599149805b456a 666,670-684,691,699,703,712,715-716,725-738,746-783
+  s_e4b7a3fbdaefd4::t_250e6ebbc42080 215
+  s_e4b7a3fbdaefd4::t_5effab905a57bb 511-512
+  s_e4b7a3fbdaefd4::t_5259f1b7f9044d 594-602,613-626,638
+  s_e4b7a3fbdaefd4::t_7ead8a75a36773 692
+  s_e4b7a3fbdaefd4::t_39ab777560d9d2 804-817
+  s_e4b7a3fbdaefd4::t_fb9d0308326dc2 213
+  s_e4b7a3fbdaefd4::t_2f4aedc46b5ae9 869
+  s_e4b7a3fbdaefd4::t_510b3ceaedf7ed 341-342,344-348,354,356,358-359,362-363,366,368-369,375-377,379,382-383
+  s_e4b7a3fbdaefd4::t_60e395b1767a13 343,349-353,364,367,372,374,378,380,384
+  s_e4b7a3fbdaefd4::t_5334ce89634d9e 212
+  s_e4b7a3fbdaefd4::t_0b86ee5c426aaf 171-184,190-191
+  s_e4b7a3fbdaefd4::t_260a58a5ff9ff3 831-836,867-868,870-890
+  s_e4b7a3fbdaefd4::t_82da1a245bb229 713-714
+  s_e4b7a3fbdaefd4::t_4d17a1e15e497f 381
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "83a71a11a26a252b3a8c05cf1e3e53e1346a546f",
+  "prompts": {},
+  "sessions": {
+    "s_e4b7a3fbdaefd4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_87bab444-39d0-4cfb-a53b-f9918b110ee1",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
