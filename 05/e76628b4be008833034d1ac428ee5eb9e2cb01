@@ -1,0 +1,21 @@
+tests/scripts/cfg_corpus_measure.py
+  s_e4b7a3fbdaefd4::t_11ee04689d4c5b 234
+  s_e4b7a3fbdaefd4::t_d1d15a71c3b399 125,138,141-143
+  s_e4b7a3fbdaefd4::t_4cac7bce7873c5 144-151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "05e76628b4be008833034d1ac428ee5eb9e2cb01",
+  "prompts": {},
+  "sessions": {
+    "s_e4b7a3fbdaefd4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_87bab444-39d0-4cfb-a53b-f9918b110ee1",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
