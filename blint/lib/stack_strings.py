@@ -31,6 +31,7 @@ runs that actually look like text.
 from blint.lib.absint import (
     MAX_RUNS_PER_FUNCTION,
     MIN_RECOVERED_LEN,
+    STACK_STRINGS_DEFAULT_TARGET,
     recover_function_stack_strings,
     recover_function_stack_strings_with_method,
 )
@@ -45,7 +46,7 @@ __all__ = [
 
 
 def analyze_stack_strings(
-    disassembled_functions: dict | None, arch_target: str = ""
+    disassembled_functions: dict | None, arch_target: str = STACK_STRINGS_DEFAULT_TARGET
 ) -> tuple[list[dict], dict]:
     """Recover stack-built literals across every function, with coverage counters.
 
@@ -61,6 +62,9 @@ def analyze_stack_strings(
         "functions_dataflow": 0,
         "functions_fallback": 0,
         "functions_iteration_cap_hit": 0,
+        # The architecture has no instruction model, so it is never decoded
+        # with another architecture's; nothing is recovered.
+        "functions_no_model": 0,
     }
     recovered: list[dict] = []
     if not disassembled_functions:
@@ -75,6 +79,9 @@ def analyze_stack_strings(
             counters["functions_iteration_cap_hit"] += 1
             continue
         elif method == "skipped":
+            continue
+        elif method == "no_model":
+            counters["functions_no_model"] += 1
             continue
         else:
             counters["functions_fallback"] += 1
@@ -95,7 +102,7 @@ def analyze_stack_strings(
 
 
 def recover_stack_strings(
-    disassembled_functions: dict | None, arch_target: str = ""
+    disassembled_functions: dict | None, arch_target: str = STACK_STRINGS_DEFAULT_TARGET
 ) -> list[dict]:
     """Recover stack-built string literals across every disassembled function."""
     return analyze_stack_strings(disassembled_functions, arch_target)[0]

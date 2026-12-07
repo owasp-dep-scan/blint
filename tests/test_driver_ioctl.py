@@ -503,7 +503,9 @@ def test_immediate_recovery_handles_every_disassembler_integer_base():
     for style, assembly in NYXSTONE_RENDERINGS.items():
         codes = extract_client_ioctl_codes({"assembly": assembly})
         assert codes == [], f"no call site, so no codes may be scraped in {style}"
-        codes = extract_client_ioctl_codes(_client_function(assembly))
+        codes = extract_client_ioctl_codes(
+            _client_function(assembly), arch_target="x86_64-pc-windows-msvc"
+        )
         assert THROTTLESTOP_PHYS_READ in codes, f"missed control code in {style} rendering"
 
 
@@ -588,6 +590,7 @@ def _exploit_client_metadata():
     return {
         "exe_type": "PE64",
         "magic": "PE32+",
+        "llvm_target_tuple": "x86_64-pc-windows-msvc",
         "subsystem": "WINDOWS_CUI",
         "imports": [
             {"name": "KERNEL32.dll::CreateFileW"},
@@ -1006,6 +1009,7 @@ def test_method_neither_rule_ignores_buffered_codes_and_user_mode_images():
 def test_exploit_client_evidence_names_the_target_device():
     metadata = {
         "exe_type": "PE64",
+        "llvm_target_tuple": "x86_64-pc-windows-msvc",
         "imports": [{"name": "CreateFileW"}, {"name": "DeviceIoControl"}],
         "driver_interface": {"client_device_paths": ["\\\\.\\ThrottleStop"]},
         "disassembled_functions": {

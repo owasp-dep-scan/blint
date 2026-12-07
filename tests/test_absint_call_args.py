@@ -17,10 +17,8 @@ Two layers:
 
 import struct
 
+from blint.lib.abi import AAPCS64, SYSV_X86_64, WIN64
 from blint.lib.absint import (
-    ARM64_ARGUMENT_REGISTERS,
-    X86_SYSV_ARGUMENT_REGISTERS,
-    X86_WIN64_ARGUMENT_REGISTERS,
     FrameState,
     _state_after_thunk,
     argument_registers,
@@ -74,14 +72,14 @@ def _resolved_func(
 
 
 def test_argument_registers_covers_every_determined_combination():
-    assert argument_registers("PE", "x86_64-pc-windows-msvc") == X86_WIN64_ARGUMENT_REGISTERS
-    assert argument_registers("ELF", "x86_64-pc-linux-gnu") == X86_SYSV_ARGUMENT_REGISTERS
+    assert argument_registers("PE", "x86_64-pc-windows-msvc") == WIN64.integer_argument_registers
+    assert argument_registers("ELF", "x86_64-pc-linux-gnu") == SYSV_X86_64.integer_argument_registers
     # Apple's x86-64 ABI takes its integer argument registers from SysV.
-    assert argument_registers("MachO", "x86_64-apple-macos") == X86_SYSV_ARGUMENT_REGISTERS
-    assert argument_registers("ELF", "aarch64-unknown-linux-gnu") == ARM64_ARGUMENT_REGISTERS
-    assert argument_registers("PE", "aarch64-pc-windows-msvc") == ARM64_ARGUMENT_REGISTERS
-    # An empty triple means x86-64 exactly where model_for_target means x86-64.
-    assert argument_registers("PE", "") == X86_WIN64_ARGUMENT_REGISTERS
+    assert argument_registers("MachO", "x86_64-apple-macos") == SYSV_X86_64.integer_argument_registers
+    assert argument_registers("ELF", "aarch64-unknown-linux-gnu") == AAPCS64.integer_argument_registers
+    assert argument_registers("PE", "aarch64-pc-windows-msvc") == AAPCS64.integer_argument_registers
+    # An empty triple names no architecture, whatever the format.
+    assert argument_registers("PE", "") is None
 
 
 def test_argument_registers_refuses_undetermined_combinations():
@@ -89,10 +87,11 @@ def test_argument_registers_refuses_undetermined_combinations():
     assert argument_registers("", "x86_64-pc-linux-gnu") is None
     assert argument_registers("raw", "x86_64-pc-linux-gnu") is None
     # A 32-bit or non-x86/arm64 architecture passes arguments differently
-    # (i386 on the stack, arm32 in r0-r3): the x86-64 model cannot decode it
-    # honestly, so no argument positions exist.
+    # (i386 on the stack, arm32 in r0-r3); arm32 Windows has no modelled
+    # convention, while i386 cdecl is modelled and puts every argument on
+    # the stack, so its argument-register tuple is empty rather than None.
     assert argument_registers("PE", "armv7-pc-windows-msvc") is None
-    assert argument_registers("ELF", "i386-pc-linux-gnu") is None
+    assert argument_registers("ELF", "i386-pc-linux-gnu") == ()
 
 
 # ---------------------------------------------------------------------------
@@ -112,7 +111,7 @@ def test_call_site_arguments_report_the_abi_position():
         "xor r9d, r9d\n"
         "call qword ptr [rip + 4096]"
     )
-    records, method = recover_call_site_arguments_with_method(func, "", "PE")
+    records, method = recover_call_site_arguments_with_method(func, "x86_64-pc-windows-msvc", "PE")
     assert method == "dataflow"
     assert len(records) == 1
     record = records[0]
@@ -143,12 +142,12 @@ def test_value_assembled_on_one_arm_only_never_reaches_the_call():
             {"src": 1, "dst": 2, "kind": "fallthrough"},
         ],
     )
-    records, method = recover_call_site_arguments_with_method(func, "", "PE")
+    records, method = recover_call_site_arguments_with_method(func, "x86_64-pc-windows-msvc", "PE")
     assert method == "dataflow"
     assert len(records) == 1
     # The zero from the common ancestor conflicts with the arm's code: unknown.
     assert records[0]["arguments"][1] is None
-    assert extract_client_ioctl_codes(func) == []
+    assert extract_client_ioctl_codes(func, arch_target="x86_64-pc-windows-msvc") == []
 
 
 def test_unconditional_path_constant_survives_where_the_branch_one_dies():
@@ -163,7 +162,7 @@ def test_unconditional_path_constant_survives_where_the_branch_one_dies():
             {"src": 0, "dst": 1, "kind": "jump"},
         ],
     )
-    records, _ = recover_call_site_arguments_with_method(func, "", "PE")
+    records, _ = recover_call_site_arguments_with_method(func, "x86_64-pc-windows-msvc", "PE")
     assert records[0]["arguments"] == [None, 2201297921, None, None]  # 0x83352401
 
 
@@ -172,12 +171,12 @@ def test_unresolved_callee_is_a_record_without_a_name():
         "mov edx, 2201297921\ncall qword ptr [rip + 4096]",  # 0x83352401
         direct_call_targets=[],
     )
-    records, method = recover_call_site_arguments_with_method(func, "", "PE")
+    records, method = recover_call_site_arguments_with_method(func, "x86_64-pc-windows-msvc", "PE")
     assert method == "dataflow"
     assert records[0]["callee"] is None
     assert records[0]["arguments"][1] == 2201297921  # 0x83352401
     # The client extraction only reports codes at resolved call sites.
-    assert extract_client_ioctl_codes(func) == []
+    assert extract_client_ioctl_codes(func, arch_target="x86_64-pc-windows-msvc") == []
 
 
 def test_ambiguous_operand_resolves_to_no_callee():
@@ -198,9 +197,9 @@ def test_ambiguous_operand_resolves_to_no_callee():
             },
         ],
     )
-    records, _ = recover_call_site_arguments_with_method(func, "", "PE")
+    records, _ = recover_call_site_arguments_with_method(func, "x86_64-pc-windows-msvc", "PE")
     assert records[0]["callee"] is None
-    assert extract_client_ioctl_codes(func) == []
+    assert extract_client_ioctl_codes(func, arch_target="x86_64-pc-windows-msvc") == []
 
 
 def test_callee_that_is_not_deviceioctl_contributes_nothing():
@@ -208,7 +207,7 @@ def test_callee_that_is_not_deviceioctl_contributes_nothing():
         "mov edx, 2201297921\ncall qword ptr [rip + 4096]",  # 0x83352401
         callee="KERNEL32.dll::CreateFileW",
     )
-    assert extract_client_ioctl_codes(func) == []
+    assert extract_client_ioctl_codes(func, arch_target="x86_64-pc-windows-msvc") == []
 
 
 def test_stack_passed_control_code_is_out_of_reach_under_win64():
@@ -219,7 +218,7 @@ def test_stack_passed_control_code_is_out_of_reach_under_win64():
         "mov r9d, 2201299457\ncall qword ptr [rip + 4096]",
         callee="ntdll.dll::NtDeviceIoControlFile",
     )
-    assert extract_client_ioctl_codes(func) == []
+    assert extract_client_ioctl_codes(func, arch_target="x86_64-pc-windows-msvc") == []
 
 
 def test_stack_passed_control_code_is_recoverable_under_sysv():
@@ -291,7 +290,7 @@ def test_computed_constant_is_followed_through_arithmetic():
 
 def test_missing_cfg_and_tiling_mismatch_and_unknown_abi_are_distinguished():
     plain = {"assembly": "mov edx, 2201297921\ncall qword ptr [rip + 4096]"}  # 0x83352401
-    records, method = recover_call_site_arguments_with_method(plain, "", "PE")
+    records, method = recover_call_site_arguments_with_method(plain, "x86_64-pc-windows-msvc", "PE")
     assert records == [] and method == "no_cfg"
 
     # Blocks that do not tile the text: no straight-line fallback exists, so
@@ -300,11 +299,11 @@ def test_missing_cfg_and_tiling_mismatch_and_unknown_abi_are_distinguished():
         "mov edx, 2201297921\ncall qword ptr [rip + 4096]",  # 0x83352401
         blocks=[{"instructions": 1}],
     )
-    records, method = recover_call_site_arguments_with_method(mismatched, "", "PE")
+    records, method = recover_call_site_arguments_with_method(mismatched, "x86_64-pc-windows-msvc", "PE")
     assert records == [] and method == "cfg_mismatch"
 
     records, method = recover_call_site_arguments_with_method(plain, "", "")
-    assert records == [] and method == "no_abi"
+    assert records == [] and method == "abi_not_modelled"
 
     records, method = recover_call_site_arguments_with_method({}, "", "PE")
     assert records == [] and method == "skipped"
@@ -319,7 +318,7 @@ def test_iteration_cap_yields_no_records(monkeypatch):
         blocks=[{"instructions": 3}],
         edges=[{"src": 0, "dst": 0, "kind": "jump"}],
     )
-    records, method = recover_call_site_arguments_with_method(func, "", "PE")
+    records, method = recover_call_site_arguments_with_method(func, "x86_64-pc-windows-msvc", "PE")
     assert records == [] and method == "cap_hit"
 
 
@@ -623,7 +622,9 @@ def test_pe64_client_ground_truth(tmp_path, monkeypatch):
     metadata = parse(str(exe), disassemble=True)
     functions = metadata.get("disassembled_functions") or {}
     assert functions, "the hand-built PE must yield disassembled functions"
-    entries = collect_client_ioctls(functions, binary_format="PE")
+    entries = collect_client_ioctls(
+        functions, arch_target=metadata["llvm_target_tuple"], binary_format="PE"
+    )
     codes = {entry["code"] for entry in entries}
     assert codes == {"0x83352A01", "0x83352A05"}
     assert {entry["function"] for entry in entries} == {"IoDispatch"}
@@ -656,7 +657,9 @@ def test_pe64_client_jmp_edge_ground_truth(tmp_path):
     func = next(iter(functions.values()))
     assert any(edge["kind"] == "jump" for edge in func["cfg"]["edges"])
     assert any(line.startswith("jmp ") for line in func["assembly"].split("\n"))
-    entries = collect_client_ioctls(functions, binary_format="PE")
+    entries = collect_client_ioctls(
+        functions, arch_target=metadata["llvm_target_tuple"], binary_format="PE"
+    )
     codes = {entry["code"] for entry in entries}
     assert codes == {"0x83352A01", "0x83352A05"}, (
         f"code 1 was loaded before a jmp edge and must survive it: {codes}"
@@ -810,7 +813,7 @@ def test_recover_call_site_arguments_public_wrapper():
     func = _win64_deviceioctl_func(
         "mov edx, 2201297921\ncall qword ptr [rip + 4096]"  # 0x83352401
     )
-    assert recover_call_site_arguments(func, "", "PE")[0]["arguments"][1] == 0x83352401
+    assert recover_call_site_arguments(func, "x86_64-pc-windows-msvc", "PE")[0]["arguments"][1] == 0x83352401
 
 
 def test_entry_block_call_does_not_see_a_value_the_loop_body_writes():
@@ -830,10 +833,10 @@ def test_entry_block_call_does_not_see_a_value_the_loop_body_writes():
             {"src": 1, "dst": 2, "kind": "fallthrough"},
         ],
     )
-    records, method = recover_call_site_arguments_with_method(func, "", "PE")
+    records, method = recover_call_site_arguments_with_method(func, "x86_64-pc-windows-msvc", "PE")
     assert method == "dataflow"
     assert [r["arguments"][1] for r in records] == [None]
-    assert extract_client_ioctl_codes(func, "", "PE") == []
+    assert extract_client_ioctl_codes(func, "x86_64-pc-windows-msvc", "PE") == []
 
 
 # ---------------------------------------------------------------------------

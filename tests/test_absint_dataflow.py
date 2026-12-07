@@ -45,7 +45,7 @@ def _cfg(blocks: list[int], edges: list[tuple[int, int, str]]) -> dict:
     }
 
 
-def _recover(lines: list[str], cfg: dict, arch_target: str = ""):
+def _recover(lines: list[str], cfg: dict, arch_target: str = "x86_64-unknown-linux-gnu"):
     return recover_function_stack_strings_with_method(
         {"assembly": "\n".join(lines), "cfg": cfg}, arch_target
     )
@@ -390,6 +390,7 @@ def test_analyze_stack_strings_counters():
         "functions_dataflow": 1,
         "functions_fallback": 1,
         "functions_iteration_cap_hit": 0,
+        "functions_no_model": 0,
     }
     assert recover_stack_strings(functions) == recovered
 

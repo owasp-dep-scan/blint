@@ -55,6 +55,7 @@ def sleepwalker_metadata(**overrides):
     metadata = {
         "exe_type": "PE64",
         "magic": "PE32+",
+        "llvm_target_tuple": "x86_64-pc-windows-msvc",
         "is_shared_library": True,
         "is_signed": False,
         "authenticode": {"verification_flags": "NO_SIGNATURE"},

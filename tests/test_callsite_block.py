@@ -62,7 +62,7 @@ def test_block_aggregates_distinct_triples_with_citations():
             name="c",  # 0x83352411
         ),
     }
-    entries, coverage = analyze_call_site_arguments(functions, "", "PE")
+    entries, coverage = analyze_call_site_arguments(functions, "x86_64-pc-windows-msvc", "PE")
     assert coverage["functions_dataflow"] == 3
     assert coverage["entries"] == len(entries) == 2
     by_value = {entry["value"]: entry for entry in entries}
@@ -83,7 +83,7 @@ def test_unresolved_callees_are_counted_never_exported():
         "0x1400::a": _deviceioctl_func("mov edx, 2201297921\ncall qword ptr [rip + 4096]"),
     }
     functions["0x1400::a"]["direct_call_targets"] = []
-    entries, coverage = analyze_call_site_arguments(functions, "", "PE")
+    entries, coverage = analyze_call_site_arguments(functions, "x86_64-pc-windows-msvc", "PE")
     assert entries == []
     # The constants existed and the recovery saw them: named, not hidden.
     assert coverage["records_unresolved_callee"] == 1
@@ -94,7 +94,7 @@ def test_degradation_methods_are_named_in_coverage():
         "0x1400::no_cfg": {"name": "no_cfg", "assembly": "nop"},
         "0x1500::skipped": {"name": "skipped"},
     }
-    _, coverage = analyze_call_site_arguments(functions, "", "PE")
+    _, coverage = analyze_call_site_arguments(functions, "x86_64-pc-windows-msvc", "PE")
     assert coverage["functions_no_cfg"] == 1
     assert coverage["functions_skipped"] == 1
     assert coverage["functions_dataflow"] == 0
@@ -108,7 +108,7 @@ def test_per_function_cap_is_named(monkeypatch):
         f"mov edx, {2201297921 + index}\ncall qword ptr [rip + 4096]" for index in range(5)
     )
     one_function = {"0x1400::bloated": _deviceioctl_func(assembly, name="bloated")}
-    entries, coverage = analyze_call_site_arguments(one_function, "", "PE")
+    entries, coverage = analyze_call_site_arguments(one_function, "x86_64-pc-windows-msvc", "PE")
     assert len(entries) == 2
     assert coverage["functions_entries_capped"] == 1
     assert coverage["functions_entries_capped_names"] == ["bloated"]
@@ -121,7 +121,7 @@ def test_per_function_cap_is_named(monkeypatch):
         )
         for index in range(5)
     }
-    entries, coverage = analyze_call_site_arguments(spread, "", "PE")
+    entries, coverage = analyze_call_site_arguments(spread, "x86_64-pc-windows-msvc", "PE")
     assert len(entries) == 5
     assert coverage["functions_entries_capped"] == 0
 
@@ -134,7 +134,7 @@ def test_binary_cap_trips_and_is_named(monkeypatch):
         )
         for index in range(5)
     }
-    entries, coverage = analyze_call_site_arguments(functions, "", "PE", max_entries=3)
+    entries, coverage = analyze_call_site_arguments(functions, "x86_64-pc-windows-msvc", "PE", max_entries=3)
     assert len(entries) == 3
     assert coverage["entries_truncated"] is True
     assert coverage["max_entries"] == 3
@@ -144,7 +144,7 @@ def test_zero_max_entries_disables_the_block():
     functions = {
         "0x1400::a": _deviceioctl_func("mov edx, 2201297921\ncall qword ptr [rip + 4096]")
     }
-    entries, coverage = analyze_call_site_arguments(functions, "", "PE", max_entries=0)
+    entries, coverage = analyze_call_site_arguments(functions, "x86_64-pc-windows-msvc", "PE", max_entries=0)
     assert entries == []
     assert coverage["max_entries"] == 0
 
@@ -155,7 +155,7 @@ def test_resolver_seams_strings_into_entries():
     }
     entries, _ = analyze_call_site_arguments(
         functions,
-        "",
+        "x86_64-pc-windows-msvc",
         "PE",
         resolve_string=lambda value: "0x83352401" if value == 0x83352401 else None,
     )
@@ -167,10 +167,10 @@ def test_default_entry_bound_is_exported_and_overridable(monkeypatch):
     functions = {
         "0x1400::a": _deviceioctl_func("mov edx, 2201297921\ncall qword ptr [rip + 4096]")
     }
-    _, coverage = analyze_call_site_arguments(functions, "", "PE")
+    _, coverage = analyze_call_site_arguments(functions, "x86_64-pc-windows-msvc", "PE")
     assert coverage["max_entries"] == 7
     monkeypatch.delenv("BLINT_MAX_CALLSITE_ARGUMENTS")
-    _, coverage = analyze_call_site_arguments(functions, "", "PE")
+    _, coverage = analyze_call_site_arguments(functions, "x86_64-pc-windows-msvc", "PE")
     assert coverage["max_entries"] == MAX_CALLSITE_ARGUMENT_ENTRIES
 
 
@@ -209,7 +209,7 @@ def test_collect_client_ioctls_reads_the_block():
         "0x1400::IoDispatch": {"name": "IoDispatch", "address": "0x1400"},
         "0x1500::second_site": {"name": "second_site", "address": "0x1500"},
     }
-    entries = collect_client_ioctls(functions, binary_format="PE", call_site_entries=block)
+    entries = collect_client_ioctls(functions, arch_target="x86_64-pc-windows-msvc", binary_format="PE", call_site_entries=block)
     codes = {entry["code"]: entry for entry in entries}
     assert set(codes) == {"0x83352401"}
     # Each citing function names a real site; the sorted result keeps the first.
@@ -229,9 +229,9 @@ def test_collect_client_ioctls_block_matches_per_function_recovery():
     from_block = collect_client_ioctls(
         functions,
         binary_format="PE",
-        call_site_entries=analyze_call_site_arguments(functions, "", "PE")[0],
+        call_site_entries=analyze_call_site_arguments(functions, "x86_64-pc-windows-msvc", "PE")[0],
     )
-    from_recovery = collect_client_ioctls(functions, binary_format="PE")
+    from_recovery = collect_client_ioctls(functions, arch_target="x86_64-pc-windows-msvc", binary_format="PE")
     assert [entry["code"] for entry in from_block] == [entry["code"] for entry in from_recovery]
 
 

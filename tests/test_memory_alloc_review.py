@@ -19,11 +19,10 @@ FIXTURES = Path(__file__).parent / "data" / "android"
 
 FIRES = {"run_from_exec_mapping", "flip_page_and_call"}
 SILENT = {"heap_callback", "map_file_readonly", "map_and_dispatch"}
-# A read-write mapping next to a callback: the protection argument clears it
-# where the call-site layer models the ABI; armeabi-v7a has no model, so the
-# protection is unknown and the call counts as executable.
+# A read-write mapping next to a callback: the protection argument clears
+# it on every ABI blint models, ARM32 included since the ABI table landed.
 READ_WRITE = "map_rw_then_callback"
-PROTECTION_UNREAD = {"armeabi-v7a"}
+PROTECTION_UNREAD: set[str] = set()
 
 
 def _nyxstone_available() -> bool:

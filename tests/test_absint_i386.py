@@ -105,9 +105,9 @@ def test_model_for_target_routes_32_bit_x86_triples():
 
 
 def test_model_for_target_keeps_the_existing_models():
-    # The x86-64 default (including the empty triple) and arm64 are unchanged;
-    # arm32 routing is covered in test_absint_arm32.py.
-    assert model_for_target("") is X86_64_MODEL
+    # x86-64 and arm64 are unchanged; an empty triple names no architecture
+    # and gets no model; arm32 routing is covered in test_absint_arm32.py.
+    assert model_for_target("") is None
     assert model_for_target("x86_64-unknown-linux-android") is X86_64_MODEL
     assert model_for_target("amd64-apple-darwin") is X86_64_MODEL
     assert model_for_target("aarch64-unknown-linux-android") is ARM64_MODEL
@@ -115,8 +115,9 @@ def test_model_for_target_keeps_the_existing_models():
 
 def test_i386_model_frame_and_clobber_sets():
     assert I386Model.frame_bases == frozenset({"esp", "ebp"})
-    # cdecl: eax/ecx/edx are caller-saved; ebx/esi/edi/ebp survive.
-    assert set(I386Model.call_clobbered) == {"eax", "ecx", "edx"}
+    # cdecl: eax/ecx/edx and every xmm register are caller-saved;
+    # ebx/esi/edi/ebp survive.
+    assert set(I386Model.call_clobbered) == {"eax", "ecx", "edx"} | {f"xmm{i}" for i in range(8)}
 
 
 # ---------------------------------------------------------------------------

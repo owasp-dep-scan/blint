@@ -300,7 +300,119 @@ DLL, and ELF needs the resolved dependency closure, which the lookup takes
 from the metadata's symbol-provider map. Intermediate state stays out of
 the metadata JSON.
 
-### `instruction_metrics` Sub-structure
+## Calling conventions
+
+Every reader of a calling convention takes its facts from one table,
+`blint/lib/abi.py`: argument, return, caller-saved and callee-saved
+registers, the stack rule (where arguments beyond the registers sit,
+the slot size, and any home or shadow area the caller must reserve),
+the stack, frame and link registers, the minimum stack alignment at a
+call, and the variadic rule. Each record names the ABI document and
+section its values come from, and register names are the operand
+model's families (`rdi`, `x0`, `r3`; RISC-V `a0` is `x10`, MIPS `$a0`
+is `r4`, PowerPC prints bare numbers `3`-`10`). The caller-saved set is
+everything a call may leave changed: the volatile general-purpose,
+floating-point and vector registers, and the link register the call
+itself writes.
+
+The conventions modelled: SysV x86-64, Win64, i386 cdecl, stdcall and
+fastcall, AAPCS32 in its hard-float and soft-float builds, AAPCS64,
+Apple's arm64 variant, RISC-V LP64D, MIPS o32 and n64, and PowerPC 64
+ELFv2.
+
+**How one is picked.** The format and the architecture decide most of
+it: PE x86-64 is Win64, ELF and Mach-O x86-64 are SysV; a Mach-O or
+`*-apple-*` arm64 slice takes Apple's variadic variant and every other
+arm64 takes AAPCS64; a Mach-O 32-bit ARM slice is the base standard
+(Apple's iOS ARMv6/ARMv7 convention passes floats in core registers),
+except watchOS `armv7k`, which is the hard-float variant. The binary's
+own evidence settles the rest: the ELF `e_flags` word carries the ARM
+float ABI (`EF_ARM_ABI_FLOAT_HARD`/`SOFT`; with neither bit set the
+base standard passes floats in core registers), the MIPS ABI field and
+the ELF class (the field in bits 12-15 is `1` for o32, while o64 and the
+EABIs are not modelled; an ELF64 with no ABI field is n64, and n32's
+`EF_MIPS_ABI2` is not modelled), the RISC-V float ABI (only
+`EF_RISCV_FLOAT_ABI_DOUBLE`, LP64D, is modelled), and the PowerPC ABI
+level (bits 0-1: `2` is ELFv2; `1`, the big-endian ELFv1 function
+descriptor ABI, is not; `0` leaves it unspecified, which is ELFv2 on
+little-endian and undecided on big-endian). An empty triple names no
+architecture and is never read as x86-64. On i386 PE the default is
+cdecl, and a call site whose resolved callee carries a Microsoft
+decoration reads that callee's own convention instead: `_name@N` is
+`__stdcall`, `@name@N` is `__fastcall`.
+
+**`abi_not_modelled` and `model_not_available`.** A binary whose
+convention the table cannot decide is never analysed with another
+architecture's or another convention's record. The per-function
+analysis method says `abi_not_modelled` for it (counted in
+`call_site_arguments_coverage.functions_no_abi`, mirrored as the
+`callsite_abi_not_modelled` degradation), and `model_not_available`
+when the table has the convention but the interpreter has no
+instruction model for it. An s390x function, for example, reports
+`abi_not_modelled` and no arguments rather than being decoded with
+x86-64 rules.
+
+**Call-site argument recovery per architecture.** The recovery runs
+the same CFG fixed point everywhere; what differs is where the
+convention puts arguments.
+
+- x86-64 (SysV and Win64) and arm64 (AAPCS64 and Apple's variant)
+  read the integer argument registers: `rdi, rsi, rdx, rcx, r8, r9` /
+  `rcx, rdx, r8, r9`, `x0`-`x7`. On Win64 `rsi` and `rdi` survive a
+  call, so a value staged in them before an earlier call still reads
+  at the next one.
+- i386 reads the stack at the offsets the cdecl/stdcall records state
+  (4-byte slots at `esp+0` at the call, written by `push` sequences or
+  `mov [esp+N]` stores). A fastcall-decorated callee reads `ecx`,
+  `edx`, then the stack. On PE a callee may pop its own arguments
+  (`__stdcall`) and an undecorated import does not say whether it does,
+  so after every call the stack pointer is rebased to a fresh base:
+  slots the caller addresses through `ebp` keep their values, while
+  `esp`-relative slots from before the call are no longer located.
+- ARM32 reads `r0`-`r3`, then the stack at `sp+0` in 4-byte slots
+  (the fifth argument onward).
+- RISC-V reads `a0`-`a7`; MIPS `o32` reads `$a0`-`$a3` with stack
+  arguments from `sp+16` behind the 16-byte home area, `n64` reads
+  `$a0`-`$a7` with stack arguments from `sp+0`; both apply the branch
+  delay slot before a call's effects, which is where compilers stage
+  arguments at `-O2`.
+- PowerPC 64 reads `r3`-`r10`; arguments past them sit at `sp+0x60`,
+  after the 64-byte parameter save area the caller reserves at
+  `sp+0x20`.
+
+**Which stack slots are arguments.** No prototype says how many
+arguments a callee takes, so the stack positions a record reports are
+bounded by what the caller visibly does. Only slots written since the
+previous call count: the callee owns the stack arguments it was passed
+and may change them, and saved registers or locals stored before that
+call are not this call's arguments. A convention with argument
+registers reads the stack only when the caller wrote every argument
+register since the previous call, because a callee with stack
+arguments receives all its register arguments first. The read stops at
+the first slot not written since that call, trailing slots whose value
+is unknown are dropped, and a decorated i386 PE callee is read no
+further than the `N` bytes its decoration states. Writes the models do
+not decode (x87 and SSE stores, read-modify-write instructions on
+memory, VFP and NEON stores, a stack pointer moved by a register amount)
+forget the bytes or the stack pointer rather than leave an earlier
+value behind. A local that happens to sit directly above the outgoing
+area and was written since the previous call can still extend the run
+on i386, where every argument is on the stack.
+
+**Positions and floats.** A position counts argument slots, not C
+parameters: a 64-bit value takes two positions on a 32-bit target (an
+aligned register pair on ARM32 and MIPS o32, two stack slots on i386).
+The record reads integer registers and stack slots only. Where a
+convention passes a float there (every float on i386 and AAPCS32
+soft-float, unnamed floats under Win64, AAPCS32 hard-float, RISC-V, the
+MIPS ABIs and PowerPC ELFv2), the reported value is the float's bit
+pattern; nothing in the record says the slot held a float, so a consumer
+must know the callee's parameter types before reading a position as a
+size. SysV x86-64 and AAPCS64 classify unnamed floats into the
+SSE/vector registers, which the record never reads, and Apple's arm64
+puts every variadic argument on the stack.
+
+## `instruction_metrics` Sub-structure
 
 The `instruction_metrics` dictionary contains counts for specific categories of instructions found during disassembly:
 
