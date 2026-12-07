@@ -1,0 +1,28 @@
+tests/test_absint_abi_archs.py
+  s_a1304d476c5888::t_581fdbd20b3887 1-432
+  s_a1304d476c5888::t_1195700a381ab0 433-447
+tests/test_abi_table.py
+  s_a1304d476c5888::t_3d9b920f0687ab 241,243-338
+  s_a1304d476c5888::t_374dcfd82fa5fc 1-240,242
+  s_a1304d476c5888::t_7f2662f0ad71b4 339-341
+docs/DISASSEMBLE.md
+  s_a1304d476c5888::t_cb71c20b1f158c 303-383
+docs/METADATA.md
+  s_a1304d476c5888::t_e9c263f3938ff3 309,313-314
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7708ee145044a4e25b1903af291bc89bdc832916",
+  "prompts": {},
+  "sessions": {
+    "s_a1304d476c5888": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_906e6d3f-459b-4631-ae3a-c94fdb61c830",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
