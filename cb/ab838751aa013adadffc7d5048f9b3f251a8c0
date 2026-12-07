@@ -1,0 +1,21 @@
+blint/lib/stack_strings.py
+  s_a1304d476c5888::t_8c401462c29b63 64-66,82-84
+tests/test_absint_dataflow.py
+  s_a1304d476c5888::t_475b5e53f5ecd0 393
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cbab838751aa013adadffc7d5048f9b3f251a8c0",
+  "prompts": {},
+  "sessions": {
+    "s_a1304d476c5888": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_906e6d3f-459b-4631-ae3a-c94fdb61c830",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
