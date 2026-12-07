@@ -24,6 +24,7 @@ from blint.lib.memsafe.isa.mips_tables import (
     MIPS_SPECS,
     lookup_mips_register,
     make_implicit_mips_reg,
+    trap_always_taken,
 )
 from blint.lib.memsafe.isa.model import (
     ArchExtras,
@@ -201,6 +202,7 @@ def parse_mips(
         return lookup_mips_register(tok, reg_width)
 
     pat = spec.pattern
+    conditional = spec.conditional
 
     if pat == "none":
         if ops:
@@ -531,6 +533,8 @@ def parse_mips(
         if r0 is None or r1 is None:
             return _fail(f"invalid register operands for {mnemonic}")
         regs_read.extend((r0, r1))
+        if trap_always_taken(mnemonic, [r0.family, r1.family]):
+            conditional = False
         if len(ops) == 3:
             code = parse_signed_int(ops[2])
             if code is None:
@@ -570,6 +574,8 @@ def parse_mips(
         immediates=tuple(immediates),
         target=target,
         pc_relative_target=pc_relative_target,
-        conditional=spec.conditional,
-        extras=ArchExtras(has_delay_slot=spec.has_delay_slot),
+        conditional=conditional,
+        extras=ArchExtras(
+            has_delay_slot=spec.has_delay_slot, annuls_delay_slot=spec.annuls_delay_slot
+        ),
     )

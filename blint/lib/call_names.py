@@ -62,6 +62,44 @@ ELF_STUB_SECTIONS = (
 # PPC64_JMP_SLOT, RISCV_JUMP_SLOT), so the match is on the suffix.
 _IMPORT_RELOC_SUFFIXES = ("JUMP_SLOT", "JMP_SLOT", "IPLT", "GLOB_DAT")
 
+# Library functions that never return, as the C and platform manuals
+# declare them. ``TerminateProcess`` is left out: it returns when the
+# handle names another process. A call to one ends its control-flow block with no
+# fall-through edge. The names are matched plain: Mach-O prefixes one
+# underscore to every C symbol and :func:`is_noreturn_call_name` strips
+# it before the comparison. A name ending in ``_abort`` is the no-return
+# variant the sanitizers use (the ``__ubsan_handle_*`` and bounds-check
+# forms); the recoverable forms without the suffix return and are not
+# in this set.
+NORETURN_CALLS = frozenset(
+    ["abort", "exit", "_exit", "_Exit", "_quick_exit", "quick_exit", "__stack_chk_fail", "__chk_fail", "__fortify_fail", "__assert_fail", "__assert_rtn", "__cxa_throw", "__cxa_rethrow", "_Unwind_Resume", "longjmp", "siglongjmp", "_longjmp", "ExitProcess", "__fastfail"]
+)
+
+
+def is_noreturn_call_name(name: str | None) -> bool:
+    """True when a called function's plain name is a known no-return function.
+
+    The name comes from the binary's own import and stub tables, never
+    from a local symbol. A ``@GLIBC_2.14`` style version suffix and the
+    one underscore Mach-O adds are both ignored.
+    """
+    if not name:
+        return False
+    plain = name.rsplit("@", 1)[0]
+    # The _abort suffix marks the no-return variant of the sanitizer and
+    # bounds-check handlers; the recoverable forms without it return and
+    # the call keeps its fall-through. The suffix alone is not evidence:
+    # any other name that happens to end in _abort stays out.
+    if plain.endswith("_abort") and (
+        plain.startswith("__ubsan_handle_") or "__bounds" in plain
+    ):
+        return True
+    if plain in NORETURN_CALLS:
+        return True
+    if plain.startswith("_"):
+        return plain[1:] in NORETURN_CALLS
+    return False
+
 
 @dataclass(frozen=True)
 class ImportName:

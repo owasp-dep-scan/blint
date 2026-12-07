@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from blint.lib.memsafe.isa.model import InstructionKind, RegisterUse
 
@@ -168,6 +168,8 @@ class MipsSpec:
     implicit_reads: tuple[str, ...] = ()
     implicit_writes: tuple[str, ...] = ()
     has_delay_slot: bool = False
+    # Branch-likely: the delay slot executes only when the branch is taken.
+    annuls_delay_slot: bool = False
     partial: str | None = None
     signed: bool = False
     conditional: bool = False
@@ -205,6 +207,21 @@ def _cond_call(pattern: str) -> MipsSpec:
 
 def _cond_trap(pattern: str) -> MipsSpec:
     return MipsSpec(pattern=pattern, kind=InstructionKind.TRAP, conditional=True)
+
+
+# Register traps whose condition holds when both operands are the same
+# register: ``teq $zero, $zero`` is how gcc and LLVM spell an
+# unconditional trap (``__builtin_trap``).
+_REFLEXIVE_TRAPS = frozenset({"teq", "tge", "tgeu"})
+
+
+def trap_always_taken(mnemonic: str, operand_families: list[str]) -> bool:
+    """True for a register trap that compares a register with itself and always traps."""
+    return (
+        mnemonic in _REFLEXIVE_TRAPS
+        and len(operand_families) == 2
+        and operand_families[0] == operand_families[1]
+    )
 
 
 _HILO = ("hi", "lo")
@@ -514,3 +531,12 @@ MIPS_SPECS: dict[str, MipsSpec] = {
     "ehb": MipsSpec(pattern="none"),
     "pause": MipsSpec(pattern="none"),
 }
+
+# The branch-likely forms annul their delay slot when the branch is not
+# taken: the slot instruction runs on the taken path only.
+_BRANCH_LIKELY = (
+    "beql", "bnel", "beqzl", "bnezl", "bgezl", "bgtzl", "blezl", "bltzl",
+    "bgezall", "bltzall", "bc1fl", "bc1tl",
+)
+for _name in _BRANCH_LIKELY:
+    MIPS_SPECS[_name] = replace(MIPS_SPECS[_name], annuls_delay_slot=True)

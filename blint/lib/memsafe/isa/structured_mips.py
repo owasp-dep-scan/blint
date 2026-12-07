@@ -34,6 +34,7 @@ from blint.lib.memsafe.isa.mips_tables import (
     MipsSpec,
     lookup_mips_structured_register,
     make_implicit_mips_reg,
+    trap_always_taken,
 )
 from blint.lib.memsafe.isa.model import (
     Immediate,
@@ -157,6 +158,7 @@ def _build(
     fork_imms = fork_immediates(sins)
 
     pat = spec.pattern
+    conditional = spec.conditional
     if pat == "none":
         pass
     elif pat == "opt_imm":
@@ -278,6 +280,10 @@ def _build(
             # The trap code is zero on the printed two operand aliases;
             # the model records it only when the instruction carries one.
             immediates = [Immediate(value=value) for value in fork_imms if value != 0]
+            # The fork's register lists omit ``$zero``, so the printed
+            # operands decide.
+            if trap_always_taken(mnemonic, [op.strip() for op in operand_text.split(",")[:2]]):
+                conditional = False
     else:
         raise NotMapped(f"unhandled semantics pattern {pat!r} for {mnemonic}")
 
@@ -296,8 +302,8 @@ def _build(
         memory=tuple(memory),
         immediates=tuple(immediates),
         target=target,
-        conditional=spec.conditional,
-        extras=extras_for(sins),
+        conditional=conditional,
+        extras=extras_for(sins, annuls_delay_slot=spec.annuls_delay_slot),
     )
 
 

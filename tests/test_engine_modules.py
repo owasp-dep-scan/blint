@@ -1,9 +1,12 @@
-"""Tests for the v4 engine modules: cfg, absint, entropy, similarity, toolchain."""
+"""Tests for the v4 engine modules: absint, entropy, similarity, toolchain.
+
+The block-graph tests over the operand model live in
+``tests/test_cfg_blocks.py``.
+"""
 
 import struct
 
 from blint.lib.absint import interpret_arm64, recover_arm64_stack_strings
-from blint.lib.cfg import build_function_cfg, classify_terminator
 from blint.lib.entropy import analyze_packing, shannon_entropy
 from blint.lib.similarity import (
     compute_import_hash,
@@ -11,105 +14,6 @@ from blint.lib.similarity import (
     function_fuzzy_hash,
 )
 from blint.lib.toolchain import infer_toolchain
-
-
-class _Instr:
-    def __init__(self, address, assembly, size):
-        self.address = address
-        self.assembly = assembly
-        self.bytes = b"\x90" * size
-
-
-def _parse(mnemonic, operand=""):
-    from blint.lib.disassembler import _parse_instruction_text
-
-    text = f"{mnemonic} {operand}" if operand else mnemonic
-    return _parse_instruction_text(text)
-
-
-class TestClassifyTerminator:
-    def test_x86(self):
-        assert classify_terminator("jmp", "x86_64") == ("jump", False)
-        assert classify_terminator("jne", "x86_64") == ("jump", True)
-        assert classify_terminator("call", "x86_64") == ("call", False)
-        assert classify_terminator("ret", "x86_64") == ("ret", False)
-        assert classify_terminator("ud2", "x86_64") == ("trap", False)
-        assert classify_terminator("mov", "x86_64") == ("none", False)
-
-    def test_arm64(self):
-        assert classify_terminator("b", "aarch64") == ("jump", False)
-        assert classify_terminator("b.eq", "aarch64") == ("jump", True)
-        assert classify_terminator("cbz", "aarch64") == ("jump", True)
-        assert classify_terminator("bl", "aarch64") == ("call", False)
-        assert classify_terminator("ret", "aarch64") == ("ret", False)
-        assert classify_terminator("brk", "aarch64") == ("trap", False)
-
-
-class TestFunctionCfg:
-    def test_straight_line(self):
-        instrs = [_Instr(0x1000, "mov eax, 1", 3), _Instr(0x1003, "ret", 1)]
-        parsed = [_parse("mov", "eax, 1"), _parse("ret")]
-        cfg = build_function_cfg(instrs, parsed, "x86_64", 0x1000)
-        assert cfg["block_count"] == 1
-        assert cfg["cyclomatic_complexity"] == 1
-        assert cfg["loop_count"] == 0
-
-    def test_branch_and_loop(self):
-        # 0x1000: mov
-        # 0x1003: jne 0x1000 (loop back)
-        # 0x1005: ret
-        instrs = [
-            _Instr(0x1000, "mov eax, 1", 3),
-            _Instr(0x1003, "jne 4096", 2),
-            _Instr(0x1005, "ret", 1),
-        ]
-        parsed = [_parse("mov", "eax, 1"), _parse("jne", "4096"), _parse("ret")]
-        cfg = build_function_cfg(instrs, parsed, "x86_64", 0x1000)
-        # x86 displacement is relative to the next instruction: 0x1005 - 4096
-        # does not resolve here (operand rendered as displacement -5 in real
-        # output), so emulate the real rendering instead.
-        parsed[1] = _parse("jne", "-5")
-        cfg = build_function_cfg(instrs, parsed, "x86_64", 0x1000)
-        assert cfg["block_count"] == 2
-        assert cfg["loop_count"] == 1
-        assert cfg["cyclomatic_complexity"] == 2
-
-    def test_arm64_conditional(self):
-        instrs = [
-            # nyxstone's real form: a '#'-prefixed offset from the branch.
-            _Instr(0x400, "cbz w8, #8", 4),
-            _Instr(0x404, "add x0, x0, #1", 4),
-            _Instr(0x408, "ret", 4),
-        ]
-        parsed = [_parse("cbz", "w8, #8"), _parse("add", "x0, x0, #1"), _parse("ret")]
-        cfg = build_function_cfg(instrs, parsed, "aarch64", 0x400)
-        assert cfg["block_count"] == 3
-        assert cfg["cyclomatic_complexity"] == 2
-        # taken branch + conditional fallthrough + add-block fallthrough
-        assert cfg["edge_count"] == 3
-
-    def test_unreachable_block(self):
-        instrs = [
-            _Instr(0x1000, "ret", 1),
-            _Instr(0x1001, "nop", 1),
-            _Instr(0x1002, "ret", 1),
-        ]
-        parsed = [_parse("ret"), _parse("nop"), _parse("ret")]
-        cfg = build_function_cfg(instrs, parsed, "x86_64", 0x1000)
-        assert cfg["block_count"] == 2
-        assert cfg["unreachable_block_count"] == 1
-
-    def test_deterministic(self):
-        instrs = [
-            _Instr(0x1000, "xor eax, eax", 2),
-            _Instr(0x1002, "jne 4098", 2),
-            _Instr(0x1004, "je 4102", 2),
-            _Instr(0x1006, "ret", 1),
-        ]
-        parsed = [_parse("xor", "eax, eax"), _parse("jne", "-4"), _parse("je", "0"), _parse("ret")]
-        one = build_function_cfg(instrs, parsed, "x86_64", 0x1000)
-        two = build_function_cfg(instrs, parsed, "x86_64", 0x1000)
-        assert one == two
 
 
 class TestArm64Absint:
@@ -311,59 +215,6 @@ class TestToolchain:
     def test_empty_metadata_is_honest(self):
         toolchain = infer_toolchain({})
         assert toolchain == {"compilers": [], "linkers": [], "runtimes": [], "libc": None}
-
-
-class TestCfgSemantics:
-    def test_svc_is_not_a_trap(self):
-        # A syscall returns control, so the block after it stays reachable.
-        instrs = [
-            _Instr(0x400, "mov x0, #1", 4),
-            _Instr(0x404, "svc #0x80", 4),
-            _Instr(0x408, "ret", 4),
-        ]
-        parsed = [_parse("mov", "x0, #1"), _parse("svc", "#0x80"), _parse("ret")]
-        cfg = build_function_cfg(instrs, parsed, "aarch64", 0x400)
-        assert cfg["unreachable_block_count"] == 0
-        assert cfg["block_count"] == 1
-
-    def test_indirect_branch_counted_only_for_register_operands(self):
-        # jmp rax: register operand -> genuinely indirect.
-        instrs = [
-            _Instr(0x1000, "jmp rax", 2),
-            _Instr(0x1002, "ret", 1),
-        ]
-        parsed = [_parse("jmp", "rax"), _parse("ret")]
-        cfg = build_function_cfg(instrs, parsed, "x86_64", 0x1000)
-        assert cfg["indirect_branch_count"] == 1
-        # The block after an indirect branch stays *potentially* reachable.
-        assert cfg["unreachable_block_count"] == 0
-
-    def test_out_of_window_branch_not_indirect(self):
-        # A direct jump whose target is outside the disassembled window is
-        # not an indirect branch; it is counted separately.
-        instrs = [
-            _Instr(0x1000, "jmp 99999", 5),
-            _Instr(0x1005, "ret", 1),
-        ]
-        parsed = [_parse("jmp", "99999"), _parse("ret")]
-        cfg = build_function_cfg(instrs, parsed, "x86_64", 0x1000)
-        assert cfg["indirect_branch_count"] == 0
-        assert cfg["out_of_window_branch_count"] == 1
-
-    def test_blocks_and_edges_emitted(self):
-        instrs = [
-            _Instr(0x1000, "xor eax, eax", 2),
-            _Instr(0x1002, "jne -4", 2),
-            _Instr(0x1004, "ret", 1),
-        ]
-        parsed = [_parse("xor", "eax, eax"), _parse("jne", "-4"), _parse("ret")]
-        cfg = build_function_cfg(instrs, parsed, "x86_64", 0x1000)
-        assert len(cfg["blocks"]) == cfg["block_count"]
-        assert cfg["blocks"][0]["start"] == "0x1000"
-        assert cfg["blocks"][0]["instructions"] == 2
-        kinds = {(e["src"], e["dst"], e["kind"]) for e in cfg["edges"]}
-        assert (0, 0, "conditional") in kinds  # jne targets the first block
-        assert (0, 1, "fallthrough") in kinds
 
 
 class TestCanonicalCfgHash:

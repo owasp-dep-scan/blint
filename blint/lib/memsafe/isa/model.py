@@ -184,7 +184,9 @@ class Immediate:
 class ArchExtras:
     """Architecture-specific instruction metadata.
 
-    - MIPS: ``has_delay_slot`` is True on branches and jumps with a delay slot.
+    - MIPS: ``has_delay_slot`` is True on branches and jumps with a delay slot,
+      and ``annuls_delay_slot`` is True on the branch-likely forms, whose
+      slot runs only when the branch is taken.
     - ARM32: ``condition`` names the condition guarding the instruction
       (``"eq"``, ``"ne"``, ...; ``None`` when unconditional), ``in_it_block``
       is True when guarded by an enclosing Thumb IT block, ``it_mask`` holds
@@ -196,6 +198,7 @@ class ArchExtras:
     """
 
     has_delay_slot: bool = False
+    annuls_delay_slot: bool = False
     condition: str | None = None
     in_it_block: bool = False
     it_mask: str | None = None
@@ -212,6 +215,7 @@ class ArchExtras:
     def to_dict(self) -> dict[str, Any]:
         return {
             "has_delay_slot": self.has_delay_slot,
+            "annuls_delay_slot": self.annuls_delay_slot,
             "condition": self.condition,
             "in_it_block": self.in_it_block,
             "it_mask": self.it_mask,

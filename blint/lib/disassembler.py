@@ -27,7 +27,7 @@ from blint.config import (
     MIPS_SHIFT_3_OP,
     SORTED_ALL_REGS_MIPS,
 )
-from blint.lib.cfg import build_function_cfg
+from blint.lib.cfg import build_function_cfg, not_modelled_cfg
 from blint.lib.funcdisc.complete import (
     MAX_PROMOTED_FUNCTIONS,
     PROLOGUE_SCAN_MIN_FUNCTIONS,
@@ -1316,7 +1316,23 @@ def _find_function_end_index(
     """
     if not instr_list:
         return -1
+    end = _find_function_end_before_slot(instr_list, has_exact_size, arch_target)
+    if end + 1 < len(instr_list) and "mips" in arch_target.lower():
+        # A MIPS branch, jump or call runs the next instruction before it
+        # transfers: the trailing ``nop`` in its delay slot belongs to the
+        # function, not to the padding after it.
+        from blint.lib.memsafe.isa.mips_tables import MIPS_SPECS
 
+        spec = MIPS_SPECS.get(instr_list[end].assembly.split(None, 1)[0].lower())
+        if spec is not None and spec.has_delay_slot:
+            return end + 1
+    return end
+
+
+def _find_function_end_before_slot(
+    instr_list: list, has_exact_size: bool, arch_target: str
+) -> int:
+    """The last instruction of the function, not counting a MIPS delay slot."""
     if has_exact_size:
         for i in range(len(instr_list) - 1, 0, -1):
             mnemonic = instr_list[i].assembly.split(None, 1)[0].lower()
@@ -3634,6 +3650,214 @@ def _arm32_skipped_regions(
     return regions
 
 
+class _CfgMemoryView:
+    """The binary bytes and memory permissions the CFG jump-table readers use.
+
+    ``read_memory`` reads through LIEF with the same virtual addresses the
+    disassembly uses. ``is_read_only`` answers from the format's own
+    permissions: a range is read-only only when one loaded, non-writable
+    region covers all of it. An address in no loaded region is never
+    read-only, so a table outside mapped data stays unresolved.
+    """
+
+    def __init__(self, parsed_obj) -> None:
+        self.parsed_obj = parsed_obj
+        self._read_only: list[tuple[int, int]] = []
+        self._writable: list[tuple[int, int]] = []
+        with contextlib.suppress(Exception):
+            self._collect(parsed_obj)
+        self._read_only.sort()
+        self._writable.sort()
+
+    def _add(self, start: int, size: int, writable: bool) -> None:
+        if size <= 0:
+            return
+        (self._writable if writable else self._read_only).append((start, start + size))
+
+    def _collect(self, parsed_obj) -> None:
+        if isinstance(parsed_obj, lief.ELF.Binary):
+            # Sections give the precise extent of loaded data; the PT_LOAD
+            # segment flags are checked as well, so a section a writable
+            # segment maps is never read-only.
+            for segment in parsed_obj.segments:
+                if segment.type == lief.ELF.Segment.TYPE.LOAD and segment.has(
+                    lief.ELF.Segment.FLAGS.W
+                ):
+                    self._add(int(segment.virtual_address), int(segment.virtual_size), True)
+            for section in parsed_obj.sections:
+                flags = int(section.flags)
+                if not flags & int(lief.ELF.Section.FLAGS.ALLOC):
+                    continue
+                if section.type == lief.ELF.Section.TYPE.NOBITS:
+                    continue
+                writable = bool(flags & int(lief.ELF.Section.FLAGS.WRITE))
+                self._add(int(section.virtual_address), int(section.size), writable)
+        elif isinstance(parsed_obj, lief.PE.Binary):
+            imagebase = int(parsed_obj.optional_header.imagebase)
+            for section in parsed_obj.sections:
+                start = int(section.virtual_address) + imagebase
+                size = min(int(section.virtual_size) or int(section.size), int(section.size))
+                writable = section.has_characteristic(lief.PE.Section.CHARACTERISTICS.MEM_WRITE)
+                self._add(start, size, writable)
+        elif isinstance(parsed_obj, lief.MachO.Binary):
+            # Mach-O sections carry no permission bits; the segment's
+            # maximum protection decides, so a segment that may ever be
+            # made writable (``__DATA_CONST`` included) is writable.
+            # ``__PAGEZERO`` maps nothing.
+            for segment in parsed_obj.segments:
+                if not int(segment.max_protection) & 0x1:
+                    continue
+                writable = bool(int(segment.max_protection) & 0x2)
+                self._add(int(segment.virtual_address), int(segment.file_size), writable)
+
+    def read_memory(self, address: int, size: int) -> bytes | None:
+        try:
+            content = self.parsed_obj.get_content_from_virtual_address(address, size)
+            if content is None or isinstance(content, lief.lief_errors):
+                return None
+            data = bytes(content)
+        except Exception:
+            return None
+        return data if len(data) == size else None
+
+    def is_read_only(self, address: int, size: int = 1) -> bool:
+        end = address + max(size, 1)
+        for start, stop in self._writable:
+            if start < end and address < stop:
+                return False
+        return any(start <= address and end <= stop for start, stop in self._read_only)
+
+
+def _operand_model_records(
+    truncated_instr_list: list,
+    *,
+    instance_for,
+    arm32_line_modes: list[str | None] | None,
+    default_mode: str | None,
+) -> list:
+    """Operand-model records aligned one to one with a truncated listing.
+
+    Each contiguous run of the listing (a data island such as an ARM32
+    ``$d`` span splits the runs) is re-decoded through the structured
+    builder with the nyxstone instance that produced the listing, so the
+    records carry the same boundaries and per-instruction modes.
+    ``instance_for(mode)`` names that instance (and its triple) for the
+    run's instruction set state. An instruction whose record does not line
+    up with the listing (a run the structured decoder stops early on, or
+    a record that covers different bytes) gets a not-parsed record, so the
+    graph ends a block there and says it is incomplete instead of
+    inventing boundaries.
+    """
+    if not truncated_instr_list:
+        return []
+    from blint.lib.memsafe.isa.model import Instruction
+    from blint.lib.memsafe.isa.structured import build_instructions
+
+    records: list = []
+    run: list = []
+    run_mode = None
+    line_modes = (
+        arm32_line_modes
+        if arm32_line_modes and len(arm32_line_modes) == len(truncated_instr_list)
+        else None
+    )
+
+    def flush() -> None:
+        if not run:
+            return
+        instance, triple = instance_for(run_mode)
+        byte_data = b"".join(bytes(instruction.bytes) for instruction in run)
+        address = run[0].address
+        built: dict[int, object] = {}
+        if instance is not None:
+            decoded = _try_disassemble(instance, list(byte_data), address, structured=True)
+            if decoded is None:
+                decoded = _longest_decodable_prefix(
+                    instance, list(byte_data), address, structured=True
+                )
+            if decoded:
+                for record in build_instructions(
+                    [(ins, run_mode) for ins in decoded], arch=triple, mode=run_mode
+                ):
+                    built[record.address] = record
+        for instruction in run:
+            record = built.get(instruction.address)
+            if record is None or record.bytes != bytes(instruction.bytes):
+                mnemonic, _, operands = str(instruction.assembly).strip().partition(" ")
+                record = Instruction.not_parsed(
+                    address=instruction.address,
+                    size=len(instruction.bytes),
+                    raw_bytes=bytes(instruction.bytes),
+                    mnemonic=mnemonic,
+                    operand_text=operands.strip(),
+                    arch=triple,
+                    detail="structured decode does not match the listing",
+                    isa_mode=run_mode,
+                    source="structured",
+                )
+            records.append(record)
+        run.clear()
+
+    for index, instruction in enumerate(truncated_instr_list):
+        previous = truncated_instr_list[index - 1] if index else None
+        contiguous = (
+            previous is not None
+            and instruction.address == previous.address + len(previous.bytes)
+        )
+        mode = (line_modes[index] or default_mode) if line_modes else None
+        if run and (not contiguous or mode != run_mode):
+            flush()
+        if not run:
+            run_mode = mode
+        run.append(instruction)
+    flush()
+    return records
+
+
+def _fill_noreturn_calls(
+    model_records: list, import_name_lookup: dict, thumb: bool
+) -> None:
+    """Mark the calls the import tables name as no-return.
+
+    Only an address the binary's own import tables name counts: the stub
+    a direct call lands on, or the slot (GOT, IAT) an indirect call reads
+    its target from. A local function whose name resembles a no-return
+    library function is never evidence. The model's ``noreturn`` field is
+    reserved for this, and the block graph drops the fall-through edge of
+    an unconditional call marked here.
+    """
+    from dataclasses import replace
+
+    from blint.lib.call_names import is_noreturn_call_name, lookup_address
+    from blint.lib.memsafe.isa.model import InstructionKind, MemoryDirection
+
+    for index, record in enumerate(model_records):
+        if not record.parsed:
+            continue
+        address = None
+        if record.kind == InstructionKind.CALL:
+            address = record.target
+        elif record.kind == InstructionKind.INDIRECT_CALL:
+            # The slot read; an x86 call also lists the return-address push.
+            reads = [
+                access
+                for access in record.memory
+                if access.direction == MemoryDirection.READ and access.index is None
+            ]
+            if len(reads) == 1:
+                access = reads[0]
+                if access.pc_relative_address is not None:
+                    address = access.pc_relative_address
+                elif access.base is None:
+                    address = access.displacement
+        if address is None:
+            continue
+        import_name = lookup_address(import_name_lookup, address, thumb=thumb)
+        if import_name is None or not is_noreturn_call_name(import_name.name):
+            continue
+        model_records[index] = replace(record, noreturn=True)
+
+
 def disassemble_functions(
     parsed_obj,
     metadata: dict,
@@ -3773,6 +3997,31 @@ def disassemble_functions(
     if isinstance(parsed_obj, lief.MachO.Binary) and "import_call_addresses" not in metadata:
         metadata["import_call_addresses"] = build_macho_import_address_map(parsed_obj)
     addr_to_name_map = _build_addr_to_name_map(metadata, parsed_obj)
+    # The CFG names no-return calls from the binary's own import and stub
+    # tables only; a local function's name never names it.
+    import_name_lookup: dict = {}
+    with contextlib.suppress(Exception):
+        from blint.lib.call_names import call_name_lookup
+
+        import_name_lookup = call_name_lookup(parsed_obj, metadata)
+    cfg_memory = _CfgMemoryView(parsed_obj)
+    # An architecture the operand model does not cover gets no block
+    # graph; the function record states cfg_not_modelled instead of
+    # running under another architecture's rules.
+    from blint.lib.memsafe.isa.decode import SUPPORTED_ISAS, normalize_arch
+
+    cfg_model_supported = normalize_arch(arch_target) in SUPPORTED_ISAS
+    cfg_thumb_triple = None
+    if is_arm32:
+        with contextlib.suppress(Exception):
+            cfg_thumb_triple = _arm32_mode_triples(nyxstone_triple)[1]
+
+    def _cfg_instance_for(mode: str | None) -> tuple:
+        """The disassembler (and its triple) that decoded one mode's runs."""
+        if mode == "thumb" and arm32_thumb_nyxstone_instance is not None:
+            return arm32_thumb_nyxstone_instance, cfg_thumb_triple or arch_target
+        return used_nyxstone_instance, used_nyxstone_triple
+
     all_func_addrs = []
     for func_list_key in FUNCTION_SYMBOLS:
         for func_entry in metadata.get(func_list_key, []):
@@ -4079,6 +4328,11 @@ def disassemble_functions(
         try:
             instr_list = None
             used_arm32_mode = None
+            # The instance (and its triple) that produced the listing: the
+            # operand-model records the CFG consumes are re-decoded with
+            # the same one, so both paths see identical boundaries.
+            used_nyxstone_instance = nyxstone_instance
+            used_nyxstone_triple = arch_target
             arm32_line_modes: list[str | None] = []
             disassemblers_to_try = [(nyxstone_instance, arch_target)]
             if mips16_nyxstone_instance:
@@ -4215,6 +4469,8 @@ def disassemble_functions(
                                     instance, bytes_to_try, addr_to_try, 2
                                 )
                             if instr_list:
+                                used_nyxstone_instance = instance
+                                used_nyxstone_triple = mode_name
                                 LOG.debug(
                                     f"Disassembled '{func_name}' in {mode_name} mode at offset +{offset} using {source_name} bytes."
                                 )
@@ -4259,6 +4515,27 @@ def disassemble_functions(
                 _parse_instruction_text(instr.assembly) for instr in truncated_instr_list
             ]
             instr_addresses = [instr.address for instr in truncated_instr_list]
+            # Operand-model records for the block graph, from the same
+            # bytes and instruction set states the listing was decoded
+            # with. One structured decode per contiguous run of the
+            # listing; everything the CFG states comes from these
+            # records, never from a second reading of the printed text.
+            model_records = []
+            if cfg_model_supported:
+                # A record builder failure must not cost the function its
+                # listing: the graph then records why it is missing.
+                try:
+                    model_records = _operand_model_records(
+                        truncated_instr_list,
+                        instance_for=_cfg_instance_for,
+                        arm32_line_modes=arm32_line_modes or None,
+                        default_mode=used_arm32_mode,
+                    )
+                    if model_records and import_name_lookup:
+                        _fill_noreturn_calls(model_records, import_name_lookup, is_arm32)
+                except Exception as exc:
+                    LOG.debug(f"Operand-model records failed for '{func_name}': {exc}")
+                    model_records = []
             arm32_context = None
             if is_arm32:
                 arm32_context = {
@@ -4393,10 +4670,17 @@ def disassemble_functions(
             # Structural block graph for the truncated instruction list. This
             # is computed after the flat metrics above and is additive: it
             # describes the function's shape without altering any of them.
-            with contextlib.suppress(ValueError, IndexError, KeyError):
-                function_cfg = build_function_cfg(
-                    truncated_instr_list, parsed_instrs, arch_target, func_addr_va
-                )
+            # The graph is built from the operand-model records; an
+            # architecture without a model, or whose records did not line
+            # up with the listing, gets the reason-only record instead.
+            with contextlib.suppress(Exception):
+                if not cfg_model_supported or not model_records:
+                    reason = "cfg_not_modelled" if not cfg_model_supported else "records_unavailable"
+                    function_cfg = not_modelled_cfg(reason)
+                else:
+                    function_cfg = build_function_cfg(
+                        model_records, func_addr_va, memory=cfg_memory
+                    )
                 if function_cfg:
                     disassembly_results[f"{func_addr_va_hex}::{func_name}"]["cfg"] = function_cfg
             if func_entry.get("discovered"):
