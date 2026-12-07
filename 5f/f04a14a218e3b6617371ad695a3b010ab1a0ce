@@ -1,0 +1,20 @@
+blint/lib/cfg.py
+  s_e4b7a3fbdaefd4::t_ed0bb2c786423d 867-873,884-890
+  s_e4b7a3fbdaefd4::t_51e05d0a31c200 805,810
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5ff04a14a218e3b6617371ad695a3b010ab1a0ce",
+  "prompts": {},
+  "sessions": {
+    "s_e4b7a3fbdaefd4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_87bab444-39d0-4cfb-a53b-f9918b110ee1",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
