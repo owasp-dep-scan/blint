@@ -1,0 +1,23 @@
+tests/test_cfg_blocks.py
+  s_e4b7a3fbdaefd4::t_8d0792f9bb4db7 713-749,751-753,755-784
+  s_e4b7a3fbdaefd4::t_8574fb740d05e1 750
+  s_e4b7a3fbdaefd4::t_8f8f2d26a6e82a 754
+  s_e4b7a3fbdaefd4::t_d60b6c8febbafe 502-577
+  s_e4b7a3fbdaefd4::t_a118aa1f2e2f8f 785
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fb09f460ffc365ab3f6b256c5c0f48ff070f54a0",
+  "prompts": {},
+  "sessions": {
+    "s_e4b7a3fbdaefd4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_87bab444-39d0-4cfb-a53b-f9918b110ee1",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
