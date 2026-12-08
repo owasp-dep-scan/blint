@@ -83,6 +83,21 @@ import re
 from collections.abc import Callable, Iterator
 
 from blint.config import get_int_from_env
+from blint.lib.abi import (
+    AAPCS32_BASE,
+    AAPCS64,
+    I386_CDECL,
+    MIPS_N64,
+    MIPS_O32,
+    PPC64_ELFV2,
+    RISCV_LP64D,
+    WIN64,
+    AbiEvidence,
+    convention_for_callee,
+    decorated_argument_bytes,
+    resolve_convention,
+    x86_64_union_caller_saved,
+)
 from blint.logger import LOG
 
 # ---------------------------------------------------------------------------
@@ -135,6 +150,10 @@ MAX_INSTRUCTIONS = 4000
 # than the pre-edge semantics did; at 64 the functions the cap still drops on
 # real Rust binaries are the genuinely pathological handful.
 MAX_BLOCK_VISITS = 64
+# Stack argument slots a call record may read past the convention's argument
+# registers. The read stops at the first slot the frame picture cannot prove
+# was written, so the bound only caps a runaway outgoing area.
+MAX_STACK_ARGUMENT_SLOTS = 8
 
 # Characters that appear in the string literals worth recovering: paths,
 # registry keys, device names, module names and API names. The set is ASCII-only
@@ -282,6 +301,47 @@ def _drop_partial_runs(
 # ---------------------------------------------------------------------------
 
 
+class RegisterFile(dict):
+    """A family -> value map that remembers which families were written.
+
+    ``touched`` holds every family assigned or invalidated since it was last
+    cleared: the call-site path clears it at each call, so at the next call
+    it names the registers the caller set up for that call (with a known
+    value or not). A family merely absent from the map was never written
+    since the last call, or was clobbered by it.
+    """
+
+    __slots__ = ("touched",)
+
+    def __init__(self, *args, touched: set[str] | None = None) -> None:
+        super().__init__(*args)
+        self.touched: set[str] = set(touched) if touched else set()
+
+    def __setitem__(self, key, value) -> None:
+        self.touched.add(key)
+        super().__setitem__(key, value)
+
+    def __delitem__(self, key) -> None:
+        self.touched.add(key)
+        super().__delitem__(key)
+
+    def pop(self, key, *default):
+        self.touched.add(key)
+        return super().pop(key, *default)
+
+    def setdefault(self, key, default=None):
+        self.touched.add(key)
+        return super().setdefault(key, default)
+
+    def update(self, *args, **kwargs) -> None:
+        other = dict(*args, **kwargs)
+        self.touched.update(other)
+        super().update(other)
+
+    def copy(self) -> RegisterFile:
+        return RegisterFile(self, touched=self.touched)
+
+
 class FrameState:
     """Register values and frame-slot bytes for one point of one function.
 
@@ -309,9 +369,16 @@ class FrameState:
     def __init__(self, model: ArchModel) -> None:
         self.model = model
         # family -> int | tuple(symbolic pointer)
-        self.registers: dict[str, int | tuple[str, int]] = {}
+        self.registers: RegisterFile = RegisterFile()
         # (frame base, signed offset) -> byte value | pointer-word tuple
         self.slots: dict[tuple[str, int], int | tuple[str, int]] = {}
+        # The byte keys this path provably saw written since the last call
+        # (a store, a pushed word, or an explicit overwrite with an unknown
+        # value). Each call clears it: the callee owns its incoming argument
+        # slots, so only what the caller stages after one call can be the
+        # next call's stack arguments, and a slot the code did not write
+        # since then is absent here.
+        self.written: set[tuple[str, int]] = set()
         # xmm name -> the frame slot an 8-byte SSE load read (i386 pair moves)
         self.xmm_pairs: dict[str, tuple[str, int]] = {}
         self.sp_adjustment: int | None = 0
@@ -325,17 +392,26 @@ class FrameState:
         both states: a register holding different values on two incoming
         paths becomes unknown, and so does a frame byte. This is the whole
         point of the dataflow — the straight-line pass reported whichever
-        value the listing happened to reach last.
+        value the listing happened to reach last. A written slot survives
+        only when both paths wrote it, so the outgoing argument area a
+        record reads is a must-fact, exactly like the values in it.
         """
         changed = False
+        touched = self.registers.touched & other.registers.touched
         for key in list(self.registers):
             if other.registers.get(key) != self.registers[key]:
                 del self.registers[key]
                 changed = True
+        # A register counts as set up for the next call only when every
+        # incoming path wrote it, like the written slots below.
+        self.registers.touched = touched
         for key in list(self.slots):
             if other.slots.get(key) != self.slots[key]:
                 del self.slots[key]
                 changed = True
+        if self.written != other.written:
+            self.written &= other.written
+            changed = True
         for key in list(self.xmm_pairs):
             if other.xmm_pairs.get(key) != self.xmm_pairs[key]:
                 del self.xmm_pairs[key]
@@ -382,7 +458,9 @@ class FrameState:
             if isinstance(self.slots.get(key), tuple):
                 del self.slots[key]
         for index in range(width):
-            self.slots[(base, offset + index)] = (value >> (index * 8)) & 0xFF
+            key = (base, offset + index)
+            self.slots[key] = (value >> (index * 8)) & 0xFF
+            self.written.add(key)
 
     def store_pointer_word(self, base: str, offset: int, value: tuple[str, int]) -> None:
         """Store one word (4 bytes) that holds a symbolic pointer, not bytes."""
@@ -410,8 +488,11 @@ class FrameState:
             self.drop(dst[0], dst[1], 4)
 
     def drop(self, base: str, offset: int, width: int) -> None:
+        """Mark ``width`` bytes as written with an unknown value."""
         for index in range(width):
-            self.slots.pop((base, offset + index), None)
+            key = (base, offset + index)
+            self.slots.pop(key, None)
+            self.written.add(key)
 
     def family_value(self, family: str):
         return self.registers.get(family)
@@ -434,11 +515,23 @@ class ArchModel:
 
     frame_bases: frozenset[str] = frozenset()
     call_clobbered: tuple[str, ...] = ()
+    # True on the models that track the stack pointer well enough to prove
+    # where a call's outgoing argument area sits (i386, ARM32, MIPS,
+    # RISC-V, PowerPC). x86-64 and AArch64 keep register-only call records.
+    reads_stack_arguments: bool = False
+    # True on architectures whose branches have a delay slot (MIPS): the
+    # slot instruction runs before the transfer takes effect, which is
+    # where compilers stage call arguments at -O2, so the walks apply it
+    # before the branch's own semantics.
+    delay_slot: bool = False
     # Fixed instruction encoding size in bytes, or None when instructions
     # vary. The call-site recovery uses it (with the disassembler's exported
     # per-instruction lengths, when available) to reconstruct where a line
     # sits, which is what pc-relative materialisations fold against.
     instruction_stride: int | None = None
+    # True on the big-endian MIPS and PowerPC targets, whose frame bytes the
+    # load/store models lay out most significant byte first.
+    big_endian: bool = False
 
     def register(self, name: str) -> tuple[str, int] | None:  # pragma: no cover - interface
         raise NotImplementedError
@@ -494,6 +587,15 @@ class ArchModel:
         """
         raise NotImplementedError
 
+    def has_delay_slot(self, mnemonic: str) -> bool:
+        """True when the line after this control transfer is its delay slot.
+
+        On a delay-slot architecture every transfer has one unless the
+        model says otherwise (the MIPS R6 compact branches and calls have
+        none, so the next line runs after the transfer, not with it).
+        """
+        return self.delay_slot and self.call_kind(mnemonic) is not None
+
     def apply_branch(self, state: FrameState, text: str, leaves_function: bool) -> bool:
         """Consume one control-transfer instruction, applying the branch semantics.
 
@@ -514,11 +616,35 @@ class ArchModel:
             return False
         if kind == "call" or leaves_function:
             self.clobber_call_registers(state)
+            self.forget_call_staging(state)
         return True
+
+    def forget_call_staging(self, state: FrameState) -> None:
+        """Start the next call's argument set-up from nothing.
+
+        The callee owns the stack arguments it was passed and may change
+        them, and the registers it received are clobbered; what the next
+        call receives is only what the caller writes after this one.
+        """
+        state.registers.touched.clear()
+        state.written.clear()
 
     def clobber_call_registers(self, state: FrameState) -> None:
         for name in self.call_clobbered:
             state.invalidate(name)
+
+    def stack_argument_written(self, state: FrameState, offset: int) -> bool:
+        """True when the caller provably wrote the stack argument at ``offset``.
+
+        ``offset`` counts from the stack pointer at the call, as the
+        convention's stack rule states it. A slot the frame picture cannot
+        prove was written is not an argument this record may report.
+        """
+        return False
+
+    def stack_argument_at(self, state: FrameState, offset: int):
+        """Read the stack argument at ``offset`` from sp: its value or None."""
+        return
 
 
 # -- x86-64 -----------------------------------------------------------------
@@ -574,9 +700,13 @@ _DEST_REG_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Registers a call clobbers under the Microsoft x64 and SysV ABIs combined.
-# After a call, anything volatile in either convention has to be unknown.
-_X86_CALL_CLOBBERED = ("rax", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10", "r11")
+# Registers a call clobbers under the Microsoft x64 and SysV ABIs combined
+# (from the ABI table). After a call, anything volatile in either convention
+# has to be unknown; the call-site path itself picks the binary's exact
+# convention through model_for_target.
+_X86_CALL_CLOBBERED = tuple(
+    sorted(name for name in x86_64_union_caller_saved() if not name.startswith("xmm"))
+)
 
 # Registers that address the stack frame. A store through one of these is a
 # frame slot; a store through any other register goes to a heap or parameter
@@ -827,16 +957,56 @@ for _family, _members in _REGISTER_FAMILIES:
     for _name, _width in _members:
         _I386_REGISTER_INFO[_name] = (_dword_name, _width)
 
-# cdecl: the caller saves eax/ecx/edx (and every xmm register); ebx, esi, edi,
-# ebp and esp survive calls.
-_I386_CALL_CLOBBERED = ("eax", "ecx", "edx")
+# cdecl: the caller saves eax/ecx/edx (and every xmm register); ebx, esi,
+# edi, ebp and esp survive calls. The set comes from the ABI table, which
+# states it identically for every i386 convention blint models.
+_I386_CALL_CLOBBERED = tuple(sorted(I386_CDECL.caller_saved))
 
 # The opaque base a stack realignment (`and esp, imm`) rebases the frame to:
 # far below any entry-relative key a real frame or argument area uses, so
 # the realigned namespace can never alias the entry-relative one.
 _I386_ALIGNED_FRAME_BASE = -(1 << 24)
 
+# The opaque base the PE model rebases the stack pointer to after a call.
+# Windows i386 callees decide themselves whether they pop their arguments
+# (__stdcall, __fastcall) or leave that to the caller (__cdecl), and an
+# undecorated import does not say which, so sp after the call is only
+# known relative to a fresh base. It sits far from the entry-relative and
+# realigned namespaces so no key can alias either.
+_I386_CALL_REBASE = -(1 << 26)
+_I386_REBASE_SPAN = 1 << 20
+
 _I386_FRAME_REGISTERS: frozenset[str] = frozenset({"esp", "ebp"})
+
+# A first operand in memory: `op [size ptr] [segment:][base +/- K ...]`.
+# Instructions of this shape write that memory unless they only read it.
+_I386_MEMORY_DESTINATION_RE = re.compile(
+    r"^\s*(?P<op>[a-z][a-z0-9]*)\s+(?:(?P<size>byte|word|dword|qword|tbyte|xmmword|ymmword|zmmword)\s+ptr\s+)?"
+    r"(?:[a-z]s:)?\[(?P<mem>[^\]]*)\]",
+    re.IGNORECASE,
+)
+_I386_MEMORY_DESTINATION_SIZES = {
+    "byte": 1,
+    "word": 2,
+    "dword": 4,
+    "qword": 8,
+    "tbyte": 10,
+    "xmmword": 16,
+    "ymmword": 32,
+    "zmmword": 64,
+}
+# First-operand-in-memory instructions that only read it.
+_I386_MEMORY_READERS = frozenset(
+    {"cmp", "test", "bt", "fld", "fild", "fbld", "fcom", "fcomp", "ficom", "ficomp", "fldcw",
+     "fldenv", "frstor", "fxrstor", "ldmxcsr", "nop", "clflush", "clflushopt", "prefetch",
+     "prefetcht0", "prefetcht1", "prefetcht2", "prefetchnta", "prefetchw", "cmpsb", "cmpsw",
+     "cmpsd", "lodsb", "lodsw", "lodsd", "scasb", "scasw", "scasd", "ucomiss", "ucomisd",
+     "comiss", "comisd", "ptest", "push", "call", "jmp"}
+)
+_I386_SECOND_REGISTER_RE = re.compile(rf"\]\s*,\s*({_X86_REG})\s*$", re.IGNORECASE)
+_I386_MEMORY_OPERAND_PARTS_RE = re.compile(
+    rf"^\s*(?P<base>{_X86_REG})\s*(?:(?P<sign>[+-])\s*(?P<off>{_IMM})\s*)?$", re.IGNORECASE
+)
 
 # The i386 store form: the displacement is optional (`mov [esp], esi`).
 _I386_STORE_RE = re.compile(
@@ -929,6 +1099,80 @@ class I386Model(ArchModel):
     frame_bases = _I386_FRAME_REGISTERS
     call_clobbered = _I386_CALL_CLOBBERED
     instruction_stride = None  # x86 instruction lengths vary
+    reads_stack_arguments = True
+    # True for PE images, where a callee may pop its own arguments: sp is
+    # rebased after every call (see _I386_CALL_REBASE).
+    callee_may_pop = False
+
+    def forget_call_staging(self, state: FrameState) -> None:
+        super().forget_call_staging(state)
+        if self.callee_may_pop and state.sp_adjustment is not None:
+            for key in [
+                key
+                for key in state.slots
+                if key[0] == "esp" and abs(key[1] - _I386_CALL_REBASE) < _I386_REBASE_SPAN
+            ]:
+                del state.slots[key]
+            state.sp_adjustment = _I386_CALL_REBASE
+
+    def _apply_memory_destination(self, state: FrameState, match: re.Match) -> bool:
+        """Forget the frame bytes an unmodelled instruction writes.
+
+        Returns True when the instruction's first operand is memory, so the
+        caller does not read it as a register destination. A write the
+        frame picture can place drops exactly those bytes; one through a
+        frame register at an offset it cannot fold drops every frame byte;
+        one through any other pointer is outside the frame and ignored.
+        """
+        op = match.group("op").lower()
+        if op in _I386_MEMORY_READERS:
+            return True
+        parts = _I386_MEMORY_OPERAND_PARTS_RE.match(match.group("mem"))
+        if parts is None:
+            # An indexed or scaled address: the offset cannot be folded, so
+            # a frame register anywhere in it forgets the frame.
+            if any(
+                self._resolve_frame_base(state, token) is not None
+                for token in re.findall(r"[a-z][a-z0-9]*", match.group("mem").lower())
+                if self.register(token)
+            ):
+                self._forget_frame(state)
+            return True
+        resolved = self._resolve_frame_base(state, parts.group("base"))
+        if resolved is None:
+            return True
+        offset = _parse_immediate(parts.group("off")) if parts.group("off") else 0
+        if offset is None:
+            self._forget_frame(state)
+            return True
+        if parts.group("sign") == "-":
+            offset = -offset
+        width = _I386_MEMORY_DESTINATION_SIZES.get((match.group("size") or "").lower())
+        if width is None or op.startswith(("rep", "stos", "movs")):
+            self._forget_frame(state)
+            return True
+        state.drop(resolved[0], resolved[1] + offset, width)
+        return True
+
+    @staticmethod
+    def _forget_frame(state: FrameState) -> None:
+        state.slots.clear()
+        state.written.clear()
+
+    def stack_argument_written(self, state: FrameState, offset: int) -> bool:
+        # The outgoing argument area is the four bytes at esp+off at the
+        # call, keyed entry-relative through the running sp adjustment.
+        if state.sp_adjustment is None:
+            return False
+        return all(
+            ("esp", state.sp_adjustment + offset + index) in state.written
+            for index in range(4)
+        )
+
+    def stack_argument_at(self, state: FrameState, offset: int):
+        if state.sp_adjustment is None:
+            return None
+        return state.load_word("esp", state.sp_adjustment + offset)
 
     def register(self, name: str) -> tuple[str, int] | None:
         return _I386_REGISTER_INFO.get(name.strip().lower())
@@ -1054,8 +1298,19 @@ class I386Model(ArchModel):
             if state.sp_adjustment is not None:
                 state.sp_adjustment += 1 if mnemonic == "inc" else -1
             return
-        # Anything else that writes a register makes its value unknown.
+        if match := _I386_MEMORY_DESTINATION_RE.match(text):
+            if self._apply_memory_destination(state, match):
+                if mnemonic in ("xchg", "xadd", "cmpxchg") and (
+                    reg := _I386_SECOND_REGISTER_RE.search(text)
+                ):
+                    state.invalidate(reg.group(1))
+                return
+        # Anything else that writes a register makes its value unknown, and
+        # a write to esp this model does not fold leaves sp unknown.
         if match := _DEST_REG_RE.match(text):
+            info = self.register(match.group(1))
+            if info and info[0] == "esp":
+                state.sp_adjustment = None
             state.invalidate(match.group(1))
 
     # -- frame resolution ---------------------------------------------------
@@ -1372,9 +1627,10 @@ class I386Model(ArchModel):
 # inherit the base symbolically.
 ARM64_FRAME_BASES = frozenset({"sp", "x29", "fp"})
 
-# Caller-saved registers under the AAPCS64 ABI. After a call their values are
-# unknown; x19-x28 (callee-saved), x29 (fp), x30 (lr) and sp survive.
-ARM64_CALL_CLOBBERED = tuple(sorted({f"x{i}" for i in range(19)} | {f"w{i}" for i in range(19)}))
+# Caller-saved registers under the AAPCS64 ABI, from the ABI table. After a
+# call their values are unknown, x30 (lr) included since the call writes it;
+# x19-x28 (callee-saved), x29 (fp) and sp survive.
+ARM64_CALL_CLOBBERED = tuple(sorted(AAPCS64.caller_saved))
 
 _ARM64_REG = r"[wx]\d+|xzr|wzr|sp|fp|lr"
 
@@ -1703,9 +1959,10 @@ class Arm64Model(ArchModel):
 
 # -- arm32 (ARM and Thumb) -------------------------------------------------------
 
-# The AAPCS caller-saved set: r0-r3 (the argument and return registers), r12
-# (ip, the interworking veneer scratch) and lr. r4-r11 and sp survive calls.
-_ARM32_CALL_CLOBBERED = ("r0", "r1", "r2", "r3", "r12", "lr")
+# The AAPCS caller-saved set from the ABI table: r0-r3 (the argument and
+# return registers), r12 (ip, the interworking veneer scratch), lr (the
+# call writes it) and the volatile VFP registers. r4-r11 and sp survive.
+_ARM32_CALL_CLOBBERED = tuple(sorted(AAPCS32_BASE.caller_saved))
 
 # Only sp is a frame base. Thumb code keeps its frame pointer in r7 and ARM
 # code in r11 (fp), but both derive it from sp in the prologue, so a derived
@@ -1808,6 +2065,27 @@ _ARM32_BLOCK_RE = re.compile(
 # touches a general-purpose register, and the amount is the element stride.
 _ARM32_NEON_RE = re.compile(r"^\s*v(?:ld|st)[a-z0-9.]*", re.IGNORECASE)
 _ARM32_NEON_MEM_RE = re.compile(rf"\[\s*({_ARM32_REG})[^\]]*\]\s*(.*)$", re.IGNORECASE)
+# The VFP/NEON store forms that write the frame: vstr, vstm*, vst1-vst4.
+_ARM32_VECTOR_STORE_RE = re.compile(
+    rf"^\s*v(?:str|stm[a-z]*|st[1-4])[a-z0-9.]*\s+(?P<regs>\{{[^}}]*\}}|[sdq]\d+)\s*,\s*"
+    rf"(?:(?P<base_only>{_ARM32_REG})(?P<wb>!)?\s*,\s*(?P<list>\{{[^}}]*\}})|\[\s*(?P<base>{_ARM32_REG})"
+    rf"\s*(?:,\s*(?P<off>{_IMM}))?[^\]]*\])",
+    re.IGNORECASE,
+)
+_ARM32_VECTOR_PUSH_RE = re.compile(r"^\s*(?P<op>vpush|vpop)(?:\.\d+)?\s+\{(?P<regs>[^}]*)\}\s*$", re.IGNORECASE)
+_ARM32_VECTOR_REGS_RE = re.compile(r"([sdq])(\d+)(?:\[[^\]]*\])?(?:\s*-\s*[sdq](\d+))?", re.IGNORECASE)
+_ARM32_VECTOR_BYTES = {"s": 4, "d": 8, "q": 16}
+
+
+def _arm32_vector_bytes(text: str) -> int | None:
+    """Bytes a VFP/NEON register list ({d8-d15}, {s0, s1}, d3) covers."""
+    total = 0
+    for kind, first, last in _ARM32_VECTOR_REGS_RE.findall(text):
+        count = int(last) - int(first) + 1 if last else 1
+        if count < 1:
+            return None
+        total += _ARM32_VECTOR_BYTES[kind.lower()] * count
+    return total or None
 # Instructions that write no general-purpose register: the flag setters, the
 # IT-block predicates, the barriers, the hints and every syscall instruction.
 _ARM32_NO_WRITE_RE = re.compile(
@@ -1900,6 +2178,21 @@ class Arm32Model(ArchModel):
     frame_bases = ARM32_FRAME_BASES
     call_clobbered = _ARM32_CALL_CLOBBERED
     instruction_stride = None  # Thumb instructions are 2 or 4 bytes
+    reads_stack_arguments = True
+
+    def stack_argument_written(self, state: FrameState, offset: int) -> bool:
+        # AAPCS32 stack arguments sit at sp+off at the call, word-sized.
+        if state.sp_adjustment is None:
+            return False
+        return all(
+            ("sp", state.sp_adjustment + offset + index) in state.written
+            for index in range(4)
+        )
+
+    def stack_argument_at(self, state: FrameState, offset: int):
+        if state.sp_adjustment is None:
+            return None
+        return state.load_word("sp", state.sp_adjustment + offset)
 
     def __init__(self, thumb: bool = True) -> None:
         super().__init__()
@@ -2011,6 +2304,19 @@ class Arm32Model(ArchModel):
         if match := _ARM32_ARITH_RE.match(text):
             self._apply_arith(state, match, address_span)
             return
+        if match := _ARM32_VECTOR_PUSH_RE.match(text):
+            size = _arm32_vector_bytes(match.group("regs"))
+            if state.sp_adjustment is not None and size is not None:
+                if match.group("op").lower() == "vpush":
+                    state.sp_adjustment -= size
+                    state.drop("sp", state.sp_adjustment, size)
+                else:
+                    state.sp_adjustment += size
+            else:
+                state.sp_adjustment = None
+            return
+        if match := _ARM32_VECTOR_STORE_RE.match(text):
+            self._apply_vector_store(state, match)
         if _ARM32_NEON_RE.match(text):
             # Only a writeback form touches a general-purpose register, and
             # the amount is the element stride - the base goes unknown.
@@ -2021,9 +2327,32 @@ class Arm32Model(ArchModel):
                     else:
                         state.invalidate(mem.group(1))
             return
-        # Anything else writing a register makes its value unknown.
+        # Anything else writing a register makes its value unknown, and a
+        # write to sp this model does not fold leaves sp unknown.
         if match := _ARM32_DEST_REG_RE.match(text):
+            info = self.register(match.group(1))
+            if info and info[0] == "sp":
+                state.sp_adjustment = None
             state.invalidate(match.group(1))
+
+    def _apply_vector_store(self, state: FrameState, match: re.Match) -> None:
+        """Forget the frame bytes a VFP/NEON store writes (their values are floats or vectors)."""
+        base = match.group("base") or match.group("base_only")
+        resolved = self.resolve_base(state, base) if base else None
+        if resolved is None:
+            return
+        size = _arm32_vector_bytes(match.group("list") or match.group("regs"))
+        offset = _parse_immediate(match.group("off")) if match.group("off") else 0
+        if size is None or offset is None or match.group("base_only"):
+            # Multiple-register forms through a base (vstmdb sp!, {...}) and
+            # unparsed sizes: the exact bytes are not placed, so the frame
+            # picture is dropped.
+            state.slots.clear()
+            state.written.clear()
+            if match.group("wb") and self.register(base) and self.register(base)[0] == "sp":
+                state.sp_adjustment = None
+            return
+        state.drop(resolved[0], resolved[1] + offset, size)
 
     # -- handlers -----------------------------------------------------------
 
@@ -2319,6 +2648,8 @@ class Arm32Model(ArchModel):
             )
             reg_tokens = [token for token in operands if self.register(token)]
             if imm is None:
+                # sp moved by a register amount (alloca, a VLA).
+                state.sp_adjustment = None
                 return
             if not reg_tokens or reg_tokens[0].lower() == "sp":
                 if state.sp_adjustment is not None:
@@ -2426,11 +2757,1518 @@ class Arm32Model(ArchModel):
         state.registers[dst_info[0]] = result & 0xFFFFFFFF
 
 
+# -- Shared by the RISC-V, MIPS and PowerPC models ------------------------------
+
+# These three models remember the extent of every frame store they decode as
+# a pseudo-register keyed ``(_STORE_EXTENT, frame base, offset)`` whose value
+# is the store's width. A load folds a value only when one store of the same
+# width and offset wrote every byte it reads, so the byte order the slot bytes
+# are kept in never shows in a result: a big-endian MIPS or PowerPC build
+# reads back what it stored, and a load that reassembles bytes from several
+# stores reports nothing. The join keeps an extent only when both paths
+# recorded it, exactly like a register value.
+_STORE_EXTENT = "store-extent"
+
+_MASK32 = 0xFFFFFFFF
+_MASK64 = 0xFFFFFFFFFFFFFFFF
+
+
+def _signed(value: int, bits: int) -> int:
+    """Read the low ``bits`` bits of ``value`` as a two's complement integer."""
+    value &= (1 << bits) - 1
+    return value - (1 << bits) if value >> (bits - 1) else value
+
+
+def _sext32(value: int) -> int:
+    """Sign-extend the low 32 bits of ``value`` to an unsigned 64-bit value."""
+    return _signed(value, 32) & _MASK64
+
+
+def _extent_keys(state: FrameState, base: str) -> list:
+    return [
+        key
+        for key in state.registers
+        if isinstance(key, tuple) and key[0] == _STORE_EXTENT and key[1] == base
+    ]
+
+
+def _frame_store(state: FrameState, base: str, offset: int, width: int, value) -> None:
+    """Write ``width`` frame bytes at ``offset``; a None value leaves them unknown.
+
+    Any recorded store the new bytes overlap stops being a whole store. An
+    ``("sp", k)`` value of a full word is kept as a pointer word at the
+    first byte, which is how a saved back chain or frame pointer reloads.
+    """
+    end = offset + width
+    for key in _extent_keys(state, base):
+        if key[2] < end and offset < key[2] + state.registers[key]:
+            del state.registers[key]
+    if isinstance(value, int):
+        state.store(base, offset, _memory_order(state, value, width), width)
+    elif isinstance(value, tuple) and value[0] == "sp":
+        state.drop(base, offset, width)
+        state.slots[(base, offset)] = value
+    else:
+        state.drop(base, offset, width)
+        return
+    state.registers[(_STORE_EXTENT, base, offset)] = width
+
+
+def _frame_drop_all(state: FrameState, base: str) -> None:
+    """Forget every frame byte: a store whose address is unknown may hit any."""
+    for key in [key for key in state.slots if key[0] == base]:
+        del state.slots[key]
+    for key in _extent_keys(state, base):
+        del state.registers[key]
+
+
+def _frame_load(state: FrameState, base: str, offset: int, width: int):
+    """The value one store of ``width`` bytes left at ``offset``, else None."""
+    if state.registers.get((_STORE_EXTENT, base, offset)) != width:
+        return None
+    first = state.slots.get((base, offset))
+    if isinstance(first, tuple):
+        return first
+    data = [state.slots.get((base, offset + index)) for index in range(width)]
+    if any(not isinstance(item, int) for item in data):
+        return None
+    return _memory_order(state, sum(item << (index * 8) for index, item in enumerate(data)), width)
+
+
+def _memory_order(state: FrameState, value: int, width: int) -> int:
+    """Swap a value between register order and the bytes a big-endian target keeps.
+
+    Slot bytes are kept in address order; FrameState.store lays a value out
+    least significant byte first, which is the memory image only on a
+    little-endian target. Applied on store and again on load, the swap is its
+    own inverse, and stack strings read the bytes in the order the target
+    really wrote them.
+    """
+    if not state.model.big_endian:
+        return value
+    return int.from_bytes((value & ((1 << (width * 8)) - 1)).to_bytes(width, "little"), "big")
+
+
+_MEMORY_OPERAND_RE = re.compile(r"^(.*?)\(\s*([^()\s]+)\s*\)$")
+
+
+class _LoadStoreModel(ArchModel):
+    """Frame, stack pointer and call handling shared by RISC-V, MIPS and PowerPC.
+
+    Register operands read as an int, as ``("sp", k)`` for a pointer ``k``
+    bytes from the entry stack pointer (the stack pointer itself reads this
+    way while ``sp_adjustment`` is known), or as None. Every write goes
+    through :meth:`_write`, so a write to the stack pointer moves
+    ``sp_adjustment`` when the written value is a known frame pointer and
+    makes it unknown otherwise, whatever instruction did it.
+    """
+
+    reads_stack_arguments = True
+    # The register family of the stack pointer, which is also the frame base.
+    frame_base = ""
+    # Bytes in one general register and one stack argument slot.
+    word_size = 8
+    # Families a memory base names as the literal zero (PowerPC r0).
+    zero_bases: frozenset[str] = frozenset()
+
+    def clobber_call_registers(self, state: FrameState) -> None:
+        # The ABI table names register families (r6, x12, f3, vs3, lr), which
+        # are the keys of the register map, not operand spellings.
+        for family in self.call_clobbered:
+            state.registers.pop(family, None)
+
+    def write_family(self, state: FrameState, family: str, value, width: int) -> None:
+        if self.is_zero_register(family):
+            return
+        if family == self.frame_base:
+            self._set_sp(state, value)
+            return
+        mask = (1 << (self.word_size * 8)) - 1
+        state.registers[family] = value if isinstance(value, tuple) else value & mask
+
+    def write_operand(self, state: FrameState, name: str, value) -> None:
+        self._write(state, name, value)
+
+    @staticmethod
+    def _set_sp(state: FrameState, value) -> None:
+        if isinstance(value, tuple) and value[0] == "sp":
+            state.sp_adjustment = value[1]
+        else:
+            state.sp_adjustment = None
+
+    def _write(self, state: FrameState, name: str, value) -> None:
+        """Write a register operand; None makes it unknown."""
+        info = self.register(name)
+        if not info or self.is_zero_register(info[0]):
+            return
+        if info[0] == self.frame_base:
+            self._set_sp(state, value)
+            return
+        if value is None:
+            state.registers.pop(info[0], None)
+            return
+        self.write_family(state, info[0], value, info[1])
+
+    def _read(self, state: FrameState, name: str):
+        """A register operand's value: an int, an ``("sp", k)`` pointer or None."""
+        info = self.register(name)
+        if not info:
+            return None
+        if self.is_zero_register(info[0]):
+            return 0
+        if info[0] == self.frame_base:
+            return None if state.sp_adjustment is None else ("sp", state.sp_adjustment)
+        value = state.registers.get(info[0])
+        if isinstance(value, tuple) and value[0] != "sp":
+            return None
+        return value
+
+    def resolve_base(self, state: FrameState, base_reg: str) -> tuple[str, int] | None:
+        """Resolve a memory base register to a (frame base, offset) pair."""
+        info = self.register(base_reg)
+        if not info or info[0] in self.zero_bases:
+            return None
+        value = self._read(state, base_reg)
+        if isinstance(value, tuple):
+            return self.frame_base, value[1]
+        return None
+
+    def stack_argument_written(self, state: FrameState, offset: int) -> bool:
+        if state.sp_adjustment is None:
+            return False
+        return all(
+            (self.frame_base, state.sp_adjustment + offset + index) in state.written
+            for index in range(self.word_size)
+        )
+
+    def stack_argument_at(self, state: FrameState, offset: int):
+        if state.sp_adjustment is None:
+            return None
+        return _frame_load(state, self.frame_base, state.sp_adjustment + offset, self.word_size)
+
+    def _store(
+        self, state: FrameState, base_reg: str, offset: int | None, width: int | None, value
+    ) -> None:
+        """Apply one store through ``base_reg``; None offset or width is unknown.
+
+        A store whose base is not a known frame pointer is not a frame
+        write, unless the stack pointer itself is unknown (after an alloca or
+        a realignment): then any base may point into the frame, so every
+        frame byte is forgotten.
+        """
+        resolved = self.resolve_base(state, base_reg)
+        if resolved is None:
+            if state.sp_adjustment is None:
+                _frame_drop_all(state, self.frame_base)
+            return
+        if offset is None or width is None:
+            _frame_drop_all(state, self.frame_base)
+            return
+        if isinstance(value, tuple) and width != self.word_size:
+            value = None
+        _frame_store(state, resolved[0], resolved[1] + offset, width, value)
+
+    def _store_unknown_address(self, state: FrameState, *registers: str) -> None:
+        """A store whose address is a sum of registers (an indexed form)."""
+        if state.sp_adjustment is None or any(
+            self.resolve_base(state, name) is not None for name in registers
+        ):
+            _frame_drop_all(state, self.frame_base)
+
+    def _load(
+        self, state: FrameState, base_reg: str, offset: int | None, width: int, signed: bool
+    ):
+        """Fold a load from the frame, extended to the register width, or None."""
+        resolved = self.resolve_base(state, base_reg)
+        if resolved is None or offset is None:
+            return None
+        value = _frame_load(state, resolved[0], resolved[1] + offset, width)
+        if isinstance(value, tuple):
+            return value if width == self.word_size else None
+        if value is None:
+            return None
+        if signed:
+            value = _signed(value, width * 8)
+        return value & ((1 << (self.word_size * 8)) - 1)
+
+    @staticmethod
+    def _operands(text: str) -> tuple[str, list[str]]:
+        parts = text.split(None, 1)
+        mnemonic = parts[0].lower() if parts else ""
+        operands = [item.strip() for item in parts[1].split(",")] if len(parts) > 1 else []
+        return mnemonic, [item for item in operands if item]
+
+    @staticmethod
+    def _memory(operand: str) -> tuple[str, str] | None:
+        """Split ``off(base)`` into (offset text, base register)."""
+        match = _MEMORY_OPERAND_RE.match(operand)
+        if not match:
+            return None
+        return match.group(1).strip(), match.group(2)
+
+    def _add(self, left, right):
+        """Add two operand values, one of which may be a frame pointer."""
+        bits = self.word_size * 8
+        if isinstance(left, int) and isinstance(right, int):
+            return left + right
+        if isinstance(left, tuple) and isinstance(right, int):
+            return ("sp", left[1] + _signed(right, bits))
+        if isinstance(right, tuple) and isinstance(left, int):
+            return ("sp", right[1] + _signed(left, bits))
+        return None
+
+    def _subtract(self, left, right):
+        if isinstance(left, int) and isinstance(right, int):
+            return left - right
+        if isinstance(left, tuple) and isinstance(right, int):
+            return ("sp", left[1] - _signed(right, self.word_size * 8))
+        return None
+
+
+# -- RISC-V (RV64) -------------------------------------------------------------
+
+# ABI names to the x-families the operand model uses; the numeric spellings
+# map themselves.
+_RISCV_ABI_NAMES = {
+    "zero": "x0",
+    "ra": "x1",
+    "sp": "x2",
+    "gp": "x3",
+    "tp": "x4",
+    "t0": "x5",
+    "t1": "x6",
+    "t2": "x7",
+    "fp": "x8",
+    "s0": "x8",
+    "s1": "x9",
+    **{f"a{i}": f"x{i + 10}" for i in range(8)},
+    **{f"s{i}": f"x{i + 16}" for i in range(2, 12)},
+    **{f"t{i}": f"x{i + 25}" for i in range(3, 7)},
+}
+
+# Instructions that write no general register and touch no frame byte.
+_RISCV_NO_EFFECT = frozenset(
+    {
+        "nop",
+        "ret",
+        "fence",
+        "fence.i",
+        "fence.tso",
+        "pause",
+        "ebreak",
+        "wfi",
+        "unimp",
+        "mret",
+        "sret",
+        "sfence.vma",
+        "sinval.vma",
+        "sfence.w.inval",
+        "sfence.inval.ir",
+        "hfence.vvma",
+        "hfence.gvma",
+        "csrw",
+        "csrs",
+        "csrc",
+        "csrwi",
+        "csrsi",
+        "csrci",
+        "fscsr",
+        "fsrm",
+        "fsflags",
+        "fsrmi",
+        "fsflagsi",
+        "prefetch.i",
+        "prefetch.r",
+        "prefetch.w",
+        "cbo.clean",
+        "cbo.flush",
+        "cbo.inval",
+    }
+)
+_RISCV_BRANCHES = frozenset(
+    {
+        "beq",
+        "bne",
+        "blt",
+        "bge",
+        "bltu",
+        "bgeu",
+        "beqz",
+        "bnez",
+        "blez",
+        "bgez",
+        "bltz",
+        "bgtz",
+        "bgt",
+        "ble",
+        "bgtu",
+        "bleu",
+    }
+)
+# Decoded loads: width and whether the value is sign-extended.
+_RISCV_LOADS = {
+    "ld": (8, False),
+    "lw": (4, True),
+    "lwu": (4, False),
+    "lh": (2, True),
+    "lhu": (2, False),
+    "lb": (1, True),
+    "lbu": (1, False),
+}
+_RISCV_STORES = {"sd": 8, "sw": 4, "sh": 2, "sb": 1}
+# Stores the model does not decode the value of, by width.
+_RISCV_OPAQUE_STORES = {"fsd": 8, "fsw": 4, "fsh": 2, "fsq": 16}
+# The arithmetic the model folds: immediate forms map to their register form.
+_RISCV_IMMEDIATE_FORMS = {
+    "addi": "add",
+    "andi": "and",
+    "ori": "or",
+    "xori": "xor",
+    "slli": "sll",
+    "srli": "srl",
+    "srai": "sra",
+    "slti": "slt",
+    "sltiu": "sltu",
+    "addiw": "addw",
+    "slliw": "sllw",
+    "srliw": "srlw",
+    "sraiw": "sraw",
+}
+_RISCV_REGISTER_FORMS = frozenset(
+    {
+        "add",
+        "sub",
+        "and",
+        "or",
+        "xor",
+        "sll",
+        "srl",
+        "sra",
+        "slt",
+        "sltu",
+        "mul",
+        "addw",
+        "subw",
+        "sllw",
+        "srlw",
+        "sraw",
+        "mulw",
+    }
+)
+_RISCV_UNARY = frozenset(
+    {
+        "mv",
+        "neg",
+        "negw",
+        "not",
+        "sext.w",
+        "sext.b",
+        "sext.h",
+        "zext.b",
+        "zext.h",
+        "zext.w",
+        "seqz",
+        "snez",
+        "sltz",
+        "sgtz",
+    }
+)
+
+
+def _riscv_compute(mnemonic: str, a: int, b: int) -> int:
+    """One RV64 integer operation on unsigned 64-bit operands."""
+    a &= _MASK64
+    b &= _MASK64
+    if mnemonic == "add":
+        return a + b
+    if mnemonic == "sub":
+        return a - b
+    if mnemonic == "and":
+        return a & b
+    if mnemonic == "or":
+        return a | b
+    if mnemonic == "xor":
+        return a ^ b
+    if mnemonic == "sll":
+        return a << (b & 63)
+    if mnemonic == "srl":
+        return a >> (b & 63)
+    if mnemonic == "sra":
+        return _signed(a, 64) >> (b & 63)
+    if mnemonic == "slt":
+        return int(_signed(a, 64) < _signed(b, 64))
+    if mnemonic == "sltu":
+        return int(a < b)
+    if mnemonic == "mul":
+        return a * b
+    # The W forms compute on the low 32 bits and sign-extend the result.
+    if mnemonic == "addw":
+        return _sext32(a + b)
+    if mnemonic == "subw":
+        return _sext32(a - b)
+    if mnemonic == "sllw":
+        return _sext32(a << (b & 31))
+    if mnemonic == "srlw":
+        return _sext32((a & _MASK32) >> (b & 31))
+    if mnemonic == "sraw":
+        return _sext32(_signed(a, 32) >> (b & 31))
+    if mnemonic == "mulw":
+        return _sext32(a * b)
+    raise ValueError(mnemonic)
+
+
+def _riscv_unary(mnemonic: str, a: int) -> int:
+    a &= _MASK64
+    return {
+        "mv": a,
+        "neg": -a,
+        "negw": _sext32(-a),
+        "not": ~a,
+        "sext.w": _sext32(a),
+        "sext.b": _signed(a, 8),
+        "sext.h": _signed(a, 16),
+        "zext.b": a & 0xFF,
+        "zext.h": a & 0xFFFF,
+        "zext.w": a & _MASK32,
+        "seqz": int(a == 0),
+        "snez": int(a != 0),
+        "sltz": int(_signed(a, 64) < 0),
+        "sgtz": int(_signed(a, 64) > 0),
+    }[mnemonic]
+
+
+class Riscv64Model(_LoadStoreModel):
+    """The RV64 register model and instruction semantics.
+
+    Text-based over nyxstone instruction text like the other models, with
+    the compressed spellings nyxstone prints expanded (``c.addi`` prints as
+    ``addi``). The frame is addressed through ``sp``/``x2`` and registers
+    derived from it (``addi s0, sp, 48``), keyed relative to the entry
+    stack pointer through the running ``sp_adjustment``. ``x0``/``zero``
+    always reads as zero. Constants reach argument registers through
+    ``li`` (nyxstone's print of ``addi rd, zero, imm``), ``lui`` and the
+    integer arithmetic, with the ``W`` forms computed on 32 bits and
+    sign-extended; every other instruction whose first operand is a general
+    register is taken to write it and makes it unknown, unless it is known
+    to write none (stores, branches, fences, CSR writes without a
+    destination).
+    """
+
+    frame_bases = frozenset({"x2"})
+    frame_base = "x2"
+    instruction_stride = None  # compressed instructions are 2 or 4 bytes
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.call_clobbered = tuple(sorted(RISCV_LP64D.caller_saved))
+
+    def register(self, name: str) -> tuple[str, int] | None:
+        token = name.strip().lower()
+        family = _RISCV_ABI_NAMES.get(token)
+        if family is None and token.startswith("x") and token[1:].isdigit():
+            family = token
+        if family is None:
+            return None
+        return (family, 8)
+
+    def is_zero_register(self, family: str) -> bool:
+        return family == "x0"
+
+    def call_kind(self, mnemonic: str) -> str | None:
+        lowered = mnemonic.strip().lower()
+        if lowered in ("jal", "jalr"):
+            return "call"
+        if lowered in ("j", "jr"):
+            return "tail"
+        return None
+
+    def step(
+        self,
+        state: FrameState,
+        text: str,
+        leaves_function: bool = True,
+        address_span: tuple[int, int] | None = None,
+    ) -> None:
+        mnemonic, operands = self._operands(text)
+        if self.apply_branch(state, text, leaves_function):
+            # `jal rd, off` and `jalr rd, ...` link through an explicit rd.
+            if len(operands) > 1 and self.register(operands[0]):
+                self._write(state, operands[0], None)
+            return
+        if mnemonic in _RISCV_NO_EFFECT or mnemonic in _RISCV_BRANCHES:
+            return
+        if mnemonic == "ecall":
+            # The kernel returns in a0 (and a1); the convention's volatile set
+            # covers both.
+            self.clobber_call_registers(state)
+            return
+        memory = self._memory(operands[-1]) if operands else None
+        if memory is not None:
+            self._apply_memory(state, mnemonic, operands, memory)
+            return
+        if not operands:
+            return
+        destination = operands[0]
+        if mnemonic == "li" and len(operands) == 2:
+            self._write(state, destination, _parse_immediate(operands[1]))
+            return
+        if mnemonic == "lui" and len(operands) == 2:
+            immediate = _parse_immediate(operands[1])
+            value = None if immediate is None else _sext32((immediate & 0xFFFFF) << 12)
+            self._write(state, destination, value)
+            return
+        if mnemonic in _RISCV_UNARY and len(operands) == 2:
+            source = self._read(state, operands[1])
+            if mnemonic == "mv":
+                self._write(state, destination, source)
+            elif isinstance(source, int):
+                self._write(state, destination, _riscv_unary(mnemonic, source))
+            else:
+                self._write(state, destination, None)
+            return
+        if mnemonic in _RISCV_IMMEDIATE_FORMS and len(operands) == 3:
+            immediate = _parse_immediate(operands[2])
+            source = self._read(state, operands[1])
+            operation = _RISCV_IMMEDIATE_FORMS[mnemonic]
+            self._write(state, destination, self._compute(operation, source, immediate))
+            return
+        if mnemonic in _RISCV_REGISTER_FORMS and len(operands) == 3:
+            left = self._read(state, operands[1])
+            right = self._read(state, operands[2])
+            self._write(state, destination, self._compute(mnemonic, left, right))
+            return
+        # Anything else whose first operand is a general register writes it:
+        # amo*, lr/sc, the Zb* and Zicond operations, csrr, the moves and
+        # conversions out of the floating-point registers, and the rest.
+        # A floating-point destination names no general register.
+        if self.register(destination):
+            self._write(state, destination, None)
+
+    def _compute(self, operation: str, left, right):
+        if isinstance(left, int) and isinstance(right, int):
+            return _riscv_compute(operation, left, right)
+        if operation == "add":
+            return self._add(left, right)
+        if operation == "sub":
+            return self._subtract(left, right)
+        return None
+
+    def _apply_memory(
+        self, state: FrameState, mnemonic: str, operands: list[str], memory: tuple[str, str]
+    ) -> None:
+        offset_text, base = memory
+        offset = _parse_immediate(offset_text) if offset_text else 0
+        if mnemonic in _RISCV_LOADS:
+            width, signed = _RISCV_LOADS[mnemonic]
+            self._write(state, operands[0], self._load(state, base, offset, width, signed))
+            return
+        if mnemonic.startswith(("lr.", "fl")):
+            # A load-reserved writes its destination; fl* write a float register.
+            self._write(state, operands[0], None)
+            return
+        if mnemonic in _RISCV_STORES and len(operands) == 2:
+            self._store(
+                state, base, offset, _RISCV_STORES[mnemonic], self._read(state, operands[0])
+            )
+            return
+        if mnemonic in _RISCV_OPAQUE_STORES:
+            self._store(state, base, offset, _RISCV_OPAQUE_STORES[mnemonic], None)
+            return
+        # sc.*, amo* (and cbo.zero) write memory the model does not decode and,
+        # for sc/amo, a result register.
+        suffix = mnemonic.split(".")
+        width = {"w": 4, "d": 8}.get(suffix[1]) if len(suffix) > 1 else None
+        if mnemonic.startswith(("sc.", "amo")):
+            self._write(state, operands[0], None)
+        self._store(state, base, offset, width, None)
+
+
+# -- MIPS ------------------------------------------------------------------------
+
+# Both spellings nyxstone prints: the numeric ($4) and the ABI names ($a0).
+_MIPS_ABI_NAMES = {
+    "zero": "r0",
+    "at": "r1",
+    "v0": "r2",
+    "v1": "r3",
+    **{f"a{index}": f"r{index + 4}" for index in range(8)},
+    **{f"t{index}": f"r{index + 8}" for index in range(8)},
+    **{f"s{index}": f"r{index + 16}" for index in range(8)},
+    "t8": "r24",
+    "t9": "r25",
+    "k0": "r26",
+    "k1": "r27",
+    "gp": "r28",
+    "sp": "r29",
+    "fp": "r30",
+    "s8": "r30",
+    "ra": "r31",
+}
+
+_MIPS_CALLS = frozenset(
+    {
+        "jal",
+        "jalr",
+        "jalr.hb",
+        "jals",
+        "jalrs",
+        "jalrs16",
+        "jalx",
+        "bal",
+        "balc",
+        "jalrc",
+        "jalrc.hb",
+        "jialc",
+        "bgezal",
+        "bltzal",
+        "bgezall",
+        "bltzall",
+        "beqzalc",
+        "bnezalc",
+        "blezalc",
+        "bgezalc",
+        "bgtzalc",
+        "bltzalc",
+    }
+)
+_MIPS_TAILS = frozenset({"j", "jr", "jr.hb", "jrc", "jic", "bc"})
+# The R6 compact transfers: no delay slot, the next line is not executed
+# with the transfer.
+_MIPS_COMPACT = frozenset(
+    {
+        "balc",
+        "bc",
+        "jalrc",
+        "jalrc.hb",
+        "jialc",
+        "jic",
+        "jrc",
+        "beqzalc",
+        "bnezalc",
+        "blezalc",
+        "bgezalc",
+        "bgtzalc",
+        "bltzalc",
+    }
+)
+# Calls whose register form can name the link register (`jalr $2, $25`).
+_MIPS_LINK_REGISTER_CALLS = frozenset({"jalr", "jalr.hb", "jalrc", "jalrc.hb", "jalrs"})
+# Instructions whose first operand is a general register they only read.
+_MIPS_READS_FIRST = frozenset(
+    {
+        "jr",
+        "jr.hb",
+        "jrc",
+        "jic",
+        "teq",
+        "tne",
+        "tge",
+        "tgeu",
+        "tlt",
+        "tltu",
+        "teqi",
+        "tnei",
+        "tgei",
+        "tgeiu",
+        "tlti",
+        "tltiu",
+        "mthi",
+        "mtlo",
+        "mtc0",
+        "dmtc0",
+        "mthc0",
+        "mtc1",
+        "dmtc1",
+        "mthc1",
+        "ctc1",
+        "mtc2",
+        "dmtc2",
+        "mthc2",
+        "ctc2",
+    }
+)
+# Multiply and divide forms that write hi/lo with two operands; their R6
+# three-operand spellings (`div $6, $4, $5`) write the first.
+_MIPS_HI_LO = frozenset(
+    {
+        "mult",
+        "multu",
+        "dmult",
+        "dmultu",
+        "madd",
+        "maddu",
+        "msub",
+        "msubu",
+        "div",
+        "divu",
+        "ddiv",
+        "ddivu",
+    }
+)
+_MIPS_NO_EFFECT = frozenset(
+    {
+        "nop",
+        "ssnop",
+        "ehb",
+        "pause",
+        "sync",
+        "synci",
+        "pref",
+        "prefx",
+        "cache",
+        "wait",
+        "eret",
+        "deret",
+        "break",
+        "sdbbp",
+    }
+)
+_MIPS_LOADS = {
+    "ld": (8, False),
+    "lld": (8, False),
+    "lw": (4, True),
+    "ll": (4, True),
+    "lwu": (4, False),
+    "lh": (2, True),
+    "lhu": (2, False),
+    "lb": (1, True),
+    "lbu": (1, False),
+}
+_MIPS_STORES = {"sd": 8, "sw": 4, "sh": 2, "sb": 1}
+# Stores whose value is not decoded, by width; the unaligned word stores
+# write some bytes of the word around the address.
+_MIPS_OPAQUE_STORES = {
+    "sc": 4,
+    "scd": 8,
+    "swc1": 4,
+    "sdc1": 8,
+    "swc2": 4,
+    "sdc2": 8,
+    "sbe": 1,
+    "she": 2,
+    "swe": 4,
+    "sce": 4,
+}
+_MIPS_UNALIGNED_STORES = {"swl": 4, "swr": 4, "sdl": 8, "sdr": 8, "swle": 4, "swre": 4}
+# Operations that compute on 32 bits and sign-extend the result to the
+# register (the n64 rule; on o32 the extension is invisible).
+_MIPS_WORD_OPERATIONS = frozenset(
+    {
+        "addu",
+        "add",
+        "addiu",
+        "addi",
+        "subu",
+        "sub",
+        "sll",
+        "srl",
+        "sra",
+        "sllv",
+        "srlv",
+        "srav",
+        "mul",
+    }
+)
+_MIPS_IMMEDIATE_FORMS = {
+    "addiu": "addu",
+    "addi": "addu",
+    "daddiu": "daddu",
+    "daddi": "daddu",
+    "andi": "and",
+    "ori": "or",
+    "xori": "xor",
+    "slti": "slt",
+    "sltiu": "sltu",
+    "sll": "sllv",
+    "srl": "srlv",
+    "sra": "srav",
+    "dsll": "dsllv",
+    "dsrl": "dsrlv",
+    "dsra": "dsrav",
+    "dsll32": "dsllv",
+    "dsrl32": "dsrlv",
+    "dsra32": "dsrav",
+}
+_MIPS_REGISTER_FORMS = frozenset(
+    {
+        "addu",
+        "add",
+        "daddu",
+        "dadd",
+        "subu",
+        "sub",
+        "dsubu",
+        "dsub",
+        "and",
+        "or",
+        "xor",
+        "nor",
+        "slt",
+        "sltu",
+        "sllv",
+        "srlv",
+        "srav",
+        "dsllv",
+        "dsrlv",
+        "dsrav",
+        "mul",
+        "dmul",
+    }
+)
+
+
+class MipsModel(_LoadStoreModel):
+    """The MIPS register model and instruction semantics (o32 and n64).
+
+    Text-based over nyxstone instruction text; both the numeric
+    (``$4``) and ABI (``$a0``) register spellings resolve to the operand
+    model's ``r``-families. The two ABIs differ in register width, which
+    the ``bits`` parameter carries (32 for o32, 64 for n64); the
+    instruction set is shared, with the ``d``-prefixed forms the 64-bit
+    ones and the word forms (``addiu``, ``addu``, ``sll``, ``lui``...)
+    computed on 32 bits and sign-extended to the register. ``$zero``
+    always reads as zero. The frame is addressed through ``$sp`` and
+    registers derived from it (``move $fp, $sp``), keyed entry-relative
+    through ``sp_adjustment``; a value stored to a frame slot and loaded
+    back with the same width and offset is folded.
+
+    A branch's delay slot executes before the transfer takes effect, and
+    the walks step it first, so an argument staged in a call's slot reaches
+    the call. The R6 compact transfers (``balc``, ``jalrc``, ``jialc``,
+    ``bc``, the ``b*zalc`` forms) have no delay slot. Every call form,
+    conditional link branches included, clobbers the convention's
+    caller-saved registers.
+    """
+
+    frame_bases = frozenset({"r29"})
+    frame_base = "r29"
+    instruction_stride = 4
+    delay_slot = True
+
+    def __init__(self, bits: int = 64) -> None:
+        super().__init__()
+        self.bits = bits
+        self.mask = (1 << bits) - 1
+        self.word_size = bits // 8
+        record = MIPS_N64 if bits == 64 else MIPS_O32
+        self.call_clobbered = tuple(sorted(record.caller_saved))
+
+    def register(self, name: str) -> tuple[str, int] | None:
+        token = name.strip().lower()
+        if not token.startswith("$"):
+            return None
+        body = token[1:]
+        family = _MIPS_ABI_NAMES.get(body) or (f"r{int(body)}" if body.isdigit() else None)
+        if family is None:
+            return None
+        return (family, self.bits // 8)
+
+    def is_zero_register(self, family: str) -> bool:
+        return family == "r0"
+
+    def call_kind(self, mnemonic: str) -> str | None:
+        lowered = mnemonic.strip().lower()
+        if lowered in _MIPS_CALLS:
+            return "call"
+        if lowered in _MIPS_TAILS:
+            return "tail"
+        return None
+
+    def has_delay_slot(self, mnemonic: str) -> bool:
+        lowered = mnemonic.strip().lower()
+        return self.call_kind(lowered) is not None and lowered not in _MIPS_COMPACT
+
+    def _word(self, value: int) -> int:
+        """A 32-bit result sign-extended to the register."""
+        return _sext32(value) & self.mask
+
+    def _compute(self, operation: str, left, right):
+        if not (isinstance(left, int) and isinstance(right, int)):
+            if operation in ("daddu", "dadd") or (
+                self.bits == 32 and operation in ("addu", "add")
+            ):
+                return self._add(left, right)
+            if operation in ("dsubu", "dsub") or (
+                self.bits == 32 and operation in ("subu", "sub")
+            ):
+                return self._subtract(left, right)
+            return None
+        a, b = left & self.mask, right & _MASK64
+        if operation in ("addu", "add"):
+            return self._word(a + b)
+        if operation in ("subu", "sub"):
+            return self._word(a - b)
+        if operation == "mul":
+            return self._word(_signed(a, 32) * _signed(b, 32))
+        if operation == "sllv":
+            return self._word(a << (b & 31))
+        if operation == "srlv":
+            return self._word((a & _MASK32) >> (b & 31))
+        if operation == "srav":
+            return self._word(_signed(a, 32) >> (b & 31))
+        if operation in ("daddu", "dadd"):
+            return a + b
+        if operation in ("dsubu", "dsub"):
+            return a - b
+        if operation == "dmul":
+            return a * b
+        if operation == "dsllv":
+            return a << (b & 63)
+        if operation == "dsrlv":
+            return a >> (b & 63)
+        if operation == "dsrav":
+            return _signed(a, 64) >> (b & 63)
+        if operation == "and":
+            return a & b
+        if operation == "or":
+            return a | b
+        if operation == "xor":
+            return a ^ b
+        if operation == "nor":
+            return ~(a | b)
+        if operation == "slt":
+            return int(_signed(a, self.bits) < _signed(b, self.bits))
+        if operation == "sltu":
+            return int(a < (b & self.mask))
+        return None
+
+    def step(
+        self,
+        state: FrameState,
+        text: str,
+        leaves_function: bool = True,
+        address_span: tuple[int, int] | None = None,
+    ) -> None:
+        mnemonic, operands = self._operands(text)
+        if self.apply_branch(state, text, leaves_function):
+            if (
+                mnemonic in _MIPS_LINK_REGISTER_CALLS
+                and len(operands) == 2
+                and self.register(operands[0])
+            ):
+                self._write(state, operands[0], None)
+            return
+        if mnemonic in _MIPS_NO_EFFECT or mnemonic in _MIPS_READS_FIRST:
+            return
+        if mnemonic == "syscall":
+            self.clobber_call_registers(state)
+            return
+        if mnemonic.startswith("b") and mnemonic not in ("bitswap", "dbitswap", "balign"):
+            # Every other b-mnemonic is a branch without a link.
+            return
+        memory = self._memory(operands[-1]) if operands else None
+        if memory is not None:
+            self._apply_memory(state, mnemonic, operands, memory)
+            return
+        if not operands:
+            return
+        destination = operands[0]
+        if mnemonic in _MIPS_HI_LO and len(operands) < 3:
+            return
+        if mnemonic in ("li", "dli") and len(operands) == 2:
+            immediate = _parse_immediate(operands[1])
+            self._write(state, destination, None if immediate is None else immediate & self.mask)
+            return
+        if mnemonic == "lui" and len(operands) == 2:
+            immediate = _parse_immediate(operands[1])
+            value = None if immediate is None else self._word((immediate & 0xFFFF) << 16)
+            self._write(state, destination, value)
+            return
+        if mnemonic == "move" and len(operands) == 2:
+            self._write(state, destination, self._read(state, operands[1]))
+            return
+        if mnemonic in ("negu", "dnegu", "not") and len(operands) == 2:
+            source = self._read(state, operands[1])
+            if not isinstance(source, int):
+                value = None
+            elif mnemonic == "negu":
+                value = self._word(-source)
+            elif mnemonic == "dnegu":
+                value = -source
+            else:
+                value = ~source
+            self._write(state, destination, value)
+            return
+        if mnemonic in _MIPS_IMMEDIATE_FORMS and len(operands) == 3:
+            immediate = _parse_immediate(operands[2])
+            source = self._read(state, operands[1])
+            operation = _MIPS_IMMEDIATE_FORMS[mnemonic]
+            if immediate is not None:
+                if mnemonic in ("andi", "ori", "xori"):
+                    immediate &= 0xFFFF
+                elif mnemonic.endswith("32"):
+                    immediate += 32
+            value = None if immediate is None else self._compute(operation, source, immediate)
+            self._write(state, destination, value)
+            return
+        if mnemonic in _MIPS_REGISTER_FORMS and len(operands) == 3:
+            # The variable shifts print as rd, rt, rs: the amount comes last.
+            left = self._read(state, operands[1])
+            right = self._read(state, operands[2])
+            self._write(state, destination, self._compute(mnemonic, left, right))
+            return
+        # Any other instruction whose first operand is a general register
+        # writes it (mfhi, movn, seleqz, the R6 three-operand mod/div/muh, ...).
+        if self.register(destination):
+            self._write(state, destination, None)
+
+    def _apply_memory(
+        self, state: FrameState, mnemonic: str, operands: list[str], memory: tuple[str, str]
+    ) -> None:
+        offset_text, base = memory
+        offset = _parse_immediate(offset_text) if offset_text else 0
+        indexed = bool(offset_text) and self.register(offset_text) is not None
+        if mnemonic in _MIPS_LOADS and not indexed:
+            width, signed = _MIPS_LOADS[mnemonic]
+            self._write(state, operands[0], self._load(state, base, offset, width, signed))
+            return
+        if not mnemonic.startswith("s"):
+            # Other loads (lwl, ldc1, lwxc1, ...): a general destination is
+            # unknown; pref and cache write nothing.
+            if mnemonic.startswith("l") and self.register(operands[0]):
+                self._write(state, operands[0], None)
+            return
+        if indexed:
+            # swxc1/sdxc1/suxc1: index plus base.
+            self._store_unknown_address(state, offset_text, base)
+            return
+        if mnemonic in _MIPS_STORES and len(operands) == 2:
+            self._store(
+                state, base, offset, _MIPS_STORES[mnemonic], self._read(state, operands[0])
+            )
+            return
+        if mnemonic in ("sc", "scd", "sce"):
+            # The store-conditional writes a success flag to its source register.
+            self._write(state, operands[0], None)
+        if mnemonic in _MIPS_UNALIGNED_STORES:
+            width = _MIPS_UNALIGNED_STORES[mnemonic]
+            if offset is not None:
+                self._store(state, base, offset - (width - 1), 2 * width - 1, None)
+                return
+        self._store(state, base, offset, _MIPS_OPAQUE_STORES.get(mnemonic), None)
+
+
+# -- PowerPC 64 (ELFv2) -----------------------------------------------------------
+
+# b, then an optional condition, an optional lr/ctr/tar target, the link bit
+# and the absolute bit: every branch spelling (bl, bctrl, beqctrl, bdnzl,
+# blr, bclrl...), and nothing else that starts with b (bpermd, brd, brw).
+_PPC_BRANCH_RE = re.compile(
+    r"b(dnzt|dnzf|dzt|dzf|dnz|dz|lt|le|eq|ge|gt|nl|ne|ng|so|ns|un|nu|c|t|f)?"
+    r"(lr|ctr|tar)?(l)?(a)?"
+)
+_PPC_NO_GPR_WRITE_PREFIXES = ("st", "cmp", "tw", "td", "mt", "dcb", "icb", "cr", "mffs")
+_PPC_NO_GPR_WRITE = frozenset(
+    {
+        "nop",
+        "sync",
+        "lwsync",
+        "hwsync",
+        "isync",
+        "eieio",
+        "ptesync",
+        "msync",
+        "mbar",
+        "attn",
+        "trap",
+        "mcrf",
+        "mcrfs",
+        "mcrxr",
+        "mcrxrx",
+        "wait",
+        "slbia",
+        "tlbie",
+        "tlbiel",
+        "tlbsync",
+        "rfid",
+    }
+)
+# Mnemonic prefixes whose first operand is a floating-point or vector
+# register; the bare number it is printed as names no general register.
+_PPC_FLOAT_PREFIXES = ("f", "lf", "lxv", "lxs", "lv", "xs", "xv", "xx")
+_PPC_FLOAT_TO_GPR = frozenset({"xsxexpdp", "xsxsigdp"})
+_PPC_LOADS = {
+    "ld": (8, False),
+    "lwz": (4, False),
+    "lwa": (4, True),
+    "lhz": (2, False),
+    "lha": (2, True),
+    "lbz": (1, False),
+}
+_PPC_STORES = {"std": 8, "stw": 4, "sth": 2, "stb": 1}
+_PPC_OPAQUE_STORES = {"stfd": 8, "stfs": 4, "stq": 16, "stxsd": 8, "stxssp": 4, "stxv": 16}
+_PPC_INDEXED_STORE_WIDTHS = {
+    "stdx": 8,
+    "stwx": 4,
+    "sthx": 2,
+    "stbx": 1,
+    "stdbrx": 8,
+    "stwbrx": 4,
+    "sthbrx": 2,
+    "stfdx": 8,
+    "stfsx": 4,
+    "stfiwx": 4,
+    "stdcx": 8,
+    "stwcx": 4,
+    "sthcx": 2,
+    "stbcx": 1,
+    "stvx": 16,
+    "stxvx": 16,
+    "stxvd2x": 16,
+    "stxvw4x": 16,
+}
+
+
+def _ppc_compute(operation: str, a: int, b: int) -> int | None:
+    """One PowerPC integer operation on unsigned 64-bit operands."""
+    a &= _MASK64
+    b &= _MASK64
+    if operation == "add":
+        return a + b
+    if operation == "sub":
+        return a - b
+    if operation == "subf":
+        return b - a
+    if operation == "and":
+        return a & b
+    if operation == "or":
+        return a | b
+    if operation == "xor":
+        return a ^ b
+    if operation == "mullw":
+        return _signed(a, 32) * _signed(b, 32)
+    if operation in ("mulld", "mulli"):
+        return a * b
+    if operation == "sld":
+        shift = b & 127
+        return 0 if shift >= 64 else a << shift
+    if operation == "srd":
+        shift = b & 127
+        return 0 if shift >= 64 else a >> shift
+    if operation == "srad":
+        shift = b & 127
+        return _signed(a, 64) >> min(shift, 63)
+    if operation == "slw":
+        shift = b & 63
+        return 0 if shift >= 32 else ((a & _MASK32) << shift) & _MASK32
+    if operation == "srw":
+        shift = b & 63
+        return 0 if shift >= 32 else (a & _MASK32) >> shift
+    if operation == "sraw":
+        shift = b & 63
+        return _signed(a, 32) >> min(shift, 31)
+    if operation == "srawi":
+        return _signed(a, 32) >> (b & 31)
+    if operation == "sradi":
+        return _signed(a, 64) >> (b & 63)
+    if operation == "sldi":
+        return a << (b & 63)
+    if operation == "srdi":
+        return a >> (b & 63)
+    if operation == "slwi":
+        return (a << (b & 31)) & _MASK32
+    if operation == "srwi":
+        return (a & _MASK32) >> (b & 31)
+    if operation == "clrldi":
+        return a & ((1 << (64 - (b & 63))) - 1)
+    if operation == "clrlwi":
+        return a & ((1 << (32 - (b & 31))) - 1)
+    return None
+
+
+_PPC_REGISTER_FORMS = frozenset(
+    {
+        "add",
+        "sub",
+        "subf",
+        "and",
+        "or",
+        "xor",
+        "mullw",
+        "mulld",
+        "sld",
+        "srd",
+        "srad",
+        "slw",
+        "srw",
+        "sraw",
+    }
+)
+_PPC_IMMEDIATE_SHIFTS = frozenset(
+    {"srawi", "sradi", "sldi", "srdi", "slwi", "srwi", "clrldi", "clrlwi", "mulli"}
+)
+
+
+class Ppc64Model(_LoadStoreModel):
+    """The 64-bit PowerPC (ELFv2) register model and instruction semantics.
+
+    Text-based over nyxstone instruction text, which prints GPRs as bare
+    numbers or ``r``-prefixed names; both map to the operand model's
+    ``r``-families. Two PowerPC spelling rules matter for values: in the
+    offset-form arithmetic (``addi``, ``addis``, ``li``) and in a memory
+    operand's base a register 0 means the literal zero, not r0's value,
+    while every other instruction (``ori``, ``mr``, ``add``) reads r0 like
+    any register. The frame is addressed through ``r1`` with pre-indexed
+    updates (``stdu 1, -80(1)`` both stores the old sp and moves it; the
+    update forms move whichever base register they name), and through
+    registers derived from it (``mr 31, 1``). ``mflr``/``mtlr``/``mtctr``
+    move the special registers, whose values this model does not track.
+    Every instruction whose first operand is a general register writes it
+    unless it is known not to (stores, branches, compares, traps, moves to
+    special registers, cache and synchronisation operations, and the
+    floating-point and vector forms whose first operand is not a GPR).
+    """
+
+    frame_bases = frozenset({"r1"})
+    frame_base = "r1"
+    zero_bases = frozenset({"r0"})
+    instruction_stride = 4
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.call_clobbered = tuple(sorted(PPC64_ELFV2.caller_saved))
+
+    def register(self, name: str) -> tuple[str, int] | None:
+        token = name.strip().lower()
+        if token.startswith("r") and token[1:].isdigit():
+            number = int(token[1:])
+        elif token.isdigit():
+            number = int(token)
+        else:
+            return None
+        if 0 <= number <= 31:
+            return (f"r{number}", 8)
+        return None
+
+    def call_kind(self, mnemonic: str) -> str | None:
+        lowered = mnemonic.strip().lower().rstrip("+-")
+        match = _PPC_BRANCH_RE.fullmatch(lowered)
+        if not match:
+            return None
+        condition, target, link, _ = match.groups()
+        if link:
+            return "call"
+        if condition is None and target in (None, "ctr"):
+            return "tail"
+        return None
+
+    def _offset_form_source(self, state: FrameState, name: str):
+        """A source register of addi/addis: register 0 is the literal zero."""
+        info = self.register(name)
+        if info and info[0] == "r0":
+            return 0
+        return self._read(state, name)
+
+    @staticmethod
+    def _writes_gpr(mnemonic: str) -> bool:
+        if mnemonic in _PPC_NO_GPR_WRITE or _PPC_BRANCH_RE.fullmatch(mnemonic):
+            return False
+        if mnemonic.startswith(_PPC_NO_GPR_WRITE_PREFIXES):
+            return False
+        return not (mnemonic.startswith(_PPC_FLOAT_PREFIXES) and mnemonic not in _PPC_FLOAT_TO_GPR)
+
+    def step(
+        self,
+        state: FrameState,
+        text: str,
+        leaves_function: bool = True,
+        address_span: tuple[int, int] | None = None,
+    ) -> None:
+        if self.apply_branch(state, text, leaves_function):
+            return
+        mnemonic, operands = self._operands(text)
+        # Record forms (`add.`, `andi.`) also set CR0, which is not modelled.
+        base_mnemonic = mnemonic.rstrip("+-").rstrip(".")
+        if base_mnemonic in ("sc", "scv"):
+            self.clobber_call_registers(state)
+            return
+        if not operands:
+            return
+        if self._apply_memory(state, base_mnemonic, operands):
+            return
+        if not self._writes_gpr(base_mnemonic):
+            return
+        destination = operands[0]
+        if base_mnemonic in ("li", "lis") and len(operands) == 2:
+            immediate = _parse_immediate(operands[1])
+            if immediate is not None and base_mnemonic == "lis":
+                immediate = _sext32((immediate & 0xFFFF) << 16)
+            self._write(state, destination, immediate)
+            return
+        if base_mnemonic in ("addi", "addis") and len(operands) == 3:
+            immediate = _parse_immediate(operands[2])
+            source = self._offset_form_source(state, operands[1])
+            if immediate is not None and base_mnemonic == "addis":
+                immediate = _sext32((immediate & 0xFFFF) << 16)
+            value = None if immediate is None else self._add(source, immediate & _MASK64)
+            self._write(state, destination, value)
+            return
+        if (
+            base_mnemonic in ("ori", "oris", "xori", "xoris", "andi", "andis")
+            and len(operands) == 3
+        ):
+            immediate = _parse_immediate(operands[2])
+            source = self._read(state, operands[1])
+            if immediate is None or not isinstance(source, int):
+                self._write(state, destination, None)
+                return
+            immediate &= 0xFFFF
+            if base_mnemonic.endswith("s"):
+                immediate <<= 16
+            operation = {"o": "or", "x": "xor", "a": "and"}[base_mnemonic[0]]
+            self._write(state, destination, _ppc_compute(operation, source, immediate))
+            return
+        if base_mnemonic == "mr" and len(operands) == 2:
+            self._write(state, destination, self._read(state, operands[1]))
+            return
+        if base_mnemonic in ("extsb", "extsh", "extsw", "neg", "not") and len(operands) == 2:
+            source = self._read(state, operands[1])
+            if not isinstance(source, int):
+                value = None
+            elif base_mnemonic == "neg":
+                value = -source
+            elif base_mnemonic == "not":
+                value = ~source
+            else:
+                value = _signed(source, {"extsb": 8, "extsh": 16, "extsw": 32}[base_mnemonic])
+            self._write(state, destination, value)
+            return
+        if base_mnemonic in _PPC_REGISTER_FORMS and len(operands) == 3:
+            left = self._read(state, operands[1])
+            right = self._read(state, operands[2])
+            if isinstance(left, int) and isinstance(right, int):
+                value = _ppc_compute(base_mnemonic, left, right)
+            elif base_mnemonic == "add":
+                value = self._add(left, right)
+            elif base_mnemonic == "sub":
+                value = self._subtract(left, right)
+            elif base_mnemonic == "subf":
+                value = self._subtract(right, left)
+            else:
+                value = None
+            self._write(state, destination, value)
+            return
+        if base_mnemonic in _PPC_IMMEDIATE_SHIFTS and len(operands) == 3:
+            source = self._read(state, operands[1])
+            immediate = _parse_immediate(operands[2])
+            value = (
+                _ppc_compute(base_mnemonic, source, immediate)
+                if isinstance(source, int) and immediate is not None
+                else None
+            )
+            self._write(state, destination, value)
+            return
+        if base_mnemonic == "lmw" or base_mnemonic.startswith("lsw"):
+            # Load multiple/string: rT through r31 (lsw* may wrap; drop all).
+            first = self.register(destination)
+            start = int(first[0][1:]) if first and base_mnemonic == "lmw" else 0
+            for number in range(start, 32):
+                self._write(state, f"r{number}", None)
+            return
+        if self.register(destination):
+            self._write(state, destination, None)
+
+    def _apply_memory(self, state: FrameState, mnemonic: str, operands: list[str]) -> bool:
+        """Apply a load or store; False when ``mnemonic`` is neither."""
+        is_store = mnemonic.startswith("st") or mnemonic in ("dcbz", "dcbzl")
+        is_load = (
+            mnemonic.startswith("l")
+            and mnemonic not in ("li", "lis", "lwsync")
+            and not mnemonic.startswith(("lmw", "lsw"))
+        )
+        if not (is_store or is_load):
+            return False
+        memory = self._memory(operands[-1])
+        if memory is None:
+            if mnemonic in ("dcbz", "dcbzl") and len(operands) == 2:
+                operands = ["", *operands]
+            if len(operands) == 3:
+                self._apply_indexed(state, mnemonic, operands, is_store)
+                return True
+            if is_store:
+                _frame_drop_all(state, self.frame_base)
+                return True
+            return False
+        offset_text, base = memory
+        offset = _parse_immediate(offset_text) if offset_text else 0
+        update = mnemonic.endswith("u")
+        root = mnemonic[:-1] if update else mnemonic
+        before = self._read(state, base) if update else None
+        if is_load:
+            value = None
+            if root in _PPC_LOADS:
+                width, signed = _PPC_LOADS[root]
+                value = self._load(state, base, offset, width, signed)
+            if update:
+                self._write(state, base, self._add(before, offset))
+            if not mnemonic.startswith(_PPC_FLOAT_PREFIXES):
+                self._write(state, operands[0], value)
+                first = self.register(operands[0])
+                if root == "lq" and first:
+                    # Load quadword fills an even/odd register pair.
+                    self._write(state, f"r{int(first[0][1:]) + 1}", None)
+            return True
+        value = None
+        if root in _PPC_STORES:
+            width = _PPC_STORES[root]
+            value = self._read(state, operands[0])
+        elif mnemonic == "stmw":
+            first = self.register(operands[0])
+            width = 4 * (32 - int(first[0][1:])) if first else None
+        else:
+            width = _PPC_OPAQUE_STORES.get(root)
+        self._store(state, base, offset, width, value)
+        if update:
+            self._write(state, base, self._add(before, offset))
+        return True
+
+    def _apply_indexed(
+        self, state: FrameState, mnemonic: str, operands: list[str], is_store: bool
+    ) -> None:
+        """An X-form access ``rT, rA, rB``: the address is (rA|0) + rB."""
+        _, base, index = operands[0], operands[1], operands[2]
+        update = mnemonic.removesuffix("x").endswith("u")
+        address = self._add(self._offset_form_source(state, base), self._read(state, index))
+        if is_store:
+            width = _PPC_INDEXED_STORE_WIDTHS.get(mnemonic.replace("ux", "x"))
+            if isinstance(address, tuple) and width is not None:
+                _frame_store(state, self.frame_base, address[1], width, None)
+            elif (
+                isinstance(address, tuple)
+                or state.sp_adjustment is None
+                or any(isinstance(self._read(state, name), tuple) for name in (base, index))
+            ):
+                _frame_drop_all(state, self.frame_base)
+        elif self.register(operands[0]) and not mnemonic.startswith(_PPC_FLOAT_PREFIXES):
+            self._write(state, operands[0], None)
+        if update:
+            self._write(state, base, address)
+
+
 X86_64_MODEL = X86_64Model()
+# The Microsoft x64 convention's exact volatile set (rsi and rdi survive a
+# Win64 call), used when the binary's format names the OS.
+X86_64_WIN_MODEL = X86_64Model()
+X86_64_WIN_MODEL.call_clobbered = tuple(
+    sorted(name for name in WIN64.caller_saved if not name.startswith("xmm"))
+)
 I386_MODEL = I386Model()
+# The PE variant: a Windows callee may pop its own arguments.
+I386_PE_MODEL = I386Model()
+I386_PE_MODEL.callee_may_pop = True
 ARM64_MODEL = Arm64Model()
 ARM32_MODEL = Arm32Model(thumb=True)
 ARM32_ARM_MODEL = Arm32Model(thumb=False)
+RISCV64_MODEL = Riscv64Model()
+MIPS64_MODEL = MipsModel(bits=64)
+MIPS32_MODEL = MipsModel(bits=32)
+PPC64_MODEL = Ppc64Model()
+MIPS64_BE_MODEL = MipsModel(bits=64)
+MIPS64_BE_MODEL.big_endian = True
+MIPS32_BE_MODEL = MipsModel(bits=32)
+MIPS32_BE_MODEL.big_endian = True
+PPC64_BE_MODEL = Ppc64Model()
+PPC64_BE_MODEL.big_endian = True
 
 # ---------------------------------------------------------------------------
 # Traversals: the shared straight-line pass and the CFG dataflow.
@@ -2589,13 +4427,74 @@ def _block_in_state(
             continue
         if state is None:
             state = FrameState(model)
-            state.registers = dict(pred_out.registers)
+            state.registers = RegisterFile(pred_out.registers, touched=getattr(pred_out.registers, "touched", None))
             state.slots = dict(pred_out.slots)
+            state.written = set(pred_out.written)
             state.xmm_pairs = dict(pred_out.xmm_pairs)
             state.sp_adjustment = pred_out.sp_adjustment
         else:
             state.joined_with(pred_out)
     return state
+
+
+def _block_terminator_position(
+    model: ArchModel, lines: list[str], start: int, end: int
+) -> int:
+    """The line a block's control transfer sits on.
+
+    Every block's last line is its terminator, except on a delay-slot
+    architecture where the slot can occupy the final line and the transfer
+    sits just before it.
+    """
+    if model.delay_slot and end - start >= 2:
+        parts = lines[end - 2].strip().split(None, 1)
+        if parts and model.has_delay_slot(parts[0]):
+            return end - 2
+    return end - 1
+
+
+def _step_line(
+    model: ArchModel,
+    state: FrameState,
+    lines: list[str],
+    position: int,
+    block_end: int,
+    leaves_function: bool,
+    address_spans: list[tuple[int, int]] | None,
+) -> int:
+    """Step one instruction, applying a delay slot first; returns lines used.
+
+    On a delay-slot architecture the instruction after a control transfer
+    executes before the transfer takes effect, so it is stepped first and
+    the caller skips it. Every other architecture steps one line.
+    """
+    text = lines[position].strip()
+    if not text:
+        return 1
+    if model.delay_slot and position + 1 < block_end:
+        parts = text.split(None, 1)
+        slot_text = lines[position + 1].strip()
+        if parts and slot_text and model.has_delay_slot(parts[0]):
+            model.step(
+                state,
+                slot_text,
+                leaves_function=True,
+                address_span=address_spans[position + 1] if address_spans else None,
+            )
+            model.step(
+                state,
+                text,
+                leaves_function=leaves_function,
+                address_span=address_spans[position] if address_spans else None,
+            )
+            return 2
+    model.step(
+        state,
+        text,
+        leaves_function=leaves_function,
+        address_span=address_spans[position] if address_spans else None,
+    )
+    return 1
 
 
 def _converge_over_cfg(
@@ -2650,18 +4549,24 @@ def _converge_over_cfg(
         # line can be its terminator; earlier lines default to the
         # conservative reading.
         block_leaves_function = not successors[index]
-        for offset, line in enumerate(lines[start:end]):
-            model.step(
+        terminator_position = _block_terminator_position(model, lines, start, end)
+        position = start
+        while position < end:
+            position += _step_line(
+                model,
                 state,
-                line.strip(),
-                leaves_function=block_leaves_function if offset == end - start - 1 else True,
-                address_span=address_spans[start + offset] if address_spans else None,
+                lines,
+                position,
+                end,
+                block_leaves_function if position == terminator_position else True,
+                address_spans,
             )
         previous = out_states[index]
         if (
             previous is None
             or previous.registers != state.registers
             or previous.slots != state.slots
+            or previous.written != state.written
             or previous.sp_adjustment != state.sp_adjustment
         ):
             out_states[index] = state
@@ -2706,8 +4611,9 @@ def interpret_over_cfg(
         exit_state = out_states[index]
         if result is None:
             result = FrameState(model)
-            result.registers = dict(exit_state.registers)
+            result.registers = RegisterFile(exit_state.registers, touched=getattr(exit_state.registers, "touched", None))
             result.slots = dict(exit_state.slots)
+            result.written = set(exit_state.written)
             result.xmm_pairs = dict(exit_state.xmm_pairs)
             result.sp_adjustment = exit_state.sp_adjustment
         else:
@@ -2767,13 +4673,9 @@ def harvest_strings_over_cfg(
 # Call-site constant-argument recovery.
 # ---------------------------------------------------------------------------
 
-# Integer argument registers per calling convention, named by the register
-# *family* the FrameState keys them under. The convention is a property of
-# the binary format plus the architecture, not of the architecture alone:
-# see argument_registers.
-X86_WIN64_ARGUMENT_REGISTERS = ("rcx", "rdx", "r8", "r9")
-X86_SYSV_ARGUMENT_REGISTERS = ("rdi", "rsi", "rdx", "rcx", "r8", "r9")
-ARM64_ARGUMENT_REGISTERS = tuple(f"x{i}" for i in range(8))
+# The argument registers live in blint.lib.abi's table, one record per
+# calling convention; argument_registers resolves a binary's record from
+# its format, architecture and ELF evidence.
 
 # ---------------------------------------------------------------------------
 # Pure thunks: the machine outliner's OUTLINED_FUNCTION_* and hand-written
@@ -2886,8 +4788,9 @@ def pure_thunk_map(disassembled_functions: dict | None, arch_target: str) -> dic
 def _state_after_thunk(model: ArchModel, state: FrameState, thunk: dict) -> FrameState:
     """A copy of ``state`` with the thunk's prep instructions stepped over it."""
     stepped = FrameState(model)
-    stepped.registers = dict(state.registers)
+    stepped.registers = RegisterFile(state.registers, touched=getattr(state.registers, "touched", None))
     stepped.slots = dict(state.slots)
+    stepped.written = set(state.written)
     stepped.xmm_pairs = dict(state.xmm_pairs)
     stepped.sp_adjustment = state.sp_adjustment
     for text, span in zip(thunk["prep"], thunk["prep_spans"]):
@@ -2895,30 +4798,26 @@ def _state_after_thunk(model: ArchModel, state: FrameState, thunk: dict) -> Fram
     return stepped
 
 
-def argument_registers(binary_format: str, arch_target: str) -> tuple[str, ...] | None:
+def argument_registers(
+    binary_format: str,
+    arch_target: str,
+    evidence: AbiEvidence | None = None,
+) -> tuple[str, ...] | None:
     """Integer argument register families for the ABI a binary was built for.
 
-    x86-64 Windows images pass integer arguments in rcx/rdx/r8/r9 (Microsoft
-    x64) while ELF and Mach-O images for the same processor use
-    rdi/rsi/rdx/rcx/r8/r9 (SysV, whose integer argument registers Apple's
-    ABI also shares). AArch64 uses x0-x7 under every mainstream OS ABI. The
-    architecture resolution mirrors model_for_target, so the argument
-    families always match the model that would decode the function: an
-    empty triple means x86-64 there, and it means x86-64 here. Any other
-    combination whose convention cannot be determined returns None rather
-    than silently assuming one; callers must treat None as "call-site
-    arguments are not recoverable", never fall back to a default.
+    The answer comes from :mod:`blint.lib.abi`'s table: the binary's format
+    and architecture pick the convention (Win64 against SysV on x86-64,
+    Apple's variadic variant on arm64), and the ELF ``e_flags`` word settles
+    the variants the triple alone cannot (MIPS o32 against n64, the RISC-V
+    float ABI). None means the binary's convention is not modelled and
+    call-site arguments are not recoverable; an empty tuple means a
+    modelled convention that passes every argument on the stack (i386
+    cdecl and stdcall), whose arguments the stack rule carries instead.
     """
-    lowered = (arch_target or "").lower()
-    if "aarch64" in lowered or "arm64" in lowered:
-        return ARM64_ARGUMENT_REGISTERS
-    if not lowered or any(marker in lowered for marker in ("x86_64", "x86-64", "amd64", "x64")):
-        fmt = (binary_format or "").lower()
-        if "pe" in fmt:
-            return X86_WIN64_ARGUMENT_REGISTERS
-        if "elf" in fmt or "macho" in fmt:
-            return X86_SYSV_ARGUMENT_REGISTERS
-    return None
+    convention, _ = resolve_convention(binary_format, arch_target, evidence)
+    if convention is None:
+        return None
+    return convention.integer_argument_registers
 
 
 def _callee_resolvers(
@@ -3001,6 +4900,11 @@ def _call_site_callee(
     return None
 
 
+def _is_materialised(value) -> bool:
+    """True for a ("ptr", address) value the model folded from a pc-relative form."""
+    return isinstance(value, tuple) and value[0] == "ptr" and isinstance(value[1], int)
+
+
 def _call_site_records(
     lines: list[str],
     model: ArchModel,
@@ -3008,10 +4912,11 @@ def _call_site_records(
     successors: list[list[int]],
     predecessors: list[list[int]],
     out_states: list[FrameState | None],
-    arg_families: tuple[str, ...],
+    convention,
     direct_call_targets: list[dict] | None,
     address_spans: list[tuple[int, int]] | None = None,
     thunks: dict[int, dict] | None = None,
+    binary_format: str = "",
 ) -> list[dict]:
     """Snapshot the argument registers at every call instruction.
 
@@ -3027,8 +4932,26 @@ def _call_site_records(
     is reported as the address it names, and counted in the record's
     ``materialised`` field (``materialised_page`` for bare pages, which an
     uncompleted ``adrp`` leaves behind). Tail-kind branches step with the
-    same leaves-function decision the convergence pass used, and the same
+    same leaves-functions decision the convergence pass used, and the same
     address spans, so the replayed state matches it exactly.
+
+    Which positions a record reads comes from the calling convention: its
+    integer argument registers, then (where the model tracks the outgoing
+    argument area: i386, ARM32, MIPS, RISC-V, PowerPC) the stack slots
+    the caller provably wrote since the previous call, at the offsets and
+    slot size the convention states. Nothing says how many arguments a
+    callee takes, so the stack positions are bounded by what the caller
+    shows: a convention with argument registers reads the stack only when
+    the caller wrote every one of them since the previous call (a callee
+    with stack arguments receives all of its register arguments first);
+    the read stops at the first slot not written since that call; trailing
+    unknown slots are dropped, since they name nothing; and a decorated
+    i386 PE callee (``_name@N``, ``@name@N``, whose own convention the
+    record then reads) bounds it at the ``N`` bytes its decoration states.
+    Positions count argument slots, not C parameters: a 64-bit value
+    occupies two on a 32-bit target. x86-64 and AArch64 records stay
+    register-only: their conventions exhaust the first arguments in
+    registers, and extending them would change the exported block.
 
     When ``thunks`` names pure thunks by start address and the site's
     resolved target is one, the record names the thunk's final callee
@@ -3052,15 +4975,21 @@ def _call_site_records(
         if state is None:
             continue
         block_leaves_function = not successors[block_index]
-        for offset, line in enumerate(lines[start:end]):
+        terminator_position = _block_terminator_position(model, lines, start, end)
+        position = start
+        while position < end:
+            line = lines[position]
             text = line.strip()
             if not text:
+                position += 1
                 continue
+            offset = position - start
             kind = model.call_kind(text.split(None, 1)[0])
             # A tail branch is a call site only on the function's last line,
             # the only place the disassembler annotates it; elsewhere it is
             # an ordinary branch and must not be recorded at all.
-            if kind is not None and (kind == "call" or start + offset == last_line):
+            slot_stepped = False
+            if kind is not None and (kind == "call" or position == last_line):
                 callee = _call_site_callee(
                     model,
                     text,
@@ -3078,11 +5007,30 @@ def _call_site_records(
                     if address:
                         with contextlib.suppress(ValueError):
                             thunk = thunks.get(int(address, 16))
+                if model.has_delay_slot(text.split(None, 1)[0]) and position + 1 < end:
+                    # A delay slot runs before the callee observes its
+                    # arguments, and -O2 code stages them there, so the
+                    # slot's effect belongs in the snapshot.
+                    slot_text = lines[position + 1].strip()
+                    if slot_text:
+                        slot_stepped = True
+                        model.step(
+                            state,
+                            slot_text,
+                            leaves_function=True,
+                            address_span=address_spans[position + 1] if address_spans else None,
+                        )
                 snapshot = state
                 if thunk is not None:
                     callee = thunk["callee"]
                     via_thunk = thunk["name"]
                     snapshot = _state_after_thunk(model, state, thunk)
+                site_convention = (
+                    convention_for_callee(convention, callee)
+                    if "pe" in binary_format.lower()
+                    else convention
+                )
+                arg_families = site_convention.integer_argument_registers
                 arguments = []
                 pointer_positions = []
                 materialised = 0
@@ -3108,6 +5056,40 @@ def _call_site_records(
                             materialised_page += 1
                         continue
                     arguments.append(None)
+                if model.reads_stack_arguments and all(
+                    family in snapshot.registers.touched for family in arg_families
+                ):
+                    stack = site_convention.stack
+                    limit = MAX_STACK_ARGUMENT_SLOTS
+                    decorated = decorated_argument_bytes(callee) if site_convention is not convention else None
+                    if decorated is not None:
+                        limit = min(limit, max(0, decorated // stack.slot_size - len(arg_families)))
+                    stack_values: list = []
+                    slot_index = 0
+                    while slot_index < limit and model.stack_argument_written(
+                        snapshot, stack.first_offset + slot_index * stack.slot_size
+                    ):
+                        stack_values.append(
+                            model.stack_argument_at(
+                                snapshot, stack.first_offset + slot_index * stack.slot_size
+                            )
+                        )
+                        slot_index += 1
+                    while stack_values and not (
+                        isinstance(stack_values[-1], int) or _is_materialised(stack_values[-1])
+                    ):
+                        stack_values.pop()
+                    for value in stack_values:
+                        if isinstance(value, int):
+                            arguments.append(value)
+                        elif _is_materialised(value):
+                            pointer_positions.append(len(arguments))
+                            arguments.append(value[1])
+                            materialised += 1
+                            if value[1] % 4096 == 0:
+                                materialised_page += 1
+                        else:
+                            arguments.append(None)
                 records.append(
                     {
                         "line": start + offset,
@@ -3121,12 +5103,26 @@ def _call_site_records(
                         "materialised_page": materialised_page,
                     }
                 )
-            model.step(
-                state,
-                text,
-                leaves_function=block_leaves_function if offset == end - start - 1 else True,
-                address_span=address_spans[start + offset] if address_spans else None,
-            )
+            if slot_stepped:
+                # The record path already applied the delay slot; only the
+                # transfer itself remains, and both lines are consumed.
+                model.step(
+                    state,
+                    text,
+                    leaves_function=block_leaves_function if position == terminator_position else True,
+                    address_span=address_spans[position] if address_spans else None,
+                )
+                position += 2
+            else:
+                position += _step_line(
+                    model,
+                    state,
+                    lines,
+                    position,
+                    end,
+                    block_leaves_function if position == terminator_position else True,
+                    address_spans,
+                )
     return records
 
 
@@ -3135,6 +5131,7 @@ def recover_call_site_arguments_with_method(
     arch_target: str = "",
     binary_format: str = "",
     thunks: dict[int, dict] | None = None,
+    evidence: AbiEvidence | None = None,
 ) -> tuple[list[dict], str]:
     """Recover one function's call-site constant arguments via the CFG dataflow.
 
@@ -3153,20 +5150,24 @@ def recover_call_site_arguments_with_method(
     ``"no_cfg"`` / ``"cfg_mismatch"`` (no CFG, or one that does not tile the
     text — there is deliberately no straight-line fallback, which would
     report values that leak from not-taken paths), ``"cap_hit"`` (iteration
-    cap; no records), ``"no_abi"`` (argument registers undeterminable for
-    this format/architecture) or ``"skipped"`` (nothing to analyze, or past
-    the instruction budget).
+    cap; no records), ``"abi_not_modelled"`` (the binary's convention is
+    not in the table; no arguments, never another convention's registers),
+    ``"model_not_available"`` (the table has the convention but this module
+    has no instruction model for it), or ``"skipped"`` (nothing to analyze,
+    or past the instruction budget).
     """
     assembly = func_data.get("assembly") or ""
     if not assembly:
         return [], "skipped"
-    arg_families = argument_registers(binary_format, arch_target)
-    if not arg_families:
-        return [], "no_abi"
+    convention, _ = resolve_convention(binary_format, arch_target, evidence)
+    if convention is None:
+        return [], "abi_not_modelled"
+    model = model_for_target(arch_target, binary_format)
+    if model is None:
+        return [], "model_not_available"
     lines = assembly.split("\n")
     if len(lines) > MAX_INSTRUCTIONS:
         return [], "skipped"
-    model = model_for_target(arch_target)
     cfg = func_data.get("cfg") or {}
     blocks = cfg.get("blocks") or []
     edges = cfg.get("edges") or []
@@ -3194,10 +5195,11 @@ def recover_call_site_arguments_with_method(
         successors,
         predecessors,
         out_states,
-        arg_families,
+        convention,
         func_data.get("direct_call_targets"),
         address_spans=address_spans,
         thunks=thunks,
+        binary_format=binary_format,
     )
     return records, "dataflow"
 
@@ -3321,6 +5323,7 @@ def analyze_call_site_arguments(
     binary_format: str = "",
     resolve_string: Callable[[int], str | None] | None = None,
     max_entries: int | None = None,
+    evidence: AbiEvidence | None = None,
 ) -> tuple[list[dict], dict]:
     """Aggregate call-site constant arguments into the exported metadata block.
 
@@ -3354,7 +5357,10 @@ def analyze_call_site_arguments(
         "functions_no_cfg": 0,
         "functions_cfg_mismatch": 0,
         "functions_cap_hit": 0,
+        # The ABI table refused this binary's convention (abi_not_modelled);
+        # the historical counter name is kept so existing readers stay flat.
         "functions_no_abi": 0,
+        "functions_model_not_available": 0,
         "functions_skipped": 0,
         "functions_entries_capped": 0,
         "records_unresolved_callee": 0,
@@ -3375,17 +5381,19 @@ def analyze_call_site_arguments(
     aggregated: dict[tuple[str, int, int], dict] = {}
     truncated_by_function: list[str] = []
     truncated = False
-    model = model_for_target(arch_target)
+    model = model_for_target(arch_target, binary_format)
     thunks = pure_thunk_map(disassembled_functions, arch_target)
     for func_key, func_data in disassembled_functions.items():
         if not isinstance(func_data, dict):
             continue
         coverage["functions_total"] += 1
         records, method = recover_call_site_arguments_with_method(
-            func_data, arch_target, binary_format, thunks=thunks
+            func_data, arch_target, binary_format, thunks=thunks, evidence=evidence
         )
         if method == "dataflow":
             coverage["functions_dataflow"] += 1
+        elif method == "abi_not_modelled":
+            coverage["functions_no_abi"] += 1
         elif f"functions_{method}" in coverage:
             coverage[f"functions_{method}"] += 1
         if method != "dataflow":
@@ -3528,9 +5536,24 @@ def _count_materialisation_coverage(coverage: dict, func_data: dict, model: Arch
 # else non-aarch64 (including the empty triple) stays x86-64, as before.
 _I386_TARGET_MARKERS = ("i386", "i486", "i586", "i686", "ia32")
 
+# The stack-string helpers predate per-architecture models and were written
+# for x86-64 listings; a caller that names no triple keeps that meaning
+# explicitly. An empty triple anywhere else names no architecture.
+STACK_STRINGS_DEFAULT_TARGET = "x86_64-unknown-linux-gnu"
 
-def model_for_target(arch_target: str) -> ArchModel:
-    """Pick the architecture model for an LLVM triple or Mach-O cpu name."""
+
+def model_for_target(arch_target: str, binary_format: str = "") -> ArchModel | None:
+    """Pick the architecture model for an LLVM triple or Mach-O cpu name.
+
+    Returns None when the architecture has no instruction model here: the
+    caller records the reason (``abi_not_modelled`` when the ABI table has
+    no convention for it either, ``model_not_available`` when it does) and
+    never falls back to another architecture's model, an empty triple
+    included. ``binary_format`` selects
+    the x86-64 model's exact call-clobber set when it names the OS (PE is
+    Win64, where rsi and rdi survive calls); without it the superset both
+    conventions need applies.
+    """
     lowered = (arch_target or "").lower()
     if "aarch64" in lowered or "arm64" in lowered:
         return ARM64_MODEL
@@ -3540,10 +5563,18 @@ def model_for_target(arch_target: str) -> ArchModel:
     if arch.startswith(("arm", "thumb")):
         return ARM32_MODEL
     if any(marker in lowered for marker in ("x86_64", "x86-64", "amd64", "x64")):
-        return X86_64_MODEL
+        return X86_64_WIN_MODEL if "pe" in (binary_format or "").lower() else X86_64_MODEL
     if any(marker in lowered for marker in _I386_TARGET_MARKERS):
-        return I386_MODEL
-    return X86_64_MODEL
+        return I386_PE_MODEL if "pe" in (binary_format or "").lower() else I386_MODEL
+    if arch.startswith("riscv64"):
+        return RISCV64_MODEL
+    if arch.startswith("mips"):
+        if arch.endswith("el"):
+            return MIPS64_MODEL if "64" in arch else MIPS32_MODEL
+        return MIPS64_BE_MODEL if "64" in arch else MIPS32_BE_MODEL
+    if "ppc64" in arch or "powerpc64" in arch:
+        return PPC64_MODEL if arch.endswith("le") else PPC64_BE_MODEL
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -3569,7 +5600,7 @@ def recover_arm64_stack_strings(assembly: str) -> list[dict]:
 
 
 def recover_function_stack_strings_with_method(
-    func_data: dict, arch_target: str = ""
+    func_data: dict, arch_target: str = STACK_STRINGS_DEFAULT_TARGET
 ) -> tuple[list[dict], str]:
     """Recover one function's stack-built strings, preferring the CFG dataflow.
 
@@ -3586,6 +5617,10 @@ def recover_function_stack_strings_with_method(
         return [], "skipped"
     lines = assembly.split("\n")
     model = model_for_target(arch_target)
+    if model is None:
+        # An architecture without an instruction model here is never decoded
+        # with another architecture's; there is nothing to recover.
+        return [], "no_model"
     cfg = func_data.get("cfg") or {}
     blocks = cfg.get("blocks") or []
     edges = cfg.get("edges") or []
@@ -3609,7 +5644,7 @@ def recover_function_stack_strings_with_method(
     return _recover_straight_line(lines, model), "fallback"
 
 
-def recover_function_stack_strings(func_data: dict, arch_target: str = "") -> list[dict]:
+def recover_function_stack_strings(func_data: dict, arch_target: str = STACK_STRINGS_DEFAULT_TARGET) -> list[dict]:
     """Recover string literals a single disassembled function builds on its stack.
 
     The x86-64 and ARM64 dialects are served by the same abstract interpreter

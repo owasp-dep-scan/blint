@@ -27,6 +27,13 @@ from blint.config import (
     MIPS_SHIFT_3_OP,
     SORTED_ALL_REGS_MIPS,
 )
+from blint.lib.abi import (
+    I386_CDECL,
+    SYSV_X86_64,
+    extract_evidence,
+    mips_callee_saved_tokens,
+    resolve_convention,
+)
 from blint.lib.cfg import build_function_cfg, not_modelled_cfg
 from blint.lib.funcdisc.complete import (
     MAX_PROMOTED_FUNCTIONS,
@@ -507,11 +514,17 @@ ARCH_REG_SET_ARM64 = frozenset(ARM64_ALL_REGS)
 ARCH_REG_SET_MIPS = frozenset(SORTED_ALL_REGS_MIPS)
 ARCH_REG_SET_X86 = frozenset(ALL_REGS_X86)
 
-WIN_X64_VOLATILE_REGS = frozenset({"rax", "rcx", "rdx", "r8", "r9", "r10", "r11"})
-SYSV_X64_VOLATILE_REGS = frozenset({"rax", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10", "r11"})
-CDECL_X86_VOLATILE_REGS = frozenset({"eax", "ecx", "edx"})
-X64_RETURN_REGS = frozenset({"rax"})
-X86_RETURN_REGS = frozenset({"eax"})
+# Call-clobber and return registers come from the ABI table
+# (blint.lib.abi), one record per calling convention; only the
+# general-purpose names land in these metrics, whose SIMD registers the
+# per-instruction analysis already reads from the operands themselves.
+_X86_GPR_FAMILIES = frozenset(
+    {"rax", "rbx", "rcx", "rdx", "rsi", "rdi", "rbp", "rsp"}
+    | {f"r{index}" for index in range(8, 16)}
+    | {"eax", "ebx", "ecx", "edx", "esi", "edi", "ebp", "esp"}
+)
+X64_RETURN_REGS = frozenset(SYSV_X86_64.integer_return_registers[:1])
+X86_RETURN_REGS = frozenset(I386_CDECL.integer_return_registers[:1])
 
 _SREG_TO_CATEGORY_MAP = {
     sreg.lower(): category for category, sregs in APPLE_PROPRIETARY_SREGS.items() for sreg in sregs
@@ -690,10 +703,9 @@ _RISCV_NO_DESTINATION = frozenset(
     | {"jal", "jalr"}
     | set(RISCV_CONDITIONAL_JMP_INST)
 )
-# MIPS registers a call preserves: $s0-$s7, $gp, $sp, $fp.
-_MIPS_CALLEE_SAVED = frozenset(
-    {f"${number}" for number in range(16, 24)} | {"$gp", "$sp", "$fp", "$28", "$29", "$30"}
-)
+# MIPS registers a call preserves, from the ABI table ($s0-$s7, $gp, $sp,
+# $fp), in both spellings a listing prints.
+_MIPS_CALLEE_SAVED = mips_callee_saved_tokens()
 _MIPS_NO_DESTINATION = frozenset(
     {"sb", "sh", "sw", "sd", "swl", "swr", "sdl", "sdr", "swc1", "sdc1", "sc", "scd"}
     | {"j", "jr", "jal", "jalr", "bal", "b", "nop", "sync", "syscall", "break", "teq", "tne"}
@@ -1372,19 +1384,25 @@ def _find_function_end_before_slot(
 
 def _get_abi_volatile_regs(parsed_obj, arch_target: str) -> frozenset[str]:
     """
-    Determines the set of volatile (caller-saved) registers based on the
-    binary type and architecture.
+    Determines the set of volatile (caller-saved) registers from the ABI
+    table, which resolves the binary's convention from its format,
+    architecture and ELF evidence. Only the general-purpose names are
+    returned: this metric counts integer register writes. A binary whose
+    convention is not modelled yields an empty set rather than another
+    convention's.
     """
-    is_64bit = "64" in arch_target or "aarch64" in arch_target
     if isinstance(parsed_obj, lief.PE.Binary):
-        if is_64bit:
-            return WIN_X64_VOLATILE_REGS
-        else:
-            return CDECL_X86_VOLATILE_REGS
-    if is_64bit:
-        return SYSV_X64_VOLATILE_REGS
+        binary_format = "PE"
+    elif isinstance(parsed_obj, lief.MachO.Binary):
+        binary_format = "MachO"
     else:
-        return CDECL_X86_VOLATILE_REGS
+        binary_format = "ELF"
+    convention, _ = resolve_convention(binary_format, arch_target, extract_evidence(parsed_obj))
+    if convention is None or convention.stack_pointer not in ("rsp", "esp"):
+        # The metric counts x86 register writes; other architectures'
+        # register names (PowerPC and MIPS r8-r15) must not be read as x86's.
+        return frozenset()
+    return frozenset(convention.caller_saved & _X86_GPR_FAMILIES)
 
 
 def extract_regs_from_operand(
@@ -2576,6 +2594,25 @@ def _update_register_target(
             reg_targets[dst_reg] = _build_reg_target(raw_operand=_raw_operand_text(src))
             return
 
+    if is_mips and mnemonic == "move" and len(operands) == 2:
+        # `move $25, $2` carries the GOT slot target a load resolved, which
+        # is how an imported call reaches its `jalr $25`.
+        src_reg = _extract_register_token(operands[1], arch_reg_set)
+        if src_reg and src_reg in reg_targets:
+            base_target = reg_targets[src_reg]
+            next_hops = _get_chain_hops(base_target) + 1
+            if next_hops > chain_hop_limit:
+                reg_targets.pop(dst_reg, None)
+                return
+            reg_targets[dst_reg] = _build_reg_target(
+                target_name=base_target.get("target_name", ""),
+                target_addrs=_extract_reg_target_candidate_addrs(base_target),
+                raw_operand=base_target.get("raw_operand", ""),
+                chain_hops=next_hops,
+            )
+            return
+        reg_targets.pop(dst_reg, None)
+        return
     if mnemonic in {"mov", "movq", "movabs", "lea", "adr", "adrp"} and len(operands) >= 2:
         src = operands[1]
         src_base_reg, src_displacement = _parse_x86_memory_operand_base_disp(src, arch_reg_set)

@@ -49,6 +49,7 @@ from __future__ import annotations
 import struct
 from dataclasses import dataclass
 
+from blint.lib.abi import I386_CDECL
 from blint.lib.memsafe.isa.model import (
     Instruction,
     InstructionKind,
@@ -895,9 +896,10 @@ def _resolve_dispatch(
     return targets, table, shape
 
 
-# The i386 registers the System V and Windows ABIs preserve across calls,
-# which gcc and MSVC use to hold the position-independent base.
-_I386_PRESERVED = ("ebx", "esi", "edi", "ebp")
+# The i386 registers the ABI table says survive calls (the callee-saved
+# general-purpose registers, stack pointer aside), which gcc and MSVC use
+# to hold the position-independent base.
+_I386_PRESERVED = tuple(sorted(I386_CDECL.callee_saved - {"esp"}))
 
 
 def _reachable(successors: list[list[int]], start: list[int], avoid: int | None) -> set[int]:

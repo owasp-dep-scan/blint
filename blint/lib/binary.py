@@ -30,6 +30,7 @@ from blint.config import (  # noqa: F401 - re-exported, see below  # noqa: F401
     get_float_from_env,
     get_int_from_env,
 )
+from blint.lib.abi import extract_evidence as extract_abi_evidence
 from blint.lib.absint import (  # noqa: F401
     analyze_call_site_arguments,
     decode_pointer_string,
@@ -1532,6 +1533,7 @@ def parse(
                 metadata.get("llvm_target_tuple", ""),
                 metadata.get("binary_type", ""),
                 resolve_string=_pointer_string_resolver(parsed_obj),
+                evidence=extract_abi_evidence(parsed_obj),
             )
             metadata["call_site_arguments_coverage"] = callsite_coverage
             if callsite_entries:

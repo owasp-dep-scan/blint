@@ -56,6 +56,7 @@ from __future__ import annotations
 import inspect
 from collections.abc import Callable
 from dataclasses import replace
+from functools import partial
 from typing import Any
 
 from blint.lib.memsafe.isa import decode as _decode
@@ -564,6 +565,33 @@ def fork_immediates(sins: Any) -> list[int]:
     ]
 
 
+_TAKES_LLVM_NAME: dict[Any, bool] = {}
+
+
+def _takes_llvm_name(lookup: Callable[..., Any]) -> bool:
+    """Whether a register lookup declares an ``llvm_name`` parameter.
+
+    The builders call the lookup for every register of every instruction,
+    and reading a signature is far slower than the lookup itself, so the
+    answer is kept per function. A ``functools.partial`` that binds only
+    keywords keeps the parameters of the function it wraps, so it shares
+    that function's answer.
+    """
+    target = lookup
+    while isinstance(target, partial) and not target.args:
+        target = target.func
+    cacheable = inspect.isfunction(target)
+    if cacheable and target in _TAKES_LLVM_NAME:
+        return _TAKES_LLVM_NAME[target]
+    try:
+        takes = "llvm_name" in inspect.signature(lookup).parameters
+    except (TypeError, ValueError):
+        takes = False
+    if cacheable:
+        _TAKES_LLVM_NAME[target] = takes
+    return takes
+
+
 def _lookup_reg(
     lookup: Callable[..., RegisterUse | None], reg: Any, **kwargs: Any
 ) -> RegisterUse | None:
@@ -573,11 +601,7 @@ def _lookup_reg(
     and the FP control register FCR31), so a lookup that declares an
     ``llvm_name`` parameter also receives the fork's register name.
     """
-    try:
-        takes_llvm_name = "llvm_name" in inspect.signature(lookup).parameters
-    except (TypeError, ValueError):
-        takes_llvm_name = False
-    if takes_llvm_name:
+    if _takes_llvm_name(lookup):
         kwargs["llvm_name"] = reg.name
     return lookup(reg.asm_name, **kwargs)
 

@@ -125,15 +125,18 @@ def test_model_for_target_routes_32_bit_arm_triples():
     assert model_for_target("arm64-apple-macosx") is ARM64_MODEL
     assert model_for_target("i686-unknown-linux-android") is I386_MODEL
     assert model_for_target("x86_64-unknown-linux-gnu") is X86_64_MODEL
-    assert model_for_target("") is X86_64_MODEL
+    assert model_for_target("") is None
 
 
 def test_arm32_model_frame_and_clobber_sets():
-    """AAPCS: r0-r3, r12 and lr are caller-saved; the frame is sp (r7/r11
+    """AAPCS: r0-r3, r12, lr and the volatile VFP registers (q0-q3, q8-q15)
+    are caller-saved; the frame is sp (r7/r11
     frame pointers arrive as derived sp symbolics); pc reads +4 in Thumb and
     +8 in ARM."""
     assert set(ARM32_MODEL.frame_bases) == {"sp"}
-    assert set(ARM32_MODEL.call_clobbered) == {"r0", "r1", "r2", "r3", "r12", "lr"}
+    assert set(ARM32_MODEL.call_clobbered) == {"r0", "r1", "r2", "r3", "r12", "lr"} | {
+        f"q{i}" for i in (0, 1, 2, 3, *range(8, 16))
+    }
     assert ARM32_MODEL.pc_read == 4
     assert ARM32_ARM_MODEL.pc_read == 8
     assert ARM32_MODEL.instruction_stride is None

@@ -20,7 +20,21 @@ from blint.lib.analysis import initialize_rules
 DATA = Path(__file__).parent / "data" / "android"
 ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64")
 
-MODELLED_ABIS = ("arm64-v8a", "x86_64")
+# Every ABI of these fixtures is modelled since the ABI table landed
+# (ARM32 included); the negative-control branch below stays for a future
+# unmodelled ABI.
+MODELLED_ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64")
+
+# The string-argument rules read a path or property the call-site layer
+# resolved at a materialised pointer. ARM32 keeps its pc-relative literal
+# pool loads (`ldr r0, [pc, #N]`) symbolic, so those rules stay silent
+# there while the constant-reading rule fires.
+RULES_NEEDING_MATERIALISED_STRINGS = (
+    "ANDROID_ROOT_PATH_PROBE",
+    "ANDROID_SU_EXECUTION",
+    "ANDROID_EMULATOR_PROPERTY_PROBE",
+    "ANDROID_WRITABLE_LOCATION_DLOPEN",
+)
 
 CALL_SITE_RULES = (
     "ANDROID_PTRACE_TRACEME",
@@ -78,25 +92,30 @@ def test_fire_fixture_fires_every_rule(abi: str) -> None:
         pytest.skip("nyxstone is not available")
     results = _android_results(_parse_fixture(f"liba7_fire_{abi}.so"))
     if abi in MODELLED_ABIS:
+        # The call-site evidence names the constant, never just the import;
+        # on ARM32 the constant rule fires while the string-argument rules
+        # wait on literal-pool materialisation.
         for rule in CALL_SITE_RULES:
-            assert rule in results, (rule, abi)
-        # The call-site evidence names the constant, never just the import.
+            if abi == "armeabi-v7a" and rule in RULES_NEEDING_MATERIALISED_STRINGS:
+                assert rule not in results, (rule, abi)
+            else:
+                assert rule in results, (rule, abi)
         for entry in results["ANDROID_PTRACE_TRACEME"]:
             assert entry["request"] == 0
             assert entry["request_name"] == "PTRACE_TRACEME"
-        root_paths = {entry["path"] for entry in results["ANDROID_ROOT_PATH_PROBE"]}
-        assert "/system/xbin/su" in root_paths
-        exec_constants = {entry["path"] for entry in results["ANDROID_SU_EXECUTION"]}
-        # The command form: system()/popen() constants carry the whole line.
-        assert any(path.endswith("su -c id") for path in exec_constants)
-        properties = {entry["property"] for entry in results["ANDROID_EMULATOR_PROPERTY_PROBE"]}
-        assert "ro.kernel.qemu" in properties
-        load_paths = {entry["path"] for entry in results["ANDROID_WRITABLE_LOCATION_DLOPEN"]}
-        assert "/data/local/tmp/plugin.so" in load_paths
+        if abi != "armeabi-v7a":
+            root_paths = {entry["path"] for entry in results["ANDROID_ROOT_PATH_PROBE"]}
+            assert "/system/xbin/su" in root_paths
+            exec_constants = {entry["path"] for entry in results["ANDROID_SU_EXECUTION"]}
+            # The command form: system()/popen() constants carry the whole line.
+            assert any(path.endswith("su -c id") for path in exec_constants)
+            properties = {entry["property"] for entry in results["ANDROID_EMULATOR_PROPERTY_PROBE"]}
+            assert "ro.kernel.qemu" in properties
+            load_paths = {entry["path"] for entry in results["ANDROID_WRITABLE_LOCATION_DLOPEN"]}
+            assert "/data/local/tmp/plugin.so" in load_paths
     else:
-        # 32-bit ARM: the call-site rules cannot evaluate and report nothing,
-        # while the instruction-text rule does (the extents stop at the
-        # literal pools, so the Thumb svc is real).
+        # An unmodelled ABI: the call-site rules cannot evaluate and report
+        # nothing, while the instruction-text rule does.
         for rule in CALL_SITE_RULES:
             assert rule not in results, (rule, abi)
     inline = results["ANDROID_INLINE_SYSCALLS"]
