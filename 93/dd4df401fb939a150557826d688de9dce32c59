@@ -1,0 +1,26 @@
+tests/test_facts_corpus.py
+  s_0afb896f2f7956::t_23f6f7952e5ae2 119
+tests/test_elf_memory_safety.py
+  s_0afb896f2f7956::t_06a605280e4dab 327
+  s_0afb896f2f7956::t_97cdf8edea86f2 307
+tests/test_pe_memory_safety.py
+  s_0afb896f2f7956::t_c1fa7fea4b7eca 42
+  s_0afb896f2f7956::t_73e1f738fe1b9f 26
+  s_0afb896f2f7956::t_fe4622b3c3947c 56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "93dd4df401fb939a150557826d688de9dce32c59",
+  "prompts": {},
+  "sessions": {
+    "s_0afb896f2f7956": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_c296ee08-27d2-4755-894a-4a7ea9b75949",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
