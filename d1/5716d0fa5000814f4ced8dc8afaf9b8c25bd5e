@@ -1,0 +1,33 @@
+tests/data/hardening-rules/README.md
+  s_93ae21a25c4c73::t_9894df33f693ca 1-93
+tests/data/hardening-rules/ent-allow-jit.plist
+  s_93ae21a25c4c73::t_30bf146e245198 1-8
+tests/data/hardening-rules/ent-allow-unsigned-exec-mem.plist
+  s_93ae21a25c4c73::t_f983c0e01792e4 1-8
+tests/data/hardening-rules/ent-disable-exec-page-protection.plist
+  s_93ae21a25c4c73::t_745a60e03def97 1-8
+tests/data/hardening-rules/ent-hardened-process-mie.plist
+  s_93ae21a25c4c73::t_f431b9a5981170 1-12
+tests/data/hardening-rules/src/lib.c
+  s_93ae21a25c4c73::t_d6923d8727f7c7 1-12
+tests/data/hardening-rules/src/note-android.s
+  s_93ae21a25c4c73::t_cc2765fac99d1a 1-18
+tests/data/hardening-rules/src/typed-alloc-lib.c
+  s_93ae21a25c4c73::t_5eec5881840411 1-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d15716d0fa5000814f4ced8dc8afaf9b8c25bd5e",
+  "prompts": {},
+  "sessions": {
+    "s_93ae21a25c4c73": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_b9e92b1c-542c-422f-905b-d54e0c94f788",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
