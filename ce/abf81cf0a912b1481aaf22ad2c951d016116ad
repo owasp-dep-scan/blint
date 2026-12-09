@@ -1,0 +1,23 @@
+blint/lib/checks.py
+  s_93ae21a25c4c73::t_bacf69aa5aac79 1265-1295
+tests/test_hardening_rules.py
+  s_93ae21a25c4c73::t_2d81ecd1c4721a 109-121
+blint/lib/analysis.py
+  s_93ae21a25c4c73::t_2c4a6b21d19d4e 59-60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ceabf81cf0a912b1481aaf22ad2c951d016116ad",
+  "prompts": {},
+  "sessions": {
+    "s_93ae21a25c4c73": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_b9e92b1c-542c-422f-905b-d54e0c94f788",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
