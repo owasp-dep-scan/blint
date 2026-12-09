@@ -1,0 +1,23 @@
+docs/RULES.md
+  s_93ae21a25c4c73::t_0ba9fc62a01928 88-116
+docs/ANDROID.md
+  s_93ae21a25c4c73::t_fafe82b1bf2279 59-62,77
+docs/METADATA.md
+  s_93ae21a25c4c73::t_abc21675aeeabc 94,382-385,1202-1203,1212,1220
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "95f8e4bf4330c99fa0efe8f0797feb284301ecf0",
+  "prompts": {},
+  "sessions": {
+    "s_93ae21a25c4c73": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_b9e92b1c-542c-422f-905b-d54e0c94f788",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
