@@ -1,0 +1,54 @@
+blint/lib/checks.py
+  s_93ae21a25c4c73::t_29ddf7e7296c2c 887-888,891-893,895,897-901,904-964
+  s_93ae21a25c4c73::t_260d7bc7621bfe 889-890,894,896,902-903
+  s_93ae21a25c4c73::t_4e100976565bf8 1472-1503
+  s_93ae21a25c4c73::t_0c55d01562317f 6
+blint/lib/analysis.py
+  s_93ae21a25c4c73::t_c4728e041d035a 105-110
+  s_93ae21a25c4c73::t_ab88a8892ecb2a 34,51-53
+blint/lib/binary_common.py
+  s_93ae21a25c4c73::t_26c4735b4b0ed4 766-794
+blint/data/rules.yml
+  s_93ae21a25c4c73::t_c84d620fe9a6d1 899-939,941-972
+  s_93ae21a25c4c73::t_5ec40f16ac0608 973-1061
+  s_93ae21a25c4c73::t_1207c6977747b8 940
+blint/lib/codesign_macho.py
+  s_93ae21a25c4c73::t_752f6563eeb8c4 780-794,799-807,812,822
+  s_93ae21a25c4c73::t_f02dc1eedad6bd 795-798,808-811,813-821
+blint/lib/binary_elf.py
+  s_93ae21a25c4c73::t_289614fa787627 1034-1059
+blint/lib/binary_macho.py
+  s_93ae21a25c4c73::t_bd43e864f948ff 343-345,350-351
+  s_93ae21a25c4c73::t_5b8d41ee019661 411,425,434
+  s_93ae21a25c4c73::t_85135a3a8edde5 476
+  s_93ae21a25c4c73::t_c6021853f58fef 421-424
+  s_93ae21a25c4c73::t_c48dc334dd82a7 492-494
+  s_93ae21a25c4c73::t_3fa4ed84d397be 1108-1115
+  s_93ae21a25c4c73::t_694b4c7dfc929f 24
+  s_93ae21a25c4c73::t_e405ded5827afc 70-75
+  s_93ae21a25c4c73::t_c08b67c2065289 239-266
+  s_93ae21a25c4c73::t_7bdf9d59239b54 317-319,324-327
+blint/lib/binary_pe.py
+  s_93ae21a25c4c73::t_4f4de052cbef5d 612-614
+  s_93ae21a25c4c73::t_cf5f991162ddcc 682-690
+blint/lib/diff.py
+  s_93ae21a25c4c73::t_144055b7568f6a 124-130
+tests/test_binary.py
+  s_93ae21a25c4c73::t_4be51a1d3df9d9 912-928
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "798a89189c869006a48f793ae08e10948dfe4a20",
+  "prompts": {},
+  "sessions": {
+    "s_93ae21a25c4c73": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_b9e92b1c-542c-422f-905b-d54e0c94f788",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
