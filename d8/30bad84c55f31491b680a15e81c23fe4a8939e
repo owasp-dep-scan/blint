@@ -1,0 +1,24 @@
+blint/lib/binary_elf.py
+  s_0afb896f2f7956::t_920192b8efcc3c 174-179
+  s_0afb896f2f7956::t_34a26d8c4c9d37 606-609
+  s_0afb896f2f7956::t_d2e3ec41fd3d91 632-641
+  s_0afb896f2f7956::t_fe662286c37c7c 798-800,805
+tests/test_elf_memory_safety.py
+  s_0afb896f2f7956::t_f0d47cf48d30a4 254-264
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d830bad84c55f31491b680a15e81c23fe4a8939e",
+  "prompts": {},
+  "sessions": {
+    "s_0afb896f2f7956": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_c296ee08-27d2-4755-894a-4a7ea9b75949",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
