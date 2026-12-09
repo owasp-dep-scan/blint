@@ -1,0 +1,43 @@
+blint/lib/pdb_publics.py
+  s_0afb896f2f7956::t_41c63d4733085b 122-127,137-138,144,148
+  s_0afb896f2f7956::t_4d96adf1e9e83c 157-158,164-173,175,182,223
+  s_0afb896f2f7956::t_6717ad5072f2c9 1-28,30-45,49-121,128-136,139-143,145-147,149-156,159-163,174,176-181,183-199,202,209-210,212-222,224-230
+  s_0afb896f2f7956::t_186f0f3e44fcb2 200-201,203-208,211
+  s_0afb896f2f7956::t_c3d8065df75a89 29
+  s_0afb896f2f7956::t_e1480a6829f0b7 46-48
+tests/test_pe_memory_safety.py
+  s_0afb896f2f7956::t_6281e04cedf140 1-120
+blint/lib/binary_pe.py
+  s_0afb896f2f7956::t_bcf108a48babbd 510-512,514-519,521-528,539-690
+  s_0afb896f2f7956::t_061c8b21487408 44
+  s_0afb896f2f7956::t_cde7dc18a5b47f 691-692
+tests/data/pe/mingw/probe.c
+  s_0afb896f2f7956::t_331ea840ce75d0 1-41
+blint/lib/binary.py
+  s_0afb896f2f7956::t_fbd8879f6cc691 178
+  s_0afb896f2f7956::t_b7c024bc3ad47a 1522-1527
+tests/test_facts_corpus.py
+  s_0afb896f2f7956::t_29dd5cef37012f 1-138,141-158
+  s_0afb896f2f7956::t_5addf774888a7f 139-140
+tests/data/pe/mingw/README.md
+  s_0afb896f2f7956::t_d6806881ce5f2c 1-25
+docs/METADATA.md
+  s_0afb896f2f7956::t_7aa4a5a7da016b 115
+  s_0afb896f2f7956::t_fc522c7d5ddd5c 143-144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "37df8d073f16a04e241f2ce98caa666d2b885297",
+  "prompts": {},
+  "sessions": {
+    "s_0afb896f2f7956": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_c296ee08-27d2-4755-894a-4a7ea9b75949",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
