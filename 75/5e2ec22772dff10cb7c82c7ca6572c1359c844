@@ -1,0 +1,21 @@
+blint/lib/binary_pe.py
+  s_0afb896f2f7956::t_6367db6238a127 627-633
+tests/test_binary.py
+  s_0afb896f2f7956::t_348b0fb89bce5e 2916-2918,2924-2930
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "755e2ec22772dff10cb7c82c7ca6572c1359c844",
+  "prompts": {},
+  "sessions": {
+    "s_0afb896f2f7956": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_c296ee08-27d2-4755-894a-4a7ea9b75949",
+        "model": "GLM-5.3"
+      },
+      "human_author": null
+    }
+  }
+}
