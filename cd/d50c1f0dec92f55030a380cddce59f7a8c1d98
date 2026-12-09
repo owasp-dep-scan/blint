@@ -1,0 +1,20 @@
+tests/test_hardening_rules.py
+  s_93ae21a25c4c73::t_56edadf602d130 243-249
+  s_93ae21a25c4c73::t_f0ba046c77fe8d 1-242
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cdd50c1f0dec92f55030a380cddce59f7a8c1d98",
+  "prompts": {},
+  "sessions": {
+    "s_93ae21a25c4c73": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_b9e92b1c-542c-422f-905b-d54e0c94f788",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
