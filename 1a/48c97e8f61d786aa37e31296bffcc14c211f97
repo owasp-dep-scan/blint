@@ -1,0 +1,24 @@
+tests/test_pe_memory_safety.py
+  s_0afb896f2f7956::t_a42abe428143d3 195-197
+  s_0afb896f2f7956::t_7735e6d1fa2790 121-159,180-194
+  s_0afb896f2f7956::t_873ea26077547e 177-179
+  s_0afb896f2f7956::t_120308fea1e880 160-176
+blint/lib/pdb_publics.py
+  s_0afb896f2f7956::t_dc685179e05ecc 18-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1a48c97e8f61d786aa37e31296bffcc14c211f97",
+  "prompts": {},
+  "sessions": {
+    "s_0afb896f2f7956": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_c296ee08-27d2-4755-894a-4a7ea9b75949",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
