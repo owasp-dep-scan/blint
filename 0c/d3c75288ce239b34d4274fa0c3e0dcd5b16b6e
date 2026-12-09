@@ -1,0 +1,21 @@
+tests/test_capabilities.py
+  s_93ae21a25c4c73::t_91b0ae2fcef6aa 77
+tests/test_pe_dotnet.py
+  s_93ae21a25c4c73::t_995f98ec9c7f7b 1518-1525
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0cd3c75288ce239b34d4274fa0c3e0dcd5b16b6e",
+  "prompts": {},
+  "sessions": {
+    "s_93ae21a25c4c73": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_b9e92b1c-542c-422f-905b-d54e0c94f788",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
