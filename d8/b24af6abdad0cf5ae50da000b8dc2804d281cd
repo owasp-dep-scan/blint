@@ -1,0 +1,52 @@
+tests/data/branch-protection/build.sh
+  s_efb394f1f1f4e4::t_d71a9a63c33c43 32-34,39
+  s_efb394f1f1f4e4::t_727f7d25f3a8f6 1-31,35-38,40-82
+tests/data/branch-protection/src/pauth-src.c
+  s_efb394f1f1f4e4::t_a93631a496eb4b 1-2
+docs/METADATA.md
+  s_efb394f1f1f4e4::t_052cbf5b8c1121 118-122
+tests/data/branch-protection/README.md
+  s_efb394f1f1f4e4::t_98ec91e4fa5394 1-56
+tests/test_branch_protection.py
+  s_efb394f1f1f4e4::t_198518326e7b56 1-208,210,212,216,224,226,230,232-236,238-285,288-289
+  s_efb394f1f1f4e4::t_fc0b91d4c20c86 209,211,213-215,217-223,225,227-229,231,237
+  s_efb394f1f1f4e4::t_dbdcda33d66583 286-287,290-291
+tests/data/branch-protection/src/bp-main.c
+  s_efb394f1f1f4e4::t_a163d707c91921 1-2
+tests/data/branch-protection/src/compute.c
+  s_efb394f1f1f4e4::t_b9c780d8ac1026 1-2
+tests/data/branch-protection/src/kcfi-main-aarch64.c
+  s_efb394f1f1f4e4::t_e1d5fb9afa7edc 1-7
+tests/data/branch-protection/src/kcfi-main-x86_64.c
+  s_efb394f1f1f4e4::t_571a10598a8c9c 1-7
+tests/data/branch-protection/src/kcfi-probe.c
+  s_efb394f1f1f4e4::t_598b79d198088e 1-6
+tests/data/branch-protection/src/memtag-main.c
+  s_efb394f1f1f4e4::t_cc2ffb1958b4ed 1-8
+tests/data/branch-protection/src/mt-lib.c
+  s_efb394f1f1f4e4::t_3a7e97f315e12f 1-2
+tests/data/branch-protection/src/prop-zero.s
+  s_efb394f1f1f4e4::t_2a90ffd0a6bf84 1-10
+tests/data/branch-protection/src/riscv-cfi.s
+  s_efb394f1f1f4e4::t_5ea3289bd8659f 1-31
+tests/data/branch-protection/src/riscv-plain-main.s
+  s_efb394f1f1f4e4::t_86d1d09a787134 1-8
+tests/data/branch-protection/src/square.c
+  s_efb394f1f1f4e4::t_64f0990abc6cb3 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d8b24af6abdad0cf5ae50da000b8dc2804d281cd",
+  "prompts": {},
+  "sessions": {
+    "s_efb394f1f1f4e4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_d690531e-3372-4d1d-b2f8-bc3c60d83772",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
