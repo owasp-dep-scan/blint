@@ -1,0 +1,21 @@
+blint/lib/binary.py
+  s_6cf9b1661b1cdb::t_6d1cf77a0e093c 1510-1514
+blint/lib/code_slices.py
+  s_6cf9b1661b1cdb::t_32925c1a731a44 164,166-168
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5bd03fc224cdb0a9cdbebb7f25cd13ffe7d83988",
+  "prompts": {},
+  "sessions": {
+    "s_6cf9b1661b1cdb": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_844603ef-0bbf-409f-baf0-ae9c2ae54e07",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
