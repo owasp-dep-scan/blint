@@ -1,0 +1,41 @@
+blint/lib/cache.py
+  s_6cf9b1661b1cdb::t_670b7cffb1360b 87-92
+blint/lib/binary_pe.py
+  s_6cf9b1661b1cdb::t_d43cc5dd41ceeb 469-528
+  s_6cf9b1661b1cdb::t_5ecb337de326ca 1073-1079
+blint/lib/disassembler.py
+  s_6cf9b1661b1cdb::t_e7ce4386a46285 226-233
+  s_6cf9b1661b1cdb::t_b8466e7c19cc30 3931-3932,3945-3950
+  s_6cf9b1661b1cdb::t_84589778691705 4800-4807
+  s_6cf9b1661b1cdb::t_68c4e24c6bd17a 4205-4215,4224-4227
+  s_6cf9b1661b1cdb::t_148558c492e19f 4112-4118,4130-4137
+  s_6cf9b1661b1cdb::t_c7fa2ec2263530 1329-1346
+blint/lib/binary.py
+  s_6cf9b1661b1cdb::t_28c844d7166123 425-435
+  s_6cf9b1661b1cdb::t_92a4a334e914c3 1497-1512,1542-1570,1602-1609
+blint/lib/abi.py
+  s_6cf9b1661b1cdb::t_64f2042a117047 719-726
+  s_6cf9b1661b1cdb::t_b50bea45253405 34
+  s_6cf9b1661b1cdb::t_44c21e98e7464a 563-607,623
+  s_6cf9b1661b1cdb::t_20e8eaf1ad6961 118-122
+blint/lib/code_slices.py
+  s_6cf9b1661b1cdb::t_018f4e8a76c0cb 228
+  s_6cf9b1661b1cdb::t_11d59bfc5c4c17 21
+  s_6cf9b1661b1cdb::t_1526b6624504f1 1-20,22-227,229-293
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "91b1d2f742583b5615ae67321cd5ae6c837cb4e6",
+  "prompts": {},
+  "sessions": {
+    "s_6cf9b1661b1cdb": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_844603ef-0bbf-409f-baf0-ae9c2ae54e07",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
