@@ -1,0 +1,32 @@
+tests/data/elf-memory-safety/build.sh
+  s_0afb896f2f7956::t_44c5b094f4014f 39-43
+tests/test_elf_memory_safety.py
+  s_0afb896f2f7956::t_25de27a597e5ad 63-64
+  s_0afb896f2f7956::t_d9059b1a7d107e 36-40
+  s_0afb896f2f7956::t_cdb79857fd7931 217,222-224,229-233,235,239-335
+  s_0afb896f2f7956::t_bd88ec6b932d70 56
+  s_0afb896f2f7956::t_8faa716610325a 82
+  s_0afb896f2f7956::t_27793300d61ed7 32
+blint/lib/binary_common.py
+  s_0afb896f2f7956::t_3f8395b9cff725 352-356
+tests/data/elf-memory-safety/README.md
+  s_0afb896f2f7956::t_46dbbd1b761444 61-64
+  s_0afb896f2f7956::t_c57abed95962d6 22,27-28,31-33
+  s_0afb896f2f7956::t_b1f125d31af8de 4-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d5420be67883918487cb6cb32a93c1384b024df3",
+  "prompts": {},
+  "sessions": {
+    "s_0afb896f2f7956": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_c296ee08-27d2-4755-894a-4a7ea9b75949",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
