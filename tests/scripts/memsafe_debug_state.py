@@ -87,6 +87,7 @@ def main() -> int:
         address=symbol.value,
         size=symbol.size,
         arch_target=ARCH_TARGETS[args.arch],
+        name=args.function,
         call_names={
             **call_names_for_binary(meta, parsed),
             **call_names_from_record(records.get(args.function, {})),

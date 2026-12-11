@@ -304,7 +304,9 @@ def _parse_blocks(
 
     A block's ``end`` is the exclusive address one past its last
     instruction, so the last index is the greatest instruction at or
-    below it.
+    below it. The walk stops where the addresses stop rising: a listing
+    that stitches a function's separately placed fragments after its
+    main body is not in address order across the seam.
     """
     parsed: list[tuple[int, int]] = []
     for entry in raw_blocks:
@@ -317,7 +319,7 @@ def _parse_blocks(
         if first is None:
             continue
         last = first
-        while last + 1 < len(addresses) and addresses[last + 1] < end:
+        while last + 1 < len(addresses) and addresses[last] < addresses[last + 1] < end:
             last += 1
         parsed.append((first, last))
     parsed.sort()

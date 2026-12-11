@@ -394,6 +394,7 @@ def analysis(fixture, build, function):
         size=symbol.size,
         arch_target=BUILDS[build][2],
         call_names={**binary_names, **call_names_from_record(records.get(function, {}))},
+        name=function,
     )
 
 

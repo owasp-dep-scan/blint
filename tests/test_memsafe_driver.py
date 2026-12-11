@@ -572,3 +572,92 @@ def test_a_walk_cut_short_by_its_budget_reports_no_observations(monkeypatch) -> 
     assert not analysis.converged
     assert analysis.reason == "visit budget exhausted"
     assert analysis.observations == []
+
+
+def stitched_cold_function(cold_base):
+    """A hot body and a cold fragment the listing stitches together.
+
+    The hot body sets ``x8`` to 3 and ``cbz x0`` branches into the
+    cold fragment, so ``x0`` is zero on that edge. The fragment stores
+    77 to the frame, calls with ``x0`` as it came in, sets ``x8`` to 9
+    and jumps back to the hot join block, where a call runs with
+    ``x8`` from either path. The listing is the hot instructions
+    followed by the fragment's, whatever their addresses.
+    """
+    cold = cold_base
+    join = 0x1008
+    instructions = [
+        arm("mov", written=(reg("x8", "x8"),), immediates=(Immediate(value=3),), address=0x1000),
+        arm(
+            "cbz",
+            reads=(reg("x0", "x0"),),
+            kind=InstructionKind.COND_BRANCH,
+            target=cold,
+            address=0x1004,
+        ),
+        arm("bl", written=(reg("x30", "x30"),), kind=InstructionKind.CALL, target=0x3000, address=join),
+        arm("ret", kind=InstructionKind.RETURN, address=join + 4),
+        arm("mov", written=(reg("x1", "x1"),), immediates=(Immediate(value=77),), address=cold),
+        arm(
+            "str",
+            reads=(reg("x1", "x1"), reg("sp", "sp")),
+            memory=(
+                MemoryAccess(
+                    base=reg("sp", "sp"),
+                    displacement=-16,
+                    width=8,
+                    direction=MemoryDirection.WRITE,
+                ),
+            ),
+            address=cold + 4,
+        ),
+        arm("bl", written=(reg("x30", "x30"),), kind=InstructionKind.CALL, target=0x4000, address=cold + 8),
+        arm("mov", written=(reg("x8", "x8"),), immediates=(Immediate(value=9),), address=cold + 12),
+        arm("b", kind=InstructionKind.JUMP, target=join, address=cold + 16),
+    ]
+    cfg = cfg_of(
+        [(0x1000, 0x1008), (join, join + 8), (cold, cold + 20)],
+        [(0, 2, "conditional"), (0, 1, "fallthrough"), (2, 1, "jump")],
+    )
+    return instructions, cfg
+
+
+@pytest.mark.parametrize("cold_base", [0x0800, 0x2000], ids=["cold-below-hot", "cold-above-hot"])
+def test_cold_fragment_calls_are_observed_and_its_exit_joins_the_hot_block(cold_base) -> None:
+    """A fragment's call is analysed and its jump back joins the hot paths.
+
+    The call inside the fragment sees the state of the taken ``cbz``
+    edge, ``x0`` zero, and the frame slot the fragment stored. The hot
+    join block is entered by falling through with ``x8`` = 3 and by
+    the fragment's jump with ``x8`` = 9, so its call sees the set
+    holding both. A fragment placed below the hot body makes the
+    listing run backwards in address at the seam, which the block
+    parser must not read as a continuation of the last hot block.
+    """
+    instructions, cfg = stitched_cold_function(cold_base)
+    analysis = analyze_cfg(instructions, cfg, ARM, {0x3000: "hot_join", 0x4000: "cold_call"})
+    assert analysis.converged
+    cold_call = observation_at(analysis, cold_base + 8)
+    assert cold_call is not None
+    assert cold_call.call_name == "cold_call"
+    assert cold_call.state.read_register("x0").as_constant() == 0
+    stored = [v.as_constant() for v in cold_call.state.frame_slots.values()]
+    assert stored == [77]
+    hot_call = observation_at(analysis, 0x1008)
+    assert hot_call is not None
+    assert hot_call.call_name == "hot_join"
+    assert hot_call.state.read_register("x8").elements == (3, 9)
+    assert {o.address for o in analysis.observations} == {0x1008, cold_base + 8}
+
+
+def test_a_jump_from_a_cold_fragment_out_of_the_function_is_a_tail_call() -> None:
+    """Only targets outside the hot body and its fragments end a path."""
+    instructions, cfg = stitched_cold_function(0x2000)
+    instructions[-1] = arm("b", kind=InstructionKind.JUMP, target=0x5000, address=0x2010)
+    cfg["edges"] = [e for e in cfg["edges"] if e["src"] != 2]
+    analysis = analyze_cfg(instructions, cfg, ARM, {0x5000: "elsewhere"})
+    assert analysis.converged
+    tail = observation_at(analysis, 0x2010)
+    assert tail is not None and tail.call_name == "elsewhere"
+    hot_call = observation_at(analysis, 0x1008)
+    assert hot_call.state.read_register("x8").as_constant() == 3

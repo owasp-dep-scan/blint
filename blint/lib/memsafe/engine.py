@@ -10,6 +10,7 @@ script under ``tests/scripts`` are the only callers.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -79,6 +80,73 @@ def call_names_for_binary(metadata: Mapping, parsed_obj: Any) -> dict[int, str]:
     return build_addr_to_name_map(dict(metadata), parsed_obj)
 
 
+_COLD_SUFFIX = re.compile(r"^(?P<base>.+)\.cold(?:\.\d+)?$")
+
+
+def fragment_base_name(symbol_name: str) -> str | None:
+    """The function a ``foo.cold`` or ``foo.cold.N`` symbol is a fragment of."""
+    match = _COLD_SUFFIX.match(symbol_name)
+    return match.group("base") if match else None
+
+
+def _local_function_symbols(parsed_obj: Any) -> list[Any]:
+    """The ELF local function symbols with a size, the shape GCC gives fragments."""
+    import lief
+
+    if not isinstance(parsed_obj, lief.ELF.Binary):
+        return []
+    return [
+        symbol
+        for symbol in parsed_obj.symbols
+        if symbol.type == lief.ELF.Symbol.TYPE.FUNC
+        and symbol.binding == lief.ELF.Symbol.BINDING.LOCAL
+        and symbol.size > 0
+        and symbol.value
+    ]
+
+
+def function_name_at(parsed_obj: Any, address: int) -> str | None:
+    """The ELF function symbol that starts at ``address``, if there is one."""
+    import lief
+
+    if not isinstance(parsed_obj, lief.ELF.Binary):
+        return None
+    for symbol in parsed_obj.symbols:
+        if symbol.type == lief.ELF.Symbol.TYPE.FUNC and symbol.value == address and symbol.name:
+            return symbol.name
+    return None
+
+
+def cold_fragments(
+    parsed_obj: Any, name: str, *, address: int, size: int
+) -> list[tuple[int, int]]:
+    """The cold fragments of the function ``name``, as ``(address, size)``.
+
+    GCC splits rarely run code out of ``foo`` into a local function
+    symbol named exactly ``foo.cold`` or ``foo.cold.N``. The
+    ``.part.N``, ``.isra.N`` and ``.constprop.N`` clones are functions
+    of their own that the program reaches by call, so they are not
+    fragments. A fragment that overlaps the function's own range, or
+    another fragment, is left out.
+    """
+    if not name:
+        return []
+    found: list[tuple[int, int]] = []
+    taken = [(address, address + size)]
+    candidates = sorted(
+        (symbol.value, symbol.size)
+        for symbol in _local_function_symbols(parsed_obj)
+        if fragment_base_name(symbol.name) == name
+    )
+    for fragment_address, fragment_size in candidates:
+        end = fragment_address + fragment_size
+        if any(fragment_address < high and low < end for low, high in taken):
+            continue
+        taken.append((fragment_address, end))
+        found.append((fragment_address, fragment_size))
+    return found
+
+
 def analyze_function(
     parsed_obj: Any,
     *,
@@ -86,12 +154,20 @@ def analyze_function(
     size: int,
     arch_target: str,
     call_names: Mapping[int, str] | None = None,
+    name: str | None = None,
 ) -> FunctionAnalysis:
     """Analyse one function and return the states at its calls.
 
     A function of an architecture the engine does not model returns an
     analysis with the reason recorded; it never borrows another
     architecture's model.
+
+    ``name`` is the function's own symbol name; without it the ELF
+    function symbol at ``address`` names the function. The function's
+    ``.cold`` fragments are decoded and analysed together with it: one CFG covers the hot instructions and the fragments', so
+    a jump into a fragment, and a jump from it back into the hot body,
+    are ordinary edges. A jump from a fragment to anywhere else is a
+    tail call.
     """
     arch = architecture_of(arch_target)
     if arch is None:
@@ -118,7 +194,21 @@ def analyze_function(
         arch_target=arch_target,
     )
     ctx = TransferContext(arch=arch, convention=convention)
-    cfg = build_function_cfg(instructions, address)
+    segment_starts: list[int] = []
+    for fragment_address, fragment_size in cold_fragments(
+        parsed_obj, name or function_name_at(parsed_obj, address) or "", address=address, size=size
+    ):
+        fragment = decode_binary_function(
+            parsed_obj,
+            address=fragment_address,
+            size=fragment_size,
+            arch_target=arch_target,
+        )
+        if not fragment:
+            continue
+        segment_starts.append(len(instructions))
+        instructions = [*instructions, *fragment]
+    cfg = build_function_cfg(instructions, address, segment_starts=segment_starts or None)
     return analyze_cfg(instructions, cfg, ctx, call_names)
 
 
