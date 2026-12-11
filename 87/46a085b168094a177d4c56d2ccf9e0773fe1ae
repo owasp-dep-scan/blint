@@ -1,0 +1,22 @@
+tests/test_binary.py
+  s_4103536ba0bfe0::t_91721dd886f462 914-915
+blint/lib/binary_macho.py
+  s_4103536ba0bfe0::t_84aeed00137989 439,454-457,466-468
+  s_4103536ba0bfe0::t_91721dd886f462 517-518
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8746a085b168094a177d4c56d2ccf9e0773fe1ae",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
