@@ -1,0 +1,37 @@
+blint/lib/cfg.py
+  s_4103536ba0bfe0::t_c49af71c2acea2 50,52,1012,1022-1029,1038-1057,1063,1101,1176,1192,1215,1229,1232,1267
+blint/lib/memsafe/driver.py
+  s_4103536ba0bfe0::t_a3c169776866f3 307-309,322
+blint/lib/memsafe/engine.py
+  s_4103536ba0bfe0::t_42ab0a44c8666c 13,83-148,156,163-169,196-210
+tests/data/memory-safety-cold/README.md
+  s_4103536ba0bfe0::t_404723310cbbf9 1-30
+tests/data/memory-safety-cold/build.sh
+  s_4103536ba0bfe0::t_c5e5c941fb71be 1-19
+tests/data/memory-safety-cold/src/cold.c
+  s_4103536ba0bfe0::t_3ea7688dd7c4d6 1-36
+tests/scripts/memsafe_debug_state.py
+  s_4103536ba0bfe0::t_18fdb7e4617a38 90
+tests/test_memsafe_cold_fragments.py
+  s_4103536ba0bfe0::t_a75eede043ddfa 1-142
+tests/test_memsafe_driver.py
+  s_4103536ba0bfe0::t_c2627927d20d60 575-663
+tests/test_memsafe_engine_fixtures.py
+  s_4103536ba0bfe0::t_1c130e1016c686 397
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4259cdd2036870d4c0586d95191b785866f6ebce",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
