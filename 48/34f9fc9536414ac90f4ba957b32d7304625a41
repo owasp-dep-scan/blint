@@ -1,0 +1,19 @@
+blint/lib/debuginfo/reader.py
+  s_33cbc8fa6ed78a::t_cd720e6440d075 710-711
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4834f9fc9536414ac90f4ba957b32d7304625a41",
+  "prompts": {},
+  "sessions": {
+    "s_33cbc8fa6ed78a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_0a166a43-58fb-4704-b31b-48e70f4fa861",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
