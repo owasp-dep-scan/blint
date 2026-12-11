@@ -54,10 +54,20 @@ jobs:
         # The repository must match the runner's release: ubuntu-latest moves between releases, and the packages
         # built for one depend on library versions that another may not ship.
         codename="$(. /etc/os-release && echo "$VERSION_CODENAME")"
+        # apt reads only the distribution's sources and apt.llvm.org here, so a third-party repository the
+        # runner image ships (packages.microsoft.com has answered 403) cannot fail the update.
+        sources="$RUNNER_TEMP/apt-sources"
+        mkdir -p "$sources"
+        if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
+          cp /etc/apt/sources.list.d/ubuntu.sources "$sources/"
+        else
+          cp /etc/apt/sources.list "$sources/ubuntu.list"
+        fi
         echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.gpg] https://apt.llvm.org/${codename}/ llvm-toolchain-${codename}-23 main" \
-          | sudo tee /etc/apt/sources.list.d/llvm-23.list
-        sudo apt-get update
-        sudo apt-get install -y llvm-23
+          > "$sources/llvm-23.list"
+        apt_sources=(-o Dir::Etc::sourcelist=/dev/null -o "Dir::Etc::sourceparts=$sources")
+        sudo apt-get "${apt_sources[@]}" update
+        sudo apt-get "${apt_sources[@]}" install -y llvm-23
         echo /usr/lib/llvm-23/bin >> "$GITHUB_PATH"
       if: runner.os == 'Linux'
     - name: Packages
