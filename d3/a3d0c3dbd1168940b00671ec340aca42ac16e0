@@ -1,0 +1,19 @@
+AGENTS.md
+  s_4103536ba0bfe0::t_6152bd841e0117 108,141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d3a3d0c3dbd1168940b00671ec340aca42ac16e0",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
