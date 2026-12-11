@@ -2017,7 +2017,7 @@ def _elf_plt_stub_names(parsed_obj) -> dict[int, str]:
     }
 
 
-def _build_addr_to_name_map(metadata: dict, parsed_obj=None) -> dict[int, str]:
+def build_addr_to_name_map(metadata: dict, parsed_obj=None) -> dict[int, str]:
     """Builds a lookup map from address (int) to name from metadata functions."""
     addr_to_name_map = {}
     for func_list_key in FUNCTION_SYMBOLS:
@@ -4067,7 +4067,7 @@ def disassemble_functions(
     # edges instead of misattributing them to internal range-containment nodes.
     if isinstance(parsed_obj, lief.MachO.Binary) and "import_call_addresses" not in metadata:
         metadata["import_call_addresses"] = build_macho_import_address_map(parsed_obj)
-    addr_to_name_map = _build_addr_to_name_map(metadata, parsed_obj)
+    addr_to_name_map = build_addr_to_name_map(metadata, parsed_obj)
     # The CFG names no-return calls from the binary's own import and stub
     # tables only; a local function's name never names it.
     import_name_lookup: dict = {}

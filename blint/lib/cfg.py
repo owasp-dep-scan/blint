@@ -47,7 +47,9 @@ read-only check over the whole table. Without it no table is resolved.
 from __future__ import annotations
 
 import struct
+from collections.abc import Collection
 from dataclasses import dataclass
+from itertools import pairwise
 
 from blint.lib.abi import I386_CDECL
 from blint.lib.memsafe.isa.model import (
@@ -1007,6 +1009,7 @@ def build_function_cfg(
     instructions: list[Instruction],
     func_start: int,
     memory=None,
+    segment_starts: Collection[int] | None = None,
 ) -> dict:
     """Build the block graph and structural metrics from operand-model records.
 
@@ -1016,6 +1019,14 @@ def build_function_cfg(
     readers use. The returned dict is additive metadata: it never changes
     existing instruction metrics, it only describes the shape around
     them.
+
+    ``segment_starts`` is opt-in and None for the listings blint writes
+    into its metadata. A caller that stitches a function's separately
+    placed fragments (the ``.cold`` part GCC splits out) into one listing
+    passes the list indexes where each further fragment begins. Every
+    segment is then its own address range: a target inside any segment is
+    inside the function, and the last instruction of a segment never
+    falls through into the first of the next.
     """
     count = len(instructions)
     if not count:
@@ -1024,12 +1035,32 @@ def build_function_cfg(
     addr_to_index = {record.address: index for index, record in enumerate(records)}
     last_record = records[-1]
     func_end = last_record.address + max(last_record.size, 1)
+    segment_set = frozenset(index for index in (segment_starts or ()) if 0 < index < count)
+    if segment_set:
+        cuts = [0, *sorted(segment_set), count]
+        windows = [
+            (
+                records[begin].address,
+                records[end - 1].address + max(records[end - 1].size, 1),
+            )
+            for begin, end in pairwise(cuts)
+        ]
+    else:
+        windows = [(func_start, func_end)]
+
+    def in_window(target: int) -> bool:
+        return any(low <= target < high for low, high in windows)
+
+    def continues(after: int) -> bool:
+        """True when the instruction at ``after`` follows in the same segment."""
+        return after < count and after not in segment_set
+
     arch = records[0].arch
     thumb_parity = arch == "arm32"
 
     def index_of(target: int | None) -> int | None:
         """The instruction a target lands on; ARM32 may set the Thumb bit."""
-        if target is None or not func_start <= target < func_end:
+        if target is None or not in_window(target):
             return None
         index = addr_to_index.get(target)
         if index is None and thumb_parity and target & 1:
@@ -1067,7 +1098,7 @@ def build_function_cfg(
         return index + 1 if slot_of.get(index + 1) == index else index
 
     # Leaders that do not depend on jump tables.
-    base_leaders = {0}
+    base_leaders = {0, *segment_set}
     branch_targets: set[int] = set()
     for index, record in enumerate(records):
         if index in slot_of:
@@ -1142,7 +1173,7 @@ def build_function_cfg(
                 if target_index not in slot_of and target_index not in annulled_slot_of:
                     add_edge(block_index, target_index, kind)
                 return
-            if record.target is not None and func_start <= record.target < func_end:
+            if record.target is not None and in_window(record.target):
                 # Inside the window but on no instruction start: an
                 # overlapping decode the listing cannot represent.
                 edge_reasons.add("target_not_instruction_start")
@@ -1158,7 +1189,7 @@ def build_function_cfg(
                 # path and then continues where the branch goes.
                 branch = records[annulled_slot_of[last]]
                 if branch.kind in _CALL_KINDS:
-                    if end < count:
+                    if continues(end):
                         add_edge(block_index, end, "fallthrough")
                 else:
                     target_edge(block_index, branch, "jump")
@@ -1181,7 +1212,7 @@ def build_function_cfg(
             if kind in _CALL_KINDS:
                 if _is_noreturn_call(record):
                     stats["noreturn_calls"] += 1
-                elif after < count:
+                elif continues(after):
                     add_edge(block_index, after, "fallthrough")
                 continue
             if kind == InstructionKind.JUMP:
@@ -1195,10 +1226,10 @@ def build_function_cfg(
                         add_edge(block_index, target_index, "jump_table")
             elif kind not in _CONTROL_KINDS:
                 # A block cut by the next leader continues into it.
-                if after < count:
+                if continues(after):
                     add_edge(block_index, after, "fallthrough")
                 continue
-            if _falls_through(record) and after < count:
+            if _falls_through(record) and continues(after):
                 add_edge(block_index, after, "fallthrough")
         return edge_set, stats, edge_reasons
 
@@ -1233,6 +1264,7 @@ def build_function_cfg(
         entered_by_jump = branch_targets | table_leaders
         falls_into_next = [
             _falls_through(records[terminator_of(end)])
+            and end not in segment_set
             and terminator_of(end) not in annulled_slot_of
             and not records[terminator_of(end)].extras.annuls_delay_slot
             for _start, end in block_bounds

@@ -50,9 +50,9 @@ import lief
 from blint.lib.absint import decode_pointer_string
 from blint.lib.binary import parse
 from blint.lib.disassembler import (
-    _build_addr_to_name_map,
     _elf_plt_stub_names,
     _parse_immediate_token,
+    build_addr_to_name_map,
 )
 
 # The path-probe callees count (c) reads; keep in sync with the rule's table
@@ -549,7 +549,7 @@ def measure_file(task: tuple[str, str]) -> dict:
         parsed = lief.parse(path)
         is_elf = isinstance(parsed, lief.ELF.Binary)
         plt = _elf_plt_stub_names(parsed) if is_elf else {}
-        addr_to_name = _build_addr_to_name_map(md, parsed) if is_elf else {}
+        addr_to_name = build_addr_to_name_map(md, parsed) if is_elf else {}
         if _is_x86(target):
             record["tail_jmps"] = _tail_jmps(funcs, plt, addr_to_name)
         if _is_arm64(target) or _is_x86(target):

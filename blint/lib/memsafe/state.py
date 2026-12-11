@@ -1,0 +1,855 @@
+"""Regions, pointers and the abstract state for the memory-safety engine.
+
+Memory is divided into regions: the current frame, whose offsets are
+relative to the stack pointer at function entry, a data or bss object
+named by its symbol or address, a heap object named by its allocation
+call site, the object a parameter points to, a read-only-data string,
+and unknown. A pointer is a region plus an offset, and the offset is a
+value from ``blint.lib.memsafe.domain``.
+
+The abstract state holds one value or pointer per register family,
+slots for frame, data and heap objects keyed by ``(offset, width)``,
+the frame offset of the current stack pointer, and the comparison the
+architectural flags currently stand for. Register and slot contents the
+state does not know about read as unknown: nothing is ever invented to
+fill a gap.
+
+Stores go through the aliasing rules: a store through a pointer into a
+parameter's object may change that object, whose contents this engine
+does not track, and any global, because the caller may have passed a
+global's address; a store through a frame or heap pointer at an
+unknown offset may change any slot of that area; a store through an
+unknown pointer may change any heap or data slot and any frame slot
+that reaches the current stack pointer or above, and the frame below
+it too once an address below the stack pointer has escaped.
+
+A frame object whose address escapes, to a callee or through memory
+the engine does not follow, may change at every later call. Objects
+are bounded by the spill slots of the parameters, which the transfer
+functions record as the entry block stores them, so a callee given a
+buffer reaches the buffer and not the parameters spilled beside it.
+
+Data slots are keyed by absolute address, so a global reached through
+a RIP-relative operand, an absolute operand, an ``adrp`` page plus an
+offset, or a register holding its address names the same slot.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+from typing import Union
+
+from blint.lib.memsafe.domain import (
+    Comparison,
+    Value,
+    constant,
+    narrow_by_condition,
+    unknown,
+)
+from blint.lib.memsafe.domain import (
+    join as domain_join,
+)
+from blint.lib.memsafe.domain import (
+    widen as domain_widen,
+)
+
+PTR_WIDTH = 64
+
+# The bytes above the stack pointer a call may read as stack arguments,
+# the Win64 home area included.
+OUTGOING_ARGUMENT_BYTES = 128
+
+StateValue = Union[Value, "Pointer"]
+
+
+class RegionKind(str, Enum):
+    """Which area of memory a region names."""
+
+    FRAME = "frame"
+    DATA = "data"
+    HEAP = "heap"
+    PARAM = "param"
+    RODATA = "rodata"
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True)
+class Region:
+    """One area of memory an address may point into.
+
+    ``key`` is empty for the frame and for unknown, the address a data
+    pointer was formed from (its slots key on the absolute address, the
+    key plus the offset), the address of a read-only object, the
+    call-site address of a heap object, and the zero-based index of a
+    parameter.
+    """
+
+    kind: RegionKind
+    key: str | int = ""
+
+    def desc(self) -> str:
+        if self.kind in (RegionKind.FRAME, RegionKind.UNKNOWN):
+            return self.kind.value
+        return f"{self.kind.value}({self.key})"
+
+
+@dataclass(frozen=True)
+class Pointer:
+    """A pointer: a region plus an offset value of the pointer width."""
+
+    region: Region
+    offset: Value
+
+    def desc(self) -> str:
+        return f"{self.region.desc()}@{self.offset.desc()}"
+
+
+@dataclass(frozen=True)
+class Location:
+    """Where a compared operand lived: a register or a frame slot."""
+
+    kind: str  # "reg" or "frame"
+    family: str = ""
+    offset: int = 0
+    width: int = 0
+
+    @classmethod
+    def register(cls, family: str) -> Location:
+        return cls("reg", family=family)
+
+    @classmethod
+    def frame_slot(cls, offset: int, width: int) -> Location:
+        return cls("frame", offset=_canonical_offset(offset), width=width)
+
+
+@dataclass(frozen=True)
+class CompareFacts:
+    """What the architectural flags stand for after one instruction.
+
+    ``kind`` is ``"cmp"`` for a subtraction-style comparison of the two
+    operands and ``"test"`` for an AND-style one. ``operation`` says
+    how the operands combine, which decides which conditions narrow:
+    every condition of a subtraction narrows, an add narrows only the
+    ordered ones, and an and narrows nothing this engine states.
+    ``signed`` records the reading the instruction itself fixed, and
+    stays None when the branch that reads the flags chooses the
+    reading, as on x86 and AArch64. ``same_operands`` is set by a test
+    of a register against itself, the shape of an equality check
+    against zero.
+    """
+
+    kind: str
+    left: Value
+    right: Value
+    left_loc: Location | None = None
+    right_loc: Location | None = None
+    signed: bool | None = None
+    same_operands: bool = False
+    operation: str = "sub"
+
+
+def sp_offset_at_entry() -> Value:
+    """The frame offset of the stack pointer at function entry."""
+    return constant(0, PTR_WIDTH)
+
+
+def join_values(a: StateValue | None, b: StateValue | None) -> StateValue | None:
+    """Join two state cell contents, pointers by region and offsets.
+
+    ``None`` is a cell one path never wrote: the other path's value
+    joins with unknown, and the key drops, which reads as unknown.
+    """
+    if a is None or b is None:
+        return None
+    if isinstance(a, Pointer) and isinstance(b, Pointer):
+        if a.region == b.region:
+            return Pointer(a.region, domain_join(a.offset, b.offset))
+        return Pointer(Region(RegionKind.UNKNOWN), unknown(PTR_WIDTH))
+    if isinstance(a, Pointer) or isinstance(b, Pointer):
+        # A cell that is a pointer on one path and an integer on the
+        # other can be read either way; the pointer reading survives as
+        # an unknown pointer.
+        return Pointer(Region(RegionKind.UNKNOWN), unknown(PTR_WIDTH))
+    return domain_join(a, b)
+
+
+def widen_values(a: StateValue | None, b: StateValue | None) -> StateValue | None:
+    """Widen two state cell contents at a loop head.
+
+    ``None`` is a cell one iteration never wrote; the widening of a
+    value with unknown is unknown, so the key drops.
+    """
+    if a is None or b is None:
+        return None
+    if isinstance(a, Pointer) and isinstance(b, Pointer):
+        if a.region == b.region:
+            return Pointer(a.region, domain_widen(a.offset, b.offset))
+        return Pointer(Region(RegionKind.UNKNOWN), unknown(PTR_WIDTH))
+    if isinstance(a, Pointer) or isinstance(b, Pointer):
+        return Pointer(Region(RegionKind.UNKNOWN), unknown(PTR_WIDTH))
+    return domain_widen(a, b)
+
+
+class AbstractState:
+    """The values of registers and memory cells at one program point.
+
+    A missing register or slot reads as unknown, which is why there is
+    no constructor-time filler: a gap stays a gap until a transfer
+    function or a join puts something there.
+    """
+
+    __slots__ = (
+        "data_slots",
+        "escaped_frame",
+        "flags",
+        "frame_slots",
+        "heap_slots",
+        "low_views",
+        "registers",
+        "sp_frame_offset",
+        "spill_slots",
+        "summary_sites",
+    )
+
+    def __init__(self) -> None:
+        self.registers: dict[str, StateValue] = {}
+        # A narrower reading of a family's low bits that the full cell
+        # cannot express: a 32-bit comparison bounds ``edx`` while
+        # ``rdx`` stays unknown. Any write to the family drops it.
+        self.low_views: dict[str, Value] = {}
+        self.frame_slots: dict[tuple[int, int], StateValue] = {}
+        # Keyed by absolute address and width.
+        self.data_slots: dict[tuple[int, int], StateValue] = {}
+        self.heap_slots: dict[tuple[int, int, int], StateValue] = {}
+        self.sp_frame_offset: Value = sp_offset_at_entry()
+        self.flags: CompareFacts | None = None
+        # The frame offsets whose address may have left the function,
+        # through a call argument, a stack argument, a store outside the
+        # frame or an escaped object holding it, so every later call may
+        # write the object there. None stands for an address at an
+        # unknown offset, or one the engine lost track of, which exposes
+        # the whole frame.
+        self.escaped_frame: frozenset[int | None] = frozenset()
+        # Allocation sites that returned a second object while an
+        # earlier one was still reachable. Their region stands for more
+        # than one object, so a store updates it weakly.
+        self.summary_sites: frozenset[int] = frozenset()
+        # The ``(offset, width)`` frame slots the entry block filled from
+        # an argument register that still held its entry value. They
+        # are the parameters' own objects and bound every other one.
+        self.spill_slots: frozenset[tuple[int, int]] = frozenset()
+
+    def copy(self) -> AbstractState:
+        clone = AbstractState.__new__(AbstractState)
+        clone.registers = dict(self.registers)
+        clone.low_views = dict(self.low_views)
+        clone.frame_slots = dict(self.frame_slots)
+        clone.data_slots = dict(self.data_slots)
+        clone.heap_slots = dict(self.heap_slots)
+        clone.sp_frame_offset = self.sp_frame_offset
+        clone.flags = self.flags
+        clone.escaped_frame = self.escaped_frame
+        clone.summary_sites = self.summary_sites
+        clone.spill_slots = self.spill_slots
+        return clone
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, AbstractState):
+            return NotImplemented
+        return (
+            self.registers == other.registers
+            and self.low_views == other.low_views
+            and self.frame_slots == other.frame_slots
+            and self.data_slots == other.data_slots
+            and self.heap_slots == other.heap_slots
+            and self.sp_frame_offset == other.sp_frame_offset
+            and self.flags == other.flags
+            and self.escaped_frame == other.escaped_frame
+            and self.summary_sites == other.summary_sites
+            and self.spill_slots == other.spill_slots
+        )
+
+    def __repr__(self) -> str:  # pragma: no cover - debugging aid
+        regs = ", ".join(f"{name}={content.desc()}" for name, content in sorted(self.registers.items()))
+        return f"AbstractState(sp={self.sp_frame_offset.desc()}, {regs})"
+
+    # -- lattice -------------------------------------------------------------
+
+    def joined_with(self, other: AbstractState) -> AbstractState:
+        """The state that over-approximates both inputs."""
+        out = AbstractState()
+        for family in set(self.registers) | set(other.registers):
+            joined = join_values(self.registers.get(family), other.registers.get(family))
+            if joined is not None:
+                out.registers[family] = joined
+        for family in set(self.low_views) & set(other.low_views):
+            left, right = self.low_views[family], other.low_views[family]
+            if left.width == right.width:
+                out.low_views[family] = domain_join(left, right)
+        out.frame_slots = _join_slot_maps(self.frame_slots, other.frame_slots)
+        out.data_slots = _join_slot_maps(self.data_slots, other.data_slots)
+        out.heap_slots = _join_slot_maps(self.heap_slots, other.heap_slots)
+        out.sp_frame_offset = domain_join(self.sp_frame_offset, other.sp_frame_offset)
+        out.flags = self.flags if self.flags == other.flags else None
+        out.escaped_frame = self.escaped_frame | other.escaped_frame
+        out.summary_sites = self.summary_sites | other.summary_sites
+        # A spill slot both paths agree on is a bound on both; one only
+        # a single path saw would let an escaped object stop short.
+        out.spill_slots = self.spill_slots & other.spill_slots
+        return out
+
+    def widened_with(self, other: AbstractState) -> AbstractState:
+        """The widening of two states at a loop head."""
+        out = AbstractState()
+        for family in set(self.registers) | set(other.registers):
+            widened = widen_values(self.registers.get(family), other.registers.get(family))
+            if widened is not None:
+                out.registers[family] = widened
+        out.frame_slots = _widen_slot_maps(self.frame_slots, other.frame_slots)
+        out.data_slots = _widen_slot_maps(self.data_slots, other.data_slots)
+        out.heap_slots = _widen_slot_maps(self.heap_slots, other.heap_slots)
+        out.sp_frame_offset = domain_widen(self.sp_frame_offset, other.sp_frame_offset)
+        out.flags = None
+        out.escaped_frame = self.escaped_frame | other.escaped_frame
+        out.summary_sites = self.summary_sites | other.summary_sites
+        # A spill slot both paths agree on is a bound on both; one only
+        # a single path saw would let an escaped object stop short.
+        out.spill_slots = self.spill_slots & other.spill_slots
+        return out
+
+    # -- registers -----------------------------------------------------------
+
+    def register_reading(self, family: str, width: int, high_byte: bool = False) -> Value:
+        """The integer a register operand of one width reads.
+
+        A reading at the cell's own width is the cell. A narrower one
+        is the low-bits view a comparison left when there is one, the
+        bits of a constant, or an unknown that keeps the cell's
+        parameter and input flags. A pointer reads as an unknown that
+        remembers whether it points into a parameter's object.
+        """
+        content = self.registers.get(family)
+        if content is None:
+            return unknown(width)
+        if isinstance(content, Pointer):
+            return unknown(width, from_param=content.region.kind is RegionKind.PARAM)
+        if content.width == width:
+            return content
+        view = self.low_views.get(family)
+        if view is not None and view.width == width and not high_byte:
+            return view
+        if content.is_constant:
+            piece = (content.as_constant() >> (8 if high_byte else 0)) & ((1 << width) - 1)
+            return constant(piece, width, from_param=content.from_param)
+        return unknown(
+            width,
+            from_param=content.from_param,
+            from_input=content.from_input,
+            param_source=content.param_source,
+        )
+
+    def read_register(self, family: str, width: int = PTR_WIDTH) -> Value:
+        """The integer reading of a register family, unknown when unset.
+
+        A pointer read as an integer is its offset for a pointer with a
+        known offset and unknown otherwise, which is the integer the
+        hardware would move for either.
+        """
+        content = self.registers.get(family)
+        if content is None or isinstance(content, Pointer):
+            return unknown(width)
+        if content.width == width:
+            return content
+        return unknown(width)
+
+    def read_pointer(self, family: str) -> Pointer | None:
+        """The pointer a register holds, None when it holds none."""
+        content = self.registers.get(family)
+        if isinstance(content, Pointer):
+            return content
+        return None
+
+    def write_register(self, family: str, content: StateValue) -> None:
+        """A full-family write."""
+        self.registers[family] = content
+        self.low_views.pop(family, None)
+
+    def merge_partial_write(
+        self,
+        family: str,
+        piece: Value,
+        low_bit: int,
+        bits: int,
+        total_width: int,
+    ) -> None:
+        """A sub-register write that leaves the other bits alone.
+
+        The family keeps its upper bits when they are a known constant
+        and the piece is one too; any other combination makes the family
+        unknown. A partial write to a register that held a pointer
+        destroys the pointer.
+        """
+        self.low_views.pop(family, None)
+        old = self.registers.get(family)
+        if old is None or isinstance(old, Pointer):
+            self.registers[family] = unknown(total_width)
+            return
+        old_constant = old.as_constant()
+        piece_constant = piece.as_constant()
+        if old_constant is None or piece_constant is None:
+            self.registers[family] = unknown(
+                total_width,
+                from_param=old.from_param or piece.from_param,
+                from_input=old.from_input or piece.from_input,
+            )
+            return
+        mask = (1 << bits) - 1
+        merged = (old_constant & ~(mask << low_bit)) | ((piece_constant & mask) << low_bit)
+        self.registers[family] = constant(merged, total_width)
+
+    # -- slots ---------------------------------------------------------------
+    #
+    # The three slot maps share one shape: a key ends in ``(offset,
+    # width)`` and whatever comes before names the object. An exact
+    # key reads its cell; any other read is unknown, and a write drops
+    # every slot of the same object whose bytes it overlaps.
+
+    def read_frame_slot(self, offset: int, width: int) -> StateValue:
+        """A frame slot read: an exact match, unknown otherwise."""
+        return _read_slot(self.frame_slots, (), _canonical_offset(offset), width)
+
+    def write_frame_slot(self, offset: int, width: int, content: StateValue) -> None:
+        """A frame slot write: overlapping slots drop, never misread."""
+        _write_slot(self.frame_slots, (), _canonical_offset(offset), width, content)
+
+    def read_data_slot(self, address: int, width: int) -> StateValue:
+        return _read_slot(self.data_slots, (), _data_address(address), width)
+
+    def write_data_slot(self, address: int, width: int, content: StateValue) -> None:
+        _write_slot(self.data_slots, (), _data_address(address), width, content)
+
+    def read_heap_slot(self, site: int, offset: int, width: int) -> StateValue:
+        return _read_slot(self.heap_slots, (site,), offset, width)
+
+    def write_heap_slot(self, site: int, offset: int, width: int, content: StateValue) -> None:
+        old = self.heap_slots.get((site, offset, width))
+        if site in self.summary_sites:
+            # The store reaches one of the site's objects; the others
+            # keep what they held, so only a value both agree on stays.
+            content = join_values(old, content)
+        _write_slot(self.heap_slots, (site,), offset, width, content)
+
+    def allocate(self, site: int) -> Pointer:
+        """The pointer an allocation call at ``site`` returns.
+
+        When an earlier object from the same site is still reachable,
+        the site's region becomes a summary of several objects.
+        """
+        region = Region(RegionKind.HEAP, site)
+        if site not in self.summary_sites and self._reaches_region(region):
+            self.summary_sites = self.summary_sites | {site}
+        return Pointer(region, constant(0, PTR_WIDTH))
+
+    def _reaches_region(self, region: Region) -> bool:
+        cells = [*self.registers.values(), *self.frame_slots.values(), *self.data_slots.values(), *self.heap_slots.values()]
+        return any(isinstance(cell, Pointer) and cell.region == region for cell in cells)
+
+    # -- stores and aliasing -------------------------------------------------
+
+    def store_through(self, ptr: Pointer, width: int, content: StateValue) -> None:
+        """A store through a pointer, narrowed by the aliasing rules.
+
+        A read-only string changes nothing tracked. A parameter's object
+        may be a global the caller passed, so every data slot goes. A
+        store into the frame, a data object or a heap object with a
+        constant offset writes that one slot. An unknown offset may run
+        past its object into the neighbours, so a frame, data or heap
+        store at one empties that whole area, the frame below the stack
+        pointer included. An unknown region may reach any heap or data
+        slot and the live frame.
+        """
+        kind = ptr.region.kind
+        offset = ptr.offset.as_constant()
+        if (
+            isinstance(content, Pointer)
+            and content.region.kind is RegionKind.FRAME
+            and kind is not RegionKind.FRAME
+        ):
+            self._escape_frame(content)
+        if kind is RegionKind.RODATA:
+            return
+        if kind is RegionKind.PARAM:
+            self.data_slots.clear()
+            return
+        if kind is RegionKind.UNKNOWN:
+            self.invalidate_unknown_store()
+            return
+        if offset is None:
+            self._drop_region_slots(ptr.region)
+        elif kind is RegionKind.FRAME:
+            self.write_frame_slot(offset, width, content)
+        elif kind is RegionKind.DATA:
+            self.write_data_slot(ptr.region.key + offset, width, content)
+        else:
+            self.write_heap_slot(ptr.region.key, offset, width, content)
+
+    def load_through(self, ptr: Pointer, width: int) -> StateValue:
+        """A load through a pointer, matching the store rules."""
+        kind = ptr.region.kind
+        offset = ptr.offset.as_constant()
+        if kind is RegionKind.DATA and offset is not None:
+            return self.read_data_slot(ptr.region.key + offset, width)
+        if kind is RegionKind.HEAP and offset is not None:
+            return self.read_heap_slot(ptr.region.key, offset, width)
+        if kind is RegionKind.FRAME and offset is not None:
+            return self.read_frame_slot(offset, width)
+        return unknown(width * 8)
+
+    def frame_pointers_read(self, ptr: Pointer, width: int | None) -> list[Pointer]:
+        """The frame pointers held in the frame slots a read may cover.
+
+        ``width`` None stands for a read of unknown extent. A read
+        outside the frame covers none, and a frame read at an unknown
+        offset or extent may cover any slot.
+        """
+        if ptr.region.kind is not RegionKind.FRAME:
+            return []
+        offset = ptr.offset.as_constant()
+        held = [
+            (key, cell)
+            for key, cell in self.frame_slots.items()
+            if isinstance(cell, Pointer) and cell.region.kind is RegionKind.FRAME
+        ]
+        if offset is None or width is None:
+            return [cell for _key, cell in held]
+        start = _canonical_offset(offset)
+        return [cell for key, cell in held if _overlaps(start, width, key[0], key[1])]
+
+    def invalidate_unknown_store(self) -> None:
+        """What a store through an unknown pointer may change.
+
+        The frame below the stack pointer is out of reach only while no
+        address there, or at an unknown offset, has escaped.
+        """
+        self.heap_slots.clear()
+        self.data_slots.clear()
+        if self._escaped_below_sp():
+            self.frame_slots.clear()
+            return
+        self._drop_frame_at_or_above_sp()
+
+    def _escaped_below_sp(self) -> bool:
+        sp = self.sp_frame_offset.signed_reading()
+        if None in self.escaped_frame:
+            return True
+        if sp is None:
+            return bool(self.escaped_frame)
+        return any(start < sp[1] for start in self.escaped_frame if start is not None)
+
+    def _drop_frame_at_or_above_sp(self) -> None:
+        """Drop the frame slots the current frame can reach.
+
+        A slot with any byte at or above the lowest stack pointer the
+        state allows goes; with an unknown stack pointer every slot does.
+        """
+        sp = self.sp_frame_offset.signed_reading()
+        if sp is None:
+            self.frame_slots.clear()
+            return
+        sp_low = sp[0]
+        for slot_key in list(self.frame_slots):
+            if slot_key[0] + slot_key[1] > sp_low:
+                del self.frame_slots[slot_key]
+
+    def _drop_frame_below(self, limit: int) -> None:
+        """Drop the frame slots with any byte below ``limit``."""
+        for slot_key in list(self.frame_slots):
+            if slot_key[0] < limit:
+                del self.frame_slots[slot_key]
+
+    def _drop_region_slots(self, region: Region) -> None:
+        if region.kind is RegionKind.FRAME:
+            self.frame_slots.clear()
+            return
+        if region.kind is RegionKind.DATA:
+            self.data_slots.clear()
+            return
+        if region.kind is RegionKind.HEAP:
+            self.heap_slots.clear()
+
+    # -- calls ---------------------------------------------------------------
+
+    def record_spill(self, offset: int, width: int) -> None:
+        """Mark a frame slot as a parameter's spill slot."""
+        self.spill_slots = self.spill_slots | {(_canonical_offset(offset), width)}
+
+    def escape_unknown(self) -> None:
+        """A frame address left the engine's view at an unknown offset.
+
+        Every later call may then write anywhere in the live frame.
+        """
+        self.escaped_frame = self.escaped_frame | {None}
+
+    def mark_reachable_unknown(self, ptr: Pointer) -> None:
+        """Forget what the callee of a call may write through one pointer.
+
+        The extent of the write is unknown, so the whole area the
+        pointer's region allows goes unknown, by the same rules a store
+        through that pointer follows. A frame pointer escapes, and the
+        object it reaches is forgotten with everything that object
+        points to in turn.
+        """
+        kind = ptr.region.kind
+        if kind is RegionKind.RODATA:
+            return
+        if kind is RegionKind.PARAM:
+            self.data_slots.clear()
+            return
+        if kind is RegionKind.UNKNOWN:
+            self.invalidate_unknown_store()
+            return
+        if kind is RegionKind.FRAME:
+            self._escape_frame(ptr)
+            self._forget_escaped_frame()
+            return
+        self._drop_region_slots(ptr.region)
+
+    def _escape_frame(self, ptr: Pointer) -> None:
+        offset = ptr.offset.as_constant()
+        self.escaped_frame = self.escaped_frame | {None if offset is None else _canonical_offset(offset)}
+
+    def _object_range(self, start: int) -> tuple[int | None, int | None]:
+        """The frame bytes an address at ``start`` may reach, as ``[low, high)``.
+
+        The object runs from the end of the nearest spill slot below
+        the address to the nearest spill slot above it, clamped to the
+        live frame below the entry stack pointer. An address inside a
+        spill slot reaches that slot too. None is an open end.
+        """
+        low: int | None = None
+        high: int | None = None
+        for offset, width in self.spill_slots:
+            if offset <= start < offset + width:
+                low = offset if low is None else max(low, offset)
+            elif offset < start:
+                end = offset + width
+                low = end if low is None else max(low, end)
+            elif offset >= start + 1:
+                high = offset if high is None else min(high, offset)
+        sp = self.sp_frame_offset.signed_reading()
+        if sp is not None:
+            low = sp[0] if low is None else max(low, sp[0])
+        if low is not None:
+            low = min(low, start)
+        if start < 0:
+            high = 0 if high is None else min(high, 0)
+        return low, high
+
+    def _forget_escaped_frame(self) -> None:
+        """Drop what a callee may have written through escaped frame addresses.
+
+        Escape is transitive: a frame pointer held in a slot the callee
+        may read escapes too, until the set stops growing. An address at
+        an unknown offset reaches the whole live frame.
+        """
+        while True:
+            if None in self.escaped_frame:
+                self._drop_frame_at_or_above_sp()
+                return
+            ranges = [self._object_range(start) for start in self.escaped_frame]
+            reached = [
+                key
+                for key in self.frame_slots
+                if any(
+                    (low is None or key[0] + key[1] > low) and (high is None or key[0] < high)
+                    for low, high in ranges
+                )
+            ]
+            before = self.escaped_frame
+            for key in reached:
+                cell = self.frame_slots[key]
+                if isinstance(cell, Pointer) and cell.region.kind is RegionKind.FRAME:
+                    self._escape_frame(cell)
+            if self.escaped_frame == before:
+                for key in reached:
+                    del self.frame_slots[key]
+                return
+
+    def clobber_caller_saved(
+        self,
+        caller_saved: frozenset[str],
+        argument_registers: tuple[str, ...],
+        width: int = PTR_WIDTH,
+        home_area_bytes: int = 0,
+    ) -> None:
+        """A call: caller-saved registers go unknown, memory it may reach too.
+
+        What a pointer argument reaches is marked unknown by the same
+        aliasing rules a store through that pointer follows, which is
+        the callee's write through it that the caller cannot see. A
+        frame pointer in the outgoing stack-argument area is an argument
+        too. The callee owns the convention's home area at the stack
+        pointer, and the return address and the callee's own frame
+        overwrite everything below it.
+        """
+        # The arguments are read before the clobber: they are
+        # caller-saved registers themselves.
+        for family in argument_registers:
+            ptr = self.read_pointer(family)
+            if ptr is None:
+                continue
+            if ptr.region.kind is RegionKind.FRAME:
+                self._escape_frame(ptr)
+            else:
+                self.mark_reachable_unknown(ptr)
+        sp = self.sp_frame_offset.signed_reading()
+        for (offset, slot_width), cell in self.frame_slots.items():
+            if not isinstance(cell, Pointer) or cell.region.kind is not RegionKind.FRAME:
+                continue
+            if sp is None or _overlaps(offset, slot_width, sp[0], sp[1] - sp[0] + OUTGOING_ARGUMENT_BYTES):
+                self._escape_frame(cell)
+        for family in caller_saved:
+            if family in self.registers:
+                self.write_register(family, unknown(width))
+            self.low_views.pop(family, None)
+        # The callee may write any global and any heap object whose
+        # address it can reach, and the caller cannot tell which, so
+        # those slots go, and so do the frame objects whose address
+        # escaped at this call or before it.
+        self.data_slots.clear()
+        self.heap_slots.clear()
+        self._forget_escaped_frame()
+        if sp is None:
+            self.frame_slots.clear()
+        else:
+            self._drop_frame_below(sp[1] + home_area_bytes)
+        self.flags = None
+
+    # -- branch narrowing ----------------------------------------------------
+
+    def narrow_on_branch(
+        self,
+        facts: CompareFacts,
+        op: Comparison,
+        signed: bool,
+        taken: bool,
+    ) -> None:
+        """Refine the compared operands in place for one branch edge.
+
+        ``op`` is the condition the branch reads, already mapped onto
+        the comparison operators, and ``signed`` the reading it chose.
+        The operands refine against each other, so ``a < b`` taken
+        gives ``a <= b - 1`` on the left and ``b >= a + 1`` on the
+        right. The flipped operator states the same relation from the
+        right operand's side, so it holds on the same edge.
+        """
+        if facts.kind == "test":
+            # A test narrows only the equality shape: the same operand
+            # on both sides means the register is, or is not, zero.
+            if not facts.same_operands or facts.left_loc is None:
+                return
+            zero = constant(0, facts.left.width)
+            self._narrow_location(facts.left_loc, zero, op, signed, taken)
+            return
+        self._narrow_location(facts.left_loc, facts.right, op, signed, taken)
+        self._narrow_location(facts.right_loc, facts.left, _flip(op), signed, taken)
+
+    def _narrow_location(
+        self,
+        loc: Location | None,
+        bound: Value,
+        op: Comparison,
+        signed: bool,
+        taken: bool,
+    ) -> None:
+        if loc is None:
+            return
+        if loc.kind == "reg":
+            full = self.registers.get(loc.family)
+            if isinstance(full, Pointer):
+                # A pointer is not the integer the comparison compared.
+                return
+            cell = self.register_reading(loc.family, bound.width)
+        else:
+            cell = self.frame_slots.get((loc.offset, loc.width))
+        if not isinstance(cell, Value) or cell.is_constant:
+            # A constant is already exact.
+            return
+        narrowed = narrow_by_condition(cell, op, bound, signed=signed, taken=taken)
+        if not isinstance(narrowed, Value):
+            return
+        if loc.kind != "reg":
+            self.frame_slots[(loc.offset, loc.width)] = narrowed
+            return
+        full = self.registers.get(loc.family)
+        if isinstance(full, Value) and full.width == narrowed.width:
+            self.write_register(loc.family, narrowed)
+        else:
+            # The comparison read the low bits of a wider cell: the
+            # bound holds for those bits only.
+            self.low_views[loc.family] = narrowed
+
+
+def _flip(op: Comparison) -> Comparison:
+    return {"<": ">", "<=": ">=", ">": "<", ">=": "<=", "==": "==", "!=": "!="}[op]
+
+
+def _canonical_offset(offset: int, width: int = PTR_WIDTH) -> int:
+    """A slot offset as the signed number its bit pattern names.
+
+    Address arithmetic produces unsigned bit patterns, and a frame
+    offset below the entry stack pointer arrives as a huge positive
+    pattern; the slots key on the signed number, which is what the
+    reports and the tests name.
+    """
+    limit = 1 << width
+    offset &= limit - 1
+    return offset - limit if offset > (limit >> 1) - 1 else offset
+
+
+def _data_address(address: int) -> int:
+    """An absolute data address as the unsigned bit pattern it names."""
+    return address & ((1 << PTR_WIDTH) - 1)
+
+
+def _read_slot(slots: dict, owner: tuple, offset: int, width: int) -> StateValue:
+    """The cell at an exact key, unknown for anything else."""
+    exact = slots.get((*owner, offset, width))
+    return exact if exact is not None else unknown(width * 8)
+
+
+def _write_slot(slots: dict, owner: tuple, offset: int, width: int, content: StateValue | None) -> None:
+    """Write one cell after dropping every overlapping cell of its owner.
+
+    ``None`` content leaves the bytes unknown.
+    """
+    size = len(owner)
+    for slot_key in list(slots):
+        if slot_key[:size] == owner and _overlaps(offset, width, slot_key[size], slot_key[size + 1]):
+            del slots[slot_key]
+    if content is not None:
+        slots[(*owner, offset, width)] = content
+
+
+def _overlaps(offset_a: int, width_a: int, offset_b: int, width_b: int) -> bool:
+    """Whether two byte ranges intersect."""
+    return offset_a < offset_b + width_b and offset_b < offset_a + width_a
+
+
+def _join_slot_maps(left: dict, right: dict) -> dict:
+    out: dict = {}
+    for key in set(left) | set(right):
+        joined = join_values(left.get(key), right.get(key))
+        if joined is not None:
+            out[key] = joined
+    return out
+
+
+def _widen_slot_maps(left: dict, right: dict) -> dict:
+    out: dict = {}
+    for key in set(left) | set(right):
+        widened = widen_values(left.get(key), right.get(key))
+        if widened is not None:
+            out[key] = widened
+    return out

@@ -365,9 +365,9 @@ def test_literal_materialisation_tracks_got_slot() -> None:
     start = int(fn["address"], 16)
     raw = list(binary.get_content_from_virtual_address(start, 40))
     instrs = _disassemble_arm32_span(thumb, raw, start)
-    from blint.lib.disassembler import _build_addr_to_name_map
+    from blint.lib.disassembler import build_addr_to_name_map
 
-    name_map = _build_addr_to_name_map(metadata, binary)
+    name_map = build_addr_to_name_map(metadata, binary)
     ctx = {
         "modes": ["thumb"] * len(instrs),
         "default_mode": "thumb",
