@@ -1,0 +1,32 @@
+tests/test_memsafe_engine_fixtures.py
+  s_33cbc8fa6ed78a::t_0d3357c44dc333 546,553-556,558-559
+  s_33cbc8fa6ed78a::t_655dc301691251 54-57,63-64
+tests/test_memsafe_cfa.py
+  s_33cbc8fa6ed78a::t_49095512e65d82 286
+  s_33cbc8fa6ed78a::t_37b2f3cfc42906 303
+  s_33cbc8fa6ed78a::t_6972928ce89f94 1-23,25-125,127,129,131-153,156,158-179,181-197,199-209,214-246,252-285,287-302,304-319,321-397
+  s_33cbc8fa6ed78a::t_ed945ff44e0c36 24
+  s_33cbc8fa6ed78a::t_7235099d7b3bad 180,198,210-213
+  s_33cbc8fa6ed78a::t_ccb479e1039e3e 247-251
+  s_33cbc8fa6ed78a::t_989aa439e6268f 320
+  s_33cbc8fa6ed78a::t_b97c18bed73aab 126,128,130
+  s_33cbc8fa6ed78a::t_d2d8b3f196d56e 154-155,157
+blint/lib/memsafe/cfa.py
+  s_33cbc8fa6ed78a::t_72f9b3cc5555dd 335-336
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2d8640b7e552f8392702a5290209f25b2b93c88d",
+  "prompts": {},
+  "sessions": {
+    "s_33cbc8fa6ed78a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_0a166a43-58fb-4704-b31b-48e70f4fa861",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
