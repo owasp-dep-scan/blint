@@ -1,0 +1,40 @@
+blint/lib/codesign_macho.py
+  s_4103536ba0bfe0::t_1416024c01441d 782-808,817-818,833-834,836-838
+blint/lib/binary_common.py
+  s_4103536ba0bfe0::t_1416024c01441d 770-779,785-791,793,795-797
+tests/test_hardening_rules.py
+  s_4103536ba0bfe0::t_05ec6be3d97509 116,160-166,185-189,196,274-347
+blint/lib/binary_macho.py
+  s_4103536ba0bfe0::t_c477445bfe7b0a 248-270,367-371,1142
+blint/lib/checks.py
+  s_4103536ba0bfe0::t_87c36c21eb8344 956-958,1278-1280,1284-1285,1290,1293-1295,1526-1529,1535-1537,1540
+  s_4103536ba0bfe0::t_1416024c01441d 6,890-900,902-908
+tests/data/hardening-rules/README.md
+  s_4103536ba0bfe0::t_1416024c01441d 41,45
+  s_4103536ba0bfe0::t_93fc207f4fb30e 46
+tests/data/hardening-rules/ent-hardened-process-mie-enforced.plist
+  s_4103536ba0bfe0::t_f8c2139b871f8c 1-10
+docs/METADATA.md
+  s_4103536ba0bfe0::t_dbdd0f1d4233ce 389,391,1210-1211
+blint/data/rules.yml
+  s_4103536ba0bfe0::t_79677c2ffeba07 985-989,1009-1013,1033-1037
+  s_4103536ba0bfe0::t_87c36c21eb8344 905,922-925,963-964,991-992,1030-1032
+docs/RULES.md
+  s_4103536ba0bfe0::t_79677c2ffeba07 96,98,101,107,109-112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "01478134fa9dcf5fcc8153af19c399fcc86d33f3",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
