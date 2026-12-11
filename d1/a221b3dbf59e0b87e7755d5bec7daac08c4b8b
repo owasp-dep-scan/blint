@@ -1,0 +1,24 @@
+blint/lib/debuginfo/reader.py
+  s_33cbc8fa6ed78a::t_b708d7cb9cbb32 334
+  s_33cbc8fa6ed78a::t_ad7bb8b405aacd 29,35
+  s_33cbc8fa6ed78a::t_bf7e28804fe1ae 546-548,554-556,566-567,569-578,582-589
+  s_33cbc8fa6ed78a::t_8ecff097304391 590-591
+blint/lib/debuginfo/model.py
+  s_33cbc8fa6ed78a::t_ac85a6214e00dd 114-121,128-129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d1a221b3dbf59e0b87e7755d5bec7daac08c4b8b",
+  "prompts": {},
+  "sessions": {
+    "s_33cbc8fa6ed78a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_0a166a43-58fb-4704-b31b-48e70f4fa861",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
