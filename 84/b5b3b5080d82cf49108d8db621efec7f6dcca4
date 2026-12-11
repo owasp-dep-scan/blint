@@ -1,0 +1,26 @@
+blint/lib/memsafe/cfa.py
+  s_33cbc8fa6ed78a::t_bac6c0dba71e24 235,241-244,248
+  s_33cbc8fa6ed78a::t_7b7adb8ba52384 277-281,306-316
+blint/lib/memsafe/frames.py
+  s_33cbc8fa6ed78a::t_83793a1b9cb4b0 803-808,812,822-826
+tests/test_memsafe_cfa.py
+  s_33cbc8fa6ed78a::t_a1a6a12d1def64 319
+  s_33cbc8fa6ed78a::t_10bc6ca8f211bf 307
+  s_33cbc8fa6ed78a::t_9b483e440da71f 293-306,308-318,320-332
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "84b5b3b5080d82cf49108d8db621efec7f6dcca4",
+  "prompts": {},
+  "sessions": {
+    "s_33cbc8fa6ed78a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_0a166a43-58fb-4704-b31b-48e70f4fa861",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
