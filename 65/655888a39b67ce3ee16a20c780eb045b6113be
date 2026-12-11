@@ -1,0 +1,61 @@
+blint/lib/memsafe/isa/aarch64_tables.py
+  s_4103536ba0bfe0::t_44a36a2a60aab9 341-353,394-407
+  s_4103536ba0bfe0::t_50f565080abd62 408
+tests/test_code_slices.py
+  s_4103536ba0bfe0::t_e93512b39bca2d 357-364
+  s_4103536ba0bfe0::t_b2ca4207ba3d7f 11,61-63,101-103,121-124,152-154,231,319-356,365-454
+  s_4103536ba0bfe0::t_90705cb10ae99e 455-481
+blint/lib/call_names.py
+  s_4103536ba0bfe0::t_753731e0dfc886 853,857-888,893-898,911-912,914,918-919,921-927,932-933
+blint/lib/code_slices.py
+  s_4103536ba0bfe0::t_eec41245d2b355 62,81-86,89-90,92-95,99,219-224,226
+  s_4103536ba0bfe0::t_e2b6cc61f5f214 24,227-229
+  s_4103536ba0bfe0::t_2e26f1bf754acd 278,281-290
+  s_4103536ba0bfe0::t_271c8d91cfef9a 96-98
+  s_4103536ba0bfe0::t_3400aa4e9b7e20 79,155-158,160-168,170-171,333
+  s_4103536ba0bfe0::t_ef9ce40746b078 47,52-61,63-78,331-332
+blint/lib/memsafe/isa/decode.py
+  s_4103536ba0bfe0::t_e2b6cc61f5f214 62-64
+blint/lib/memsafe/runner.py
+  s_4103536ba0bfe0::t_2e26f1bf754acd 137-138,141,405-410,412
+  s_4103536ba0bfe0::t_57222e0277b829 39
+  s_4103536ba0bfe0::t_e2b6cc61f5f214 421,508-522
+  s_4103536ba0bfe0::t_478fcfcfb3b173 473-475,572
+  s_4103536ba0bfe0::t_c62ebf41dc6558 420,422-424
+docs/MEMORY_SAFETY.md
+  s_4103536ba0bfe0::t_58f7d652123d17 189
+blint/lib/function_reviews.py
+  s_4103536ba0bfe0::t_a12b7a618499bb 393-396
+docs/METADATA.md
+  s_4103536ba0bfe0::t_58f7d652123d17 1334-1336
+tests/test_arm64ec_callsites.py
+  s_4103536ba0bfe0::t_ded2f695f57a84 1-118
+  s_4103536ba0bfe0::t_b99debeb32ec87 119-120
+blint/lib/memsafe/model.py
+  s_4103536ba0bfe0::t_478fcfcfb3b173 582-584
+  s_4103536ba0bfe0::t_58f7d652123d17 127
+blint/lib/abi.py
+  s_4103536ba0bfe0::t_e474e36dc58d10 608-615,841-904
+  s_4103536ba0bfe0::t_bac6aeb7a0c740 905-906
+blint/lib/absint.py
+  s_4103536ba0bfe0::t_e474e36dc58d10 89-91,102,581-585,4269-4296,5029,5096-5105,5108,5608-5609
+  s_4103536ba0bfe0::t_f0aca2b126c4de 5106-5107
+docs/DISASSEMBLE.md
+  s_4103536ba0bfe0::t_58f7d652123d17 796-798
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "65655888a39b67ce3ee16a20c780eb045b6113be",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
