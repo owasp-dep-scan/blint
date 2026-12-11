@@ -1,0 +1,20 @@
+tests/test_memsafe_engine_fixtures.py
+  s_4103536ba0bfe0::t_055b9a3de03689 551-555,565,571-584
+  s_4103536ba0bfe0::t_c95159ddf139e6 585-586
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b2019ff7f57ba79f5ce04f605c99a48270d059c0",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
