@@ -59,7 +59,9 @@ def normalize_arch(arch_or_triple: str) -> str | None:
         return "x86_64"
     if head in ("i386", "i486", "i586", "i686", "x86", "x86_32"):
         return "i386"
-    if head in ("aarch64", "arm64", "arm64e", "aarch64_be"):
+    # ARM64EC code is AArch64 instructions under the x64-compatible
+    # convention; the convention is the ABI table's business, not the ISA's.
+    if head in ("aarch64", "arm64", "arm64e", "arm64ec", "aarch64_be"):
         return "aarch64"
     if head.startswith(("arm", "thumb")) and not head.startswith(("aarch64", "arm64")):
         return "arm32"

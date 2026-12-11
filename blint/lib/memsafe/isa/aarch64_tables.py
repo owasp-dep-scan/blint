@@ -338,6 +338,19 @@ def _build_aarch64_specs() -> dict[str, AArch64Spec]:
         ),
     )
     add(("eret", "eretaa", "eretab"), AArch64Spec(pattern="no_ops", kind=InstructionKind.RETURN))
+    # FEAT_PAuth_LR returns. The immediate of ``retaasppc`` is the offset back
+    # to the signing instruction (the extra modifier), not a branch target;
+    # the ``r`` forms take that address in a register instead.
+    add(
+        ("retaasppc", "retabsppc"),
+        AArch64Spec(pattern="opt_imm", kind=InstructionKind.RETURN, implicit_reads=("x30", "sp")),
+    )
+    add(
+        ("retaasppcr", "retabsppcr"),
+        AArch64Spec(
+            pattern="branch_reg", kind=InstructionKind.RETURN, implicit_reads=("x30", "sp")
+        ),
+    )
 
     # Traps and supervisor calls.
     add(("brk", "hlt", "udf"), AArch64Spec(pattern="opt_imm", kind=InstructionKind.TRAP))
@@ -377,6 +390,21 @@ def _build_aarch64_specs() -> dict[str, AArch64Spec]:
             implicit_reads=("x30", "sp"),
             implicit_writes=("x30",),
         ),
+    )
+    # FEAT_PAuth_LR signing and authentication of lr with the PC as an extra
+    # modifier: the sign forms take no operand, ``auti*sppc`` takes the
+    # offset back to the signing instruction and ``auti*sppcr`` a register.
+    add(
+        ("paciasppc", "pacibsppc", "pacnbiasppc", "pacnbibsppc"),
+        AArch64Spec(pattern="no_ops", implicit_reads=("x30", "sp"), implicit_writes=("x30",)),
+    )
+    add(
+        ("autiasppc", "autibsppc"),
+        AArch64Spec(pattern="opt_imm", implicit_reads=("x30", "sp"), implicit_writes=("x30",)),
+    )
+    add(
+        ("autiasppcr", "autibsppcr"),
+        AArch64Spec(pattern="branch_reg", implicit_reads=("x30", "sp"), implicit_writes=("x30",)),
     )
     add(
         ("autia1716", "autib1716", "pacia1716", "pacib1716"),

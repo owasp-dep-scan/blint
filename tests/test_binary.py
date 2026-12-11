@@ -909,8 +909,23 @@ def test_parse_universal_macho_summarizes_every_slice(tmp_path):
     # per-slice properties are complete. The arm64e slice additionally
     # carries pac.
     for entry, expected in (
-        (slices[0], {"nx", "w_xor_x", "pie", "canary", "stripped", "is_signed"}),
-        (slices[1], {"nx", "w_xor_x", "pie", "canary", "stripped", "is_signed", "pac"}),
+        (
+            slices[0],
+            # No allocator is imported, so typed allocation is no question.
+            {"nx", "w_xor_x", "pie", "canary", "stripped", "is_signed"},
+        ),
+        (
+            slices[1],
+            {
+                "nx",
+                "w_xor_x",
+                "pie",
+                "canary",
+                "stripped",
+                "is_signed",
+                "pac",
+            },
+        ),
     ):
         assert set(entry["security_properties"]) == expected
         assert entry["symbols"] == 0  # minimal fixture carries no symtab
@@ -2913,15 +2928,21 @@ class _FakePE:
 
 
 def test_pe_has_canary_symbol_evidence_beats_the_guard_flag():
-    # The binary itself references the stack-protector runtime: canary is on
-    # even if the load-config guard flag claims the cookie is unused.
-    metadata = {"symtab_symbols": [{"short_name": "__security_check_cookie"}]}
-    assert binary_module._pe_has_canary(_FakePE(True, True), metadata) is True
+    # An imported stack-protector runtime proves the fact even if the
+    # load-config guard flag claims the cookie is unused: the import table
+    # is the whole surface a dynamically linked build can call.
     metadata = {"imports": [{"short_name": "__stack_chk_fail"}]}
     assert binary_module._pe_has_canary(_FakePE(False), metadata) is True
     # x86 decorated spelling survives the substring match.
     metadata = {"imports": [{"name": "vcruntime140.dll::@__security_check_cookie@8"}]}
     assert binary_module._pe_has_canary(_FakePE(False), metadata) is True
+    # A .symtab definition is not evidence: mingw-w64 links the check
+    # functions into every image statically, whether or not any function
+    # uses them, so a defined symbol falls through to the load-config
+    # source. The call-counting verdict under --disassemble is the
+    # evidence path for statically linked runtimes.
+    metadata = {"symtab_symbols": [{"short_name": "__security_check_cookie"}]}
+    assert binary_module._pe_has_canary(_FakePE(True, True), metadata) is False
 
 
 def test_pe_has_canary_load_config_verdicts():

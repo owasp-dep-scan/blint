@@ -165,7 +165,7 @@ parts of the binary the rules were run over and which they could not be.
 
 | Field | Meaning |
 | ----- | ------- |
-| `binary` | The same object as in a finding, with the slice for a universal Mach-O. |
+| `binary` | The same object as in a finding, with the slice for a universal Mach-O. Every slice of a universal binary gets its own record: the primary is analysed from the top-level metadata, every other slice from its own `slice_disassembly` block under its own architecture, and the slices share the one per-binary budget in fat-index order (primary first), so a slice the budget did not reach has its functions recorded as `budget-exhausted` rather than dropped. A hybrid ARM64EC or ARM64X image keeps its own architecture name; its functions decode per code range as one of the modelled instruction sets. |
 | `functions_known` | Functions blint found: those with an address in `functions`, `discovered_functions` and the constructor, destructor, exception and unwind lists. |
 | `functions_analysed` | Functions the selected rules ran over to the end. With no rule selected that is every function that was disassembled and within budget, and `rules_run` is empty; read `rules_run` before taking a high number as a clean result. |
 | `not_assessed` | One entry per thing not analysed: `scope` (`function` or `binary`), `reason`, `address` and `name` for a function, and `detail`. |
@@ -178,13 +178,15 @@ Reasons:
 
 | Reason | Meaning |
 | ------ | ------- |
-| `unknown-architecture` | The binary has no instruction model. One binary-level entry, no analysed functions. This covers every architecture outside `MODELLED_ARCHITECTURES` (x86-64 and AArch64 today), WebAssembly, ARM64EC and ARM64X images (their x64 code is not AArch64), managed .NET images and Dalvik files. No architecture borrows another's model. |
-| `not-disassembled` | A function that was found but not disassembled, or, as one binary-level entry, a binary with no disassembly (nyxstone missing, a FairPlay-encrypted slice, or a slice of a universal Mach-O other than the first, which is the only one disassembled today). |
+| `unknown-architecture` | The binary has no instruction model. One binary-level entry, no analysed functions. This covers every architecture outside `MODELLED_ARCHITECTURES` (x86-64 and AArch64 today), WebAssembly, managed .NET images and Dalvik files. ARM64EC and ARM64X images keep their own architecture name but are analysed per function: each function decodes as one of the modelled instruction sets through its code range. No architecture borrows another's model. |
+| `not-disassembled` | A function that was found but not disassembled, or, as one binary-level entry, a binary with no disassembly (nyxstone missing, a FairPlay-encrypted slice, or a universal Mach-O slice that was not disassembled: an encrypted or unparseable slice, or a file parsed without `--disassemble`). |
 | `no-cfg` | The function has no control-flow graph. |
 | `budget-exhausted` | A work limit was reached. |
 | `decoder-disagreement` | Two decoders disagree on the function's instructions. Nothing produces it yet; it is for a cross-check between decoders. |
 | `unsupported-instruction` | A rule or parser met an instruction it cannot model (`UNSUPPORTED_INSTRUCTION_REASON` in `blint.lib.memsafe.isa.model`). A function with a not-parsed instruction is never partially assessed. |
 | `analysis-error` | A rule raised an error on the function. The error is in `detail` and in the log; the function is not counted as clean. |
+| `crosses-code-range` | The function's decoded extent crosses a boundary between the code range kinds of a hybrid ARM64EC or ARM64X image, so no single architecture owns its bytes. It is named in `disassembly_skipped_functions` at parse time and never decoded with one architecture. |
+| `outside-code-range` | The function of a hybrid ARM64EC or ARM64X image starts at an address no CHPE code range covers, so the image itself names no instruction set for it. It is named in `disassembly_skipped_functions` at parse time like `crosses-code-range`. |
 
 When the binary as a whole is not assessed, a binary-level entry replaces the
 per-function entries and `functions_analysed` is 0. Such an entry counts once

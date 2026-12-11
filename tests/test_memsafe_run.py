@@ -358,8 +358,10 @@ def test_universal_macho_gets_one_record_per_slice(parsed, clean_registry):
     assert len(report.coverage) == 2
     primary, other = report.coverage
     assert primary.binary.slice.index == 0 and other.binary.slice.index == 1
-    assert other.functions_analysed == 0
-    assert other.not_assessed[0].reason is NotAssessedReason.NOT_DISASSEMBLED
+    # Every slice is disassembled and analysed now; the second from its own
+    # slice_disassembly block, under its own architecture.
+    assert other.functions_analysed > 0
+    assert other.binary.architecture == "aarch64"
     assert primary.binary.sha256 == other.binary.sha256
 
 

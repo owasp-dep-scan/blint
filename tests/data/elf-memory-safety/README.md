@@ -1,9 +1,11 @@
 # ELF memory-safety fixtures
 
 Every binary here is built from `probe.c` (`small.c` for the small-frame
-variant, `frame.c` for the `*-frame-*` pairs and `sized.c` for
-`gcc-fortify2-sized`) by `build.sh`, so each pair differs only in the flag its name
-names. `tests/test_elf_memory_safety.py` reads exactly these files.
+variant, `frame.c` for the `*-frame-*` pairs, `sized.c` for
+`gcc-fortify2-sized` and `chk_runtime.c` beside `chk_main.c` for the
+`musl/x86_64-musl-chk-*` twins) by `build.sh`, so each pair differs only in
+the flag its name names. `tests/test_elf_memory_safety.py` reads exactly
+these files.
 
 ## Rebuilding
 
@@ -17,14 +19,19 @@ docker run --rm --platform linux/arm64 -v "$PWD:/work" -w /work ubuntu:24.04 \
     sh -c "apt-get update -qq && apt-get install -y -qq gcc clang binutils && ./build.sh"
 ```
 
-The `musl/` pair is cross-built on the host (any platform) with zig:
+The `musl/` binaries are cross-built on the host (any platform) with zig:
 
 ```sh
 zig cc -target x86_64-linux-musl -O2 -o musl/x86_64-musl-plain probe.c
 zig cc -target aarch64-linux-musl -O2 -o musl/aarch64-musl-plain probe.c
+zig cc -target x86_64-linux-musl -O2 -o musl/x86_64-musl-chk-def chk_runtime.c chk_main.c
+zig cc -target x86_64-linux-musl -O2 -DCHK_CALL -o musl/x86_64-musl-chk-call chk_runtime.c chk_main.c
+llvm-strip --strip-debug musl/x86_64-musl-chk-def musl/x86_64-musl-chk-call
 ```
 
-(zig cannot link ASan for these musl targets, so musl stays un-sanitized.)
+(zig cannot link ASan for these musl targets, so musl stays un-sanitized.
+The chk twins are trimmed with `llvm-strip --strip-debug`, which keeps the
+symbol table the call naming reads.)
 
 Before committing, the large builds are trimmed with
 `llvm-strip --strip-debug`, which removes debug sections and keeps the
@@ -52,5 +59,7 @@ distro defaults.
 | `gcc-small-only` | no page-crossing frame: stack clash "not determined" even though the flag was on |
 | `gcc-fortify0` vs `gcc-fortify2`/`gcc-fortify3` | unfortified vs fortified (levels 2 and 3 are not told apart) |
 | `gcc-fortify2-sized` | level 2 importing `__memcpy_chk` and `__memset_chk`: those wrappers are not level-3 evidence |
-| `gcc-static-fortify3` | fortified, read from `.symtab`, no dynamic imports |
-| `musl/*-plain` | nothing fortified (musl has no `_FORTIFY_SOURCE`), fortify not determined (static, no imports to check; musl has no `__*_chk` wrappers either way) |
+| `gcc-static-fortify3` | "not determined" in both modes: a static glibc calls its own `__*_chk` wrappers from inside `libc.a`, so neither a definition nor a named call can be told from the program's (`static_calls_not_visible` without `--disassemble`, `static_libc_calls_its_own_wrappers` with) |
+| `gcc-norelro` | no `GNU_RELRO` segment exists (linked `-Wl,-z,norelro`), so RELRO reads "no" rather than "partial" |
+| `musl/*-plain` | built without `_FORTIFY_SOURCE`, and still "not determined": musl's fortify-headers check inline without a wrapper, so a wrapper-less musl build may be fortified (`static_calls_not_visible` without `--disassemble`, `musl_fortify_is_inline` with) |
+| `musl/x86_64-musl-chk-def` vs `musl/x86_64-musl-chk-call` | a static runtime that defines `__memcpy_chk`: the definition alone must not read fortified ("not determined" in both modes, since no call reaches it); its twin that calls the wrapper reads "fortified" under `--disassemble` |

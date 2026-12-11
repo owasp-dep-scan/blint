@@ -86,6 +86,9 @@ from blint.config import get_int_from_env
 from blint.lib.abi import (
     AAPCS32_BASE,
     AAPCS64,
+    ARM64EC,
+    ARM64EC_CALL_CHECKER_PRESERVED,
+    ARM64EC_CALL_CHECKER_REGISTER,
     I386_CDECL,
     MIPS_N64,
     MIPS_O32,
@@ -96,6 +99,7 @@ from blint.lib.abi import (
     convention_for_callee,
     decorated_argument_bytes,
     resolve_convention,
+    variadic_register_positions,
     x86_64_union_caller_saved,
 )
 from blint.logger import LOG
@@ -573,6 +577,11 @@ class ArchModel:
         must reproduce exactly the pre-materialisation semantics.
         """
         raise NotImplementedError
+
+    def is_helper_call(self, text: str) -> bool:
+        """True for a call the convention defines as a helper of the next
+        call (the ARM64EC call checker), which is never a call site."""
+        return False
 
     def call_kind(self, mnemonic: str) -> str | None:  # pragma: no cover - interface
         """Classify a mnemonic as a call ('call'), a tail transfer ('tail') or None.
@@ -4257,6 +4266,34 @@ I386_MODEL = I386Model()
 I386_PE_MODEL = I386Model()
 I386_PE_MODEL.callee_may_pop = True
 ARM64_MODEL = Arm64Model()
+
+
+class Arm64ECModel(Arm64Model):
+    """The AArch64 model under the ARM64EC convention.
+
+    The instructions are AArch64; the call clobbers are ARM64EC's, and a
+    call through the checker register (``blr x9``, the documented call
+    checker sequence) preserves what Microsoft's document says the checkers
+    preserve, so the arguments survive to the real call through x11. The
+    checker call is never a call site of its own.
+    """
+
+    call_clobbered = tuple(sorted(ARM64EC.caller_saved))
+
+    def is_helper_call(self, text: str) -> bool:
+        parts = text.split()
+        return len(parts) == 2 and parts[0].lower() == "blr" and parts[1].lower() == ARM64EC_CALL_CHECKER_REGISTER
+
+    def apply_branch(self, state: FrameState, text: str, leaves_function: bool) -> bool:
+        if self.is_helper_call(text):
+            for name in self.call_clobbered:
+                if name not in ARM64EC_CALL_CHECKER_PRESERVED:
+                    state.invalidate(name)
+            return True
+        return super().apply_branch(state, text, leaves_function)
+
+
+ARM64EC_MODEL = Arm64ECModel()
 ARM32_MODEL = Arm32Model(thumb=True)
 ARM32_ARM_MODEL = Arm32Model(thumb=False)
 RISCV64_MODEL = Riscv64Model()
@@ -4989,7 +5026,7 @@ def _call_site_records(
             # the only place the disassembler annotates it; elsewhere it is
             # an ordinary branch and must not be recorded at all.
             slot_stepped = False
-            if kind is not None and (kind == "call" or position == last_line):
+            if kind is not None and (kind == "call" or position == last_line) and not model.is_helper_call(text):
                 callee = _call_site_callee(
                     model,
                     text,
@@ -5056,6 +5093,19 @@ def _call_site_records(
                             materialised_page += 1
                         continue
                     arguments.append(None)
+                # A known variadic callee receives only some positions in
+                # registers under conventions that move unnamed arguments
+                # (Apple arm64 to the stack, ARM64EC to x0-x3 only): what
+                # the other registers hold is not an argument.
+                variadic_positions = variadic_register_positions(site_convention, callee)
+                if variadic_positions is not None:
+                    for index in range(variadic_positions, len(arguments)):
+                        if index in pointer_positions:
+                            pointer_positions.remove(index)
+                            materialised -= 1
+                            if arguments[index] % 4096 == 0:
+                                materialised_page -= 1
+                        arguments[index] = None
                 if model.reads_stack_arguments and all(
                     family in snapshot.registers.touched for family in arg_families
                 ):
@@ -5555,6 +5605,8 @@ def model_for_target(arch_target: str, binary_format: str = "") -> ArchModel | N
     conventions need applies.
     """
     lowered = (arch_target or "").lower()
+    if lowered.startswith("arm64ec"):
+        return ARM64EC_MODEL
     if "aarch64" in lowered or "arm64" in lowered:
         return ARM64_MODEL
     arch = lowered.split("-", 1)[0]

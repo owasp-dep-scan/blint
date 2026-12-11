@@ -121,6 +121,13 @@ HARDENING_POLARITY: dict[str, str] = {
     # reporting but is not itself a loss of protection; ``is_signed`` carries
     # the hardening polarity.
     "authenticode_scope": "observe",
+    # D5 hardening facts: the /guard:ehcont property from the load
+    # configuration, Apple's typed-allocation imports, and the Memory
+    # Integrity Enforcement opt-in from the hardened-process entitlements.
+    # Losing any of the three is a weakening.
+    "eh_cont": "hardening",
+    "typed_allocation": "hardening",
+    "memory_integrity_enforcement": "hardening",
 }
 
 # ``relro`` is the one ordered security value: any step down the rank is a

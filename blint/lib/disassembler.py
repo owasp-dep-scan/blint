@@ -223,6 +223,14 @@ MIPS_UNCONDITIONAL_JMP_INST = {"j", "jalr", "jalx", "b"}
 # size must not drive a multi-GB read. Real functions are kilobytes; this
 # only ever clips crafted sizes.
 MAX_DISASSEMBLY_WINDOW = 16 * 1024 * 1024
+# Address ranges that each decode as one instruction set, used to split the
+# disassembly input of a hybrid image: an ARM64EC or ARM64X PE carries
+# AArch64 code (its ARM64 and ARM64EC ranges) beside real x86-64 code (its
+# AMD64 ranges), named by the CHPE code range map. The disassembler is run
+# once per instruction set with a ``range_kind`` filter, so no function is
+# ever decoded with the wrong architecture; callers build the list from the
+# image's own metadata.
+CodeRange = tuple[int, int, str]
 # 32-bit ARM mnemonic tables. nyxstone prints branch/call immediates as
 # PC-relative signed deltas ("bl #50", "b #-12"); the target is
 # addr + 4 + imm in Thumb state and addr + 8 + imm in ARM state (measured
@@ -1316,6 +1324,24 @@ def _get_implicit_regs_map(arch_target: str) -> dict[str, dict[str, set[str]]]:
 def _addr_in_exec_ranges(addr: int, exec_ranges: list) -> bool:
     """Return True when addr falls inside one of the executable ranges."""
     return any(start <= addr < end for start, end in exec_ranges)
+
+
+def code_range_kind(code_ranges: list[CodeRange] | None, addr: int) -> str | None:
+    """The instruction set one address belongs to, or None when none names it.
+
+    ``code_ranges`` is the sorted, non-overlapping ``(start, end, kind)``
+    list the caller derived from the image's own metadata (the CHPE code
+    range map of an ARM64EC/ARM64X PE). An address no range covers is not
+    classified: the caller decides whether that means code it cannot place.
+    """
+    if not code_ranges:
+        return None
+    index = bisect.bisect_right(code_ranges, (addr, float("inf"), "")) - 1
+    if index >= 0:
+        start, end, kind = code_ranges[index]
+        if start <= addr < end:
+            return kind
+    return None
 
 
 def _find_function_end_index(
@@ -3902,6 +3928,8 @@ def disassemble_functions(
     cpu: str = "",
     features: str = "",
     immediate_style: int = 0,
+    code_ranges: list[CodeRange] | None = None,
+    range_kind: str = "",
 ) -> dict:
     """
     Disassembles functions found in the metadata dictionary using Nyxstone.
@@ -3914,6 +3942,12 @@ def disassemble_functions(
         cpu (str): The LLVM CPU specifier (optional).
         features (str): The LLVM feature string (optional).
         immediate_style (int): IntegerBase enum value for immediate printing style (0=Dec, 1=HexPrefix, 2=HexSuffix).
+        code_ranges (list): Sorted ``(start, end, kind)`` address ranges naming
+            the instruction set of each code region (a hybrid image's split).
+            When given together with ``range_kind``, only functions inside a
+            range of that kind are decoded: this call decodes one instruction
+            set of the image and the caller runs it again for the others.
+        range_kind (str): The kind of ``code_ranges`` this call owns.
 
     Returns:
         dict: A dictionary mapping function names/addresses to their disassembly results.
@@ -4075,7 +4109,13 @@ def disassemble_functions(
                     # the Thumb bit in st_value, resolved call targets do
                     # not, and mixing the two makes every Thumb callee look
                     # unknown to promotion and the window index.
-                    all_func_addrs.append(addr & ~1 if is_arm32 else addr)
+                    addr = addr & ~1 if is_arm32 else addr
+                    # A range-filtered run (one instruction set of a hybrid
+                    # image) leaves the other kinds' starts to those runs;
+                    # their addresses would decode as garbage here.
+                    if code_ranges and code_range_kind(code_ranges, addr) != range_kind:
+                        continue
+                    all_func_addrs.append(addr)
                 except ValueError:
                     pass
     if isinstance(parsed_obj, lief.PE.Binary):
@@ -4087,9 +4127,14 @@ def disassemble_functions(
 
             imagebase = int(parsed_obj.optional_header.imagebase)
             thunks = pe_thunk_names(parsed_obj, pe_import_slots(parsed_obj))
-            all_func_addrs.extend(
-                address - imagebase for address in pe_thunk_starts(parsed_obj, thunks)
-            )
+            thunk_addrs = [address - imagebase for address in pe_thunk_starts(parsed_obj, thunks)]
+            if code_ranges:
+                thunk_addrs = [
+                    addr
+                    for addr in thunk_addrs
+                    if code_range_kind(code_ranges, addr) == range_kind
+                ]
+            all_func_addrs.extend(thunk_addrs)
     all_func_addrs_sorted = sorted(set(all_func_addrs))
     if is_arm32:
         arm32_pointer_modes = _arm32_data_pointer_modes(parsed_obj, set(all_func_addrs_sorted))
@@ -4157,6 +4202,17 @@ def disassemble_functions(
                 for entry in bucket
                 if not _ARM32_MAPPING_SYMBOL_RE.match(entry.get("name") or "")
             ]
+        if code_ranges:
+            kept = []
+            for entry in bucket:
+                addr_str = entry.get("address") or entry.get("rva_start")
+                try:
+                    addr = int(addr_str, 16) if addr_str else None
+                except ValueError:
+                    addr = None
+                if addr is None or code_range_kind(code_ranges, addr) == range_kind:
+                    kept.append(entry)
+            bucket = kept
         all_funcs.extend(bucket)
     # A binary whose symbol + unwind discovery produced almost nothing gets a
     # prologue scan so stripped Go ELF binaries and export-less PEs still gain
@@ -4165,6 +4221,10 @@ def disassemble_functions(
         prologue_addrs = find_prologue_candidates(parsed_obj, arch_target, exec_ranges_stored)
         known_addr_set = set(all_func_addrs_sorted)
         new_addrs = [a for a in prologue_addrs if a not in known_addr_set]
+        if code_ranges:
+            # Candidates outside this run's instruction set belong to another
+            # run; decoding them here would read the wrong architecture.
+            new_addrs = [a for a in new_addrs if code_range_kind(code_ranges, a) == range_kind]
         if new_addrs:
             LOG.debug(f"Prologue scan discovered {len(new_addrs)} candidate function starts.")
             all_func_addrs_sorted = sorted(known_addr_set | set(new_addrs))
@@ -4737,6 +4797,14 @@ def disassemble_functions(
                     imagebase,
                     is_aarch64="aarch64" in arch_target.lower() or "arm64" in arch_target.lower(),
                 )
+                if code_ranges:
+                    # A call can reach the other instruction set of a hybrid
+                    # image; that target belongs to the run that owns it.
+                    promoted = [
+                        addr
+                        for addr in promoted
+                        if code_range_kind(code_ranges, addr) == range_kind
+                    ]
                 for promoted_addr in promoted:
                     # Promoted starts join known_starts: they bound each
                     # other's windows (a promoted mid-function entry runs to

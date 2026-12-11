@@ -31,6 +31,7 @@ from blint.lib.checks import (
     check_android_memtag,  # noqa: F401
     check_android_no_soname,  # noqa: F401
     check_android_page_16k,  # noqa: F401
+    check_android_relro_16k,  # noqa: F401
     check_android_textrel,  # noqa: F401
     check_android_wx_load,  # noqa: F401
     check_audio_plugin_network,  # noqa: F401
@@ -47,11 +48,16 @@ from blint.lib.checks import (
     check_libc_portability,  # noqa: F401
     check_link_closure,  # noqa: F401
     check_lsa_plugin,  # noqa: F401
+    check_macho_allow_jit,  # noqa: F401
+    check_macho_allow_unsigned_executable_memory,  # noqa: F401
+    check_macho_disable_executable_page_protection,  # noqa: F401
     check_macos_host_plugin,  # noqa: F401
     check_msix_restricted_capability,  # noqa: F401
     check_nx,  # noqa: F401
     check_objc_load_methods,  # noqa: F401
     check_packed,  # noqa: F401
+    check_pe_cet_compat,  # noqa: F401
+    check_pe_eh_cont,  # noqa: F401
     check_pie,  # noqa: F401
     check_pnp_autoload_registration,  # noqa: F401
     check_pnp_installer_software,  # noqa: F401

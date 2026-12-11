@@ -31,6 +31,7 @@ Documents cited per record:
 - "System V Application Binary Interface, MIPS RISC Processor Supplement"
   (o32) and SGI 007-2816-004, "MIPSpro N32/N64 ABI" chapter 2 (n64).
 - Power Architecture 64-Bit ELF V2 ABI Specification, section 2.2.
+- Microsoft, "Understanding Arm64EC ABI and assembly code" (ARM64EC).
 """
 
 from __future__ import annotations
@@ -114,6 +115,11 @@ class CallingConvention:
     link_register: str | None = None
     stack_alignment: int = 0
     variadic: VariadicRule = VariadicRule.AS_NAMED
+    # The register set a variadic call may use for parameters, where it is
+    # narrower than the base rules (ARM64EC variadic: only x0-x3, whatever
+    # the parameter). None means "the integer argument registers" and every
+    # reader must fall back to those.
+    variadic_argument_registers: tuple[str, ...] | None = None
     # The callee pops the argument bytes on return (i386 __stdcall).
     callee_pops_arguments: bool = False
     notes: tuple[str, ...] = ()
@@ -554,6 +560,59 @@ PPC64_ELFV2 = CallingConvention(
     ),
 )
 
+# -- ARM64EC (Windows on ARM hybrid) ----------------------------------------------
+
+# Microsoft, "Understanding Arm64EC ABI and assembly code"
+# (learn.microsoft.com/en-us/windows/arm/arm64ec-abi): "Arm64EC is mostly
+# additive to the Classic Arm64 ABI" and the parameters of a non-variadic
+# call follow the Classic Arm64 rules (the document's fB example assigns
+# int/double/int/int/int to x0, d0, x1, x2, x3 exactly as ARM64 does; the
+# x64 forms are produced by exit thunks, not by the convention). What
+# changes is which registers exist: the x64 CONTEXT structure has no slot
+# for x13, x14, x23, x24, x28 or v16-v31, so "these registers can't be used
+# in Arm64EC" - they are neither caller-saved nor callee-saved here, simply
+# absent. Variadic calls are the one parameter-passing difference: "only the
+# first four registers are used for parameter passing: x0, x1, x2, x3" with
+# floating-point parameters in the general-purpose register (x64-style
+# integer rules), and the caller also hands over the first stack-argument
+# pointer in x4 and its size in x5; the record states the restricted set,
+# and the two sidecar values stay in the notes because the table has no
+# field for them. The instructions themselves decode as AArch64, which is
+# why the instruction model for an arm64ec target is the AArch64 one.
+ARM64EC = CallingConvention(
+    name="arm64ec",
+    integer_argument_registers=tuple(f"x{i}" for i in range(8)),
+    stack=StackRule(first_offset=0, slot_size=8),
+    integer_return_registers=("x0", "x1"),
+    float_argument_registers=tuple(f"v{i}" for i in range(8)),
+    float_return_registers=("v0", "v1"),
+    caller_saved=frozenset(
+        {f"x{i}" for i in range(13)} | {"x15", "x16", "x17", "x30"} | {f"v{i}" for i in range(16)}
+    ),
+    callee_saved=frozenset({"x19", "x20", "x21", "x22", "x25", "x26", "x27", "x29", "sp"}),
+    stack_pointer="sp",
+    frame_pointer="x29",
+    link_register="x30",
+    stack_alignment=16,
+    variadic=VariadicRule.INTEGER_CONVENTION,
+    variadic_argument_registers=("x0", "x1", "x2", "x3"),
+    notes=(
+        "Evidence: a PE ARM64EC code range, or the CHPE load configuration of an ARM64EC/ARM64X image.",
+        "Non-variadic calls follow the Classic Arm64 parameter rules; x64 forms are thunk-produced.",
+        "x13, x14, x23, x24, x28 and v16-v31 have no x64 CONTEXT representation and are unusable.",
+        "A variadic call also passes the first stack-argument pointer in x4 and its size in x5.",
+        "Variadic floats travel in general-purpose registers, never in v registers.",
+    ),
+)
+
+# Microsoft's ARM64EC document, "Call checkers": an indirect call loads the
+# target into x11 and calls the checker (__os_arm64x_check_icall and its
+# relatives) through x9 before calling x11; the checkers "always preserve"
+# x0-x8, x15 and q0-q7, so the call through x9 must not clobber the
+# arguments the real call that follows it receives.
+ARM64EC_CALL_CHECKER_REGISTER = "x9"
+ARM64EC_CALL_CHECKER_PRESERVED = frozenset({f"x{i}" for i in range(9)} | {"x15"} | {f"v{i}" for i in range(8)})
+
 CONVENTIONS: tuple[CallingConvention, ...] = (
     SYSV_X86_64,
     WIN64,
@@ -569,6 +628,7 @@ CONVENTIONS: tuple[CallingConvention, ...] = (
     MIPS_O32,
     MIPS_N64,
     PPC64_ELFV2,
+    ARM64EC,
 )
 
 BY_NAME: dict[str, CallingConvention] = {record.name: record for record in CONVENTIONS}
@@ -662,6 +722,14 @@ def resolve_convention(
             return WIN64, None
         if "elf" in lowered_format or "macho" in lowered_format:
             return SYSV_X86_64, None
+        return None, ABI_NOT_MODELLED
+
+    # ARM64EC, the Windows on ARM hybrid: its own record, never folded into
+    # the plain AArch64 branch the substring "arm64" would otherwise reach.
+    # The instructions decode as AArch64, the calls do not follow AAPCS64.
+    if "arm64ec" in lowered_target:
+        if "pe" in lowered_format:
+            return ARM64EC, None
         return None, ABI_NOT_MODELLED
 
     # AArch64: one convention everywhere, with Apple's variadic variant.
@@ -768,6 +836,72 @@ def decorated_argument_bytes(callee_name: str | None) -> int | None:
     if not (_STDCALL_DECORATION_RE.match(bare) or _FASTCALL_DECORATION_RE.match(bare)):
         return None
     return int(bare.rsplit("@", 1)[1])
+
+
+# The C library's variadic functions and how many named parameters each
+# declares before its ``...``, from their prototypes in ISO C (stdio.h) and
+# POSIX (fcntl.h, sys/ioctl.h, unistd.h). Library functions are known by
+# the names the binary's imports and symbols give them; the count bounds
+# which argument positions a variadic call passes by the named rules.
+VARIADIC_NAMED_PARAMETERS: dict[str, int] = {
+    "printf": 1,
+    "fprintf": 2,
+    "dprintf": 2,
+    "sprintf": 2,
+    "snprintf": 3,
+    "asprintf": 2,
+    "scanf": 1,
+    "fscanf": 2,
+    "sscanf": 2,
+    "wprintf": 1,
+    "fwprintf": 2,
+    "swprintf": 3,
+    "open": 2,
+    "openat": 3,
+    "fcntl": 2,
+    "ioctl": 2,
+    "execl": 2,
+    "execlp": 2,
+    "execle": 2,
+    "syslog": 2,
+}
+
+
+def variadic_named_parameters(callee_name: str | None) -> int | None:
+    """The named-parameter count of a known variadic C library callee.
+
+    Accepts the spellings call naming produces: a Mach-O leading underscore,
+    a PE ``__imp_`` slot name, an ELF ``@`` version or ``@plt`` suffix.
+    """
+    if not callee_name:
+        return None
+    bare = callee_name.rsplit("::", 1)[-1].split("@", 1)[0]
+    bare = bare.removeprefix("__imp_")
+    if bare not in VARIADIC_NAMED_PARAMETERS:
+        bare = bare.removeprefix("_")
+    return VARIADIC_NAMED_PARAMETERS.get(bare)
+
+
+def variadic_register_positions(
+    convention: CallingConvention, callee_name: str | None
+) -> int | None:
+    """How many register argument positions carry arguments at a variadic call.
+
+    None when the callee is not a known variadic function or the convention
+    passes unnamed arguments by the named rules. Under ``STACK`` (Apple
+    arm64) only the named parameters are in registers; under a narrower
+    ``variadic_argument_registers`` set (ARM64EC: x0-x3) only that many
+    registers carry arguments, whatever else the caller leaves in the rest
+    (ARM64EC puts a stack pointer in x4 and a size in x5).
+    """
+    named = variadic_named_parameters(callee_name)
+    if named is None:
+        return None
+    if convention.variadic == VariadicRule.STACK:
+        return named
+    if convention.variadic_argument_registers is not None:
+        return len(convention.variadic_argument_registers)
+    return None
 
 
 def x86_64_union_caller_saved() -> frozenset[str]:

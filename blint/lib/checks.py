@@ -3,6 +3,7 @@ import os
 import re
 from typing import Any
 
+from blint.lib.codesign_macho import entitlement_slots
 from blint.lib.elf_abi import version_sort_key
 from blint.lib.elf_dlopen import imported_loader_entry_points
 from blint.lib.provisioning import (
@@ -883,6 +884,89 @@ def check_codesign(f: str, metadata: dict[str, Any], rule_obj: dict[str, Any]) -
     return True
 
 
+def _hardened_runtime_exception_entitlement(
+    metadata: dict[str, Any], key: str
+) -> bool:
+    """Whether any signature claims this hardened runtime exception entitlement.
+
+    Reads every parsed code signature of the file (the top-level one and,
+    for a universal binary, each slice's), and in each both entitlement
+    slots through :func:`blint.lib.codesign_macho.entitlement_slots` (no
+    second plist parser). The entitlement counts as claimed when any slot
+    sets it to true: both slots are hashed into the CodeDirectory, so a
+    slot that disagrees with the other was written that way on purpose,
+    and a weakening claimed anywhere is reported. False when no slot
+    decoded (no signature, an unparsed blob) so the caller stays silent,
+    and false for a key set to false or to anything but a boolean true.
+    """
+    signatures = [metadata.get("code_signature")]
+    for slice_summary in metadata.get("slices") or []:
+        if isinstance(slice_summary, dict):
+            signatures.append(slice_summary.get("code_signature"))
+    return any(
+        slot.get(key) is True for signature in signatures for slot in entitlement_slots(signature)
+    )
+
+
+def check_macho_allow_jit(f: str, metadata: dict[str, Any], rule_obj: dict[str, Any]) -> bool | str:
+    """The com.apple.security.cs.allow-jit hardened runtime exception.
+
+    Apple's Hardened Runtime documentation (developer.apple.com,
+    Hardened Runtime, Runtime Exceptions): the entitlement lets the app
+    create writable and executable memory through MAP_JIT, which the
+    hardened runtime disallows by default because writable code pages turn
+    any memory-write primitive into code execution. Legitimate for
+    just-in-time compilers, and still a weakening of W^X worth naming.
+    """
+    if _hardened_runtime_exception_entitlement(metadata, "com.apple.security.cs.allow-jit"):
+        return (
+            "com.apple.security.cs.allow-jit: the process may create writable "
+            "and executable memory (MAP_JIT)"
+        )
+    return True
+
+
+def check_macho_allow_unsigned_executable_memory(
+    f: str, metadata: dict[str, Any], rule_obj: dict[str, Any]
+) -> bool | str:
+    """The com.apple.security.cs.allow-unsigned-executable-memory exception.
+
+    Apple's Hardened Runtime documentation: the entitlement lets the app
+    create writable and executable memory without MAP_JIT's restrictions,
+    and Apple's own text warns it exposes the app to common
+    memory-unsafety vulnerabilities.
+    """
+    if _hardened_runtime_exception_entitlement(
+        metadata, "com.apple.security.cs.allow-unsigned-executable-memory"
+    ):
+        return (
+            "com.apple.security.cs.allow-unsigned-executable-memory: the process "
+            "may create writable and executable memory without MAP_JIT"
+        )
+    return True
+
+
+def check_macho_disable_executable_page_protection(
+    f: str, metadata: dict[str, Any], rule_obj: dict[str, Any]
+) -> bool | str:
+    """The com.apple.security.cs.disable-executable-page-protection exception.
+
+    Apple's Hardened Runtime documentation calls this an extreme
+    entitlement: it disables the executable-page code signing protections
+    for the process (it encompasses allow-unsigned-executable-memory's
+    behavior), so the process's executable pages can be rewritten without
+    detection.
+    """
+    if _hardened_runtime_exception_entitlement(
+        metadata, "com.apple.security.cs.disable-executable-page-protection"
+    ):
+        return (
+            "com.apple.security.cs.disable-executable-page-protection: executable-page "
+            "code signing protections are disabled for the process"
+        )
+    return True
+
+
 def _profile_or_clean(metadata: dict[str, Any]) -> dict[str, Any] | None:
     """The bundle's decoded provisioning profile, or None when nothing is judged.
 
@@ -1183,6 +1267,42 @@ def check_security_property(f: str, metadata: dict[str, Any], rule_obj: dict[str
     return value is True
 
 
+def _pe_property_check(f: str, metadata: dict[str, Any], rule_obj: dict[str, Any]) -> bool:
+    """The security-properties verdict for PEs only.
+
+    The PE rules share the tristate verdict with the generic check but not
+    the scope: `cet_shadow_stack` exists for ELF too, where it comes from
+    the .note.gnu.property CET bits that CHECK_X86_CET owns, and an ELF
+    that reaches a PE-scoped rule through a genericbinary exe_type would
+    otherwise be judged by a fact it never wrote. Files blint parsed as PE
+    are the rule's whole world. An ARM64EC image names AMD64 in its file
+    header although most of its code is ARM64EC, so neither x64 rule
+    assesses it.
+    """
+    if str(metadata.get("binary_type") or "").upper() != "PE":
+        return True
+    if (metadata.get("security_properties") or {}).get("arm64ec") is True:
+        return True
+    return check_security_property(f, metadata, rule_obj)
+
+
+def check_pe_cet_compat(f: str, metadata: dict[str, Any], rule_obj: dict[str, Any]) -> bool:
+    """x64 PE whose debug directory makes no CET shadow stack claim.
+
+    Fires when the EX_DLLCHARACTERISTICS debug entry was read and carries
+    no CET_COMPAT bit; the machine_types gate on the rule keeps x86 (Windows
+    enforces shadow stacks only for 64-bit code), ARM64 (whose linker
+    refuses /CETCOMPAT) and every other family out.
+    """
+    return _pe_property_check(f, metadata, rule_obj)
+
+
+def check_pe_eh_cont(f: str, metadata: dict[str, Any], rule_obj: dict[str, Any]) -> bool:
+    """x64 PE whose readable load configuration carries no EH continuation
+    table flag."""
+    return _pe_property_check(f, metadata, rule_obj)
+
+
 def check_packed(f: str, metadata: dict[str, Any], rule_obj: dict[str, Any]) -> bool | str:
     """Flag binaries whose entropy analysis found packing evidence.
 
@@ -1388,6 +1508,44 @@ def check_android_page_16k(f: str, metadata: dict[str, Any], rule_obj: dict[str,
             "evidence": f"{detail}; Play requires 16 KB support from targetSdk 35",
         }
     return f"{detail}; Play requires it for this app (targets API {context['target_sdk']} >= 35)"
+
+
+def check_android_relro_16k(f: str, metadata: dict[str, Any], rule_obj: dict[str, Any]) -> bool | str:
+    """RELRO end not 16 KB aligned while writable data follows it.
+
+    Android's page-sizes guidance (developer.android.com/guide/practices/
+    page-sizes, "Check the RELRO security flag"): when GNU_RELRO shares a
+    writable LOAD segment with subsequent writable data, the end address of
+    the GNU_RELRO segment (VirtAddr + MemSiz) must be 16 KB aligned.
+    Otherwise the linker marks the 16 KB page containing the RELRO end
+    read-only, the adjacent writable data in the rest of that page becomes
+    read-only with it, and the app crashes with SIGSEGV when that data is
+    written. The same page lists the compliant alternatives this rule
+    honours: an end that is 16 KB aligned, and a RELRO segment that fills
+    the rest of its LOAD segment (no writable data shares the trailing
+    page). A library without a RELRO segment is not assessed at all, nor
+    is one whose RELRO segment lies in no LOAD segment (a malformed file).
+    The 32-bit ABIs are exempt, as for the page-size rule: the 16 KB page
+    requirement applies to 64-bit devices only.
+    """
+    facts = _android_facts(metadata)
+    relro = (facts or {}).get("relro_end_alignment")
+    if not isinstance(relro, dict):
+        return True
+    machine = str(metadata.get("machine_type") or "").upper()
+    if machine not in ("AARCH64", "X86_64", "RISCV") or metadata.get("class") != "ELF64":
+        return True
+    if relro.get("end_mod_16384") == 0:
+        return True
+    if relro.get("fills_load") is not False:
+        return True
+    return (
+        f"RELRO segment ends at 0x{relro.get('end_vaddr', 0):x} "
+        f"({relro.get('end_mod_16384', 0)} bytes past a 16 KB boundary) with writable "
+        "data following it in the same LOAD segment; on a 16 KB device the loader "
+        "read-only-protects that data too and the app crashes when it is written. "
+        "Rebuild with -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
+    )
 
 
 def check_android_extract_native_libs(
@@ -1663,9 +1821,10 @@ def check_fortify(f: str, metadata: dict[str, Any], rule_obj: dict[str, Any]) ->
 
     Fires only on the "unfortified" state: a glibc binary imports a stdio
     call that every fortified build routes through its __*_chk wrapper and
-    carries no wrapper anywhere. Static, musl and Android builds, and
-    binaries with no such import, are "not determined" and never reach this
-    check.
+    carries no wrapper it imports or calls. Static builds and binaries
+    with no such import are "not determined", and so are musl and Android
+    builds (both may check inline without any wrapper), so none of them
+    reach this check.
     """
     memory_safety = metadata.get("memory_safety")
     fortify = memory_safety.get("fortify") if isinstance(memory_safety, dict) else None

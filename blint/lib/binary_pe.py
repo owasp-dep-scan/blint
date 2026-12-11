@@ -41,6 +41,7 @@ from blint.lib.driver_ioctl import (
     IOCTL_TABLE_SECTIONS,
 )
 from blint.lib.installers import detect_installer
+from blint.lib.pdb_publics import pdb_public_symbols
 from blint.lib.pe_constants import (
     IMAGE_DEBUG_TYPE_EX_DLLCHARACTERISTICS,
     decode_dll_characteristics,
@@ -466,6 +467,66 @@ def _parse_x64_unwind_info(ei) -> dict:
     return info
 
 
+# The CHPE code range map's entry types, in the spellings blint uses for
+# architectures elsewhere. AMD64 is the x64 ISA (Microsoft's CHPE documentation
+# and the IMAGE_ARM64EC_CHPE_METADATA_XCODE_RANGE type it defines call the
+# range entries ARM64, ARM64EC and AMD64); a type LIEF learns about later is
+# carried through lower-cased rather than dropped.
+_CHPE_RANGE_TYPE_NAMES = {
+    "ARM64": "arm64",
+    "ARM64EC": "arm64ec",
+    "AMD64": "x86_64",
+}
+
+
+def parse_chpe_code_ranges(parsed_obj) -> dict:
+    """Read the CHPE code range map of an ARM64EC or ARM64X image.
+
+    An ARM64EC image is a PE whose executable code mixes AArch64 code
+    (compiled to the ARM64EC ABI) with real x86-64 code, and an ARM64X image
+    adds a third kind; the loader tells them apart through the code range
+    map in the CHPE load configuration (``IMAGE_ARM64EC_CHPE_METADATA``,
+    documented in Microsoft's "Understanding Arm64EC ABI and assembly
+    code"). The map is the only authority on which bytes decode as which
+    architecture: the COFF header's machine field cannot be trusted here,
+    because an ARM64EC image carries AMD64 in it so x64 tooling accepts the
+    file. Ranges are RVAs, sorted and non-overlapping, so the disassembly
+    input can be split per instruction set with a lookup per start address.
+
+    Returns a dict with ``status`` ("parsed", "absent" when the image has no
+    CHPE metadata, or "parse_failed" with the exception name), the metadata
+    ``version`` and the ``ranges`` list. An unreadable map means the split
+    cannot be done honestly, and the caller records that instead of decoding
+    the whole image with one architecture.
+    """
+    out: dict = {"status": "absent", "ranges": []}
+    try:
+        if not getattr(parsed_obj, "has_configuration", False):
+            return out
+        chpe = parsed_obj.load_configuration.chpe_metadata
+        if chpe is None:
+            return out
+        out["version"] = int(getattr(chpe, "version", 0) or 0)
+        ranges = []
+        for entry in chpe.code_ranges:
+            type_name = str(getattr(entry.type, "name", entry.type) or "")
+            ranges.append(
+                {
+                    "start": ADDRESS_FMT.format(entry.start).strip(),
+                    "end": ADDRESS_FMT.format(entry.end).strip(),
+                    "type": _CHPE_RANGE_TYPE_NAMES.get(type_name, type_name.lower()),
+                }
+            )
+        ranges.sort(key=lambda r: int(r["start"], 16))
+        out["ranges"] = ranges
+        out["status"] = "parsed"
+    except (AttributeError, TypeError, ValueError) as e:
+        LOG.debug(f"CHPE code range map read failed: {type(e).__name__}: {e}")
+        out["status"] = "parse_failed"
+        out["parse_error"] = type(e).__name__
+    return out
+
+
 def parse_pe_exceptions(exceptions) -> list[dict]:
     exceptions_list = []
     for exc in exceptions:
@@ -506,21 +567,25 @@ def _pe_has_canary(parsed_obj: lief.PE.Binary, metadata: dict) -> bool | None:
     Drives ``has_canary`` (and through it CHECK_CANARY) the same way the ELF
     and Mach-O paths do — the rule only fires on an explicit ``False``, so a
     PE that never set the key silently read as protected. Evidence order:
-    the stack-protector runtime symbols the binary itself references win over
-    the load-config guard flag, which is the same source
+    the stack-protector runtime an image IMPORTS proves the fact (an import
+    table is the whole surface a dynamically linked build can call), and the
+    load-config guard flag is the MSVC ``/GS`` source, the same one
     ``construct_security_properties`` uses for ``security_properties.canary``.
-    A PE with no load configuration and no marker symbol gets no verdict:
-    unknown is reported as absent, not as clean.
+    A ``.symtab`` definition is deliberately not evidence: mingw-w64 links
+    ``__stack_chk_fail`` into every image whether or not any function uses
+    it, so a defined symbol says nothing. Images that neither import the
+    runtime nor carry a load configuration get no verdict here; the
+    call-counting verdict under ``--disassemble``
+    (:func:`apply_pe_chk_call_facts`) is the other evidence path.
     """
-    for source in ("symtab_symbols", "imports"):
-        for symbol in metadata.get(source) or []:
-            if not isinstance(symbol, dict):
-                continue
-            name = symbol.get("short_name") or symbol.get("name") or ""
-            if isinstance(name, str) and any(
-                marker in name.lower() for marker in PE_STACK_CHK_MARKERS
-            ):
-                return True
+    for symbol in metadata.get("imports") or []:
+        if not isinstance(symbol, dict):
+            continue
+        name = symbol.get("short_name") or symbol.get("name") or ""
+        if isinstance(name, str) and any(
+            marker in name.lower() for marker in PE_STACK_CHK_MARKERS
+        ):
+            return True
     try:
         if not parsed_obj.has_configuration:
             return None
@@ -529,6 +594,184 @@ def _pe_has_canary(parsed_obj: lief.PE.Binary, metadata: dict) -> bool | None:
         return not load_config.has(guard_flags.SECURITY_COOKIE_UNUSED)
     except (AttributeError, TypeError, ValueError):
         return None
+
+
+def _plain_pe_call_name(name: str) -> str:
+    """The C name of a call target: the ``dll.dll::name`` qualifier stripped."""
+    return name.rsplit("::", 1)[-1]
+
+
+# The functions a stack-protected function calls: mingw-w64's
+# ``__stack_chk_fail`` and MSVC's ``__security_check_cookie``. The guard is
+# a variable, not a call, and ``_RTC_CheckStackVars`` is the /RTCs debug
+# check, not a canary.
+PE_CANARY_CALL_MARKERS = ("security_check_cookie", "stack_chk_fail")
+
+
+def _pe_is_canary_name(name: str) -> bool:
+    return any(marker in _plain_pe_call_name(name).lower() for marker in PE_CANARY_CALL_MARKERS)
+
+
+def _pe_is_fortify_name(name: str) -> bool:
+    plain = _plain_pe_call_name(name).lower()
+    return plain.startswith("__") and plain.endswith("_chk") and not plain.startswith("__stack_chk")
+
+
+def _pe_called_targets(metadata: dict) -> tuple[set[int], set[str]]:
+    """The addresses and names of every call target the disassembly named."""
+    addresses: set[int] = set()
+    names: set[str] = set()
+    for func in (metadata.get("disassembled_functions") or {}).values():
+        if not isinstance(func, dict):
+            continue
+        for target in func.get("direct_call_targets") or []:
+            if not isinstance(target, dict):
+                continue
+            raw = target.get("target_address")
+            try:
+                addresses.add(int(raw, 16))
+            except (TypeError, ValueError):
+                pass
+            name = target.get("target_name")
+            if isinstance(name, str) and name:
+                names.add(name)
+    return addresses, names
+
+
+def _coff_function_addresses(parsed_obj: lief.PE.Binary, imagebase: int, section_rvas: dict[int, int]) -> dict[int, str]:
+    """``address -> name`` of the functions the image's COFF symbol table defines.
+
+    A COFF symbol's value is an offset into its section (``section_idx``
+    counts from 1), so the address is the image base plus the section's
+    RVA plus that value. Only function symbols count: section, file and
+    data entries name no call target.
+    """
+    out: dict[int, str] = {}
+    with contextlib.suppress(AttributeError, TypeError, ValueError):
+        for symbol in parsed_obj.symbols:
+            if not symbol or not getattr(symbol, "is_function", False):
+                continue
+            rva = section_rvas.get(int(symbol.section_idx))
+            name = symbol.name
+            if rva is None or not name:
+                continue
+            out.setdefault(imagebase + rva + int(symbol.value), name)
+    return out
+
+
+def _pe_chk_symbol_addresses(parsed_obj: lief.PE.Binary, metadata: dict, exe_file: str) -> tuple[dict[int, str], bool]:
+    """Where the image's own check functions sit, and whether names are complete.
+
+    mingw-w64 links ``__stack_chk_fail`` and the ``__*_chk`` wrappers into
+    every image statically, so their names exist only in the CodeView PDB
+    beside it or, when the image kept one, in its COFF symbol table. The
+    PDB's public symbols are read through :func:`pdb_public_symbols` and
+    joined by GUID and age, so a PDB from another build names nothing. The
+    completeness flag says whether one of those sources named the image's
+    functions: without one, the absence of a named check call proves
+    nothing and no verdict may be given. Strings that only look like file
+    names (``helper.dll`` in ``.rdata``) are not a source.
+    """
+    imagebase = int(getattr(parsed_obj.optional_header, "imagebase", 0) or 0)
+    section_rvas = {}
+    with contextlib.suppress(AttributeError, TypeError, ValueError):
+        section_rvas = {
+            index: int(section.virtual_address)
+            for index, section in enumerate(parsed_obj.sections, start=1)
+        }
+    codeview = (metadata.get("debug") or {}).get("codeview") or {}
+    publics = pdb_public_symbols(
+        exe_file,
+        codeview.get("pdb_path"),
+        codeview.get("guid"),
+        codeview.get("age"),
+        imagebase,
+        section_rvas,
+    )
+    coff = _coff_function_addresses(parsed_obj, imagebase, section_rvas) if imagebase else {}
+    addresses: dict[int, str] = {}
+    for address, name in [(a, n) for n, a in publics.items()] + list(coff.items()):
+        if _pe_is_canary_name(name) or _pe_is_fortify_name(name):
+            addresses.setdefault(address, name)
+    return addresses, bool(publics) or bool(coff)
+
+
+def apply_pe_chk_call_facts(metadata: dict, parsed_obj: lief.PE.Binary, exe_file: str) -> None:
+    """Canary and FORTIFY verdicts from the calls the disassembly named.
+
+    mingw-w64 images link the stack-protector and fortify runtimes
+    statically, so the facts read from calls rather than from the
+    functions' presence: a call to ``__stack_chk_fail`` proves a canary,
+    and a call to a ``__*_chk`` wrapper proves FORTIFY. Both verdicts
+    exist only under ``--disassemble`` — without the call naming
+    ``has_canary`` stays unset and ``memory_safety.fortify`` stays absent,
+    which is the "not determined" answer. When no source names the image's
+    internal functions (no PDB beside a stripped image), the absence of a
+    named call proves nothing: the fact then reads ``not determined`` with
+    its reason rather than a negative verdict, and ``has_canary`` gets no
+    verdict at all.
+    """
+    disassembled = metadata.get("disassembled_functions")
+    if not isinstance(disassembled, dict) or not disassembled:
+        return
+    called_addresses, called_names = _pe_called_targets(metadata)
+    chk_addresses, names_complete = _pe_chk_symbol_addresses(parsed_obj, metadata, exe_file)
+    canary_calls = sorted(
+        {
+            name
+            for name in called_names
+            if _pe_is_canary_name(name)
+        }
+        | {
+            chk_addresses[address]
+            for address in called_addresses
+            if address in chk_addresses and _pe_is_canary_name(chk_addresses[address])
+        }
+    )
+    fortify_calls = sorted(
+        {
+            _plain_pe_call_name(name)
+            for name in called_names
+            if _pe_is_fortify_name(name)
+        }
+        | {
+            chk_addresses[address]
+            for address in called_addresses
+            if address in chk_addresses and _pe_is_fortify_name(chk_addresses[address])
+        }
+    )
+    # A verdict the import table or the load configuration already proved
+    # stays: the call evidence only adds what they could not see.
+    if canary_calls:
+        metadata["has_canary"] = True
+    elif names_complete and metadata.get("has_canary") is not True:
+        metadata["has_canary"] = False
+    memory_safety = metadata.setdefault("memory_safety", {})
+    if (memory_safety.get("fortify") or {}).get("status") == "fortified" and not fortify_calls:
+        return
+    if fortify_calls:
+        memory_safety["fortify"] = {
+            "status": "fortified",
+            "reason": None,
+            "symbols": fortify_calls,
+        }
+    elif names_complete:
+        memory_safety["fortify"] = {
+            "status": "not fortified",
+            "reason": "no_chk_call_named",
+            "symbols": [],
+        }
+    else:
+        memory_safety["fortify"] = {
+            "status": "not determined",
+            "reason": "no_chk_call_names",
+            "symbols": [],
+        }
+    fortify = memory_safety.get("fortify") or {}
+    if fortify.get("status") in ("fortified", "not fortified"):
+        metadata.setdefault("security_properties", {})["fortified"] = (
+            fortify["status"] == "fortified"
+        )
 
 
 def pe_debug_directory_facts(
@@ -609,8 +852,9 @@ def construct_pe_security_properties(metadata: dict, parsed_obj: lief.PE.Binary,
       ``cfg_export_suppression`` from the GuardFlags bit decode;
       ``gs_canary`` from ``SecurityCookie`` != 0 and the
       ``SECURITY_COOKIE_UNUSED`` flag; ``safe_seh`` on x86 from
-      ``SEHandlerCount``. The load config's EH-continuation bit is
-      ``/guard:ehcont`` metadata, deliberately *not* read as CET.
+      ``SEHandlerCount``; ``eh_cont`` from the
+      ``EH_CONTINUATION_TABLE_PRESENT`` GuardFlags bit, the ``/guard:ehcont``
+      property, deliberately *not* read as CET.
     - debug directory: ``cet_shadow_stack`` from the EX_DLLCHARACTERISTICS
       entry's ``CET_COMPAT`` bit — user-mode CET is a debug-directory claim,
       not a GuardFlags one; ``debug_info`` from the CodeView PDB path,
@@ -678,6 +922,15 @@ def construct_pe_security_properties(metadata: dict, parsed_obj: lief.PE.Binary,
             lc_properties["gs_canary"] = bool(cookie) and not cookie_unused
             # Cross-format key: same computed value as gs_canary.
             lc_properties["canary"] = lc_properties["gs_canary"]
+            # /guard:ehcont: the EH continuation table the NtContinue and
+            # SetThreadContext instruction-pointer validation reads. The
+            # bit is IMAGE_GUARD_EH_CONTINUATION_TABLE_PRESENT (0x00400000,
+            # IMAGE_GUARD in winnt.h); Microsoft Learn's /guard:ehcont page
+            # documents that the table count may be 0 and the image still
+            # counts as carrying EHCONT data, so the GuardFlags bit alone
+            # is the property and the count is never read as evidence of
+            # absence.
+            lc_properties["eh_cont"] = bool(guard_flags & 0x00400000)
             if is_x86:
                 try:
                     lc_properties["safe_seh"] = int(load_config.se_handler_count or 0) > 0
@@ -1010,6 +1263,13 @@ def add_pe_metadata(exe_file: str, metadata: dict, parsed_obj: lief.PE.Binary) -
                 metadata["version_info"] = version_info_block
         metadata["is_arm64ec"] = parsed_obj.is_arm64ec
         metadata["is_arm64x"] = parsed_obj.is_arm64x
+        # The code range map is the authority on which bytes decode as which
+        # architecture in a hybrid image; an ARM64EC image's COFF machine is
+        # AMD64 (so x64 loaders accept the file), which says nothing about
+        # its code. Read for exactly these images, so every other PE's
+        # metadata stays untouched.
+        if metadata["is_arm64ec"] or metadata["is_arm64x"]:
+            metadata["chpe_code_ranges"] = parse_chpe_code_ranges(parsed_obj)
         metadata["symtab_symbols"], exe_type = parse_pe_symbols(parsed_obj.symbols)
         if exe_type:
             metadata["exe_type"] = exe_type

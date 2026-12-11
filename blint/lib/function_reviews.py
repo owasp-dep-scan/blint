@@ -390,6 +390,10 @@ def _requests_executable_memory(func_data: dict, arch_target: str, binary_format
     """
     if not _function_has_any_direct_call(func_data, EXEC_MEMORY_APIS):
         return False
+    # A function of a hybrid image (ARM64EC, ARM64X) names the triple of its
+    # own code range; the image-level triple would read x64 code with the
+    # AArch64 model.
+    arch_target = func_data.get("arch_target") or arch_target
     from blint.lib.absint import recover_call_site_arguments_with_method
 
     try:
