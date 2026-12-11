@@ -1,0 +1,33 @@
+tests/data/branch-protection/build-extra.sh
+  s_4103536ba0bfe0::t_5d2d16b2e75421 1-57
+tests/test_branch_protection.py
+  s_4103536ba0bfe0::t_72e23d01ea84d1 246,251,393-409
+  s_4103536ba0bfe0::t_5abf8811453d3f 91,97,212-239,242,244-245,247-250,252-255,257-258,271,277,279-281,301-305,330-392
+blint/lib/binary_elf.py
+  s_4103536ba0bfe0::t_d47253f538a2ee 1240-1250,1293,1303-1305,1345-1356,1392-1398
+  s_4103536ba0bfe0::t_df4b5aeef37eb1 1399
+  s_4103536ba0bfe0::t_3cd15584740b55 140-144,147-150,155,227,564-565,567-574,580,582-587,590-591,593-595,597-600,603,610-611,884,886,938-939,952,968,973-974
+  s_4103536ba0bfe0::t_0144cc2772f79b 1400
+tests/data/branch-protection/src/kcfi-main-riscv64.c
+  s_4103536ba0bfe0::t_5d2d16b2e75421 1-7
+docs/METADATA.md
+  s_4103536ba0bfe0::t_7b71b75347a68a 119,121-123
+tests/data/branch-protection/README.md
+  s_4103536ba0bfe0::t_1af72f19a6bd1f 21-26,40,43-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "104e7292b66bdab3efcfb197349af2b341b317dc",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
