@@ -1,0 +1,24 @@
+tests/data/memory-safety/manifest.json
+  s_33cbc8fa6ed78a::t_9d98558a8901ff 548-723,1420-1595
+tests/data/memory-safety/build.py
+  s_33cbc8fa6ed78a::t_a7729f1a727f1e 90
+  s_33cbc8fa6ed78a::t_815e111fc5abe3 110-111,124-125
+tests/data/memory-safety/truth-index.json
+  s_33cbc8fa6ed78a::t_e7653999e7ea38 668-1063
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "57b01cf927daaf11920ad26092672cebca425d28",
+  "prompts": {},
+  "sessions": {
+    "s_33cbc8fa6ed78a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_0a166a43-58fb-4704-b31b-48e70f4fa861",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
