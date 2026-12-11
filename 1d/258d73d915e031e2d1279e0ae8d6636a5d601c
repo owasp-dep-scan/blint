@@ -1,0 +1,40 @@
+blint/lib/memsafe/driver.py
+  s_33cbc8fa6ed78a::t_82eb83c7fba8d4 34
+  s_33cbc8fa6ed78a::t_ca0fcbb2396ec0 31,93-95,239,478-479,511-529
+  s_33cbc8fa6ed78a::t_80f469dd7b7cfa 530-531
+blint/lib/memsafe/engine.py
+  s_33cbc8fa6ed78a::t_e3abf4be463fbf 159
+  s_33cbc8fa6ed78a::t_19fd42e54a7061 24
+  s_33cbc8fa6ed78a::t_4fa0c0b8abc6a6 173-176
+  s_33cbc8fa6ed78a::t_f72ea6b7f3d43b 202,204,206,217,219-231,233-235
+blint/lib/memsafe/transfer.py
+  s_33cbc8fa6ed78a::t_57273587aa8dd9 42,120-122,146
+blint/lib/memsafe/frames.py
+  s_33cbc8fa6ed78a::t_518f49d5699d16 198-202,206
+  s_33cbc8fa6ed78a::t_444d50d6f93706 190-194
+  s_33cbc8fa6ed78a::t_1f6fe303a261b9 103-106
+tests/test_memsafe_engine_fixtures.py
+  s_33cbc8fa6ed78a::t_278fbf19b4d0fa 374,381,386,391,402
+  s_33cbc8fa6ed78a::t_7143d76a5812d6 38
+  s_33cbc8fa6ed78a::t_5deab40699f2f5 197-202,204-206
+blint/lib/memsafe/state.py
+  s_33cbc8fa6ed78a::t_58a42b98cefee3 641-648,656,658-659
+  s_33cbc8fa6ed78a::t_82eb83c7fba8d4 662
+  s_33cbc8fa6ed78a::t_1eaa274c95296f 27-34,45,61-63,213,223-227,257,273-274,296,319,640,650-655,657,660-661,663-665,667
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1d258d73d915e031e2d1279e0ae8d6636a5d601c",
+  "prompts": {},
+  "sessions": {
+    "s_33cbc8fa6ed78a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_0a166a43-58fb-4704-b31b-48e70f4fa861",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
