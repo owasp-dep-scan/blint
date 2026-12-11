@@ -1,0 +1,45 @@
+tests/data/memory-safety-frames/src/alloca.c
+  s_4103536ba0bfe0::t_cd5defb7cdc1fd 1-18
+tests/data/memory-safety-frames/src/escape.c
+  s_4103536ba0bfe0::t_cd5defb7cdc1fd 1-14
+blint/lib/memsafe/driver.py
+  s_4103536ba0bfe0::t_211e1d14463417 303-304,511,513-516,518,520-527,529-538,540-552
+tests/data/memory-safety-frames/build.sh
+  s_4103536ba0bfe0::t_cd5defb7cdc1fd 1-3,6,8-18
+  s_4103536ba0bfe0::t_5f583570230dfe 4-5,7
+blint/lib/memsafe/state.py
+  s_4103536ba0bfe0::t_82691f97ea9eda 640-654,657-660,662,676-679
+tests/data/memory-safety-frames/src/libcall.c
+  s_4103536ba0bfe0::t_cd5defb7cdc1fd 1-31
+tests/data/memory-safety-frames/src/samename2.c
+  s_4103536ba0bfe0::t_cd5defb7cdc1fd 1-4
+tests/data/memory-safety-frames/src/samename1.c
+  s_4103536ba0bfe0::t_cd5defb7cdc1fd 1-4
+tests/data/memory-safety-frames/src/halfread.c
+  s_4103536ba0bfe0::t_cd5defb7cdc1fd 1-9
+tests/test_memsafe_frame_objects.py
+  s_4103536ba0bfe0::t_86852b30291c46 367,374
+  s_4103536ba0bfe0::t_de2a306d953dcb 267-273
+  s_4103536ba0bfe0::t_4ecfbcbb5f274b 250-266,274-366,368-373,375-377
+  s_4103536ba0bfe0::t_aff533abe3319f 1-249
+tests/test_memsafe_engine_fixtures.py
+  s_4103536ba0bfe0::t_cff796cb716358 204-210,212-213
+tests/data/memory-safety-frames/src/dataalias.c
+  s_4103536ba0bfe0::t_cd5defb7cdc1fd 1-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "76c88b15bb453a3496eaf0317f0b88b3b28c3754",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
