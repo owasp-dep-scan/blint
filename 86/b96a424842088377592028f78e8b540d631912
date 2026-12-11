@@ -1,0 +1,21 @@
+tests/scripts/memsafe_debug_state.py
+  s_5a432be5a071c8::t_9e19fe0f669d29 1-19,24-96,105,108-120
+  s_5a432be5a071c8::t_190920a1fb0cee 20-23
+  s_5a432be5a071c8::t_e937257d24be50 97-104,106-107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "86b96a424842088377592028f78e8b540d631912",
+  "prompts": {},
+  "sessions": {
+    "s_5a432be5a071c8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_dce517d4-ef17-48b4-a9ad-89fdf1ba9667",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
