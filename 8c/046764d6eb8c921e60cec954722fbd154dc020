@@ -1,0 +1,50 @@
+tests/test_elf_memory_safety.py
+  s_4103536ba0bfe0::t_dbec48790fa2ff 136,336,339-342,345,351-364
+  s_4103536ba0bfe0::t_afd1d04f598568 226-227,229,233,236-241,250-251,255-257,259,262-263,265,267-287
+  s_4103536ba0bfe0::t_14d99b69c43122 134-135,162-164,288-292,365-366,389-390
+blint/data/rules.yml
+  s_4103536ba0bfe0::t_99cb1cfc2c3d08 273-276
+tests/data/pe/mingw-gcc/p2.c
+  s_4103536ba0bfe0::t_f237aaa1a4f59f 1-9
+tests/test_pe_memory_safety.py
+  s_4103536ba0bfe0::t_29d6dc7bd0d283 139-140,142-162,166-168,172-180,184-186,191-193,195-196,203-204,208-212,214-215,217-230
+  s_4103536ba0bfe0::t_830ce9a2bb3c91 13,96-97,133,231-317
+  s_4103536ba0bfe0::t_54bbfdd57f8933 132,134,318-322
+tests/data/elf-memory-safety/README.md
+  s_4103536ba0bfe0::t_2e65d0518e0651 29,62,64-65
+tests/test_facts_corpus.py
+  s_4103536ba0bfe0::t_8ada04ea4bec04 67,143-147,160-169
+  s_4103536ba0bfe0::t_47943c4a2aad20 65-66,77-79,98-100
+blint/lib/checks.py
+  s_4103536ba0bfe0::t_99cb1cfc2c3d08 1825-1827
+blint/lib/binary.py
+  s_4103536ba0bfe0::t_99cb1cfc2c3d08 648
+blint/lib/pdb_publics.py
+  s_4103536ba0bfe0::t_864b3dcb322668 28,45-47,78-79,83-109,134,137,142,144,147-148,152-156,161,167-168,170-177,220-234,237-250,252-256,258-267,271-275
+  s_4103536ba0bfe0::t_dd1aa32bfd183e 278
+blint/lib/binary_elf.py
+  s_4103536ba0bfe0::t_6e3e9cea2a0ca4 774-775,780-784
+  s_4103536ba0bfe0::t_a4e447807165a0 211-217,669,673-699,707-708,712,714-717,719-720,723-733,839,842,846,849-858,952
+blint/lib/binary_pe.py
+  s_4103536ba0bfe0::t_cca3819d5bcc59 604-610,612,641-661,667-673,691,693,696,743-744,747,750-751
+tests/data/pe/mingw-gcc/README.md
+  s_4103536ba0bfe0::t_29d6dc7bd0d283 1-18
+docs/METADATA.md
+  s_4103536ba0bfe0::t_99cb1cfc2c3d08 116,149
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8c046764d6eb8c921e60cec954722fbd154dc020",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
