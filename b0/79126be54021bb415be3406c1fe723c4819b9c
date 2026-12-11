@@ -1,0 +1,54 @@
+tests/data/branch-protection/src/pauth-src.c
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1-2
+tests/data/branch-protection/src/compute.c
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1-2
+tests/data/branch-protection/src/memtag-main.c
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1-8
+blint/lib/binary_elf.py
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 129-154,185-190,219-224,558,569,574,577,584-618,847-896,907-914,940-941,943-986,1227-1424
+  s_4103536ba0bfe0::t_95ddaa52cd9043 1425-1426
+tests/data/branch-protection/src/kcfi-main-aarch64.c
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1-7
+tests/data/branch-protection/src/square.c
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1
+tests/data/branch-protection/src/riscv-cfi.s
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1-31
+tests/data/branch-protection/README.md
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1-56
+docs/METADATA.md
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 118-122
+tests/data/branch-protection/src/riscv-plain-main.s
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1-8
+tests/data/branch-protection/src/prop-zero.s
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1-10
+blint/lib/binary.py
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 123,1518-1522
+tests/data/branch-protection/build.sh
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1-82
+tests/data/branch-protection/src/kcfi-main-x86_64.c
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1-7
+tests/data/branch-protection/src/bp-main.c
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1-2
+tests/data/branch-protection/src/kcfi-probe.c
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1-6
+tests/data/branch-protection/src/mt-lib.c
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1-2
+tests/test_branch_protection.py
+  s_4103536ba0bfe0::t_2b663d80bfd22f 1-291
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b079126be54021bb415be3406c1fe723c4819b9c",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
