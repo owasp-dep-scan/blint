@@ -1,0 +1,37 @@
+blint/lib/memsafe/frames.py
+  s_33cbc8fa6ed78a::t_94674be6d81ac4 433
+  s_33cbc8fa6ed78a::t_32847fd2b76b5f 346
+  s_33cbc8fa6ed78a::t_65beb4a4f5976d 686
+  s_33cbc8fa6ed78a::t_f8d9a7380eefc2 453-462,469-470,472-473
+  s_33cbc8fa6ed78a::t_20fc00e0e77248 695-700
+  s_33cbc8fa6ed78a::t_3d37dffecfacc6 801-823,830-832,838-839,856,858-859,861
+  s_33cbc8fa6ed78a::t_52b9adc65ab7eb 826-829
+  s_33cbc8fa6ed78a::t_e022aa1ba505fe 316-319
+  s_33cbc8fa6ed78a::t_c3571b684ec44a 882-895
+  s_33cbc8fa6ed78a::t_45efda9055adb9 674-683,693
+  s_33cbc8fa6ed78a::t_922e7eb735a55a 588,595
+  s_33cbc8fa6ed78a::t_22e68ca27e1e8d 441-444,450
+  s_33cbc8fa6ed78a::t_18682f19798802 336-337,340-343
+  s_33cbc8fa6ed78a::t_c0c6b85ea47d06 580-586
+  s_33cbc8fa6ed78a::t_7c70ed9105cf34 664-673,684-685,687-692
+  s_33cbc8fa6ed78a::t_4b0279bf7e10cc 415-420,425
+  s_33cbc8fa6ed78a::t_f4fa13653fcfb6 629-630
+  s_33cbc8fa6ed78a::t_6f48a23399260c 437-438,440,445-449,451-452
+  s_33cbc8fa6ed78a::t_8d1046267c6fa7 824-825
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8c35231a58b80f28944af4e292f4c6e0e001dd2f",
+  "prompts": {},
+  "sessions": {
+    "s_33cbc8fa6ed78a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_0a166a43-58fb-4704-b31b-48e70f4fa861",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
