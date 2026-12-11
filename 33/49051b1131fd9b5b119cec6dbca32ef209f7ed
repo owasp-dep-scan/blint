@@ -1,0 +1,25 @@
+tests/test_memsafe_transfer.py
+  s_5a432be5a071c8::t_40bea61598ade0 189-214
+blint/lib/memsafe/driver.py
+  s_5a432be5a071c8::t_31391b9ce7f3a4 266-271
+blint/lib/memsafe/transfer.py
+  s_5a432be5a071c8::t_5098d91916c024 358-363,365-367
+tests/test_memsafe_driver.py
+  s_5a432be5a071c8::t_e2b4ccd0ebdd25 375-429
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3349051b1131fd9b5b119cec6dbca32ef209f7ed",
+  "prompts": {},
+  "sessions": {
+    "s_5a432be5a071c8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_dce517d4-ef17-48b4-a9ad-89fdf1ba9667",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
