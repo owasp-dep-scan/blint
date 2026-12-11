@@ -1,0 +1,28 @@
+tests/test_memsafe_transfer.py
+  s_5a432be5a071c8::t_53300ff6566d64 359
+  s_5a432be5a071c8::t_07601ed6f7c119 356-357
+  s_5a432be5a071c8::t_7d9c4bd0044eb2 319-327,330,332-355,358,360-365,367-372
+  s_5a432be5a071c8::t_fb0d6a71d11e3b 366
+  s_5a432be5a071c8::t_0afa967ea0b2dc 328-329,331
+blint/lib/memsafe/transfer.py
+  s_5a432be5a071c8::t_89bc45fc22e3e6 789-790
+  s_5a432be5a071c8::t_fab40337a6f28e 738-739
+  s_5a432be5a071c8::t_67436899c32a79 791-794
+  s_5a432be5a071c8::t_33c2c80db48797 603,605-609,611,615
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "72de8336ea742b61794a119035013d6a692c6e3e",
+  "prompts": {},
+  "sessions": {
+    "s_5a432be5a071c8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_dce517d4-ef17-48b4-a9ad-89fdf1ba9667",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
