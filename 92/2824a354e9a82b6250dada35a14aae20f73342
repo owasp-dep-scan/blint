@@ -1,0 +1,343 @@
+blint/lib/binary.py
+  s_0afb896f2f7956::t_5ebf985648d319 1543-1547
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 123,1548-1552
+  s_6cf9b1661b1cdb::t_6d1cf77a0e093c 1513-1517
+  s_6cf9b1661b1cdb::t_28c844d7166123 428-438
+  s_0afb896f2f7956::t_b7c024bc3ad47a 1558-1563
+  s_0afb896f2f7956::t_9c660f28487067 131
+  s_6cf9b1661b1cdb::t_92a4a334e914c3 1500-1512,1518-1520,1566-1594,1626-1633
+  s_0afb896f2f7956::t_fbd8879f6cc691 179
+tests/data/branch-protection/build-extra.sh
+  s_4103536ba0bfe0::t_5d2d16b2e75421 1-57
+tests/data/pe/mingw-gcc/p2.c
+  s_4103536ba0bfe0::t_f237aaa1a4f59f 1-9
+tests/test_code_slices.py
+  s_6cf9b1661b1cdb::t_0527993587418b 1-10,12-60,64-100,104-120,125-151,155-187,190-230,232-295,304-318
+  s_4103536ba0bfe0::t_90705cb10ae99e 455-481
+  s_4103536ba0bfe0::t_e93512b39bca2d 357-364
+  s_6cf9b1661b1cdb::t_f129960006fa4e 296-303
+  s_6cf9b1661b1cdb::t_9377f352539f86 188-189
+  s_4103536ba0bfe0::t_b2ca4207ba3d7f 11,61-63,101-103,121-124,152-154,231,319-356,365-454
+tests/data/hardening-rules/ent-hardened-process-mie.plist
+  s_93ae21a25c4c73::t_f431b9a5981170 1-12
+tests/data/elf-memory-safety/build.sh
+  s_0afb896f2f7956::t_44c5b094f4014f 39-43
+docs/METADATA.md
+  s_4103536ba0bfe0::t_7b71b75347a68a 119,121-123
+  s_6cf9b1661b1cdb::t_a90bbea6b1e021 1277-1333
+  s_4103536ba0bfe0::t_dbdd0f1d4233ce 389,391,1210-1211
+  s_4103536ba0bfe0::t_58f7d652123d17 1334-1336
+  s_0afb896f2f7956::t_fc522c7d5ddd5c 150
+  s_4103536ba0bfe0::t_99cb1cfc2c3d08 116,149
+  s_93ae21a25c4c73::t_abc21675aeeabc 94,390,392,1209,1220,1228
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 120
+blint/lib/codesign_macho.py
+  s_4103536ba0bfe0::t_1416024c01441d 782-808,817-818,833-834,836-838
+  s_93ae21a25c4c73::t_f02dc1eedad6bd 822-825
+  s_93ae21a25c4c73::t_752f6563eeb8c4 780-781,809-816,819-821,826-832,835,839
+docs/ANDROID.md
+  s_93ae21a25c4c73::t_fafe82b1bf2279 59-62,77
+tests/data/hardening-rules/README.md
+  s_93ae21a25c4c73::t_9894df33f693ca 1-40,42-44,47-96
+  s_4103536ba0bfe0::t_1416024c01441d 41,45
+  s_4103536ba0bfe0::t_93fc207f4fb30e 46
+tests/data/universal/README.md
+  s_6cf9b1661b1cdb::t_32ecf09d4565cf 1-55
+docs/MEMORY_SAFETY.md
+  s_4103536ba0bfe0::t_58f7d652123d17 189
+  s_6cf9b1661b1cdb::t_bbbc43b9c64f63 168,181-182,188
+tests/test_hardening_rules.py
+  s_93ae21a25c4c73::t_f0ba046c77fe8d 1-108,122-159,167-184,190-195,197-266
+  s_93ae21a25c4c73::t_2d81ecd1c4721a 109-115,117-121
+  s_4103536ba0bfe0::t_05ec6be3d97509 116,160-166,185-189,196,274-347
+  s_93ae21a25c4c73::t_56edadf602d130 267-273
+blint/lib/binary_macho.py
+  s_4103536ba0bfe0::t_84aeed00137989 439,454-457,466-468
+  s_4103536ba0bfe0::t_91721dd886f462 517-518
+  s_93ae21a25c4c73::t_c48dc334dd82a7 527-529
+  s_93ae21a25c4c73::t_bd43e864f948ff 366,372,377-378
+  s_93ae21a25c4c73::t_5b8d41ee019661 438,453
+  s_93ae21a25c4c73::t_7bdf9d59239b54 340-342,347-350
+  s_93ae21a25c4c73::t_c6021853f58fef 449-452
+  s_93ae21a25c4c73::t_694b4c7dfc929f 24
+  s_93ae21a25c4c73::t_e405ded5827afc 70-75
+  s_93ae21a25c4c73::t_c08b67c2065289 239-247,271-289
+  s_93ae21a25c4c73::t_3fa4ed84d397be 1143-1149,1151
+  s_4103536ba0bfe0::t_c477445bfe7b0a 248-270,367-371,1150
+blint/lib/code_slices.py
+  s_6cf9b1661b1cdb::t_1526b6624504f1 1-20,22-23,25-46,48-51,80,87-88,91,100-154,159,169,172-197,199,203-218,225,230-274,276-277,279-280,291-322,330,334-359
+  s_6cf9b1661b1cdb::t_32925c1a731a44 198,200-202
+  s_6cf9b1661b1cdb::t_11d59bfc5c4c17 21
+  s_6cf9b1661b1cdb::t_217595c154c795 323-329
+  s_4103536ba0bfe0::t_271c8d91cfef9a 96-98
+  s_4103536ba0bfe0::t_3400aa4e9b7e20 79,155-158,160-168,170-171,333
+  s_4103536ba0bfe0::t_ef9ce40746b078 47,52-61,63-78,331-332
+  s_4103536ba0bfe0::t_eec41245d2b355 62,81-86,89-90,92-95,99,219-224,226
+  s_4103536ba0bfe0::t_2e26f1bf754acd 278,281-290
+  s_6cf9b1661b1cdb::t_018f4e8a76c0cb 275
+  s_4103536ba0bfe0::t_e2b6cc61f5f214 24,227-229
+tests/data/branch-protection/src/kcfi-main-riscv64.c
+  s_4103536ba0bfe0::t_5d2d16b2e75421 1-7
+tests/data/pe/mingw/probe.c
+  s_0afb896f2f7956::t_331ea840ce75d0 1-41
+blint/lib/cache.py
+  s_6cf9b1661b1cdb::t_670b7cffb1360b 87-92
+blint/lib/diff.py
+  s_93ae21a25c4c73::t_144055b7568f6a 124-130
+tests/test_arm64ec_callsites.py
+  s_4103536ba0bfe0::t_ded2f695f57a84 1-118
+  s_4103536ba0bfe0::t_b99debeb32ec87 119-120
+tests/data/branch-protection/src/square.c
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1
+docs/DISASSEMBLE.md
+  s_4103536ba0bfe0::t_58f7d652123d17 796-798
+  s_6cf9b1661b1cdb::t_f1671e9cfaf250 683-795
+blint/lib/binary_common.py
+  s_0afb896f2f7956::t_3f8395b9cff725 352-356
+  s_93ae21a25c4c73::t_26c4735b4b0ed4 780-784,792,794,798-799
+  s_4103536ba0bfe0::t_1416024c01441d 770-779,785-791,793,795-797
+blint/lib/analysis.py
+  s_93ae21a25c4c73::t_ab88a8892ecb2a 34,51-53
+  s_93ae21a25c4c73::t_2c4a6b21d19d4e 59-60
+AGENTS.md
+  s_4103536ba0bfe0::t_6152bd841e0117 108,141
+tests/data/hardening-rules/ent-hardened-process-mie-enforced.plist
+  s_4103536ba0bfe0::t_f8c2139b871f8c 1-10
+blint/lib/memsafe/isa/decode.py
+  s_4103536ba0bfe0::t_e2b6cc61f5f214 62-64
+tests/data/pe/mingw/README.md
+  s_0afb896f2f7956::t_d6806881ce5f2c 1-25
+docs/RULES.md
+  s_93ae21a25c4c73::t_0ba9fc62a01928 88-95,97,99-100,102-106,108,113-116
+  s_4103536ba0bfe0::t_79677c2ffeba07 96,98,101,107,109-112
+blint/lib/memsafe/isa/aarch64_tables.py
+  s_4103536ba0bfe0::t_44a36a2a60aab9 341-353,394-407
+  s_4103536ba0bfe0::t_50f565080abd62 408
+blint/lib/call_names.py
+  s_4103536ba0bfe0::t_753731e0dfc886 853,857-888,893-898,911-912,914,918-919,921-927,932-933
+blint/lib/binary_elf.py
+  s_0afb896f2f7956::t_d3eacb9cb581eb 822,838,841,843
+  s_0afb896f2f7956::t_0cedb8550eb21a 829-830,848
+  s_93ae21a25c4c73::t_289614fa787627 1578-1603
+  s_0afb896f2f7956::t_d2e3ec41fd3d91 709-711,713
+  s_4103536ba0bfe0::t_d47253f538a2ee 1260-1270,1313,1323-1325,1365-1376,1412-1418
+  s_4103536ba0bfe0::t_3cd15584740b55 140-144,147-150,155,229,566-567,569-576,584-593,595-597,599-602,605,612-613,903,905,958-959,972,988,993-994
+  s_4103536ba0bfe0::t_a4e447807165a0 211-217,669,673-699,707-708,712,714-717,719-720,723-733,839,842,846,849-858,952
+  s_4103536ba0bfe0::t_df4b5aeef37eb1 1419
+  s_0afb896f2f7956::t_d9894e12c2dbc3 941-943,947-950,953
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 129-139,145-146,151-154,156-159,190-195,226-228,230-232,594,598,603-604,606-611,861-902,904,906-910,921-928,955-956,960-971,973-987,989-992,995-1002,1243-1259,1271-1312,1314-1322,1326-1364,1377-1411,1421-1465
+  s_0afb896f2f7956::t_ea5eafd2a3df51 663-668,670,700-704,706,718,721-722,734-737
+  s_4103536ba0bfe0::t_6e3e9cea2a0ca4 774-775,780-784
+  s_0afb896f2f7956::t_fe662286c37c7c 944-946,951
+  s_4103536ba0bfe0::t_95ddaa52cd9043 1466-1467
+  s_0afb896f2f7956::t_85339806af9991 767-773,776-779,785-821,823-828,831-837,840,844-845,847,931-932
+  s_4103536ba0bfe0::t_0144cc2772f79b 1420
+  s_0afb896f2f7956::t_920192b8efcc3c 218
+  s_4103536ba0bfe0::t_6ef107935228fd 859-860
+tests/data/hardening-rules/src/lib.c
+  s_93ae21a25c4c73::t_d6923d8727f7c7 1-12
+tests/data/elf-memory-safety/chk_main.c
+  s_0afb896f2f7956::t_1d7c8b7a5adce4 1-3,6-15,25,27,30-34
+  s_0afb896f2f7956::t_0aefda8c836c34 4-5,16-24,26,28-29
+blint/lib/function_reviews.py
+  s_4103536ba0bfe0::t_a12b7a618499bb 393-396
+blint/lib/pdb_publics.py
+  s_0afb896f2f7956::t_6717ad5072f2c9 1-17,23-27,29-31,33-44,48-51,55-77,80-82,110-133,135-136,138-141,143,145-146,149,157-160,162-165,169,179-186,189-193,204,206-211,213-219,235-236,251,257,268-270,276-277,279-285
+  s_0afb896f2f7956::t_41c63d4733085b 150-151,166,178
+  s_0afb896f2f7956::t_c3d8065df75a89 32
+  s_0afb896f2f7956::t_e1480a6829f0b7 52-54
+  s_4103536ba0bfe0::t_dd1aa32bfd183e 278
+  s_0afb896f2f7956::t_4d96adf1e9e83c 187-188,194-203,205,212
+  s_0afb896f2f7956::t_dc685179e05ecc 18-22
+  s_4103536ba0bfe0::t_864b3dcb322668 28,45-47,78-79,83-109,134,137,142,144,147-148,152-156,161,167-168,170-177,220-234,237-250,252-256,258-267,271-275
+blint/lib/disassembler.py
+  s_6cf9b1661b1cdb::t_68c4e24c6bd17a 4205-4215,4224-4227
+  s_6cf9b1661b1cdb::t_84589778691705 4800-4807
+  s_6cf9b1661b1cdb::t_148558c492e19f 4112-4118,4130-4137
+  s_6cf9b1661b1cdb::t_c7fa2ec2263530 1329-1346
+  s_6cf9b1661b1cdb::t_e7ce4386a46285 226-233
+  s_6cf9b1661b1cdb::t_b8466e7c19cc30 3931-3932,3945-3950
+blint/lib/memsafe/runner.py
+  s_6cf9b1661b1cdb::t_a04ca5fc2ef31a 84-85,87-90
+  s_6cf9b1661b1cdb::t_8006ae35da483a 226-245
+  s_4103536ba0bfe0::t_e2b6cc61f5f214 421,508-522
+  s_6cf9b1661b1cdb::t_1e4185b6a233aa 478,485-496
+  s_6cf9b1661b1cdb::t_5abe4a9969e7c0 450-456
+  s_6cf9b1661b1cdb::t_1f987a308e3792 384-387,389-404,411,414-419,425-429,431-433
+  s_4103536ba0bfe0::t_478fcfcfb3b173 473-475,572
+  s_4103536ba0bfe0::t_c62ebf41dc6558 420,422-424
+  s_6cf9b1661b1cdb::t_41d098b819705f 16-29
+  s_4103536ba0bfe0::t_57222e0277b829 39
+  s_4103536ba0bfe0::t_2e26f1bf754acd 137-138,141,405-410,412
+blint/lib/absint.py
+  s_4103536ba0bfe0::t_f0aca2b126c4de 5106-5107
+  s_4103536ba0bfe0::t_e474e36dc58d10 89-91,102,581-585,4269-4296,5029,5096-5105,5108,5608-5609
+tests/data/branch-protection/src/pauth-src.c
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1-2
+blint/lib/binary_pe.py
+  s_6cf9b1661b1cdb::t_d43cc5dd41ceeb 470-529
+  s_0afb896f2f7956::t_061c8b21487408 44
+  s_93ae21a25c4c73::t_cf5f991162ddcc 925-933
+  s_0afb896f2f7956::t_bcf108a48babbd 570-572,574-579,581-588,599-603,611,613-640,662-666,674-690,692,694-695,697-705,713-742,745-746,748-749,752-774
+  s_6cf9b1661b1cdb::t_5ecb337de326ca 1266-1272
+  s_4103536ba0bfe0::t_cca3819d5bcc59 604-610,612,641-661,667-673,691,693,696,743-744,747,750-751
+  s_93ae21a25c4c73::t_4f4de052cbef5d 855-857
+  s_0afb896f2f7956::t_6367db6238a127 706-712
+  s_0afb896f2f7956::t_cde7dc18a5b47f 775-776
+tests/data/hardening-rules/ent-disable-exec-page-protection.plist
+  s_93ae21a25c4c73::t_745a60e03def97 1-8
+blint/lib/memsafe/model.py
+  s_6cf9b1661b1cdb::t_bfadbce4f54d80 126
+  s_4103536ba0bfe0::t_58f7d652123d17 127
+  s_4103536ba0bfe0::t_478fcfcfb3b173 582-584
+tests/data/hardening-rules/ent-allow-unsigned-exec-mem.plist
+  s_93ae21a25c4c73::t_f983c0e01792e4 1-8
+tests/data/hardening-rules/src/typed-alloc-lib.c
+  s_93ae21a25c4c73::t_5eec5881840411 1-19
+tests/data/branch-protection/src/riscv-cfi.s
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1-31
+tests/data/branch-protection/src/memtag-main.c
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1-8
+tests/data/branch-protection/src/prop-zero.s
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1-10
+tests/test_pe_memory_safety.py
+  s_0afb896f2f7956::t_7735e6d1fa2790 126-131,135-138,141,163-165,169-171,201-202,205-207,213,216
+  s_0afb896f2f7956::t_73e1f738fe1b9f 27
+  s_4103536ba0bfe0::t_29d6dc7bd0d283 139-140,142-162,166-168,172-180,184-186,191-193,195-196,203-204,208-212,214-215,217-230
+  s_4103536ba0bfe0::t_830ce9a2bb3c91 13,96-97,133,231-317
+  s_0afb896f2f7956::t_873ea26077547e 200
+  s_0afb896f2f7956::t_6281e04cedf140 1-12,14-26,28-42,44-56,58-95,98-125
+  s_0afb896f2f7956::t_c1fa7fea4b7eca 43
+  s_0afb896f2f7956::t_fe4622b3c3947c 57
+  s_4103536ba0bfe0::t_54bbfdd57f8933 132,134,318-322
+  s_0afb896f2f7956::t_120308fea1e880 181-183,187-190,194,197-199
+tests/data/branch-protection/src/compute.c
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1-2
+tests/data/elf-memory-safety/README.md
+  s_0afb896f2f7956::t_c57abed95962d6 22,27-28,32-34
+  s_0afb896f2f7956::t_b1f125d31af8de 4-8
+  s_4103536ba0bfe0::t_2e65d0518e0651 29,62,64-65
+  s_0afb896f2f7956::t_46dbbd1b761444 63
+blint/lib/abi.py
+  s_6cf9b1661b1cdb::t_64f2042a117047 727-734
+  s_6cf9b1661b1cdb::t_b50bea45253405 34
+  s_6cf9b1661b1cdb::t_20e8eaf1ad6961 118-122
+  s_4103536ba0bfe0::t_bac6aeb7a0c740 905-906
+  s_4103536ba0bfe0::t_e474e36dc58d10 608-615,841-904
+  s_6cf9b1661b1cdb::t_44c21e98e7464a 563-607,631
+tests/data/hardening-rules/ent-allow-jit.plist
+  s_93ae21a25c4c73::t_30bf146e245198 1-8
+tests/data/branch-protection/README.md
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1-20,27-39,41-42,45-65
+  s_4103536ba0bfe0::t_1af72f19a6bd1f 21-26,40,43-44
+tests/data/branch-protection/src/kcfi-probe.c
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1-6
+blint/lib/checks.py
+  s_4103536ba0bfe0::t_99cb1cfc2c3d08 1825-1827
+  s_93ae21a25c4c73::t_29ddf7e7296c2c 887-888,901,909-955,959-969
+  s_93ae21a25c4c73::t_260d7bc7621bfe 889
+  s_93ae21a25c4c73::t_bacf69aa5aac79 1270-1277,1281-1283,1286-1289,1291-1292,1296-1305
+  s_4103536ba0bfe0::t_87c36c21eb8344 956-958,1278-1280,1284-1285,1290,1293-1295,1526-1529,1535-1537,1540
+  s_93ae21a25c4c73::t_4e100976565bf8 1513-1525,1530-1534,1538-1539,1541-1550
+  s_4103536ba0bfe0::t_1416024c01441d 6,890-900,902-908
+  s_0afb896f2f7956::t_2dc3757950f17b 1824
+tests/data/branch-protection/build.sh
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1-82
+tests/data/hardening-rules/src/note-android.s
+  s_93ae21a25c4c73::t_cc2765fac99d1a 1-18
+tests/data/branch-protection/src/kcfi-main-aarch64.c
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1-7
+tests/data/branch-protection/src/mt-lib.c
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1-2
+tests/data/pe/mingw-gcc/README.md
+  s_4103536ba0bfe0::t_29d6dc7bd0d283 1-18
+tests/test_binary.py
+  s_4103536ba0bfe0::t_91721dd886f462 914-915
+  s_93ae21a25c4c73::t_4be51a1d3df9d9 912-913,916-928
+  s_0afb896f2f7956::t_348b0fb89bce5e 2931-2933,2939-2945
+tests/data/branch-protection/src/kcfi-main-x86_64.c
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1-7
+tests/data/branch-protection/src/bp-main.c
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1-2
+tests/test_pe_dotnet.py
+  s_93ae21a25c4c73::t_995f98ec9c7f7b 1518-1525
+tests/test_facts_corpus.py
+  s_0afb896f2f7956::t_23f6f7952e5ae2 125
+  s_0afb896f2f7956::t_29dd5cef37012f 1-64,68-76,80-97,101-124,126-142,148,151-159,170-178
+  s_4103536ba0bfe0::t_47943c4a2aad20 65-66,77-79,98-100
+  s_0afb896f2f7956::t_5addf774888a7f 149-150
+  s_4103536ba0bfe0::t_8ada04ea4bec04 67,143-147,160-169
+tests/test_memsafe_run.py
+  s_6cf9b1661b1cdb::t_f3969dbc41ed40 364
+  s_6cf9b1661b1cdb::t_624f5a1e256bf3 361-363
+tests/test_capabilities.py
+  s_93ae21a25c4c73::t_91b0ae2fcef6aa 77
+blint/data/rules.yml
+  s_4103536ba0bfe0::t_79677c2ffeba07 985-989,1009-1013,1033-1037
+  s_93ae21a25c4c73::t_c84d620fe9a6d1 900-904,906-921,926-940,942-962,965-974
+  s_93ae21a25c4c73::t_1207c6977747b8 941
+  s_4103536ba0bfe0::t_87c36c21eb8344 905,922-925,963-964,991-992,1030-1032
+  s_93ae21a25c4c73::t_5ec40f16ac0608 975-984,990,993-1008,1014-1029,1038-1065
+  s_4103536ba0bfe0::t_99cb1cfc2c3d08 274-276
+tests/test_elf_memory_safety.py
+  s_4103536ba0bfe0::t_afd1d04f598568 226-227,229,233,236-241,250-251,255-257,259,262-263,265,267-287
+  s_0afb896f2f7956::t_25de27a597e5ad 63-64
+  s_0afb896f2f7956::t_97cdf8edea86f2 335
+  s_0afb896f2f7956::t_cdb79857fd7931 221,232,234-235,245-249,252-254,258,260-261,293-334,337-338,343-344,346-350,367-368,370-388
+  s_0afb896f2f7956::t_f0d47cf48d30a4 264,266
+  s_0afb896f2f7956::t_bd88ec6b932d70 56
+  s_0afb896f2f7956::t_d9059b1a7d107e 36-40
+  s_0afb896f2f7956::t_27793300d61ed7 32
+  s_0afb896f2f7956::t_8faa716610325a 82
+  s_4103536ba0bfe0::t_14d99b69c43122 134-135,162-164,288-292,365-366,389-390
+  s_0afb896f2f7956::t_06a605280e4dab 369
+  s_4103536ba0bfe0::t_dbec48790fa2ff 136,336,339-342,345,351-364
+tests/test_branch_protection.py
+  s_4103536ba0bfe0::t_72e23d01ea84d1 246,251,393-409
+  s_4103536ba0bfe0::t_2b663d80bfd22f 1-90,92-96,98-211,240-241,243,256,259-270,272-276,278,282-300,306-329
+  s_4103536ba0bfe0::t_5abf8811453d3f 91,97,212-239,242,244-245,247-250,252-255,257-258,271,277,279-281,301-305,330-392
+tests/data/elf-memory-safety/chk_runtime.c
+  s_0afb896f2f7956::t_e919eaede012b4 1-20
+tests/data/branch-protection/src/riscv-plain-main.s
+  s_4103536ba0bfe0::t_c1ae5a5333bbaa 1-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "922824a354e9a82b6250dada35a14aae20f73342",
+  "prompts": {},
+  "sessions": {
+    "s_0afb896f2f7956": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_c296ee08-27d2-4755-894a-4a7ea9b75949",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    },
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    },
+    "s_6cf9b1661b1cdb": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_844603ef-0bbf-409f-baf0-ae9c2ae54e07",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    },
+    "s_93ae21a25c4c73": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_b9e92b1c-542c-422f-905b-d54e0c94f788",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
