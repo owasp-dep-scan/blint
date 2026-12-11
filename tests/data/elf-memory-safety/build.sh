@@ -36,6 +36,11 @@ build() {
 build gcc-plain $CC_GCC -O2 -fno-stack-protector -fno-stack-clash-protection \
     -fcf-protection=none -U_FORTIFY_SOURCE
 
+# The -z norelro twin: no GNU_RELRO segment exists, so RELRO reads "no"
+# rather than the "partial" a lazy-binding binary with the segment shows.
+build gcc-norelro $CC_GCC -O2 -fno-stack-protector -fno-stack-clash-protection \
+    -fcf-protection=none -U_FORTIFY_SOURCE -Wl,-z,norelro
+
 # Sanitizer variants (gcc links asan/ubsan/tsan runtimes dynamically; clang
 # links them statically, which exercises the .symtab evidence path).
 build gcc-asan $CC_GCC -O2 -fsanitize=address

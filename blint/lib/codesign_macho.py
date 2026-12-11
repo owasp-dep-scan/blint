@@ -777,3 +777,63 @@ def signature_summary(detail: dict) -> dict | None:
         "entitlements": detail.get("entitlements"),
         "entitlements_der": detail.get("entitlements_der"),
     }
+
+
+def entitlement_slots(code_signature: dict | None) -> list[dict]:
+    """The decoded entitlement dicts of one parsed code signature.
+
+    Apple's codesign writes the entitlements twice in a modern signature:
+    as an XML plist (slot 5) and as a DER plist (slot 7). Each slot that
+    decoded completely is returned, XML first; a slot that is absent or
+    that carries a ``decode_error`` or partial ``__decode_errors__``
+    contributes nothing. Both metadata shapes are accepted: the top-level
+    ``code_signature`` block nests the slots under ``superblob``, and a
+    ``slices[]`` entry's signature summary carries them at the top level.
+    """
+    if not isinstance(code_signature, dict) or code_signature.get("parse_status") != "parsed":
+        return []
+    containers = []
+    if isinstance(code_signature.get("superblob"), dict):
+        containers.append(code_signature["superblob"])
+    containers.append(code_signature)
+    slots = []
+    for container in containers:
+        for slot in ("entitlements", "entitlements_der"):
+            payload = container.get(slot)
+            if not isinstance(payload, dict) or "decode_error" in payload or "__decode_errors__" in payload:
+                continue
+            slots.append(payload)
+    return slots
+
+
+def merged_entitlements(code_signature: dict | None) -> dict | None:
+    """The entitlement keys of one parsed code signature, DER over XML.
+
+    Apple's codesign writes the entitlements twice in a modern signature:
+    as an XML plist (slot 5) and as a DER plist (slot 7), and for
+    notarization the DER form is the one Apple's services verify. When both
+    slots parsed, this is the XML dict with the DER dict overlaid per key,
+    so the authoritative DER answer wins any disagreement. A slot that is
+    absent (``None``) or that carries a ``decode_error`` or partial
+    ``__decode_errors__`` contributes nothing. ``None`` when neither slot produced a dict: the entitlement
+    answer is undetermined, which the callers report as such instead of an
+    empty "no entitlements".
+
+    Both metadata shapes are accepted: the top-level ``code_signature``
+    block nests the slots under ``superblob``, and a ``slices[]`` entry's
+    signature summary carries them at the top level.
+
+    Args:
+        code_signature: a ``code_signature`` block (top level or a
+            ``slices[]`` entry) whose ``parse_status`` is ``parsed``.
+
+    Returns:
+        The merged entitlement dict, or None when undetermined.
+    """
+    slots = entitlement_slots(code_signature)
+    if not slots:
+        return None
+    merged: dict = {}
+    for payload in slots:
+        merged.update(payload)
+    return merged

@@ -349,7 +349,11 @@ def parse_relro(parsed_obj: lief.ELF.Binary) -> str:
         str: The RELRO protection level of the binary object.
     """
     test_stmt = parsed_obj.get(lief.ELF.Segment.TYPE.GNU_RELRO)
-    if isinstance(test_stmt, lief.lief_errors):
+    # A binary linked with -z norelro carries no GNU_RELRO segment. LIEF 1.0
+    # (the nanobind bindings) returns None for a missing segment; the 0.x
+    # pybind11 bindings returned a lief_errors member instead, and pinned
+    # environments can still hold either shape.
+    if test_stmt is None or isinstance(test_stmt, lief.lief_errors):
         return "no"
     dynamic_tags = parsed_obj.get(lief.ELF.DynamicEntry.TAG.FLAGS)
     bind_now, now = False, False
@@ -761,6 +765,36 @@ def _codesign_security_flags(flags: dict | None) -> dict:
         "library_validation": bool(flags.get("library_validation")),
         "get_task_allow": bool(flags.get("get_task_allow")),
     }
+
+
+#: The entitlement that turns on Apple's Memory Integrity Enforcement
+#: (hardware memory tagging of allocations), and its report-only variant.
+#: Apple's "Enabling enhanced security for your app" names
+#: checked-allocations as the memory tagging entitlement; the other
+#: com.apple.security.hardened-process keys (the bare key, hardened-heap,
+#: dyld-ro, platform-restrictions) are Enhanced Security, not MIE. With
+#: soft-mode a tag mismatch produces a simulated crash report instead of
+#: terminating the process, so mismatches are not enforced.
+MIE_CHECKED_ALLOCATIONS = "com.apple.security.hardened-process.checked-allocations"
+MIE_SOFT_MODE = MIE_CHECKED_ALLOCATIONS + ".soft-mode"
+
+
+def _codesign_mie_properties(entitlements: dict | None) -> dict:
+    """The Memory Integrity Enforcement opt-in as security_properties keys.
+
+    Presence-only, like the PE ``enclave`` property: absence is the
+    platform norm rather than a computed negative, so nothing is reported
+    without the entitlement, and nothing either when no entitlement slot
+    decoded. ``memory_integrity_enforcement`` is true only when
+    checked-allocations is true and soft mode is not;
+    ``memory_integrity_soft_mode`` is true when checked-allocations is on
+    in soft mode, where tag mismatches are reported but not enforced.
+    """
+    if not isinstance(entitlements, dict) or entitlements.get(MIE_CHECKED_ALLOCATIONS) is not True:
+        return {}
+    if entitlements.get(MIE_SOFT_MODE) is True:
+        return {"memory_integrity_soft_mode": True}
+    return {"memory_integrity_enforcement": True}
 
 
 def _default_confidence_for_kind(kind: str) -> str:

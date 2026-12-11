@@ -29,10 +29,15 @@ load_default_rules()
 CASES = [
     # path, sanitizers, cfi, cet(ibt, shstk), fortify status, clash
     ("x86_64", "gcc-plain", [], False, (False, False), "unfortified", "unprotected"),
+    ("x86_64", "gcc-norelro", [], False, (False, False), "unfortified", "SKIP"),
     ("x86_64", "gcc-asan", ["asan"], False, (True, True), "fortified", "SKIP"),
     ("x86_64", "gcc-ubsan", ["ubsan"], False, (True, True), "fortified", "SKIP"),
     ("x86_64", "gcc-tsan", ["tsan"], False, (True, True), "fortified", "SKIP"),
-    ("x86_64", "clang-msan", ["msan", "ubsan"], False, (False, False), "fortified", "SKIP"),
+    # The msan runtime defines its own __*_chk interceptors and intercepts
+    # printf, so nothing is imported and the fact stays "not determined":
+    # the fortified value a wrapper definition alone produced was the
+    # statically-linked-runtime mistake, not evidence.
+    ("x86_64", "clang-msan", ["msan", "ubsan"], False, (False, False), "not determined", "SKIP"),
     ("x86_64", "gcc-static-asan", ["asan"], False, (True, True), "fortified", "SKIP"),
     ("x86_64", "clang-ubsan-trap", [], False, (False, False), "unfortified", "SKIP"),
     ("x86_64", "clang-cfi", [], True, (False, False), "unfortified", "SKIP"),
@@ -48,13 +53,15 @@ CASES = [
     ("x86_64", "gcc-fortify0", [], False, (True, True), "unfortified", "SKIP"),
     ("x86_64", "gcc-fortify2", [], False, (True, True), "fortified", "SKIP"),
     ("x86_64", "gcc-fortify3", [], False, (True, True), "fortified", "SKIP"),
-    ("x86_64", "gcc-static-fortify3", [], False, (True, True), "fortified", "protected"),
+    ("x86_64", "gcc-static-fortify3", [], False, (True, True), "not determined", "protected"),
     ("x86_64", "gcc-fortify2-sized", [], False, (True, True), "fortified", "not determined"),
     ("x86_64", "gcc-frame-on", [], False, (True, True), "fortified", "protected"),
     ("x86_64", "gcc-frame-off", [], False, (True, True), "fortified", "unprotected"),
     ("x86_64", "clang-frame-on", [], False, (False, False), "unfortified", "protected"),
     ("x86_64", "clang-frame-off", [], False, (False, False), "unfortified", "unprotected"),
     ("musl", "x86_64-musl-plain", [], False, (False, False), "not determined", "SKIP"),
+    ("musl", "x86_64-musl-chk-def", [], False, (False, False), "not determined", "SKIP"),
+    ("musl", "x86_64-musl-chk-call", [], False, (False, False), "not determined", "SKIP"),
     ("aarch64", "gcc-plain", [], False, None, "unfortified", "unprotected"),
     ("aarch64", "gcc-asan", ["asan"], False, None, "fortified", "SKIP"),
     ("aarch64", "gcc-ubsan", ["ubsan"], False, None, "fortified", "SKIP"),
@@ -72,7 +79,7 @@ CASES = [
     ("aarch64", "gcc-fortify0", [], False, None, "unfortified", "SKIP"),
     ("aarch64", "gcc-fortify2", [], False, None, "fortified", "SKIP"),
     ("aarch64", "gcc-fortify3", [], False, None, "fortified", "SKIP"),
-    ("aarch64", "gcc-static-fortify3", [], False, None, "fortified", "protected"),
+    ("aarch64", "gcc-static-fortify3", [], False, None, "not determined", "protected"),
     ("aarch64", "gcc-frame-on", [], False, None, "fortified", "protected"),
     ("aarch64", "gcc-frame-off", [], False, None, "fortified", "unprotected"),
     ("aarch64", "clang-frame-on", [], False, None, "unfortified", "protected"),
@@ -124,7 +131,9 @@ def test_memory_safety_facts(arch, name, sanitizers, cfi, cet, fortify, clash) -
     [case for case in CASES if case[-1] != "SKIP"],
     ids=[f"{a}-{n}" for a, n, *rest in CASES if rest[-1] != "SKIP"],
 )
-def test_stack_clash_verdict_needs_disassembly(arch, name, sanitizers, cfi, cet, fortify, clash) -> None:
+def test_stack_clash_verdict_needs_disassembly(
+    arch, name, sanitizers, cfi, cet, fortify, clash
+) -> None:
     metadata = parse(fixture_path(arch, name), disassemble=True)
     if not metadata.get("disassembled_functions"):
         pytest.skip("disassembly unavailable (no nyxstone)")
@@ -150,7 +159,9 @@ def test_x86_cet_check_marks_the_gap_not_the_marked() -> None:
     unmarked = parse(fixture_path("x86_64", "gcc-cet-none"))
     ids = _finding_ids(unmarked, "gcc-cet-none")
     assert "CHECK_X86_CET" in ids
-    cet_finding = next(f for f in run_checks("gcc-cet-none", unmarked) if f["id"] == "CHECK_X86_CET")
+    cet_finding = next(
+        f for f in run_checks("gcc-cet-none", unmarked) if f["id"] == "CHECK_X86_CET"
+    )
     assert "IBT" in cet_finding["title"] and "SHSTK" in cet_finding["title"]
     # The AArch64 twin never sees an x86 rule (ground rule 35).
     arm = parse(fixture_path("aarch64", "gcc-plain"))
@@ -207,17 +218,173 @@ def test_android_x86_is_out_of_cet_scope() -> None:
 
 
 def test_fortify_absence_is_evidence_only_for_glibc() -> None:
-    """musl has no wrappers and bionic wraps only known sizes: no verdict."""
+    """Import and call evidence drives the verdict; definitions never do."""
     from blint.lib.binary_elf import parse_elf_fortify
 
     imports = {"printf", "strcpy"}
     assert parse_elf_fortify(imports, imports, "glibc")["status"] == "unfortified"
+    # musl's fortify-headers (Alpine) and bionic check inline or only for
+    # known sizes, so a binary with no wrapper may still be fortified.
     for libc, reason in (
-        ("musl", "musl_has_no_chk_wrappers"),
+        ("musl", "musl_fortify_is_inline"),
         ("bionic", "bionic_wrappers_need_known_sizes"),
     ):
-        verdict = parse_elf_fortify(imports, imports, libc)
-        assert (verdict["status"], verdict["reason"]) == ("not determined", reason)
+        verdict = parse_elf_fortify(imports, imports, libc, calls_visible=True)
+        assert (verdict["status"], verdict["reason"]) == ("not determined", reason), libc
+    # A statically linked build calls through no import table, so its calls
+    # are unnamed until the disassembly names them.
+    for libc in ("musl", "glibc"):
+        verdict = parse_elf_fortify(set(), set(), libc, statically_linked=True)
+        assert (verdict["status"], verdict["reason"]) == (
+            "not determined",
+            "static_calls_not_visible",
+        ), libc
     # Size-checked calls stay plain whenever the size is unknown, so they
     # are not evidence either way.
     assert parse_elf_fortify({"strcpy"}, {"strcpy"}, "glibc")["status"] == "not determined"
+    # A wrapper defined by a statically linked runtime, without an import
+    # or a named call, is not evidence: the sanitizer interceptor shape.
+    runtime = {"__memcpy_chk", "___interceptor___fprintf_chk", "__stack_chk_fail"}
+    verdict = parse_elf_fortify(runtime, set(), "glibc")
+    assert (verdict["status"], verdict["symbols"]) == ("not determined", [])
+    verdict = parse_elf_fortify(runtime, set(), "musl", calls_visible=True, statically_linked=True)
+    assert (verdict["status"], verdict["symbols"]) == ("not determined", [])
+    # An imported wrapper is evidence with or without disassembly.
+    verdict = parse_elf_fortify(runtime, {"__memcpy_chk"}, "glibc")
+    assert verdict["status"] == "fortified" and verdict["symbols"] == ["__memcpy_chk"]
+    # A named call to a locally defined wrapper counts only in a static musl
+    # build: musl itself defines no wrapper, so the build supplied it.
+    called = {"__memcpy_chk"}
+    verdict = parse_elf_fortify(
+        runtime, set(), "musl", called_names=called, calls_visible=True, statically_linked=True
+    )
+    assert verdict["status"] == "fortified" and verdict["symbols"] == ["__memcpy_chk"]
+    # A static glibc calls its own wrappers from inside libc.a, so the same
+    # call cannot be told from the program's.
+    verdict = parse_elf_fortify(
+        runtime, set(), "glibc", called_names=called, calls_visible=True, statically_linked=True
+    )
+    assert (verdict["status"], verdict["reason"]) == (
+        "not determined",
+        "static_libc_calls_its_own_wrappers",
+    )
+    # A dynamically linked program reaches libc's wrappers through imports;
+    # a locally defined one came with a static runtime and never counts.
+    verdict = parse_elf_fortify(
+        runtime, {"puts"}, "glibc", called_names=called, calls_visible=True
+    )
+    assert verdict["status"] == "not determined"
+    # Calls into sanitizer interception bodies are runtime plumbing, in
+    # every spelling compiler_rt uses.
+    for name in (
+        "___interceptor___fprintf_chk",
+        "__interceptor___sprintf_chk",
+        "__interception::real___longjmp_chk",
+    ):
+        verdict = parse_elf_fortify(
+            runtime,
+            set(),
+            "musl",
+            called_names={name},
+            calls_visible=True,
+            statically_linked=True,
+        )
+        assert verdict["status"] == "not determined", name
+
+
+def test_relro_absent_segment_reads_no() -> None:
+    """A -z norelro binary carries no GNU_RELRO segment and reads "no".
+
+    LIEF 1.0 answers a missing segment with None; the 0.x bindings answered
+    with a lief_errors member. Both shapes must read "no", and a binary
+    with the segment must not.
+    """
+    import lief
+
+    from blint.lib.binary_common import parse_relro
+
+    class _MissingSegmentNone:
+        """The LIEF 1.0 shape: get() answers None for a missing segment."""
+
+        def get(self, _tag):
+            return None
+
+    class _MissingSegmentError:
+        """The LIEF 0.x shape: get() answers a lief_errors member."""
+
+        def get(self, _tag):
+            return lief.lief_errors.not_found
+
+    class _HasSegment:
+        """A binary whose GNU_RELRO segment exists, without BIND_NOW."""
+
+        def get(self, tag):
+            if tag == lief.ELF.Segment.TYPE.GNU_RELRO:
+                return object()
+            return lief.lief_errors.not_found
+
+    assert parse_relro(_MissingSegmentNone()) == "no"
+    assert parse_relro(_MissingSegmentError()) == "no"
+    assert parse_relro(_HasSegment()) == "partial"
+    norelro = lief.ELF.parse(fixture_path("x86_64", "gcc-norelro"))
+    assert parse_relro(norelro) == "no"
+    metadata = parse(fixture_path("x86_64", "gcc-norelro"))
+    assert metadata["relro"] == "no"
+
+
+@pytest.mark.needs_disassembler
+def test_static_glibc_wrapper_calls_are_not_evidence() -> None:
+    """gcc-static-fortify3's wrappers are defined, not imported.
+
+    A static glibc calls its own ``__*_chk`` wrappers from inside libc.a
+    (``__fprintf_chk``, ``__memcpy_chk``), so a build without
+    ``_FORTIFY_SOURCE`` names the same calls. The fact stays "not
+    determined" in both modes, with the reason saying why.
+    """
+    plain = parse(fixture_path("x86_64", "gcc-static-fortify3"))
+    assert plain["memory_safety"]["fortify"]["reason"] == "static_calls_not_visible"
+    assert "fortified" not in plain["security_properties"]
+    disassembled = parse(fixture_path("x86_64", "gcc-static-fortify3"), disassemble=True)
+    if not disassembled.get("disassembled_functions"):
+        pytest.skip("disassembly unavailable (no nyxstone)")
+    fortify = disassembled["memory_safety"]["fortify"]
+    assert (fortify["status"], fortify["reason"]) == (
+        "not determined",
+        "static_libc_calls_its_own_wrappers",
+    )
+    assert "fortified" not in disassembled["security_properties"]
+
+
+@pytest.mark.needs_disassembler
+def test_sanitizer_runtime_wrapper_calls_are_not_evidence() -> None:
+    """clang-msan's static runtime calls ``__interceptor___fprintf_chk``;
+    the program, built without FORTIFY, calls none."""
+    metadata = parse(fixture_path("x86_64", "clang-msan"), disassemble=True)
+    if not metadata.get("disassembled_functions"):
+        pytest.skip("disassembly unavailable (no nyxstone)")
+    assert metadata["memory_safety"]["fortify"]["status"] == "not determined"
+    assert "fortified" not in metadata["security_properties"]
+
+
+@pytest.mark.needs_disassembler
+def test_static_chk_twins_separate_definition_from_call() -> None:
+    """A static runtime's __memcpy_chk counts only when the program calls it.
+
+    The def twin keeps the definition and must never read fortified; the
+    call twin reaches the same wrapper and reads fortified only once the
+    disassembly names the call.
+    """
+    for name in ("x86_64-musl-chk-def", "x86_64-musl-chk-call"):
+        plain = parse(fixture_path("musl", name))
+        assert plain["memory_safety"]["fortify"]["status"] == "not determined", name
+    called = parse(fixture_path("musl", "x86_64-musl-chk-call"), disassemble=True)
+    if not called.get("disassembled_functions"):
+        pytest.skip("disassembly unavailable (no nyxstone)")
+    assert called["memory_safety"]["fortify"]["status"] == "fortified"
+    assert called["memory_safety"]["fortify"]["symbols"] == ["__memcpy_chk"]
+    defined = parse(fixture_path("musl", "x86_64-musl-chk-def"), disassemble=True)
+    if not defined.get("disassembled_functions"):
+        pytest.skip("disassembly unavailable (no nyxstone)")
+    fortify = defined["memory_safety"]["fortify"]
+    assert fortify["status"] == "not determined"
+    assert fortify["reason"] == "musl_fortify_is_inline"

@@ -21,6 +21,7 @@ from blint.lib.binary_common import (
     VM_PROT_READ,
     VM_PROT_WRITE,
     _batch_demangle_symbol_names,
+    _codesign_mie_properties,
     _codesign_security_flags,
     _entry_size,
     _is_synthetic_function_name,
@@ -66,7 +67,12 @@ from blint.lib.binary_wasm import (  # noqa: F401
     parse_wasm_metadata,
     trim_wasm_instruction_streams,
 )
-from blint.lib.codesign_macho import SUPERBLOB_MAGIC, parse_superblob, signature_summary
+from blint.lib.codesign_macho import (
+    SUPERBLOB_MAGIC,
+    merged_entitlements,
+    parse_superblob,
+    signature_summary,
+)
 from blint.lib.utils import (
     enum_to_str,
 )
@@ -230,6 +236,57 @@ def _macho_symtab_has_canary(symtab_symbols: list[dict] | None) -> bool:
     return False
 
 
+#: The libmalloc typed-allocation entry points Apple documents in
+#: malloc/_malloc_type.h (Apple open source libmalloc): every allocation
+#: they accept carries a malloc_type_id_t, which is what xzone malloc's
+#: type isolation and, on A19-class hardware, Memory Integrity Enforcement
+#: tagging read. Imports of any of them are the binary-level evidence that
+#: a build uses Apple's typed allocation.
+MALLOC_TYPE_PREFIX = "_malloc_type_"
+
+
+#: The untyped libc allocation entry points that typed allocation replaces.
+#: A binary that imports none of them and no ``_malloc_type_*`` function
+#: does not allocate through libmalloc at all, so typed allocation is not a
+#: question for it.
+UNTYPED_ALLOCATORS = frozenset(
+    {"_malloc", "_calloc", "_realloc", "_reallocf", "_valloc", "_aligned_alloc", "_posix_memalign", "_malloc_zone_malloc", "_malloc_zone_calloc", "_malloc_zone_realloc", "_malloc_zone_memalign"}
+)
+
+
+def _macho_symtab_untyped_allocation(symtab_symbols: list[dict] | None) -> list[str]:
+    """The untyped libc allocation functions the symtab imports."""
+    names: set[str] = set()
+    for symbol in symtab_symbols or []:
+        if not isinstance(symbol, dict):
+            continue
+        if not str(symbol.get("category", "")).upper().endswith("UNDEFINED"):
+            continue
+        name = str(symbol.get("short_name") or symbol.get("name") or "").strip()
+        if name in UNTYPED_ALLOCATORS:
+            names.add(name)
+    return sorted(names)
+
+
+def _macho_symtab_typed_allocation(symtab_symbols: list[dict] | None) -> list[str]:
+    """The ``_malloc_type_*`` allocation functions the symtab imports.
+
+    Undefined symtab references survive a strip (dyld needs them), so this
+    stays valid for shipped binaries. The names are returned so the fact
+    says which typed entry points the build actually reaches.
+    """
+    names: set[str] = set()
+    for symbol in symtab_symbols or []:
+        if not isinstance(symbol, dict):
+            continue
+        if not str(symbol.get("category", "")).upper().endswith("UNDEFINED"):
+            continue
+        name = symbol.get("short_name") or symbol.get("name") or ""
+        if isinstance(name, str) and name.strip().startswith(MALLOC_TYPE_PREFIX):
+            names.add(name.strip())
+    return sorted(names)
+
+
 def _macho_is_signed(parsed_obj: lief.MachO.Binary) -> bool:
     """True when the slice carries an embedded code-signature blob.
 
@@ -280,12 +337,17 @@ def _macho_security_properties(metadata: dict, parsed_obj: lief.MachO.Binary) ->
     with the gap recorded in ``analysis_coverage``).
 
     - computed: ``nx``, ``w_xor_x``, ``pie``, ``canary`` (stack-protector
-      symbols in the symtab), ``stripped`` (defined, named symbols in the
+      symbols in the symtab), ``typed_allocation`` (``_malloc_type_*``
+      imports in the symtab, mirroring the ``typed_allocation`` fact),
+      ``stripped`` (defined, named symbols in the
       symtab — see :func:`_macho_symtab_has_names`), ``is_signed`` (embedded
       signature blob, presence-only), ``pac`` when the slice is arm64e, and —
       when the SuperBlob parsed — ``hardened_runtime``,
       ``library_validation`` and ``get_task_allow`` from the primary
-      CodeDirectory flags. These three are reported as explicit booleans
+      CodeDirectory flags, plus ``memory_integrity_enforcement``
+      (presence-only) when the entitlements name a
+      ``com.apple.security.hardened-process`` key. The three flags are
+      reported as explicit booleans
       whenever the signature parsed, because for hardening properties the
       ``False`` is the finding; when the signature did not parse they are
       omitted rather than guessed.
@@ -301,10 +363,19 @@ def _macho_security_properties(metadata: dict, parsed_obj: lief.MachO.Binary) ->
         "stripped": not _macho_symtab_has_names(metadata.get("symtab_symbols")),
         "is_signed": _macho_is_signed(parsed_obj),
     }
+    typed_allocation = metadata.get("typed_allocation")
+    if isinstance(typed_allocation, dict) and (
+        typed_allocation.get("present") or typed_allocation.get("untyped_imports")
+    ):
+        # Only a binary that allocates through libmalloc gets an answer: one
+        # that imports no allocator at all is not a typed-allocation loss.
+        properties["typed_allocation"] = bool(typed_allocation.get("present"))
     if _macho_has_pac(parsed_obj):
         properties["pac"] = True
     if code_directory := _primary_code_directory(metadata.get("code_signature")):
         properties.update(_codesign_security_flags(code_directory.get("flags")))
+    if mie := _codesign_mie_properties(merged_entitlements(metadata.get("code_signature"))):
+        properties.update(mie)
     # Bucket (c) bookkeeping: properties a Mach-O could carry but blint does
     # not compute yet. Stating them keeps "absent from security_properties"
     # from being read as "checked and clean", and analysis_coverage echoes it.
@@ -364,6 +435,8 @@ def _macho_symbol_signals(parsed_slice: lief.MachO.Binary) -> dict:
     total = 0
     imports = 0
     canary = False
+    typed_imports: set[str] = set()
+    untyped_imports = False
     has_defined_names = False
     with contextlib.suppress(AttributeError, TypeError):
         for symbol in parsed_slice.symbols:
@@ -373,6 +446,15 @@ def _macho_symbol_signals(parsed_slice: lief.MachO.Binary) -> dict:
                 name = ""
             if name.strip() in STACK_CHK_SYMBOLS:
                 canary = True
+            if (
+                name.strip().startswith(MALLOC_TYPE_PREFIX)
+                and str(symbol.category).upper().endswith("UNDEFINED")
+            ):
+                typed_imports.add(name.strip())
+            if name.strip() in UNTYPED_ALLOCATORS and str(symbol.category).upper().endswith(
+                "UNDEFINED"
+            ):
+                untyped_imports = True
             if str(symbol.category).upper().endswith("UNDEFINED"):
                 imports += 1
             elif name and name != "__mh_execute_header" and not name.startswith("radr://"):
@@ -381,6 +463,9 @@ def _macho_symbol_signals(parsed_slice: lief.MachO.Binary) -> dict:
         "total": total,
         "imports": imports,
         "canary": canary,
+        # The same rule as the primary slice's property: typed allocation is
+        # a question only for a slice that imports an allocator.
+        "typed_allocation": bool(typed_imports) if typed_imports or untyped_imports else None,
         "has_defined_names": has_defined_names,
     }
 
@@ -429,6 +514,8 @@ def _macho_slice_summary(
         "symbols": signals["total"],
         "imports": signals["imports"],
     }
+    if signals["typed_allocation"] is not None:
+        summary["security_properties"]["typed_allocation"] = signals["typed_allocation"]
     if _macho_has_pac(parsed_slice):
         summary["security_properties"]["pac"] = True
     slice_signature = _macho_slice_signature(exe_file, parsed_slice)
@@ -436,6 +523,9 @@ def _macho_slice_summary(
     if slice_signature.get("parse_status") == "parsed":
         summary["security_properties"].update(
             _codesign_security_flags(slice_signature.get("flags"))
+        )
+        summary["security_properties"].update(
+            _codesign_mie_properties(merged_entitlements(slice_signature))
         )
     with contextlib.suppress(AttributeError, TypeError):
         encryption = parsed_slice.encryption_info
@@ -1050,6 +1140,15 @@ def add_mach0_functions(metadata: dict, parsed_obj: lief.MachO.Binary) -> dict:
     # construct_security_properties reads it instead of defaulting Mach-O to
     # "no canary" (which is what the missing key used to collapse into).
     metadata["has_canary"] = _macho_symtab_has_canary(metadata["symtab_symbols"])
+    # Typed allocation (Apple libmalloc's _malloc_type_* entry points): the
+    # symtab import names are the binary-level evidence; the present flag
+    # feeds security_properties.typed_allocation.
+    typed_imports = _macho_symtab_typed_allocation(metadata["symtab_symbols"])
+    metadata["typed_allocation"] = {
+        "present": bool(typed_imports),
+        "imports": typed_imports,
+        "untyped_imports": _macho_symtab_untyped_allocation(metadata["symtab_symbols"]),
+    }
 
     # Populate function info based on local symbols for .o files or others where parsed_obj.functions is empty.
     if not metadata["functions"]:

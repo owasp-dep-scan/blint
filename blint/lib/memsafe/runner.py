@@ -13,12 +13,20 @@ What it records, in the order it decides:
 - a binary that was not disassembled gets one binary-level ``not-disassembled``
   entry;
 - every other binary is walked function by function in address order. A
-  function the budget cannot cover, that has no CFG, or that a rule gave up on
-  is listed with its reason; the rest are analysed.
+  function the budget cannot cover, that has no CFG, that crosses a code
+  range boundary of a hybrid image, or that a rule gave up on is listed with
+  its reason; the rest are analysed.
 
-A universal Mach-O has one coverage record per slice. Only the primary slice is
-disassembled today, so each other slice gets a record with a binary-level
-``not-disassembled`` entry.
+A universal Mach-O has one coverage record per slice. The primary slice is
+analysed from the top-level metadata; every other slice is analysed from its
+own ``slice_disassembly`` block with its own architecture, the slices sharing
+the one per-binary budget in fat-index order (primary first). A slice that
+was not disassembled still gets a binary-level ``not-disassembled`` entry.
+
+A hybrid Windows-on-ARM image (ARM64EC, ARM64X) keeps its own architecture
+name; its functions decode per code range as one of the modelled instruction
+sets, and a function crossing a range boundary is named with the reason
+``crosses-code-range``.
 """
 
 from __future__ import annotations
@@ -28,6 +36,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from blint.lib.finding_ids import binary_identity_digest
+from blint.lib.memsafe.isa.decode import normalize_arch
 from blint.lib.memsafe.model import (
     BinaryRef,
     BudgetUse,
@@ -72,8 +81,13 @@ def architecture_of(metadata: Mapping[str, Any]) -> str:
 
     It is the architecture of the LLVM target triple, except that the two
     Windows on ARM hybrid formats keep their own names (their x64 code is not
-    AArch64) and ``i686`` is spelled ``i386``.
+    AArch64, and their COFF machine field names whichever single
+    architecture would mislead) and ``i686`` is spelled ``i386``.
     """
+    if metadata.get("is_arm64x"):
+        return "arm64x"
+    if metadata.get("is_arm64ec"):
+        return "arm64ec"
     machine = str(metadata.get("machine_type") or "").upper()
     if machine in ("ARM64EC", "ARM64X"):
         return machine.lower()
@@ -120,9 +134,11 @@ def binary_refs(file_path: str, metadata: Mapping[str, Any]) -> list[BinaryRef]:
                 sha256=sha256,
                 format=fmt,
                 architecture=_slice_architecture(entry, metadata),
+                # The slice keeps its own name (arm64e and arm64e.x1 are two
+                # slices of one architecture).
                 slice=SliceRef(
                     index=int(entry.get("index", 0)),
-                    architecture=_slice_architecture(entry, metadata),
+                    architecture=str(entry.get("arch") or _slice_architecture(entry, metadata)),
                 ),
             )
             for entry in ordered
@@ -204,6 +220,26 @@ def _disassembled(metadata: Mapping[str, Any], arch: str) -> dict[int, Mapping[s
         address = _virtual_address(record.get("address"), metadata, arch)
         if address is not None:
             out[address] = record
+    return out
+
+
+def _skipped_functions(metadata: Mapping[str, Any]) -> dict[int, tuple[NotAssessedReason, str]]:
+    """The functions the disassembler refused to decode, with the reason.
+
+    A hybrid image's split names every function whose decoded extent crosses
+    a code range boundary; they stay out of the analysis with that reason
+    instead of counting as the generic ``not-disassembled``.
+    """
+    out: dict[int, tuple[NotAssessedReason, str]] = {}
+    for entry in metadata.get("disassembly_skipped_functions") or []:
+        if not isinstance(entry, dict):
+            continue
+        try:
+            address = int(str(entry.get("address")), 16)
+            reason = NotAssessedReason(str(entry.get("reason")))
+        except (TypeError, ValueError):
+            continue
+        out[address] = (reason, str(entry.get("detail") or ""))
     return out
 
 
@@ -345,16 +381,56 @@ def analyze_binary(
         )
         findings.extend(found)
         records.append(record)
+    # The other slices of a universal binary, in fat-index order, sharing
+    # the one per-binary budget: when it runs out on an earlier slice, the
+    # functions of the later ones are recorded as not assessed with the
+    # reason budget-exhausted, never dropped.
     for other in refs[1:]:
-        records.append(
-            _binary_level(
-                other,
-                0,
-                NotAssessedReason.NOT_DISASSEMBLED,
-                "only the primary slice of a universal binary is disassembled",
-                budget,
+        block: Mapping[str, Any] = {}
+        if other.slice is not None:
+            blocks = metadata.get("slice_disassembly") or {}
+            block = blocks.get(str(other.slice.index)) or {}
+        if block.get("disassembly_skipped"):
+            records.append(
+                _binary_level(
+                    other,
+                    len(known_functions(block, other.architecture)),
+                    NotAssessedReason.NOT_DISASSEMBLED,
+                    str(block["disassembly_skipped"]),
+                    budget,
+                )
             )
+            continue
+        if not block.get("disassembled_functions"):
+            if block:
+                detail = "the slice's disassembly found no functions"
+            elif metadata.get("disassembly_skipped"):
+                detail = f"the binary was not disassembled: {metadata['disassembly_skipped']}"
+            else:
+                detail = "the slice has no disassembly block"
+            records.append(
+                _binary_level(other, 0, NotAssessedReason.NOT_DISASSEMBLED, detail, budget)
+            )
+            continue
+        slice_known = known_functions(block, other.architecture)
+        no_model = _no_model_detail(block, other.architecture)
+        if no_model:
+            records.append(
+                _binary_level(
+                    other,
+                    len(slice_known),
+                    NotAssessedReason.UNKNOWN_ARCHITECTURE,
+                    no_model,
+                    budget,
+                )
+            )
+            continue
+        record, found, extra_below = _analyse_functions(
+            other, block, slice_known, selected, threshold, budget
         )
+        findings.extend(found)
+        below += extra_below
+        records.append(record)
     ran = tuple(rule.metadata for rule in selected) if any(r.rules_run for r in records) else ()
     return MemorySafetyReport(
         findings=tuple(sort_findings(findings)),
@@ -371,6 +447,13 @@ def _no_model_detail(metadata: Mapping[str, Any], arch: str) -> str | None:
         return "managed code (.NET IL) has no instruction model"
     if metadata.get("exe_type") == "dexbinary":
         return "Dalvik bytecode has no instruction model"
+    if arch in ("arm64ec", "arm64x"):
+        # The functions of a hybrid image decode per code range as one of the
+        # modelled instruction sets (the record's code_range names it); the
+        # image as a whole never analysed under one architecture. An image
+        # whose code range map was unreadable was not disassembled at all,
+        # and the skip reason carries that instead of this check.
+        return None
     if arch in MODELLED_ARCHITECTURES:
         return None
     if arch == "unknown":
@@ -387,14 +470,30 @@ def _analyse_functions(
     budget: Budget,
 ) -> tuple[CoverageRecord, list[Finding], int]:
     arch = ref.architecture
+    # The slices of a universal binary share one budget; each record states
+    # what its own slice spent, so the records add up to the binary's total.
+    used_before = budget.binary_used
     disassembled = _disassembled(metadata, arch)
     shapes = function_shapes(disassembled)
+    skipped = _skipped_functions(metadata)
     not_assessed: list[NotAssessed] = []
     findings: list[Finding] = []
     below = 0
     analysed = 0
     all_starts = sorted(set(known) | set(disassembled))
     for start in all_starts:
+        skip = skipped.get(start)
+        if skip is not None:
+            not_assessed.append(
+                NotAssessed(
+                    scope="function",
+                    reason=skip[0],
+                    address=start,
+                    name=known.get(start),
+                    detail=skip[1] or None,
+                )
+            )
+            continue
         record = disassembled.get(start)
         if record is None:
             not_assessed.append(
@@ -406,6 +505,21 @@ def _analyse_functions(
                 )
             )
             continue
+        if arch in ("arm64ec", "arm64x"):
+            # A hybrid image's function is analysed as the instruction set of
+            # its own code range, which the record's triple names.
+            record_arch = normalize_arch(str(record.get("arch_target") or ""))
+            if record_arch not in MODELLED_ARCHITECTURES:
+                not_assessed.append(
+                    NotAssessed(
+                        scope="function",
+                        reason=NotAssessedReason.UNKNOWN_ARCHITECTURE,
+                        address=start,
+                        name=known.get(start),
+                        detail=f"no instruction model for {record.get('arch_target') or 'this code range'}",
+                    )
+                )
+                continue
         function: FunctionRef | None = None
         budget.start_function()
         try:
@@ -455,7 +569,7 @@ def _analyse_functions(
         functions_analysed=analysed,
         not_assessed=tuple(not_assessed),
         rules_run=tuple(rule.metadata.rule_id for rule in selected),
-        budget=BudgetUse(budget.max_function, budget.max_binary, budget.binary_used),
+        budget=BudgetUse(budget.max_function, budget.max_binary, budget.binary_used - used_before),
     )
     return coverage, findings, below
 

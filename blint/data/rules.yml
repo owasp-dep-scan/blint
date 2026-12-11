@@ -271,8 +271,9 @@
     its relatives, which glibc's headers route through `__printf_chk` and
     friends at level 2 and above, and carries no `__*_chk` wrapper at all:
     that is what a build without the macro looks like. Static binaries,
-    musl and Android binaries, and binaries with no such import report "not
-    determined" and stay out of scope.
+    binaries with no such import, and musl and Android binaries (whose
+    fortified builds may check inline without any wrapper) report "not
+    determined", so none of them reach this rule.
   severity: medium
 - id: CHECK_RPATH
   title: Avoid rpath and runpath
@@ -896,3 +897,169 @@
     the finding — a positive hardening posture fact like FORTIFIED_LIBC_IN_USE
     — and absence is the Android norm today, which fires nowhere.
   severity: info
+# Issue 309 (D5): PE, Mach-O and Android hardening rules. The two PE rules
+# and the three Mach-O entitlement rules read properties and signature facts
+# blint already computes; the Android rule reads the RELRO end alignment
+# beside CHECK_ANDROID_PAGE_16K.
+- id: CHECK_PE_CET_COMPAT
+  title: PE x64 image without CET shadow stack compatibility
+  description: |
+    The image's debug directory carries an
+    IMAGE_DEBUG_TYPE_EX_DLLCHARACTERISTICS entry (type 20) that makes no
+    CET_COMPAT claim: the bit IMAGE_DLLCHARACTERISTICS_EX_CET_COMPAT
+    (0x0001, winnt.h) is what the linker sets for /CETCOMPAT, and without it
+    the OS leaves the hardware return-address shadow stack (Intel CET,
+    the backward-edge defense against return-oriented programming) disabled
+    for this image.
+    The rule fires only when the debug directory was read and the entry
+    makes no claim. An image with no debug directory at all omits the
+    property (the claim is unreadable, not absent) and is never assessed:
+    a rule must not fire on a fact it could not read.
+    Microsoft Learn's /CETCOMPAT page (learn.microsoft.com, "The /CETCOMPAT
+    linker option tells the linker to mark the binary as CET
+    Shadow Stack-compatible", Visual Studio 2019 16.7 and later) documents
+    the option for x64 ("currently only applicable to the x64
+    architecture"), and Windows enforces hardware stack protection only for
+    64-bit code (no 32-bit or WoW64 support), so the rule runs on x64 images
+    only. ARM64 images, and ARM64EC images whose file header names AMD64,
+    are never assessed.
+    Related GuardFlags bits are properties, not rules: /guard:xfg
+    (security_properties.xfg) and CastGuard (security_properties.cast_guard)
+    are reported from the load configuration's GuardFlags decode, and
+    Microsoft Learn documents neither feature.
+    Rebuild with /CETCOMPAT (linker) to mark the image compatible.
+  severity: low
+  property_key: cet_shadow_stack
+  machine_types:
+    - AMD64
+  exe_types:
+    - PE32
+    - PE64
+    - gobinary
+    - genericbinary
+- id: CHECK_PE_EH_CONT
+  title: PE x64 image without /guard:ehcont EH continuation metadata
+  description: |
+    The image's load configuration does not set the
+    IMAGE_GUARD_EH_CONTINUATION_TABLE_PRESENT guard flag (0x00400000,
+    IMAGE_GUARD in winnt.h), so it carries no EH continuation table. When
+    CET shadow stacks are enabled, NtContinue and SetThreadContext validate
+    the instruction pointer they restore against the shadow stack and then
+    against the image's EH continuation table; a binary without the table
+    is treated as legacy and every address inside it is accepted as a
+    continuation target, which reopens instruction-pointer corruption
+    through the CONTEXT structure exactly when the shadow stack has pushed
+    attackers to that technique.
+    Microsoft Learn's /guard:ehcont page ("The /guard:ehcont option causes
+    the compiler to generate a sorted list of the relative virtual
+    addresses (RVA) of all the valid exception handling continuation
+    targets for a binary", Visual Studio 2019 16.7 and later, "supported
+    for 64-bit processes on a 64-bit OS") is the source for both the flag
+    and the scope: the rule runs on x64 images only. A table count of 0
+    still counts as having EHCONT data, so the GuardFlags bit alone is the
+    fact and the count is never read as evidence of absence.
+    The rule fires only when the load configuration was read. An image
+    with no readable load configuration omits the property and is never
+    assessed: a rule must not fire on a fact it could not read. ARM64EC
+    images, whose file header names AMD64, are not assessed.
+    Rebuild with /guard:ehcont (compiler and linker) to generate the table.
+  severity: low
+  property_key: eh_cont
+  machine_types:
+    - AMD64
+  exe_types:
+    - PE32
+    - PE64
+    - gobinary
+    - genericbinary
+- id: CHECK_MACHO_ALLOW_JIT
+  title: Hardened runtime exception entitlement allows writable executable memory (JIT)
+  description: |
+    The code signature claims com.apple.security.cs.allow-jit, one of the
+    hardened runtime exception entitlements Apple documents under Runtime
+    Exceptions (developer.apple.com, Hardened Runtime): the process may
+    create memory that is writable and executable at the same time through
+    MAP_JIT, which the hardened runtime otherwise refuses. Writable
+    executable pages break the W^X invariant, so any memory-write
+    primitive in the process becomes direct code execution.
+    The entitlement counts when either entitlements slot (XML or DER) of
+    the embedded code signature, or of any slice's signature in a
+    universal binary, sets it to true; an explicitly false value, a
+    signature blint could not parse and a binary with no signature are all
+    silent, because a rule
+    must not fire on an entitlement answer it could not read.
+    Just-in-time compilation is the legitimate use; Apple's guidance is to
+    prefer it, with MAP_JIT, over the broader exceptions.
+  severity: medium
+  exe_types:
+    - MachO
+    - genericbinary
+    - gobinary
+- id: CHECK_MACHO_ALLOW_UNSIGNED_EXECUTABLE_MEMORY
+  title: Hardened runtime exception entitlement allows unsigned executable memory
+  description: |
+    The code signature claims
+    com.apple.security.cs.allow-unsigned-executable-memory, a hardened
+    runtime exception entitlement (developer.apple.com, Hardened Runtime,
+    Runtime Exceptions): the process may create writable and executable
+    memory without MAP_JIT's restrictions, and Apple's own text warns that
+    the entitlement exposes the app to common memory-unsafety
+    vulnerabilities, because writable executable pages break the W^X
+    invariant that keeps injected or modified code from running.
+    The entitlement counts when either entitlements slot (XML or DER) of
+    the embedded code signature, or of any slice's signature in a
+    universal binary, sets it to true; an explicitly false value, a
+    signature blint could not parse and a binary with no signature are all
+    silent.
+    Rebuild without the entitlement; where runtime code generation is
+    genuinely needed, use MAP_JIT with com.apple.security.cs.allow-jit and
+    JIT write-protection instead.
+  severity: medium
+  exe_types:
+    - MachO
+    - genericbinary
+    - gobinary
+- id: CHECK_MACHO_DISABLE_EXECUTABLE_PAGE_PROTECTION
+  title: Hardened runtime exception entitlement disables executable-page protection
+  description: |
+    The code signature claims
+    com.apple.security.cs.disable-executable-page-protection, which Apple's
+    Hardened Runtime documentation calls an extreme entitlement: it
+    disables the executable-page code signing protections for the process,
+    so its executable pages can be rewritten without detection. Apple's
+    text notes it encompasses the behavior of
+    com.apple.security.cs.allow-unsigned-executable-memory, making it the
+    broadest of the W^X exceptions.
+    The entitlement counts when either entitlements slot (XML or DER) of
+    the embedded code signature, or of any slice's signature in a
+    universal binary, sets it to true; an explicitly false value, a
+    signature blint could not parse and a binary with no signature are all
+    silent.
+    Remove the entitlement; software updates belong in the app bundle
+    swapped out atomically after app exit, not in self-modifying pages.
+  severity: high
+  exe_types:
+    - MachO
+    - genericbinary
+    - gobinary
+- id: CHECK_ANDROID_RELRO_16K
+  title: Android library with a RELRO end that is not 16 KB aligned
+  description: |
+    The end of the PT_GNU_RELRO segment (p_vaddr + p_memsz) is not 16 KB
+    aligned while writable data follows it in the same LOAD segment.
+    Android's page-sizes guidance (developer.android.com/guide/practices/
+    page-sizes, "Check the RELRO security flag"): when GNU_RELRO shares a
+    writable LOAD segment with subsequent writable data (such as .data or
+    .bss), the end address of GNU_RELRO must be 16 KB aligned, otherwise
+    the linker marks the 16 KB page containing the RELRO end read-only, the
+    adjacent writable data in the remainder of that page becomes read-only
+    too, and the app crashes with SIGSEGV when that data is written. The
+    page lists the compliant shapes this rule honours: an end that is 16 KB
+    aligned, a RELRO segment that fills the rest of its LOAD segment so no
+    writable data shares the trailing page, and no RELRO segment at all
+    (a library without RELRO is not assessed by this rule, it is neither a
+    pass nor a failure).
+    The evidence is read from the ELF program headers of every Android ELF;
+    rebuild with -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384
+    (NDK r27 and lower) or ship the r28+ default layout.
+  severity: high

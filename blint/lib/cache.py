@@ -84,7 +84,12 @@ from blint.logger import LOG
 # 12: dotnet_dependencies can now come from the sibling <stem>.deps.json a
 #     framework-dependent build keeps beside the binary, and the sibling's
 #     digest joined the per-file key (see _sibling_deps_digest).
-CACHE_SCHEMA_VERSION = 12
+#
+# 13: chpe_code_ranges on ARM64EC/ARM64X images, and with --disassemble the
+#     slice_disassembly block of a universal Mach-O and the per-range
+#     split of a hybrid image (code_range and arch_target on each function
+#     record).
+CACHE_SCHEMA_VERSION = 13
 DEFAULT_MAX_CACHE_BYTES = 1024 * 1024 * 1024
 # Parse results without a recognized binary_type are not stored: an
 # unrecognized file parses to near-nothing in microseconds, and caching that

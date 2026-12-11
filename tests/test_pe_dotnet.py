@@ -1515,6 +1515,14 @@ def test_managed_exe_type_loses_no_rule_without_an_argued_reason():
         # exe_type dotnetbinary is set precisely when a CLI header exists,
         # which no driver in the snapshot has.
         "CHECK_KNOWN_VULNERABLE_DRIVER",
+        # The PE hardening rules: their evidence is a native-image source,
+        # the EX_DLLCHARACTERISTICS debug entry and the load configuration's
+        # GuardFlags. Pure-IL assemblies carry no native code to protect and
+        # no load configuration to read, so the only verdict either rule
+        # could produce there is the false "not protected" - the same
+        # argument rules.yml records for CHECK_CANARY's scope.
+        "CHECK_PE_CET_COMPAT",
+        "CHECK_PE_EH_CONT",
     }
     assert native - managed == set(argued_pe_only_scopes)
     assert argued_removals & native == set()

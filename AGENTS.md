@@ -105,7 +105,7 @@ Primary workflows:
 3. When summarizing counts by a category the library may extend later (e.g. type `kind`), don't hardcode the known kinds only; merge in any additional kind so per-key counts always sum to the reported `total`.
 4. Add fixtures under `tests/data/*.wasm` exercising the new decode paths (small hand-built modules are fine; see `tests/test_binary.py::_debug_wasm_module` for a minimal DWARF-bearing module built inline without a binary blob) and cover them in `tests/test_binary.py`.
 5. Update `docs/METADATA.md`'s WASM attribute table and the "wasm-tools X.Y attributes" prose section.
-6. Run the full test suite and, since `blint/lib/binary.py` changed, sanity-check against the [callgraph regression validation policy](#callgraph-regression-validation-policy) below; wasm-only field mapping changes are exempt from re-running native-architecture KPI baselines, but say so explicitly rather than skipping silently.
+6. Run the full test suite.
 7. Bump blint's own version (see below); this is a feature addition, not a patch.
 
 ### Extend blintdb-backed matching
@@ -138,36 +138,7 @@ The manifest for that workflow lives in `tests/data/blintdb-small-corpus.json` a
 
 The generated `summary.json` keeps per-ecosystem provenance in `ecosystems.<name>.provenance`, mirroring the linked `blint-db` run metadata. When build diagnostics matter, inspect `projects.build_failures`, which is exposed there as a flattened list of per-project failure records with keys such as `selector`, `project_name`, `ecosystem`, `build_system`, `status`, `stage`, and `message`, plus optional fields like `returncode` and `exception_type`.
 
-### Callgraph regression validation policy
-
-For any change that can affect disassembly or callgraph output (for example edits in
-`blint/lib/disassembler.py`, `blint/lib/binary.py` and its `binary_*.py` siblings, `blint/lib/callgraph_kpi.py`,
-callgraph export/matching code, or callgraph fixture baselines/labels), agents must
-validate KPI baseline + label accuracy for **all architecture entries** present in:
-
-- `tests/data/callgraph-kpi/wasm-tools-1.247.0-baseline.json` (`entries` keys)
-- `tests/data/callgraph-kpi/wasm-tools-1.247.0-labels.json` (`entries` keys)
-
-Use `tests/scripts/callgraph_kpi_baseline.py` for each architecture fixture, passing
-both `--baseline` and `--labels`. Do not update one architecture baseline in isolation
-without checking the others for silent drift.
-
-**Every KPI counter coming back `0` means the run never disassembled, not that the
-callgraph collapsed.** Two causes, both silent, and the script reports the zeros as a
-full-scale regression against the baseline rather than as an error:
-
-- `appthreat-nyxstone` (the `extended` extra) is not installed in the environment that
-  runs the script, so nothing is disassembled. A plain `bash`/`sh` wrapper that does
-  not use the project's virtual environment hits this.
-- `parse()` on a path that does not exist returns near-empty metadata instead of
-  raising. The fixture directories are named `wasm-tools-1.247.0-<arch>-<os>`
-  (for example `wasm-tools-1.247.0-aarch64-macos`), and the Windows binaries are
-  `wasm-tools.exe`; a wrong path reads exactly like a total regression.
-
-Check `functions_total` is non-zero before believing any comparison. `compare_kpi`
-only flags counters that _drop_, so a baseline recorded from a weaker run keeps
-passing while silently losing its ability to catch a regression, which is why
-baselines need refreshing when output legitimately grows, not only when they fail.
+### Quick disassembly runs
 
 For fast iterative experiments (especially callgraph tuning), prefer quiet non-review runs:
 

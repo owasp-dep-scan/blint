@@ -56,8 +56,10 @@ Facts (mirroring `llvm-readelf -a --notes`, compared on every fixture by
 `tests/scripts/android/elf_facts_probe.py`): the NDK note
 (`min_api`, `ndk_version`), packed relocations (APS2 / RELR),
 `.note.android.memtag` and the AArch64 GNU-property bits (arm64),
-`DT_TEXTREL`, `DT_SONAME`, absolute `DT_NEEDED`, `PT_TLS`, and the
-page-alignment facts behind the 16 KB verdict.
+`DT_TEXTREL`, `DT_SONAME`, absolute `DT_NEEDED`, `PT_TLS`, the
+page-alignment facts behind the 16 KB verdict, and the RELRO end
+alignment (the `PT_GNU_RELRO` end address, its remainder modulo 16384,
+and whether the segment fills its LOAD).
 
 Rules (`blint/data/rules.yml`); a rule that cannot apply to an ABI never
 runs on it:
@@ -72,6 +74,7 @@ runs on it:
 | `CHECK_ANDROID_ABS_NEEDED` | per library: a `DT_NEEDED` containing `/` |
 | `CHECK_ANDROID_BTI_PAC` | arm64 only: no BTI/PAC GNU property (low: near-universal posture gap) |
 | `CHECK_ANDROID_MEMTAG` | arm64 only: the MTE posture the `.note.android.memtag` declares (informational) |
+| `CHECK_ANDROID_RELRO_16K` | per library with a `PT_GNU_RELRO` segment: the RELRO end (`p_vaddr + p_memsz`) is not 16 KB aligned while writable data follows it in the same LOAD segment (a library without RELRO is not assessed; a RELRO segment that fills its LOAD is compliant). Fires on a 16 KB device shape, where the loader read-only-protects the adjacent writable data and the app crashes when it is written |
 
 Capability reviews add native-side behavior detections
 (`blint/data/annotations/review_binary_android.yml`, e.g.

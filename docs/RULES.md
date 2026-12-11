@@ -85,6 +85,35 @@ the enclave configuration pointer); PAC has no PE source at all, so the PE
 `security_properties` block deliberately omits it. Better-scoped rules can
 return with the driver/HVCI work.
 
+### Hardening rules over parsed facts (PE, Mach-O, Android)
+
+These rules turn facts blint already computes into findings, with the scope
+and the tristate decided by the named source: a rule never fires because the
+fact behind it is missing.
+
+| Rule | Evidence it reads | Source document |
+| --- | --- | --- |
+| `CHECK_PE_CET_COMPAT` | `security_properties.cet_shadow_stack`, computed from the debug directory's `IMAGE_DEBUG_TYPE_EX_DLLCHARACTERISTICS` entry (type 20) carrying `IMAGE_DLLCHARACTERISTICS_EX_CET_COMPAT` (0x0001, winnt.h). Fires on x64 images whose debug directory was read and makes no CET claim (Windows enforces shadow stacks only for 64-bit code); x86, ARM64 and ARM64EC images are never assessed, and an image with no debug directory omits the property and is never assessed either | Microsoft Learn, [/CETCOMPAT (CET Shadow Stack compatible)](https://learn.microsoft.com/en-us/cpp/build/reference/cetcompat) ("currently only applicable to the x64 architecture", Visual Studio 2019 16.7 and later) |
+| `CHECK_PE_EH_CONT` | `security_properties.eh_cont`, computed from the load configuration's `IMAGE_GUARD_EH_CONTINUATION_TABLE_PRESENT` guard flag (0x00400000, winnt.h `IMAGE_GUARD`). Fires on x64 images whose load configuration was read and lacks the flag; a table count of 0 still counts as EHCONT data, so the count is never read as evidence of absence | Microsoft Learn, [/guard:ehcont (Enable EH Continuation Metadata)](https://learn.microsoft.com/en-us/cpp/build/reference/guard-enable-eh-continuation-metadata) ("supported for 64-bit processes on a 64-bit OS", Visual Studio 2019 16.7 and later) |
+| `CHECK_MACHO_ALLOW_JIT` | The `com.apple.security.cs.allow-jit` entitlement in any entitlement slot (XML or DER) of the parsed code signature or of any slice's signature in a universal binary. Silent on an explicitly false value, an unparsed signature, and no signature | Apple Developer Documentation, [Hardened Runtime](https://developer.apple.com/documentation/security/hardened-runtime), Runtime Exceptions (and the entitlement's own page under [Bundle Resources > Entitlements](https://developer.apple.com/documentation/bundleresources/entitlements)) |
+| `CHECK_MACHO_ALLOW_UNSIGNED_EXECUTABLE_MEMORY` | The `com.apple.security.cs.allow-unsigned-executable-memory` entitlement, read the same way | Apple Developer Documentation, Hardened Runtime, Runtime Exceptions |
+| `CHECK_MACHO_DISABLE_EXECUTABLE_PAGE_PROTECTION` | The `com.apple.security.cs.disable-executable-page-protection` entitlement, read the same way | Apple Developer Documentation, Hardened Runtime, Runtime Exceptions |
+| `CHECK_ANDROID_RELRO_16K` | `android.relro_end_alignment` in the Android facts: the `PT_GNU_RELRO` end address (`p_vaddr + p_memsz`) read from the program headers of every Android ELF that has one. Runs on 64-bit libraries only (arm64-v8a, x86_64, riscv64), as the 16 KB page requirement does. Fires when the end is not 16 KB aligned and writable data follows in the same LOAD segment; a RELRO segment that fills the rest of its LOAD segment is compliant, and a library without RELRO, or whose RELRO lies in no LOAD segment, is not assessed | Android Developers, [Support 16 KB page sizes](https://developer.android.com/guide/practices/page-sizes), "Check the RELRO security flag" |
+
+Two related facts are properties, not rules. Mach-O reports typed allocation
+(`security_properties.typed_allocation`, from imports of Apple libmalloc's
+`_malloc_type_*` entry points, documented in Apple open source
+[libmalloc](https://github.com/apple-oss-distributions/libmalloc)
+`include/malloc/_malloc_type.h`) and Memory Integrity Enforcement
+(`security_properties.memory_integrity_enforcement`, presence-only, from the
+`com.apple.security.hardened-process.checked-allocations` entitlement without
+its `soft-mode` key, and `memory_integrity_soft_mode` with it, as Apple's
+[Enabling enhanced security for your app](https://developer.apple.com/documentation/xcode/enabling-enhanced-security-for-your-app)
+describes). The PE `security_properties.xfg` and `cast_guard` bits come
+from the GuardFlags decode, and Microsoft Learn documents neither `/guard:xfg`
+nor CastGuard, which is why they are reported as properties and never as
+failing rules.
+
 ## Sample Rules
 
 Here are examples demonstrating different rule types:

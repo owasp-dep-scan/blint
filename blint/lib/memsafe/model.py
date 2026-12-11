@@ -123,6 +123,8 @@ class NotAssessedReason(str, Enum):
     UNSUPPORTED_INSTRUCTION = "unsupported-instruction"
     NOT_DISASSEMBLED = "not-disassembled"
     ANALYSIS_ERROR = "analysis-error"
+    CROSSES_CODE_RANGE = "crosses-code-range"
+    OUTSIDE_CODE_RANGE = "outside-code-range"
 
 
 def _hex(value: int | None) -> str | None:
@@ -577,7 +579,9 @@ class NotAssessed:
 class BudgetUse:
     """The limits an analysis ran under and what it spent.
 
-    A limit of 0 means the limit is off.
+    A limit of 0 means the limit is off. ``binary_instructions_used`` is what
+    this record's binary or slice spent; the slices of a universal binary
+    share one per-binary limit, so their records add up to the file's total.
     """
 
     max_function_instructions: int

@@ -850,17 +850,52 @@ def pe_import_slots(parsed_obj) -> dict[int, ImportName]:
                             int(iat) + imagebase,
                             ImportName(name=name.strip(), library=dll, source=source),
                         )
+    slots.update(_pe_auxiliary_iat_slots(parsed_obj, slots, imagebase))
     return slots
+
+
+def _is_hybrid_pe(parsed_obj) -> bool:
+    """True for an ARM64EC or ARM64X image (code of more than one ISA)."""
+    with contextlib.suppress(AttributeError, TypeError):
+        return bool(parsed_obj.is_arm64ec or parsed_obj.is_arm64x)
+    return False
+
+
+def _pe_auxiliary_iat_slots(parsed_obj, slots: dict[int, ImportName], imagebase: int) -> dict[int, ImportName]:
+    """The CHPE auxiliary IAT entries of an ARM64EC or ARM64X image.
+
+    ARM64EC code calls imports through the auxiliary IAT the CHPE metadata
+    names (Microsoft, "Understanding Arm64EC ABI and assembly code"), which
+    has the regular IAT's layout slot for slot; each auxiliary slot names
+    the import its regular twin names.
+    """
+    aux: dict[int, ImportName] = {}
+    if not slots or not _is_hybrid_pe(parsed_obj):
+        return aux
+    with contextlib.suppress(AttributeError, TypeError, ValueError):
+        chpe = parsed_obj.load_configuration.chpe_metadata
+        aux_rva = int(getattr(chpe, "auxiliary_iat", 0) or 0)
+        iat_dir = parsed_obj.data_directory(lief.PE.DataDirectory.TYPES.IAT)
+        iat_rva, iat_size = int(iat_dir.rva), int(iat_dir.size)
+        if not aux_rva or not iat_rva or not iat_size:
+            return aux
+        for address, name in slots.items():
+            rva = address - imagebase
+            if name.source == "import_table" and iat_rva <= rva < iat_rva + iat_size:
+                aux.setdefault(aux_rva + (rva - iat_rva) + imagebase, name)
+    return aux
 
 
 def pe_thunk_names(parsed_obj, slots: dict[int, ImportName]) -> dict[int, ImportName]:
     """Map each PE import thunk in `.text` to the import it jumps to.
 
     x64 and i386 thunks are a six-byte ``jmp [rip + disp32]`` (or absolute)
-    onto an IAT entry; AArch64 thunks are the ``adrp x17``/``ldr x17``/
-    ``br x17`` triple. A jump counts only when its slot is an import the
-    tables name, so ordinary jumps in the code cannot be mistaken for
-    thunks.
+    onto an IAT entry; AArch64 thunks are the ``adrp``/``ldr``/``br``
+    triple through x16 or x17 (ARM64EC thunks read the auxiliary IAT
+    through x16). An ARM64EC or ARM64X image holds both kinds, whatever its
+    COFF machine field says, so both scans run on it. A jump counts only
+    when its slot is an import the tables name, so ordinary jumps in the
+    code cannot be mistaken for thunks.
     """
     stubs: dict[int, ImportName] = {}
     text = _section_bytes(parsed_obj, ".text")
@@ -873,19 +908,29 @@ def pe_thunk_names(parsed_obj, slots: dict[int, ImportName]) -> dict[int, Import
     machine = ""
     with contextlib.suppress(AttributeError, TypeError):
         machine = str(parsed_obj.header.machine).upper()
-    if "ARM64" in machine or "ARMNT" in machine:
+    hybrid = _is_hybrid_pe(parsed_obj)
+    if "ARM64" in machine or "ARMNT" in machine or hybrid:
         page = None
+        page_reg = None
         for offset in range(0, len(data) - 3, 4):
             word = struct.unpack_from("<I", data, offset)[0]
             address = base + offset
-            if (word & 0x9F000000) == 0x90000000 and (word & 0x1F) == 17:
+            reg = word & 0x1F
+            if (word & 0x9F000000) == 0x90000000 and reg in (16, 17):
                 page = _adrp_target(word, address)
-            elif (word & 0xFFC00000) == 0xF9400000 and (word & 0x1F) == 17 and page is not None:
+                page_reg = reg
+            elif (
+                (word & 0xFFC00000) == 0xF9400000
+                and page is not None
+                and reg == page_reg
+                and ((word >> 5) & 0x1F) == page_reg
+            ):
                 name = slots.get(page + ((word >> 10) & 0xFFF) * 8 + imagebase)
                 if name:
                     stubs.setdefault(address + imagebase - 4, name)
                 page = None
-        return stubs
+        if not hybrid:
+            return stubs
     for offset in range(len(data) - 5):
         if data[offset] != 0xFF or data[offset + 1] != 0x25:
             continue

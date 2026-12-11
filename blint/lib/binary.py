@@ -120,6 +120,7 @@ from blint.lib.binary_elf import (  # noqa: F401
     add_elf_header,
     add_elf_metadata,
     add_elf_symbols,
+    attach_cfi_instruction_evidence,
     determine_elf_flags,
     parse_elf_entry_point_section,
     parse_elf_layout_anomalies,
@@ -127,6 +128,7 @@ from blint.lib.binary_elf import (  # noqa: F401
     parse_elf_wx_segments,
     parse_shadow_call_stack,
     parse_stack_clash_protection,
+    refresh_elf_fortify_with_calls,
 )
 from blint.lib.binary_macho import (  # noqa: F401
     _macho_address_to_virtual,
@@ -174,6 +176,7 @@ from blint.lib.binary_pe import (  # noqa: F401
     add_pe_metadata,
     add_pe_optional_headers,
     add_rdata_symbols,
+    apply_pe_chk_call_facts,
     construct_pe_security_properties,
     parse_pe_authenticode,
     parse_pe_data,
@@ -422,6 +425,17 @@ def construct_llvm_target_tuple(metadata: dict) -> str:
             "ARM64": "aarch64",
         }.get(machine_type, "x86_64")
         return f"{arch}-pc-windows-msvc"
+    # A hybrid Windows-on-ARM image is neither of the architectures its
+    # header names: an ARM64EC image carries AMD64 in the COFF machine field
+    # (so x64 tooling accepts the file) while its native code is AArch64,
+    # and an ARM64X image carries ARM64 with x64 code beside it. The CHPE
+    # code range map, read for these images in binary_pe, splits the code
+    # per instruction set; the nominal triple names the hybrid identity
+    # itself, and never one architecture speaking for the whole image.
+    if metadata.get("is_arm64x"):
+        return "arm64x-pc-windows-msvc"
+    if metadata.get("is_arm64ec"):
+        return "arm64ec-pc-windows-msvc"
     vendor = "unknown"
     os_str = "unknown"
     env = ""
@@ -1483,8 +1497,27 @@ def parse(
         elif disassemble and isinstance(
             parsed_obj, (lief.ELF.Binary, lief.PE.Binary, lief.MachO.Binary)
         ):
-            metadata["disassembled_functions"] = disassemble_functions(parsed_obj, metadata)
-            attach_function_hashes(metadata.get("disassembled_functions"))
+            # A hybrid Windows-on-ARM image (ARM64EC or ARM64X) splits its
+            # code per instruction set through the CHPE code range map, and
+            # a universal Mach-O disassembles its non-primary slices into a
+            # block of their own; both live in blint.lib.code_slices. Every
+            # other binary decodes as one architecture, as before.
+            hybrid_pe = isinstance(parsed_obj, lief.PE.Binary) and bool(
+                metadata.get("is_arm64ec") or metadata.get("is_arm64x")
+            )
+            if hybrid_pe:
+                from blint.lib.code_slices import disassemble_hybrid_pe
+
+                if disassemble_hybrid_pe(parsed_obj, metadata):
+                    attach_function_hashes(metadata.get("disassembled_functions"))
+                else:
+                    # The split refused (the code range map is unreadable);
+                    # downstream passes read this key unconditionally, and
+                    # the skip reason above states why it is empty.
+                    metadata["disassembled_functions"] = {}
+            else:
+                metadata["disassembled_functions"] = disassemble_functions(parsed_obj, metadata)
+                attach_function_hashes(metadata.get("disassembled_functions"))
             if isinstance(parsed_obj, lief.ELF.Binary) and isinstance(
                 metadata.get("android"), dict
             ):
@@ -1507,37 +1540,58 @@ def parse(
                     metadata.setdefault("security_properties", {})["stack_clash_protection"] = (
                         clash["status"] == "protected"
                     )
+                # The FORTIFY fact was computed from the symbol tables
+                # before disassembly ran; a wrapper the program calls but
+                # only defines locally is evidence the call naming now
+                # provides.
+                refresh_elf_fortify_with_calls(metadata, parsed_obj)
+                # The instruction half of the branch-protection, RISC-V CFI
+                # and kCFI facts: measured counts replace the "not
+                # determined" placeholder once disassembly produced the
+                # functions (see attach_cfi_instruction_evidence).
+                attach_cfi_instruction_evidence(metadata)
             if isinstance(parsed_obj, lief.PE.Binary) and metadata.get("pre_main_execution"):
                 # W1.4: with disassembly available, the pre-main summary
                 # refreshes so the anti-debug reachability fact can read the
                 # callbacks' call targets.
                 metadata["pre_main_execution"] = parse_pre_main_execution(parsed_obj, metadata)
+            if isinstance(parsed_obj, lief.PE.Binary):
+                # mingw-w64 links the stack-protector and fortify runtimes
+                # statically, so their names live in the PDB beside the
+                # image rather than in it; the verdicts read from calls,
+                # which exist only under --disassemble.
+                apply_pe_chk_call_facts(metadata, parsed_obj, exe_file)
             if callgraph := build_disassembly_callgraph_metadata(metadata):
                 metadata["callgraph"] = callgraph
-            # String literals a binary assembles on its stack are invisible to
-            # section scanning, so this is the only channel that sees the device
-            # paths, registry keys and module names an obfuscated image hides.
-            stack_strings, stack_strings_coverage = analyze_stack_strings(
-                metadata["disassembled_functions"], metadata.get("llvm_target_tuple", "")
-            )
-            metadata["stack_strings_coverage"] = stack_strings_coverage
-            if stack_strings:
-                metadata["stack_strings"] = stack_strings
-            # Call-site constant arguments: the recovered constants an
-            # image passes to resolved callees, aggregated into one bounded
-            # block. This is the only format-aware spot the recovery needs:
-            # pointing a constant at the string section it names is a question
-            # about this binary's memory, answered here and nowhere else.
-            callsite_entries, callsite_coverage = analyze_call_site_arguments(
-                metadata["disassembled_functions"],
-                metadata.get("llvm_target_tuple", ""),
-                metadata.get("binary_type", ""),
-                resolve_string=_pointer_string_resolver(parsed_obj),
-                evidence=extract_abi_evidence(parsed_obj),
-            )
-            metadata["call_site_arguments_coverage"] = callsite_coverage
-            if callsite_entries:
-                metadata["call_site_arguments"] = callsite_entries
+            if not hybrid_pe:
+                # String literals a binary assembles on its stack are invisible to
+                # section scanning, so this is the only channel that sees the device
+                # paths, registry keys and module names an obfuscated image hides.
+                stack_strings, stack_strings_coverage = analyze_stack_strings(
+                    metadata["disassembled_functions"], metadata.get("llvm_target_tuple", "")
+                )
+                metadata["stack_strings_coverage"] = stack_strings_coverage
+                if stack_strings:
+                    metadata["stack_strings"] = stack_strings
+                # Call-site constant arguments: the recovered constants an
+                # image passes to resolved callees, aggregated into one bounded
+                # block. This is the only format-aware spot the recovery needs:
+                # pointing a constant at the string section it names is a question
+                # about this binary's memory, answered here and nowhere else.
+                # (A hybrid image ran these per code range kind, with each
+                # kind's own convention, inside the split.)
+                callsite_entries, callsite_coverage = analyze_call_site_arguments(
+                    metadata["disassembled_functions"],
+                    metadata.get("llvm_target_tuple", ""),
+                    metadata.get("binary_type", ""),
+                    resolve_string=_pointer_string_resolver(parsed_obj),
+                    evidence=extract_abi_evidence(parsed_obj),
+                )
+                metadata["call_site_arguments_coverage"] = callsite_coverage
+                if callsite_entries:
+                    metadata["call_site_arguments"] = callsite_entries
+            else:
+                callsite_entries = metadata.get("call_site_arguments") or []
             # W5.4: RPC interface UUIDs, anchored to the registration call
             # sites the abstract interpreter resolved.
             if rpc_interfaces := collect_rpc_interfaces(parsed_obj, callsite_entries):
@@ -1569,6 +1623,14 @@ def parse(
                             {"function": function, **facts}
                             for function, facts in sorted(driver_ioctls.items())
                         ][:CONSTRAINT_LISTING_LIMIT]
+            if isinstance(parsed_obj, lief.MachO.Binary) and metadata.get("is_universal"):
+                # Every slice of a universal binary is decoded, named and
+                # analyzed under its own architecture; the primary slice's
+                # results are the top-level keys above, the others land in
+                # metadata["slice_disassembly"].
+                from blint.lib.code_slices import disassemble_universal_slices
+
+                disassemble_universal_slices(exe_file, metadata)
         # The kernel object namespace paths are recovered from strings, so unlike
         # the IOCTL surface they are available whether or not the image was
         # disassembled. They are collected for every PE, not just drivers: for a

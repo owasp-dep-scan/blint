@@ -126,6 +126,37 @@ NT_MEMTAG_LEVEL_SYNC = 2
 NT_MEMTAG_LEVEL_MASK = 3
 NT_MEMTAG_HEAP = 4
 NT_MEMTAG_STACK = 8
+
+# Branch-protection and CFI markings for every ELF of an architecture that
+# defines them. Each constant comes from the ABI document that defines it:
+# - PAuth ABI Extension to ELF for the Arm 64-bit Architecture
+#   (pauthabielf64, ARM-software/abi-aa), section "ELF Marking > Default
+#   Marking Schema": GNU_PROPERTY_AARCH64_FEATURE_PAUTH is 0xc0000001 and its
+#   pr_data is two 64-bit words, the platform identifier then the version.
+# - MemTag ABI Extension to ELF for the Arm 64-bit Architecture
+#   (memtagabielf64, ARM-software/abi-aa), section "Dynamic Section":
+#   DT_AARCH64_MEMTAG_MODE (0x70000009; 0 means synchronous, 1 asynchronous;
+#   honoured on the main executable only), DT_AARCH64_MEMTAG_HEAP
+#   (0x7000000b) and DT_AARCH64_MEMTAG_STACK (0x7000000c), whose value is 1
+#   when the feature is requested and 0 when not (lld writes both whenever a
+#   mode is set, and llvm-readelf prints them as Enabled or Disabled), and
+#   DT_AARCH64_MEMTAG_GLOBALS (0x7000000d), which points at the
+#   tagged-globals table.
+# - RISC-V ELF psABI (riscv-non-isa/riscv-elf-psabi-doc), section
+#   "GNU_PROPERTY_RISCV_FEATURE_1_AND": pr_type 0xc0000000 with a 32-bit
+#   value, bit 0 CFI_LP_UNLABELED (Zicfilp landing pads with all labels 0),
+#   bit 1 CFI_SS (Zicfiss shadow stack) and bit 2 CFI_LP_FUNC_SIG (Zicfilp
+#   landing pads labelled with the function signature). The linker ANDs the
+#   value over every input, like the AArch64 one.
+GNU_PROPERTY_AARCH64_FEATURE_PAUTH = 0xC0000001
+GNU_PROPERTY_RISCV_FEATURE_1_AND = 0xC0000000
+GNU_PROPERTY_RISCV_FEATURE_1_CFI_LP_UNLABELED = 1 << 0
+GNU_PROPERTY_RISCV_FEATURE_1_CFI_SS = 1 << 1
+GNU_PROPERTY_RISCV_FEATURE_1_CFI_LP_FUNC_SIG = 1 << 2
+DT_AARCH64_MEMTAG_MODE = "AARCH64_MEMTAG_MODE"
+DT_AARCH64_MEMTAG_HEAP = "AARCH64_MEMTAG_HEAP"
+DT_AARCH64_MEMTAG_STACK = "AARCH64_MEMTAG_STACK"
+DT_AARCH64_MEMTAG_GLOBALS = "AARCH64_MEMTAG_GLOBALS"
 DF_TEXTREL = 0x4
 PAGE_16K = 16384
 
@@ -156,6 +187,12 @@ CFI_JUMP_TABLE_SUFFIX = ".cfi"
 # rather than re-parsed from the description bytes.
 _X86_MACHINE_TYPES = {"X86_64", "I386", "AMD64"}
 
+# kCFI leaves no note; its evidence is the check before each indirect call
+# (LLVM's KCFI lowering): x86-64 and AArch64 are the targets the LLVM
+# ControlFlowIntegrity documentation names for -fsanitize=kcfi, RISC-V the
+# one the AOSP kernel-CFI page names. The 32-bit x86 target is not supported.
+_KCFI_MACHINE_TYPES = {"X86_64", "AARCH64", "RISCV"}
+
 # glibc's stdio entry points that a C build at _FORTIFY_SOURCE=2 or higher
 # routes through their ``__*_chk`` wrapper unconditionally (the wrapper
 # takes a flag, not an object size). The size-checked calls (strcpy,
@@ -171,10 +208,25 @@ GLIBC_ALWAYS_FORTIFIED_IMPORTS = {
     "vdprintf",
 }
 
+# The names compiler_rt gives sanitizer interception bodies and their
+# trampolines: the INTERCEPTOR macro's `__interceptor_<name>` (three
+# underscores when the name itself starts with two, as in
+# `__interceptor___fprintf_chk`) and the `__interception::real_<name>`
+# pointers. A statically linked runtime re-points libc's own wrappers at
+# them, so a call whose target carries one is runtime plumbing.
+SANITIZER_RUNTIME_PREFIXES = ("__interceptor_", "___interceptor", "__interception::")
+
 _AARCH64_FEATURE_NAMES = {
     GNU_PROPERTY_AARCH64_FEATURE_1_BTI: "BTI",
     GNU_PROPERTY_AARCH64_FEATURE_1_PAC: "PAC",
     GNU_PROPERTY_AARCH64_FEATURE_1_GCS: "GCS",
+}
+
+
+_RISCV_CFI_FEATURE_NAMES = {
+    GNU_PROPERTY_RISCV_FEATURE_1_CFI_LP_UNLABELED: "landing_pad_unlabeled",
+    GNU_PROPERTY_RISCV_FEATURE_1_CFI_SS: "shadow_stack",
+    GNU_PROPERTY_RISCV_FEATURE_1_CFI_LP_FUNC_SIG: "landing_pad_func_sig",
 }
 
 
@@ -511,29 +563,54 @@ def _decode_memtag_note(note) -> dict:
     }
 
 
-def _decode_aarch64_property_note(note) -> list[str]:
-    """BTI/PAC/GCS names from a ``.note.gnu.property`` description.
+def _gnu_property_feature_bits(note, property_type: int, align: int = 8) -> int | None:
+    """The 32-bit value of one program property in a GNU property note.
 
-    The note payload is a sequence of property entries
-    ``(u32 type, u32 datasz, data, padding to 8 bytes)``; only
-    ``GNU_PROPERTY_AARCH64_FEATURE_1_AND`` is decoded, and only the bits
-    LLVM names (BTI, PAC, GCS). Unknown entries are skipped — the note
-    carries other properties (stack size, no-copy-on-protected) that are
-    not Android facts.
+    The note payload is a sequence of property entries ``(u32 type, u32
+    datasz, data, padding)``, padded to 8 bytes on ELFCLASS64 and to 4 on
+    ELFCLASS32 (the System V gABI note alignment; pass ``align``). lief
+    returns the description as little-endian words whatever the file's
+    byte order, so the words are always read little-endian here; reading a
+    big-endian file's description as big-endian would swap it twice.
+    Returns ``None`` when the note does not carry the property, or carries
+    it with fewer than four data bytes.
     """
     data = bytes(note.description)
-    features: list[str] = []
     offset = 0
     with contextlib.suppress(struct.error):
         while offset + 8 <= len(data):
             prop_type, data_size = struct.unpack_from("<II", data, offset)
             offset += 8
-            if prop_type == GNU_PROPERTY_AARCH64_FEATURE_1_AND and data_size >= 4:
-                value = int.from_bytes(data[offset : offset + 4], "little")
-                features = [name for bit, name in _AARCH64_FEATURE_NAMES.items() if value & bit]
-                break
-            offset += data_size + (8 - (data_size % 8)) % 8
-    return features
+            if prop_type == property_type:
+                if data_size < 4 or offset + 4 > len(data):
+                    return None
+                return int.from_bytes(data[offset : offset + 4], "little")
+            offset += data_size + (align - (data_size % align)) % align
+    return None
+
+
+def _decode_aarch64_property_note(note, align: int = 8) -> list[str]:
+    """BTI/PAC/GCS names from a ``.note.gnu.property`` description.
+
+    Only ``GNU_PROPERTY_AARCH64_FEATURE_1_AND`` is decoded, and only the
+    bits LLVM names (BTI, PAC, GCS). Other properties in the note (stack
+    size, no-copy-on-protected) are skipped.
+    """
+    value = _gnu_property_feature_bits(note, GNU_PROPERTY_AARCH64_FEATURE_1_AND, align)
+    if not value:
+        return []
+    return [name for bit, name in _AARCH64_FEATURE_NAMES.items() if value & bit]
+
+
+def _decode_riscv_cfi_note(note, align: int = 8) -> dict:
+    """Zicfilp/Zicfiss bits of one ``.note.gnu.property`` description.
+
+    lief decodes only the x86 and AArch64 property types, so the RISC-V
+    property (GNU_PROPERTY_RISCV_FEATURE_1_AND, RISC-V ELF psABI) is read
+    from the description bytes.
+    """
+    value = _gnu_property_feature_bits(note, GNU_PROPERTY_RISCV_FEATURE_1_AND, align) or 0
+    return {name: bool(value & bit) for bit, name in _RISCV_CFI_FEATURE_NAMES.items()}
 
 
 def parse_android_sanitizers(symbol_names: set[str]) -> dict | None:
@@ -583,37 +660,81 @@ def _fortify_chk_names(symbol_names: set[str]) -> list[str]:
     )
 
 
-def parse_elf_fortify(symbol_names: set[str], imported_names: set[str], libc: str) -> dict:
+def parse_elf_fortify(
+    symbol_names: set[str],
+    imported_names: set[str],
+    libc: str,
+    called_names: set[str] | None = None,
+    calls_visible: bool = False,
+    statically_linked: bool = False,
+) -> dict:
     """FORTIFY state from the wrapper symbols, for every ELF.
 
-    ``fortified`` means a ``__*_chk`` wrapper exists in either symbol
-    bucket. ``unfortified`` is claimed only for glibc builds: the binary
-    imports a stdio call that glibc's headers route through its wrapper
-    whenever ``_FORTIFY_SOURCE`` is 2 or higher (``printf`` and relatives),
-    and no wrapper exists anywhere. Everything else is ``not determined``:
-    a static binary or one with no such import shows neither shape; musl
-    ships no ``__*_chk`` functions at all; and bionic only calls a wrapper
-    when the destination size is known, so a bionic binary without
-    wrappers may still have been built with fortify.
+    A wrapper counts when the program imports it. A wrapper the image
+    defines itself counts only in a statically linked build, only under
+    ``--disassemble`` (when a call is named for it), and only when the
+    static libc is not itself a caller of such wrappers:
 
-    Levels 2 and 3 are not told apart. Both call the same wrappers: level 3
-    only changes how the object-size argument is computed, and a level 2
-    build already imports ``__memcpy_chk`` and ``__memset_chk`` whenever the
-    destination size is known and the length is not.
+    - a dynamically linked program reaches its libc's wrappers through
+      imports, so a locally defined one came with a statically linked
+      runtime (a sanitizer, zig's TSan interceptors) and says nothing about
+      the program's build;
+    - a static glibc calls its own wrappers from inside libc.a
+      (``__fprintf_chk``, ``__memcpy_chk``), so a named call cannot be told
+      from the program's and the answer is ``not determined``;
+    - musl ships no ``__*_chk`` functions, so in a static musl build a
+      called wrapper is one the build supplied.
+
+    Calls into sanitizer interception bodies are runtime plumbing and never
+    count. ``symbols`` lists the wrappers the evidence names.
+
+    ``fortified`` means an imported or counted wrapper exists.
+    ``unfortified`` is claimed only for glibc builds: the binary imports a
+    stdio call that glibc's headers route through its wrapper whenever
+    ``_FORTIFY_SOURCE`` is 2 or higher (``printf`` and relatives), and no
+    wrapper is imported. ``not determined`` covers everything else, with
+    the reason: musl's fortify-headers (Alpine) and bionic both check
+    inline or only for known sizes, so a build without wrappers may still
+    be fortified; a static build's wrapper calls are unnamed until
+    ``--disassemble``; and a glibc build may import nothing fortifiable.
+
+    Levels 2 and 3 are not told apart. Both call the same wrappers: level
+    3 only changes how the object-size argument is computed, and a level
+    2 build already imports ``__memcpy_chk`` and ``__memset_chk`` whenever
+    the destination size is known and the length is not.
     """
-    fortified = _fortify_chk_names(symbol_names)
-    reason = None
-    if fortified:
-        status = "fortified"
-    elif libc == "musl":
-        status, reason = "not determined", "musl_has_no_chk_wrappers"
-    elif libc == "bionic":
-        status, reason = "not determined", "bionic_wrappers_need_known_sizes"
-    elif imported_names & GLIBC_ALWAYS_FORTIFIED_IMPORTS:
-        status = "unfortified"
-    else:
-        status, reason = "not determined", "no_fortifiable_imports"
-    return {"status": status, "reason": reason, "symbols": fortified}
+    imported_chk = set(_fortify_chk_names(imported_names))
+    if imported_chk:
+        return {"status": "fortified", "reason": None, "symbols": sorted(imported_chk)}
+    called_chk = {
+        name
+        for name in _fortify_chk_names(called_names or set())
+        if not name.startswith(SANITIZER_RUNTIME_PREFIXES)
+    }
+    if statically_linked and called_chk:
+        if libc == "musl":
+            return {"status": "fortified", "reason": None, "symbols": sorted(called_chk)}
+        if libc == "glibc":
+            return {
+                "status": "not determined",
+                "reason": "static_libc_calls_its_own_wrappers",
+                "symbols": [],
+            }
+    if libc == "musl":
+        if statically_linked and not calls_visible:
+            return {"status": "not determined", "reason": "static_calls_not_visible", "symbols": []}
+        return {"status": "not determined", "reason": "musl_fortify_is_inline", "symbols": []}
+    if libc == "bionic":
+        return {
+            "status": "not determined",
+            "reason": "bionic_wrappers_need_known_sizes",
+            "symbols": [],
+        }
+    if statically_linked and not calls_visible:
+        return {"status": "not determined", "reason": "static_calls_not_visible", "symbols": []}
+    if imported_names & GLIBC_ALWAYS_FORTIFIED_IMPORTS:
+        return {"status": "unfortified", "reason": None, "symbols": []}
+    return {"status": "not determined", "reason": "no_fortifiable_imports", "symbols": []}
 
 
 def _decode_x86_cet(parsed_obj: lief.ELF.Binary) -> dict:
@@ -643,6 +764,150 @@ def _decode_x86_cet(parsed_obj: lief.ELF.Binary) -> dict:
     return {"ibt": ibt, "shstk": shstk}
 
 
+def _elf_libc(parsed_obj: lief.ELF.Binary, metadata: dict, symbol_names: set[str]) -> str:
+    """Which C library this ELF was built for: bionic, musl or glibc.
+
+    The dynamic markers come first (the Android note and the interpreter),
+    then musl's own static-start helper ``__init_libc`` (musl's
+    src/env/__libc_start_main.c defines it; glibc and bionic define no
+    such symbol), which names the libc of a statically linked musl build
+    that has no interpreter to name it, unless glibc's own start-file
+    marker ``_IO_stdin_used`` is there too. A build none of these marks is
+    reported as glibc, the default these probes were built against.
+    """
+    if metadata.get("is_targeting_android") or isinstance(metadata.get("android"), dict):
+        return "bionic"
+    # glibc's crt1 defines _IO_stdin_used in every program it starts, so a
+    # program that happens to define its own __init_libc stays glibc.
+    if metadata.get("is_musl") or (
+        "__init_libc" in symbol_names and "_IO_stdin_used" not in symbol_names
+    ):
+        return "musl"
+    with contextlib.suppress(AttributeError, TypeError):
+        if any("musl" in str(lib) for lib in parsed_obj.libraries):
+            return "musl"
+    return "glibc"
+
+
+def _elf_imported_names(metadata: dict) -> set[str]:
+    """The names the dynamic symbol table marks as imported."""
+    return {
+        str(entry["name"])
+        for entry in metadata.get("dynamic_symbols") or []
+        if isinstance(entry, dict) and entry.get("name") and entry.get("is_imported")
+    }
+
+
+def called_function_names(metadata: dict) -> set[str]:
+    """The callee names of every direct call the disassembly resolved.
+
+    Reads the ``direct_call_targets`` the disassembler produced (#300's
+    call naming): both the import a call lands on and the locally defined
+    function the call reaches, so a wrapper linked statically into the
+    image is named when the program calls it and only then.
+    """
+    names: set[str] = set()
+    for func in (metadata.get("disassembled_functions") or {}).values():
+        if not isinstance(func, dict):
+            continue
+        for target in func.get("direct_call_targets") or []:
+            if not isinstance(target, dict):
+                continue
+            name = target.get("target_name")
+            if isinstance(name, str) and name:
+                names.add(name)
+    return names
+
+
+def refresh_elf_fortify_with_calls(metadata: dict, parsed_obj: lief.ELF.Binary) -> None:
+    """Fold the call evidence of a finished disassembly into the FORTIFY fact.
+
+    The fact was computed before disassembly ran, from the symbol tables
+    alone. A wrapper the program calls but only defines locally (a static
+    build) upgrades ``not determined`` to ``fortified`` once its calls are
+    named; the recomputation is deterministic, so facts the calls do not
+    touch stay byte-identical. The ``security_properties`` mirror is
+    refreshed with the fact, since it was built before disassembly ran.
+    """
+    memory_safety = metadata.get("memory_safety")
+    if not isinstance(memory_safety, dict):
+        return
+    called_names = called_function_names(metadata)
+    if not called_names:
+        return
+    symbol_names = _elf_symbol_names(metadata)
+    imported_names = _elf_imported_names(metadata)
+    memory_safety["fortify"] = parse_elf_fortify(
+        symbol_names,
+        imported_names,
+        _elf_libc(parsed_obj, metadata, symbol_names),
+        called_names=called_names,
+        calls_visible=True,
+        statically_linked=_elf_statically_linked(metadata, imported_names),
+    )
+    fortify = memory_safety.get("fortify") or {}
+    properties = metadata.setdefault("security_properties", {})
+    if fortify.get("status") in ("fortified", "unfortified"):
+        properties["fortified"] = fortify["status"] == "fortified"
+    else:
+        properties.pop("fortified", None)
+
+
+def _elf_statically_linked(metadata: dict, imported_names: set[str]) -> bool:
+    """No interpreter and nothing imported: every call stays in the image."""
+    return not metadata.get("has_interpreter") and not imported_names
+
+
+def _decode_aarch64_pauth_property(parsed_obj: lief.ELF.Binary) -> dict | None:
+    """The PAuth ABI core information (platform, version), via lief.
+
+    GNU_PROPERTY_AARCH64_FEATURE_PAUTH marks an ELF whose pointers were
+    signed compatibly with one signing schema; lief decodes the property
+    into the two 64-bit words the PAuth ABI ELF document defines. No
+    property means the file carries no PAuth ABI marking, so the fact is
+    ``None`` rather than zeros: (0, 0) is the reserved "incompatible"
+    pair, which only the note itself can assert.
+    """
+    with contextlib.suppress(AttributeError, TypeError):
+        for note in parsed_obj.notes:
+            if "GNU_PROPERTY" not in str(getattr(note, "type", "")):
+                continue
+            for prop in note.properties:
+                if "AARCH64_PAUTH" not in str(getattr(prop, "type", "")):
+                    continue
+                return {
+                    "platform": int(getattr(prop, "platform", 0) or 0),
+                    "version": int(getattr(prop, "version", 0) or 0),
+                }
+    return None
+
+
+def _decode_memtag_dynamic_tags(parsed_obj: lief.ELF.Binary) -> dict:
+    """Generic MTE request from the Arm MemTag ABI dynamic tags, via lief.
+
+    The Android memtag note (``android.memtag``) and these tags are two
+    independent markings: the NDK emits both, a glibc MTE build emits only
+    the tags. ``mode`` is ``None`` when DT_AARCH64_MEMTAG_MODE is absent,
+    so "no mode request" never reads as "synchronous".
+    """
+    mode = None
+    heap = stack = globals_tagged = False
+    with contextlib.suppress(AttributeError, TypeError):
+        dynamic_entries = parsed_obj.dynamic_entries
+        if dynamic_entries and not isinstance(dynamic_entries, lief.lief_errors):
+            for entry in dynamic_entries:
+                tag = str(entry.tag).removeprefix("TAG.")
+                if tag == DT_AARCH64_MEMTAG_MODE:
+                    mode = {0: "sync", 1: "async"}.get(int(entry.value))
+                elif tag == DT_AARCH64_MEMTAG_HEAP:
+                    heap = int(entry.value) == 1
+                elif tag == DT_AARCH64_MEMTAG_STACK:
+                    stack = int(entry.value) == 1
+                elif tag == DT_AARCH64_MEMTAG_GLOBALS:
+                    globals_tagged = True
+    return {"mode": mode, "heap": heap, "stack": stack, "globals": globals_tagged}
+
+
 def parse_memory_safety(parsed_obj: lief.ELF.Binary, metadata: dict) -> dict:
     """Format-neutral memory-safety facts for every ELF.
 
@@ -653,22 +918,18 @@ def parse_memory_safety(parsed_obj: lief.ELF.Binary, metadata: dict) -> dict:
     link no marker symbols, so their absence cannot be told apart from
     their absence of evidence. The stack-clash fact joins this block only
     under ``--disassemble`` (see ``parse_stack_clash_protection``).
+
+    The branch-protection, RISC-V CFI and kCFI facts report their note
+    and their instruction evidence separately, because one can exist
+    without the other: an executable whose C library start files carry no
+    property note still runs guarded instructions, and a forced note says
+    nothing about the code. Without ``--disassemble`` the instruction
+    half reads "not determined" (``attach_cfi_instruction_evidence``
+    fills it in after disassembly).
     """
     symbol_names = _elf_symbol_names(metadata)
-    imported_names = {
-        str(entry["name"])
-        for entry in metadata.get("dynamic_symbols") or []
-        if isinstance(entry, dict) and entry.get("name") and entry.get("is_imported")
-    }
-    libc = "glibc"
-    if metadata.get("is_targeting_android") or isinstance(metadata.get("android"), dict):
-        libc = "bionic"
-    elif metadata.get("is_musl"):
-        libc = "musl"
-    else:
-        with contextlib.suppress(AttributeError, TypeError):
-            if any("musl" in str(lib) for lib in parsed_obj.libraries):
-                libc = "musl"
+    imported_names = _elf_imported_names(metadata)
+    libc = _elf_libc(parsed_obj, metadata, symbol_names)
     facts: dict = {
         "sanitizers": sorted(
             kind
@@ -677,10 +938,68 @@ def parse_memory_safety(parsed_obj: lief.ELF.Binary, metadata: dict) -> dict:
         ),
         "cfi": CFI_SYMBOL in symbol_names
         or any(name.endswith(CFI_JUMP_TABLE_SUFFIX) for name in symbol_names),
-        "fortify": parse_elf_fortify(symbol_names, imported_names, libc),
+        # A dynamically linked build imports everything it calls, so its
+        # import table is the whole wrapper surface and the fortify answer
+        # needs no disassembly; a static one keeps the call evidence
+        # unnamed until --disassemble names it. The gate is the interpreter
+        # or a real import: a static build can still carry a stray dynamic
+        # symbol entry (a linker-defined name), which imports nothing.
+        "fortify": parse_elf_fortify(
+            symbol_names,
+            imported_names,
+            libc,
+            calls_visible=bool(metadata.get("has_interpreter") or imported_names),
+            statically_linked=_elf_statically_linked(metadata, imported_names),
+        ),
     }
-    if str(metadata.get("machine_type") or "").upper() in _X86_MACHINE_TYPES:
+    machine = str(metadata.get("machine_type") or "").upper()
+    if machine in _X86_MACHINE_TYPES:
         facts["cet"] = _decode_x86_cet(parsed_obj)
+    # GNU property entries are padded to the ELF class's word size.
+    note_align = 4 if metadata.get("class") == "ELF32" else 8
+    # Branch-protection note facts for every ELF of the architecture that
+    # defines them, not only Android ones: the Android block keeps its own
+    # aarch64_features and memtag keys, and these carry the same answer for
+    # any libc. The instruction half of each fact is filled in by
+    # attach_cfi_instruction_evidence after --disassemble; before that it
+    # reads "not determined", never false.
+    if machine == "AARCH64":
+        note = {"bti": False, "pac": False, "gcs": False}
+        with contextlib.suppress(AttributeError, TypeError):
+            for note_obj in parsed_obj.notes:
+                if "GNU_PROPERTY" not in str(getattr(note_obj, "type", "")):
+                    continue
+                features = _decode_aarch64_property_note(note_obj, note_align)
+                if features:
+                    note = {
+                        "bti": "BTI" in features,
+                        "pac": "PAC" in features,
+                        "gcs": "GCS" in features,
+                    }
+                    break
+        facts["branch_protection"] = {
+            "note": note,
+            "instructions": _undetermined_branch_protection_instructions(),
+        }
+        if pauth := _decode_aarch64_pauth_property(parsed_obj):
+            facts["pauth_abi"] = pauth
+        facts["memtag"] = _decode_memtag_dynamic_tags(parsed_obj)
+    elif machine == "RISCV":
+        note = {name: False for name in _RISCV_CFI_FEATURE_NAMES.values()}
+        with contextlib.suppress(AttributeError, TypeError):
+            for note_obj in parsed_obj.notes:
+                if "GNU_PROPERTY" not in str(getattr(note_obj, "type", "")):
+                    continue
+                decoded = _decode_riscv_cfi_note(note_obj, note_align)
+                if any(decoded.values()):
+                    note = decoded
+                    break
+        facts["riscv_cfi"] = {
+            "note": note,
+            "instructions": _undetermined_riscv_cfi_instructions(),
+        }
+    if machine in _KCFI_MACHINE_TYPES:
+        facts["kcfi"] = {"status": "not determined", "check_count": None}
     return facts
 
 
@@ -921,6 +1240,231 @@ def parse_stack_clash_protection(metadata: dict) -> dict:
     }
 
 
+# Instruction evidence for the branch-protection and CFI markings, read from
+# the assembly text nyxstone returns (AGENTS.md: no register metadata, so
+# text matching is what there is to work with). Without --disassemble the
+# evidence is "not determined" and never false: a missing instruction stream
+# proves nothing about the code.
+
+# A landing pad is the first instruction a guarded indirect target carries.
+# The `bti` forms are BTI's own encodings; paciasp/pacibsp act as an implicit
+# `bti c` (AArch64 ELF ABI, "Tool requirements for generating BTI
+# instructions"), so they count. Old objects disassemble the same encodings
+# in the hint space, hence the hint immediates: 34/36/38 are bti c/j/jc and
+# 25/27 are paciasp/pacibsp.
+_AARCH64_LANDING_PAD_MNEMONICS = frozenset({"bti", "paciasp", "pacibsp"})
+_AARCH64_LANDING_PAD_HINTS = frozenset({"34", "36", "38", "25", "27"})
+# A signed return pair: the sign in the prologue, the authenticate in the
+# epilogue. retaa/retab authenticate lr as they return; paciaz/pacibz and
+# autiaz/autibz are the no-push variants. hint 29/31 are autiasp/autibsp.
+# Matched against "mnemonic operands", so the hint-space spellings a
+# decoder without the PAuth feature prints (hint #24 to #31, Arm ARM HINT
+# encodings) count with their aliases, and so do the FEAT_PAuth_LR forms
+# that -mbranch-protection=pac-ret+pc emits.
+_AARCH64_PAC_SIGN_RE = re.compile(
+    r"^(?:paciasp|pacibsp|paciaz|pacibz|paciasppc|pacibsppc|pacnbiasppc|pacnbibsppc|hint #?(?:24|25|26|27))$"
+)
+_AARCH64_PAC_AUTH_RE = re.compile(
+    r"^(?:autiasp|autibsp|autiaz|autibz|retaa|retab|autiasppc|autibsppc|autiasppcr|autibsppcr"
+    r"|retaasppc|retabsppc|retaasppcr|retabsppcr|hint #?(?:28|29|30|31))(?: .*)?$"
+)
+_AARCH64_CALL_RE = re.compile(r"^(?:bl|blr|blraa|blraaz|blrab)(?: |$)")
+# Guarded control stack (Zicfilp's AArch64 counterpart, GCS): every mnemonic
+# of the extension starts with gcs.
+_GCS_MNEMONIC_PREFIX = "gcs"
+
+
+def _instruction_lines(assembly: str) -> list[tuple[str, str]]:
+    """(mnemonic, operand text) pairs from one function's assembly."""
+    lines = []
+    for line in assembly.splitlines():
+        parts = line.strip().split(maxsplit=1)
+        if len(parts) == 1:
+            lines.append((parts[0].lower(), ""))
+        elif parts:
+            lines.append((parts[0].lower(), parts[1].strip()))
+    return lines
+
+
+def parse_branch_protection_instructions(metadata: dict) -> dict:
+    """BTI landing pads, PAC sign/authenticate pairs and GCS instructions.
+
+    Counts, over the disassembled functions: the functions whose first
+    instruction is a landing pad; the non-leaf functions holding both a
+    sign and an authenticate (a leaf keeps lr in its register and pairs
+    nothing, so a pair implies a call unless the build signed leaves with
+    ``pac-ret+leaf``); and the GCS instructions. Existence of the pair is
+    the evidence, not coverage: the share of protected functions is the
+    per-function coverage work, not a fact.
+    """
+    landing = signed_pairs = gcs = 0
+    functions = 0
+    disassembled = metadata.get("disassembled_functions")
+    if isinstance(disassembled, dict):
+        for func_data in disassembled.values():
+            if not isinstance(func_data, dict) or not func_data.get("assembly"):
+                continue
+            lines = _instruction_lines(str(func_data["assembly"]))
+            if not lines:
+                continue
+            functions += 1
+            mnemonic, operands = lines[0]
+            if mnemonic in _AARCH64_LANDING_PAD_MNEMONICS or (
+                mnemonic == "hint" and operands.lstrip("#") in _AARCH64_LANDING_PAD_HINTS
+            ):
+                landing += 1
+            # A leaf keeps lr in its register, so the disassembly alone
+            # tells the two apart only through the call; the record's own
+            # call fields are the first witness, the bl/blr mnemonics the
+            # fallback for records without them.
+            has_call = bool(func_data.get("direct_calls")) or bool(
+                func_data.get("has_indirect_call")
+            ) or any(_AARCH64_CALL_RE.match(m) for m, _o in lines)
+            texts = [f"{m} {o}".strip() for m, o in lines]
+            has_sign = any(_AARCH64_PAC_SIGN_RE.match(t) for t in texts)
+            has_auth = any(_AARCH64_PAC_AUTH_RE.match(t) for t in texts)
+            if has_sign and has_auth and has_call:
+                signed_pairs += 1
+            gcs += sum(1 for m, _o in lines if m.startswith(_GCS_MNEMONIC_PREFIX))
+    return {
+        "status": "measured" if functions else "not determined",
+        "landing_pad_function_count": landing if functions else None,
+        "pac_signed_nonleaf_function_count": signed_pairs if functions else None,
+        "gcs_instruction_count": gcs if functions else None,
+    }
+
+
+# RISC-V Zicfilp: `lpad` is the landing pad (its encoding is an auipc of x0),
+# Zicfiss pushes and pops the return address with sspush/sspopchk (RISC-V
+# ELF psABI, Zicfilp/Zicfiss instruction chapters).
+def parse_riscv_cfi_instructions(metadata: dict) -> dict:
+    """Landing pads and shadow-stack instructions over the disassembled functions."""
+    landing = shadow = 0
+    functions = 0
+    disassembled = metadata.get("disassembled_functions")
+    if isinstance(disassembled, dict):
+        for func_data in disassembled.values():
+            if not isinstance(func_data, dict) or not func_data.get("assembly"):
+                continue
+            lines = _instruction_lines(str(func_data["assembly"]))
+            if not lines:
+                continue
+            functions += 1
+            if lines[0][0] == "lpad":
+                landing += 1
+            shadow += sum(1 for m, _o in lines if m in ("sspush", "sspopchk"))
+    return {
+        "status": "measured" if functions else "not determined",
+        "landing_pad_function_count": landing if functions else None,
+        "shadow_stack_instruction_count": shadow if functions else None,
+    }
+
+
+# kCFI (LLVM's -fsanitize=kcfi) checks the type hash stored just before the
+# callee against a constant in a scratch register, and traps on mismatch.
+# The hash sits at -4 from the callee, or at -(prefix + 4) when functions
+# carry patchable prefix NOPs (-fpatchable-function-entry, the Linux
+# kernel's CALL_PADDING and CALL_OPS), so any negative offset is accepted.
+# x86-64 lowers the check to `add r10d, dword ptr [target - N]` followed by
+# the trap `ud2`; AArch64 loads the word with a negative offset, compares,
+# and falls through into `brk #0x8xxx` (Linux arch/arm64 brk-imm.h reserves
+# 0x8000 upwards for CFI; UBSan traps are 0x55xx and never match); RISC-V
+# loads it with `lw` at a negative offset, compares with a branch and falls
+# into `ebreak`.
+_KCFI_X86_CHECK_RE = re.compile(r"^r10d, (?:dword ptr )?\[\w+ ?- ?(?:0x[0-9a-f]+|\d+)\]$")
+_KCFI_AARCH64_LOAD_RE = re.compile(r"^w\d+, \[\w+, #-(?:0x[0-9a-f]+|\d+)\]$")
+_KCFI_RISCV_LOAD_RE = re.compile(r"^\w+, -(?:0x[0-9a-f]+|\d+)\(\w+\)$")
+_KCFI_AARCH64_TRAP_RE = re.compile(r"^#(?:0x)?8[0-9a-f]{3}$")
+_KCFI_CHECK_WINDOW = 4
+
+
+def parse_kcfi_checks(metadata: dict) -> dict:
+    """kCFI checks before indirect calls over the disassembled functions."""
+    checks = 0
+    functions = 0
+    machine = str(metadata.get("machine_type") or "").upper()
+    disassembled = metadata.get("disassembled_functions")
+    if isinstance(disassembled, dict):
+        for func_data in disassembled.values():
+            if not isinstance(func_data, dict) or not func_data.get("assembly"):
+                continue
+            lines = _instruction_lines(str(func_data["assembly"]))
+            if not lines:
+                continue
+            functions += 1
+            if machine == "X86_64":
+                for index, (mnemonic, operands) in enumerate(lines):
+                    if mnemonic == "add" and _KCFI_X86_CHECK_RE.match(operands):
+                        window = [m for m, _o in lines[index + 1 : index + 1 + _KCFI_CHECK_WINDOW]]
+                        if "ud2" in window:
+                            checks += 1
+            elif machine == "AARCH64":
+                for index, (mnemonic, operands) in enumerate(lines):
+                    if mnemonic != "brk" or not _KCFI_AARCH64_TRAP_RE.match(operands):
+                        continue
+                    before = lines[max(0, index - _KCFI_CHECK_WINDOW - 2) : index]
+                    has_load = any(
+                        m in ("ldur", "ldr") and _KCFI_AARCH64_LOAD_RE.match(o) for m, o in before
+                    )
+                    has_compare = any(m == "cmp" for m, _o in before)
+                    if has_load and has_compare:
+                        checks += 1
+            elif machine == "RISCV":
+                for index, (mnemonic, _operands) in enumerate(lines):
+                    if mnemonic not in ("ebreak", "c.ebreak"):
+                        continue
+                    before = lines[max(0, index - _KCFI_CHECK_WINDOW - 1) : index]
+                    has_load = any(m in ("lw", "c.lw") and _KCFI_RISCV_LOAD_RE.match(o) for m, o in before)
+                    has_compare = any(m in ("beq", "bne") for m, _o in before)
+                    if has_load and has_compare:
+                        checks += 1
+    return {
+        "status": "measured" if functions else "not determined",
+        "check_count": checks if functions else None,
+    }
+
+
+def _undetermined_branch_protection_instructions() -> dict:
+    """The instruction half of the branch-protection fact before disassembly."""
+    return {
+        "status": "not determined",
+        "landing_pad_function_count": None,
+        "pac_signed_nonleaf_function_count": None,
+        "gcs_instruction_count": None,
+    }
+
+
+def _undetermined_riscv_cfi_instructions() -> dict:
+    """The instruction half of the RISC-V CFI fact before disassembly."""
+    return {
+        "status": "not determined",
+        "landing_pad_function_count": None,
+        "shadow_stack_instruction_count": None,
+    }
+
+
+def attach_cfi_instruction_evidence(metadata: dict) -> None:
+    """Fills the instruction half of the CFI facts after --disassemble.
+
+    The note and the instruction stream are separate evidence: one object
+    built with branch protection is enough for instructions in a binary
+    whose note was ANDed away, and a forced note says nothing about the
+    code. This only ever runs where disassembly produced functions, so the
+    "not determined" placeholder set by parse_memory_safety is replaced
+    with measured counts.
+    """
+    facts = metadata.get("memory_safety")
+    if not isinstance(facts, dict) or not metadata.get("disassembled_functions"):
+        return
+    machine = str(metadata.get("machine_type") or "").upper()
+    if machine == "AARCH64" and "branch_protection" in facts:
+        facts["branch_protection"]["instructions"] = parse_branch_protection_instructions(metadata)
+    elif machine == "RISCV" and "riscv_cfi" in facts:
+        facts["riscv_cfi"]["instructions"] = parse_riscv_cfi_instructions(metadata)
+    if machine in _KCFI_MACHINE_TYPES and "kcfi" in facts:
+        facts["kcfi"] = parse_kcfi_checks(metadata)
+
+
 def parse_android_facts(parsed_obj: lief.ELF.Binary, metadata: dict) -> dict | None:
     """Collects the bionic-specific ELF facts (02/A) under one nested key.
 
@@ -1031,6 +1575,32 @@ def parse_android_facts(parsed_obj: lief.ELF.Binary, metadata: dict) -> dict | N
                 "min_load_align": min_align,
                 "mod_16384_incongruent": incongruent,
             }
+        # RELRO end alignment for the 16 KB page-size verdict beside
+        # page_alignment. Read straight from the program headers here, not
+        # through parse_relro: the verdict needs the p_vaddr + p_memsz end
+        # address, which the RELRO name alone does not carry. Computed for
+        # every Android ELF that has a PT_GNU_RELRO segment; a library
+        # without one is not assessed (the Android page-sizes guidance
+        # lists that as compliant by construction).
+        for segment in segments:
+            if segment.type == lief.ELF.Segment.TYPE.GNU_RELRO:
+                relro_start = int(segment.virtual_address)
+                relro_end = relro_start + int(segment.virtual_size)
+                relro_fact: dict = {"end_vaddr": relro_end, "end_mod_16384": relro_end % PAGE_16K}
+                for load in loads:
+                    load_start = int(load.virtual_address)
+                    load_end = load_start + int(load.virtual_size)
+                    if load_start <= relro_start < load_end:
+                        # The Android page-sizes guidance: a RELRO end that
+                        # is not 16 KB aligned is still compliant when the
+                        # RELRO segment fills the rest of its LOAD segment,
+                        # because then no writable .data/.bss shares the
+                        # page the loader read-only-protects.
+                        relro_fact["load_end_vaddr"] = load_end
+                        relro_fact["fills_load"] = load_end == relro_end
+                        break
+                facts["relro_end_alignment"] = relro_fact
+                break
         for segment in segments:
             if segment.type == lief.ELF.Segment.TYPE.TLS:
                 facts["tls_segment"] = {
