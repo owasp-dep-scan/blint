@@ -1,0 +1,41 @@
+blint/lib/memsafe/frames.py
+  s_33cbc8fa6ed78a::t_93230705d2faf8 95-98,101-102
+  s_33cbc8fa6ed78a::t_d78fe88ab540f3 637,643-647
+  s_33cbc8fa6ed78a::t_0f675dd40d0381 379-384
+  s_33cbc8fa6ed78a::t_dcf02974eefb3e 556-560
+  s_33cbc8fa6ed78a::t_eb20fb1dcbbbf8 615-617,625,635
+  s_33cbc8fa6ed78a::t_1f6b67258b5523 576
+  s_33cbc8fa6ed78a::t_a52e6a6994fde9 94,99-100,103-104
+  s_33cbc8fa6ed78a::t_74f6e364e73d0d 284-288
+  s_33cbc8fa6ed78a::t_66ad91fd7a0d7d 659-663,665-669
+  s_33cbc8fa6ed78a::t_7bc58de490cda0 553-555,561-575,577-587
+  s_33cbc8fa6ed78a::t_378b0d1ad604ef 1285-1293,1295-1299,1302-1307
+  s_33cbc8fa6ed78a::t_b6382c0b33fdab 330-334,337-340
+  s_33cbc8fa6ed78a::t_2f88d8e2c6927c 1222
+  s_33cbc8fa6ed78a::t_d734e96b232dce 496-501,509-510
+  s_33cbc8fa6ed78a::t_921a69af8cf2d3 195-198
+tests/test_memsafe_frame_fixtures.py
+  s_33cbc8fa6ed78a::t_363312eed0d558 128-149
+  s_33cbc8fa6ed78a::t_b0fa487328efe3 23-24
+  s_33cbc8fa6ed78a::t_88fe6142419bec 62-86,92,94,116
+  s_33cbc8fa6ed78a::t_49396c78045e90 114
+  s_33cbc8fa6ed78a::t_054855da908c76 193-203,206-224
+  s_33cbc8fa6ed78a::t_968f1f0e34e402 205
+  s_33cbc8fa6ed78a::t_7f7461276a747e 1-22,25-61,87-91,93,95-113,115,117-127,150-192,204,225-227
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f9004a55759bab72dd1cc104b51e1390483f8f63",
+  "prompts": {},
+  "sessions": {
+    "s_33cbc8fa6ed78a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_0a166a43-58fb-4704-b31b-48e70f4fa861",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
