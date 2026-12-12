@@ -1,0 +1,11306 @@
+{
+ "families": {
+  "darwin": {
+   "declared": {
+    "_Exit": [
+     1,
+     0,
+     "v"
+    ],
+    "_Unwind_Backtrace": [
+     2,
+     0,
+     "pp"
+    ],
+    "_Unwind_DeleteException": [
+     1,
+     0,
+     "p"
+    ],
+    "_Unwind_Find_FDE": [
+     2,
+     0,
+     "pp"
+    ],
+    "_Unwind_GetDataRelBase": [
+     1,
+     0,
+     "p"
+    ],
+    "_Unwind_GetIP": [
+     1,
+     0,
+     "p"
+    ],
+    "_Unwind_GetIPInfo": [
+     2,
+     0,
+     "pp"
+    ],
+    "_Unwind_GetLanguageSpecificData": [
+     1,
+     0,
+     "p"
+    ],
+    "_Unwind_GetRegionStart": [
+     1,
+     0,
+     "p"
+    ],
+    "_Unwind_GetTextRelBase": [
+     1,
+     0,
+     "p"
+    ],
+    "_Unwind_RaiseException": [
+     1,
+     0,
+     "p"
+    ],
+    "_Unwind_Resume": [
+     1,
+     0,
+     "p"
+    ],
+    "_Unwind_SetGR": [
+     3,
+     0,
+     "pvv"
+    ],
+    "_Unwind_SetIP": [
+     2,
+     0,
+     "pv"
+    ],
+    "__assert_rtn": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "__error": [
+     0,
+     0,
+     ""
+    ],
+    "__snprintf_chk": [
+     5,
+     1,
+     "pvvvp"
+    ],
+    "__sprintf_chk": [
+     4,
+     1,
+     "pvvp"
+    ],
+    "__toupper": [
+     1,
+     0,
+     "v"
+    ],
+    "__vsnprintf_chk": [
+     6,
+     0,
+     "pvvvpp"
+    ],
+    "__vsprintf_chk": [
+     5,
+     0,
+     "pvvpp"
+    ],
+    "_dyld_get_image_header": [
+     1,
+     0,
+     "v"
+    ],
+    "_dyld_get_image_name": [
+     1,
+     0,
+     "v"
+    ],
+    "_dyld_get_image_vmaddr_slide": [
+     1,
+     0,
+     "v"
+    ],
+    "_dyld_image_count": [
+     0,
+     0,
+     ""
+    ],
+    "_exit": [
+     1,
+     0,
+     "v"
+    ],
+    "_longjmp": [
+     2,
+     0,
+     "pv"
+    ],
+    "_setjmp": [
+     1,
+     0,
+     "p"
+    ],
+    "_tlv_atexit": [
+     2,
+     0,
+     "pp"
+    ],
+    "abort": [
+     0,
+     0,
+     ""
+    ],
+    "accept": [
+     3,
+     0,
+     "vpp"
+    ],
+    "access": [
+     2,
+     0,
+     "pv"
+    ],
+    "aligned_alloc": [
+     2,
+     0,
+     "vv"
+    ],
+    "arc4random_buf": [
+     2,
+     0,
+     "pv"
+    ],
+    "at_quick_exit": [
+     1,
+     0,
+     "p"
+    ],
+    "atexit": [
+     1,
+     0,
+     "p"
+    ],
+    "atof": [
+     1,
+     0,
+     "p"
+    ],
+    "atoi": [
+     1,
+     0,
+     "p"
+    ],
+    "atol": [
+     1,
+     0,
+     "p"
+    ],
+    "bcmp": [
+     3,
+     0,
+     "ppv"
+    ],
+    "bcopy": [
+     3,
+     0,
+     "ppv"
+    ],
+    "bind": [
+     3,
+     0,
+     "vpv"
+    ],
+    "bsearch": [
+     5,
+     0,
+     "ppvvp"
+    ],
+    "btowc": [
+     1,
+     0,
+     "v"
+    ],
+    "bzero": [
+     2,
+     0,
+     "pv"
+    ],
+    "calloc": [
+     2,
+     0,
+     "vv"
+    ],
+    "catclose": [
+     1,
+     0,
+     "p"
+    ],
+    "catgets": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "catopen": [
+     2,
+     0,
+     "pv"
+    ],
+    "clock_gettime": [
+     2,
+     0,
+     "vp"
+    ],
+    "close": [
+     1,
+     0,
+     "v"
+    ],
+    "closedir": [
+     1,
+     0,
+     "p"
+    ],
+    "connect": [
+     3,
+     0,
+     "vpv"
+    ],
+    "dirfd": [
+     1,
+     0,
+     "p"
+    ],
+    "dispatch_release": [
+     1,
+     0,
+     "v"
+    ],
+    "dispatch_semaphore_create": [
+     1,
+     0,
+     "v"
+    ],
+    "dispatch_semaphore_signal": [
+     1,
+     0,
+     "p"
+    ],
+    "dispatch_semaphore_wait": [
+     2,
+     0,
+     "pv"
+    ],
+    "dladdr": [
+     2,
+     0,
+     "pp"
+    ],
+    "dlsym": [
+     2,
+     0,
+     "pp"
+    ],
+    "dup": [
+     1,
+     0,
+     "v"
+    ],
+    "dup2": [
+     2,
+     0,
+     "vv"
+    ],
+    "err": [
+     2,
+     1,
+     "vp"
+    ],
+    "errx": [
+     2,
+     1,
+     "vp"
+    ],
+    "execve": [
+     3,
+     0,
+     "ppp"
+    ],
+    "exit": [
+     1,
+     0,
+     "v"
+    ],
+    "fclose": [
+     1,
+     0,
+     "p"
+    ],
+    "fcntl": [
+     2,
+     1,
+     "vv"
+    ],
+    "fdopendir": [
+     1,
+     0,
+     "v"
+    ],
+    "fflush": [
+     1,
+     0,
+     "p"
+    ],
+    "fgetc": [
+     1,
+     0,
+     "p"
+    ],
+    "fgets": [
+     3,
+     0,
+     "pvp"
+    ],
+    "fgetwc": [
+     1,
+     0,
+     "p"
+    ],
+    "fopen": [
+     2,
+     0,
+     "pp"
+    ],
+    "fprintf": [
+     2,
+     1,
+     "pp"
+    ],
+    "fputc": [
+     2,
+     0,
+     "vp"
+    ],
+    "fputs": [
+     2,
+     0,
+     "pp"
+    ],
+    "fputwc": [
+     2,
+     0,
+     "vp"
+    ],
+    "fread": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "free": [
+     1,
+     0,
+     "p"
+    ],
+    "freeaddrinfo": [
+     1,
+     0,
+     "p"
+    ],
+    "freelocale": [
+     1,
+     0,
+     "p"
+    ],
+    "fscanf": [
+     2,
+     1,
+     "pp"
+    ],
+    "fseek": [
+     3,
+     0,
+     "pvv"
+    ],
+    "fseeko": [
+     3,
+     0,
+     "pvv"
+    ],
+    "fstat": [
+     2,
+     0,
+     "vp"
+    ],
+    "fstatat": [
+     4,
+     0,
+     "vppv"
+    ],
+    "ftell": [
+     1,
+     0,
+     "p"
+    ],
+    "ftello": [
+     1,
+     0,
+     "p"
+    ],
+    "fwrite": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "getaddrinfo": [
+     4,
+     0,
+     "pppp"
+    ],
+    "getc": [
+     1,
+     0,
+     "p"
+    ],
+    "getcwd": [
+     2,
+     0,
+     "pv"
+    ],
+    "getenv": [
+     1,
+     0,
+     "p"
+    ],
+    "getopt": [
+     3,
+     0,
+     "vpp"
+    ],
+    "getopt_long": [
+     5,
+     0,
+     "vpppp"
+    ],
+    "getopt_long_only": [
+     5,
+     0,
+     "vpppp"
+    ],
+    "getpeername": [
+     3,
+     0,
+     "vpp"
+    ],
+    "getpid": [
+     0,
+     0,
+     ""
+    ],
+    "getrlimit": [
+     2,
+     0,
+     "vp"
+    ],
+    "gets": [
+     1,
+     0,
+     "p"
+    ],
+    "getsockname": [
+     3,
+     0,
+     "vpp"
+    ],
+    "getsockopt": [
+     5,
+     0,
+     "vvvpp"
+    ],
+    "getwc": [
+     1,
+     0,
+     "p"
+    ],
+    "imaxabs": [
+     1,
+     0,
+     "v"
+    ],
+    "isalpha": [
+     1,
+     0,
+     "v"
+    ],
+    "isdigit": [
+     1,
+     0,
+     "v"
+    ],
+    "issetugid": [
+     0,
+     0,
+     ""
+    ],
+    "isspace": [
+     1,
+     0,
+     "v"
+    ],
+    "iswalpha_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswblank_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswcntrl_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswdigit_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswlower_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswprint_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswpunct_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswspace_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswupper_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswxdigit": [
+     1,
+     0,
+     "v"
+    ],
+    "iswxdigit_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "isxdigit": [
+     1,
+     0,
+     "v"
+    ],
+    "kevent": [
+     6,
+     0,
+     "vpvpvp"
+    ],
+    "kill": [
+     2,
+     0,
+     "vv"
+    ],
+    "kqueue": [
+     0,
+     0,
+     ""
+    ],
+    "listen": [
+     2,
+     0,
+     "vv"
+    ],
+    "localeconv": [
+     0,
+     0,
+     ""
+    ],
+    "longjmp": [
+     2,
+     0,
+     "pv"
+    ],
+    "lseek": [
+     3,
+     0,
+     "vvv"
+    ],
+    "lstat": [
+     2,
+     0,
+     "pp"
+    ],
+    "mach_absolute_time": [
+     0,
+     0,
+     ""
+    ],
+    "mach_timebase_info": [
+     1,
+     0,
+     "p"
+    ],
+    "madvise": [
+     3,
+     0,
+     "pvv"
+    ],
+    "malloc": [
+     1,
+     0,
+     "v"
+    ],
+    "mbrlen": [
+     3,
+     0,
+     "pvp"
+    ],
+    "mbrtowc": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "mbsnrtowcs": [
+     5,
+     0,
+     "ppvvp"
+    ],
+    "mbsrtowcs": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "mbtowc": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memccpy": [
+     4,
+     0,
+     "ppvv"
+    ],
+    "memchr": [
+     3,
+     0,
+     "pvv"
+    ],
+    "memcmp": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memcpy": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memmove": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memset": [
+     3,
+     0,
+     "pvv"
+    ],
+    "memset_pattern16": [
+     3,
+     0,
+     "ppv"
+    ],
+    "mlock": [
+     2,
+     0,
+     "pv"
+    ],
+    "mmap": [
+     6,
+     0,
+     "pvvvvv"
+    ],
+    "munmap": [
+     2,
+     0,
+     "pv"
+    ],
+    "nanosleep": [
+     2,
+     0,
+     "pp"
+    ],
+    "newlocale": [
+     3,
+     0,
+     "vpp"
+    ],
+    "open": [
+     2,
+     1,
+     "pv"
+    ],
+    "openat": [
+     3,
+     1,
+     "vpv"
+    ],
+    "opendir": [
+     1,
+     0,
+     "p"
+    ],
+    "posix_memalign": [
+     3,
+     0,
+     "pvv"
+    ],
+    "printf": [
+     1,
+     1,
+     "p"
+    ],
+    "pthread_attr_destroy": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_attr_getstack": [
+     3,
+     0,
+     "ppp"
+    ],
+    "pthread_attr_getstacksize": [
+     2,
+     0,
+     "pp"
+    ],
+    "pthread_attr_init": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_attr_setdetachstate": [
+     2,
+     0,
+     "pv"
+    ],
+    "pthread_attr_setstacksize": [
+     2,
+     0,
+     "pv"
+    ],
+    "pthread_cond_broadcast": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_cond_destroy": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_cond_init": [
+     2,
+     0,
+     "pp"
+    ],
+    "pthread_cond_signal": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_cond_timedwait": [
+     3,
+     0,
+     "ppp"
+    ],
+    "pthread_cond_timedwait_relative_np": [
+     3,
+     0,
+     "ppp"
+    ],
+    "pthread_cond_wait": [
+     2,
+     0,
+     "pp"
+    ],
+    "pthread_create": [
+     4,
+     0,
+     "pppp"
+    ],
+    "pthread_detach": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_exit": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_get_stackaddr_np": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_get_stacksize_np": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_getspecific": [
+     1,
+     0,
+     "v"
+    ],
+    "pthread_join": [
+     2,
+     0,
+     "pp"
+    ],
+    "pthread_key_create": [
+     2,
+     0,
+     "pp"
+    ],
+    "pthread_key_delete": [
+     1,
+     0,
+     "v"
+    ],
+    "pthread_kill": [
+     2,
+     0,
+     "pv"
+    ],
+    "pthread_mutex_destroy": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_mutex_init": [
+     2,
+     0,
+     "pp"
+    ],
+    "pthread_mutex_lock": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_mutex_trylock": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_mutex_unlock": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_mutexattr_destroy": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_mutexattr_init": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_mutexattr_settype": [
+     2,
+     0,
+     "pv"
+    ],
+    "pthread_rwlock_rdlock": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_rwlock_unlock": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_rwlock_wrlock": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_self": [
+     0,
+     0,
+     ""
+    ],
+    "pthread_setspecific": [
+     2,
+     0,
+     "vp"
+    ],
+    "pthread_sigmask": [
+     3,
+     0,
+     "vpp"
+    ],
+    "pthread_threadid_np": [
+     2,
+     0,
+     "pp"
+    ],
+    "putchar": [
+     1,
+     0,
+     "v"
+    ],
+    "putenv": [
+     1,
+     0,
+     "p"
+    ],
+    "puts": [
+     1,
+     0,
+     "p"
+    ],
+    "qsort": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "quick_exit": [
+     1,
+     0,
+     "v"
+    ],
+    "raise": [
+     1,
+     0,
+     "v"
+    ],
+    "rand": [
+     0,
+     0,
+     ""
+    ],
+    "read": [
+     3,
+     0,
+     "vpv"
+    ],
+    "readdir": [
+     1,
+     0,
+     "p"
+    ],
+    "readdir_r": [
+     3,
+     0,
+     "ppp"
+    ],
+    "readlink": [
+     3,
+     0,
+     "ppv"
+    ],
+    "realloc": [
+     2,
+     0,
+     "pv"
+    ],
+    "realpath": [
+     2,
+     0,
+     "pp"
+    ],
+    "recv": [
+     4,
+     0,
+     "vpvv"
+    ],
+    "recvfrom": [
+     6,
+     0,
+     "vpvvpp"
+    ],
+    "scanf": [
+     1,
+     1,
+     "p"
+    ],
+    "select": [
+     5,
+     0,
+     "vpppp"
+    ],
+    "send": [
+     4,
+     0,
+     "vpvv"
+    ],
+    "sendto": [
+     6,
+     0,
+     "vpvvpv"
+    ],
+    "setbuf": [
+     2,
+     0,
+     "pp"
+    ],
+    "setegid": [
+     1,
+     0,
+     "v"
+    ],
+    "setenv": [
+     3,
+     0,
+     "ppv"
+    ],
+    "seteuid": [
+     1,
+     0,
+     "v"
+    ],
+    "setgid": [
+     1,
+     0,
+     "v"
+    ],
+    "setgroups": [
+     2,
+     0,
+     "vp"
+    ],
+    "setjmp": [
+     1,
+     0,
+     "p"
+    ],
+    "setlocale": [
+     2,
+     0,
+     "vp"
+    ],
+    "setregid": [
+     2,
+     0,
+     "vv"
+    ],
+    "setreuid": [
+     2,
+     0,
+     "vv"
+    ],
+    "setrlimit": [
+     2,
+     0,
+     "vp"
+    ],
+    "setsockopt": [
+     5,
+     0,
+     "vvvpv"
+    ],
+    "setuid": [
+     1,
+     0,
+     "v"
+    ],
+    "setvbuf": [
+     4,
+     0,
+     "ppvv"
+    ],
+    "shutdown": [
+     2,
+     0,
+     "vv"
+    ],
+    "sigaction": [
+     3,
+     0,
+     "vpp"
+    ],
+    "sigaddset": [
+     2,
+     0,
+     "pv"
+    ],
+    "sigaltstack": [
+     2,
+     0,
+     "pp"
+    ],
+    "sigemptyset": [
+     1,
+     0,
+     "p"
+    ],
+    "sigfillset": [
+     1,
+     0,
+     "p"
+    ],
+    "sigismember": [
+     2,
+     0,
+     "pv"
+    ],
+    "siglongjmp": [
+     2,
+     0,
+     "pv"
+    ],
+    "signal": [
+     2,
+     0,
+     "vp"
+    ],
+    "sigsetjmp": [
+     2,
+     0,
+     "pv"
+    ],
+    "snprintf": [
+     3,
+     1,
+     "pvp"
+    ],
+    "socket": [
+     3,
+     0,
+     "vvv"
+    ],
+    "sprintf": [
+     2,
+     1,
+     "pp"
+    ],
+    "sqrtl": [
+     1,
+     0,
+     "v"
+    ],
+    "sscanf": [
+     2,
+     1,
+     "pp"
+    ],
+    "stat": [
+     2,
+     0,
+     "pp"
+    ],
+    "stpcpy": [
+     2,
+     0,
+     "pp"
+    ],
+    "strcat": [
+     2,
+     0,
+     "pp"
+    ],
+    "strchr": [
+     2,
+     0,
+     "pv"
+    ],
+    "strcmp": [
+     2,
+     0,
+     "pp"
+    ],
+    "strcoll_l": [
+     3,
+     0,
+     "ppp"
+    ],
+    "strcpy": [
+     2,
+     0,
+     "pp"
+    ],
+    "strcspn": [
+     2,
+     0,
+     "pp"
+    ],
+    "strdup": [
+     1,
+     0,
+     "p"
+    ],
+    "strerror": [
+     1,
+     0,
+     "v"
+    ],
+    "strerror_r": [
+     3,
+     0,
+     "vpv"
+    ],
+    "strftime_l": [
+     5,
+     0,
+     "pvppp"
+    ],
+    "strlcat": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strlcpy": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strlen": [
+     1,
+     0,
+     "p"
+    ],
+    "strncat": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strncmp": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strncpy": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strndup": [
+     2,
+     0,
+     "pv"
+    ],
+    "strnlen": [
+     2,
+     0,
+     "pv"
+    ],
+    "strpbrk": [
+     2,
+     0,
+     "pp"
+    ],
+    "strrchr": [
+     2,
+     0,
+     "pv"
+    ],
+    "strspn": [
+     2,
+     0,
+     "pp"
+    ],
+    "strstr": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtod": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtod_l": [
+     3,
+     0,
+     "ppp"
+    ],
+    "strtof": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtof_l": [
+     3,
+     0,
+     "ppp"
+    ],
+    "strtok": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtok_r": [
+     3,
+     0,
+     "ppp"
+    ],
+    "strtol": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strtold": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtold_l": [
+     3,
+     0,
+     "ppp"
+    ],
+    "strtoll": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strtoul": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strtoull": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strxfrm_l": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "swprintf": [
+     3,
+     1,
+     "pvp"
+    ],
+    "swscanf": [
+     2,
+     1,
+     "pp"
+    ],
+    "sysconf": [
+     1,
+     0,
+     "v"
+    ],
+    "sysctl": [
+     6,
+     0,
+     "pvpppv"
+    ],
+    "sysctlbyname": [
+     5,
+     0,
+     "ppppv"
+    ],
+    "syslog": [
+     2,
+     1,
+     "vp"
+    ],
+    "tmpnam": [
+     1,
+     0,
+     "p"
+    ],
+    "tolower": [
+     1,
+     0,
+     "v"
+    ],
+    "tolower_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "toupper": [
+     1,
+     0,
+     "v"
+    ],
+    "toupper_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "towlower_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "towupper_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "ungetc": [
+     2,
+     0,
+     "vp"
+    ],
+    "ungetwc": [
+     2,
+     0,
+     "vp"
+    ],
+    "unlink": [
+     1,
+     0,
+     "p"
+    ],
+    "unsetenv": [
+     1,
+     0,
+     "p"
+    ],
+    "uselocale": [
+     1,
+     0,
+     "p"
+    ],
+    "usleep": [
+     1,
+     0,
+     "v"
+    ],
+    "vasprintf": [
+     3,
+     0,
+     "ppp"
+    ],
+    "verr": [
+     3,
+     0,
+     "vpp"
+    ],
+    "verrx": [
+     3,
+     0,
+     "vpp"
+    ],
+    "vfork": [
+     0,
+     0,
+     ""
+    ],
+    "vfprintf": [
+     3,
+     0,
+     "ppp"
+    ],
+    "vprintf": [
+     2,
+     0,
+     "pp"
+    ],
+    "vsnprintf": [
+     4,
+     0,
+     "pvpp"
+    ],
+    "vsprintf": [
+     3,
+     0,
+     "ppp"
+    ],
+    "wcrtomb": [
+     3,
+     0,
+     "pvp"
+    ],
+    "wcscoll_l": [
+     3,
+     0,
+     "ppp"
+    ],
+    "wcscpy": [
+     2,
+     0,
+     "pp"
+    ],
+    "wcslen": [
+     1,
+     0,
+     "p"
+    ],
+    "wcsnrtombs": [
+     5,
+     0,
+     "ppvvp"
+    ],
+    "wcstod": [
+     2,
+     0,
+     "pp"
+    ],
+    "wcstof": [
+     2,
+     0,
+     "pp"
+    ],
+    "wcstol": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wcstold": [
+     2,
+     0,
+     "pp"
+    ],
+    "wcstoll": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wcstoul": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wcstoull": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wcsxfrm_l": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "wctob": [
+     1,
+     0,
+     "v"
+    ],
+    "wmemchr": [
+     3,
+     0,
+     "pvv"
+    ],
+    "wmemcmp": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wmemset": [
+     3,
+     0,
+     "pvv"
+    ],
+    "wprintf": [
+     1,
+     1,
+     "p"
+    ],
+    "write": [
+     3,
+     0,
+     "vpv"
+    ],
+    "writev": [
+     3,
+     0,
+     "vpv"
+    ]
+   },
+   "undeclared": [
+    "___chkstk_darwin",
+    "__bzero",
+    "__cxa_allocate_exception",
+    "__cxa_atexit",
+    "__cxa_begin_catch",
+    "__cxa_end_catch",
+    "__cxa_finalize",
+    "__cxa_free_exception",
+    "__cxa_rethrow",
+    "__cxa_throw",
+    "__cxa_throw_bad_array_new_length",
+    "__isoc23_scanf",
+    "__isoc23_sscanf",
+    "__isoc23_swscanf",
+    "__isoc99_scanf",
+    "__isoc99_sscanf",
+    "__isoc99_swscanf",
+    "__memcpy_chk",
+    "__memset_chk",
+    "__stack_chk_fail",
+    "__strcat_chk",
+    "__strcpy_chk",
+    "__strncat_chk",
+    "__strncpy_chk",
+    "__syslogieee128",
+    "clearenv",
+    "clock_gettime$DARWIN_EXTSN",
+    "dl_iterate_phdr",
+    "fstat$INODE64",
+    "g_free",
+    "g_malloc",
+    "g_malloc0",
+    "g_realloc",
+    "g_strdup",
+    "lstat$INODE64",
+    "stat$INODE64",
+    "syslog$DARWIN_EXTSN",
+    "xpc_date_create_from_current"
+   ]
+  },
+  "glibc": {
+   "declared": {
+    "_Exit": [
+     1,
+     0,
+     "v"
+    ],
+    "_Unwind_Backtrace": [
+     2,
+     0,
+     "pp"
+    ],
+    "_Unwind_DeleteException": [
+     1,
+     0,
+     "p"
+    ],
+    "_Unwind_GetDataRelBase": [
+     1,
+     0,
+     "p"
+    ],
+    "_Unwind_GetIP": [
+     1,
+     0,
+     "p"
+    ],
+    "_Unwind_GetIPInfo": [
+     2,
+     0,
+     "pp"
+    ],
+    "_Unwind_GetLanguageSpecificData": [
+     1,
+     0,
+     "p"
+    ],
+    "_Unwind_GetRegionStart": [
+     1,
+     0,
+     "p"
+    ],
+    "_Unwind_GetTextRelBase": [
+     1,
+     0,
+     "p"
+    ],
+    "_Unwind_RaiseException": [
+     1,
+     0,
+     "p"
+    ],
+    "_Unwind_Resume": [
+     1,
+     0,
+     "p"
+    ],
+    "_Unwind_SetGR": [
+     3,
+     0,
+     "pvv"
+    ],
+    "_Unwind_SetIP": [
+     2,
+     0,
+     "pv"
+    ],
+    "__assert_fail": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "__ctype_b_loc": [
+     0,
+     0,
+     ""
+    ],
+    "__ctype_get_mb_cur_max": [
+     0,
+     0,
+     ""
+    ],
+    "__ctype_tolower_loc": [
+     0,
+     0,
+     ""
+    ],
+    "__ctype_toupper_loc": [
+     0,
+     0,
+     ""
+    ],
+    "__dprintf_chk": [
+     3,
+     1,
+     "vvp"
+    ],
+    "__errno_location": [
+     0,
+     0,
+     ""
+    ],
+    "__fdelt_chk": [
+     1,
+     0,
+     "v"
+    ],
+    "__fgets_chk": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "__fprintf_chk": [
+     3,
+     1,
+     "pvp"
+    ],
+    "__getcwd_chk": [
+     3,
+     0,
+     "pvv"
+    ],
+    "__open_2": [
+     2,
+     0,
+     "pv"
+    ],
+    "__printf_chk": [
+     2,
+     1,
+     "vp"
+    ],
+    "__read_chk": [
+     4,
+     0,
+     "vpvv"
+    ],
+    "__readlink_chk": [
+     4,
+     0,
+     "ppvv"
+    ],
+    "__realpath_chk": [
+     3,
+     0,
+     "ppv"
+    ],
+    "__recv_chk": [
+     5,
+     0,
+     "vpvvv"
+    ],
+    "__sigsetjmp": [
+     2,
+     0,
+     "pv"
+    ],
+    "__snprintf_chk": [
+     5,
+     1,
+     "pvvvp"
+    ],
+    "__sprintf_chk": [
+     4,
+     1,
+     "pvvp"
+    ],
+    "__syslog_chk": [
+     3,
+     1,
+     "vvp"
+    ],
+    "__vfprintf_chk": [
+     4,
+     0,
+     "pvpp"
+    ],
+    "__vprintf_chk": [
+     3,
+     0,
+     "vpp"
+    ],
+    "__vsnprintf_chk": [
+     6,
+     0,
+     "pvvvpp"
+    ],
+    "__vsprintf_chk": [
+     5,
+     0,
+     "pvvpp"
+    ],
+    "__vsyslog_chk": [
+     4,
+     0,
+     "vvpp"
+    ],
+    "_exit": [
+     1,
+     0,
+     "v"
+    ],
+    "_longjmp": [
+     2,
+     0,
+     "pv"
+    ],
+    "_setjmp": [
+     1,
+     0,
+     "p"
+    ],
+    "abort": [
+     0,
+     0,
+     ""
+    ],
+    "accept": [
+     3,
+     0,
+     "vpp"
+    ],
+    "access": [
+     2,
+     0,
+     "pv"
+    ],
+    "aligned_alloc": [
+     2,
+     0,
+     "vv"
+    ],
+    "asprintf": [
+     2,
+     1,
+     "pp"
+    ],
+    "at_quick_exit": [
+     1,
+     0,
+     "p"
+    ],
+    "atexit": [
+     1,
+     0,
+     "p"
+    ],
+    "atof": [
+     1,
+     0,
+     "p"
+    ],
+    "atoi": [
+     1,
+     0,
+     "p"
+    ],
+    "atol": [
+     1,
+     0,
+     "p"
+    ],
+    "bcmp": [
+     3,
+     0,
+     "ppv"
+    ],
+    "bcopy": [
+     3,
+     0,
+     "ppv"
+    ],
+    "bind": [
+     3,
+     0,
+     "vpv"
+    ],
+    "bsearch": [
+     5,
+     0,
+     "ppvvp"
+    ],
+    "btowc": [
+     1,
+     0,
+     "v"
+    ],
+    "bzero": [
+     2,
+     0,
+     "pv"
+    ],
+    "calloc": [
+     2,
+     0,
+     "vv"
+    ],
+    "catclose": [
+     1,
+     0,
+     "p"
+    ],
+    "catgets": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "catopen": [
+     2,
+     0,
+     "pv"
+    ],
+    "clearenv": [
+     0,
+     0,
+     ""
+    ],
+    "clock_gettime": [
+     2,
+     0,
+     "vp"
+    ],
+    "close": [
+     1,
+     0,
+     "v"
+    ],
+    "closedir": [
+     1,
+     0,
+     "p"
+    ],
+    "connect": [
+     3,
+     0,
+     "vpv"
+    ],
+    "dirfd": [
+     1,
+     0,
+     "p"
+    ],
+    "dl_iterate_phdr": [
+     2,
+     0,
+     "pp"
+    ],
+    "dladdr": [
+     2,
+     0,
+     "pp"
+    ],
+    "dlsym": [
+     2,
+     0,
+     "pp"
+    ],
+    "dprintf": [
+     2,
+     1,
+     "vp"
+    ],
+    "dup": [
+     1,
+     0,
+     "v"
+    ],
+    "dup2": [
+     2,
+     0,
+     "vv"
+    ],
+    "err": [
+     2,
+     1,
+     "vp"
+    ],
+    "errx": [
+     2,
+     1,
+     "vp"
+    ],
+    "execve": [
+     3,
+     0,
+     "ppp"
+    ],
+    "exit": [
+     1,
+     0,
+     "v"
+    ],
+    "fclose": [
+     1,
+     0,
+     "p"
+    ],
+    "fcntl": [
+     2,
+     1,
+     "vv"
+    ],
+    "fdopendir": [
+     1,
+     0,
+     "v"
+    ],
+    "fflush": [
+     1,
+     0,
+     "p"
+    ],
+    "fgetc": [
+     1,
+     0,
+     "p"
+    ],
+    "fgets": [
+     3,
+     0,
+     "pvp"
+    ],
+    "fgetwc": [
+     1,
+     0,
+     "p"
+    ],
+    "fopen": [
+     2,
+     0,
+     "pp"
+    ],
+    "fopen64": [
+     2,
+     0,
+     "pp"
+    ],
+    "fprintf": [
+     2,
+     1,
+     "pp"
+    ],
+    "fputc": [
+     2,
+     0,
+     "vp"
+    ],
+    "fputs": [
+     2,
+     0,
+     "pp"
+    ],
+    "fputwc": [
+     2,
+     0,
+     "vp"
+    ],
+    "fread": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "free": [
+     1,
+     0,
+     "p"
+    ],
+    "freeaddrinfo": [
+     1,
+     0,
+     "p"
+    ],
+    "freelocale": [
+     1,
+     0,
+     "p"
+    ],
+    "fscanf": [
+     2,
+     1,
+     "pp"
+    ],
+    "fseek": [
+     3,
+     0,
+     "pvv"
+    ],
+    "fseeko": [
+     3,
+     0,
+     "pvv"
+    ],
+    "fstat": [
+     2,
+     0,
+     "vp"
+    ],
+    "fstat64": [
+     2,
+     0,
+     "vp"
+    ],
+    "fstatat": [
+     4,
+     0,
+     "vppv"
+    ],
+    "ftell": [
+     1,
+     0,
+     "p"
+    ],
+    "ftello": [
+     1,
+     0,
+     "p"
+    ],
+    "fwrite": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "getaddrinfo": [
+     4,
+     0,
+     "pppp"
+    ],
+    "getauxval": [
+     1,
+     0,
+     "v"
+    ],
+    "getc": [
+     1,
+     0,
+     "p"
+    ],
+    "getcwd": [
+     2,
+     0,
+     "pv"
+    ],
+    "getenv": [
+     1,
+     0,
+     "p"
+    ],
+    "getopt": [
+     3,
+     0,
+     "vpp"
+    ],
+    "getopt_long": [
+     5,
+     0,
+     "vpppp"
+    ],
+    "getopt_long_only": [
+     5,
+     0,
+     "vpppp"
+    ],
+    "getpeername": [
+     3,
+     0,
+     "vpp"
+    ],
+    "getpid": [
+     0,
+     0,
+     ""
+    ],
+    "getrlimit": [
+     2,
+     0,
+     "vp"
+    ],
+    "getsockname": [
+     3,
+     0,
+     "vpp"
+    ],
+    "getsockopt": [
+     5,
+     0,
+     "vvvpp"
+    ],
+    "gettid": [
+     0,
+     0,
+     ""
+    ],
+    "getwc": [
+     1,
+     0,
+     "p"
+    ],
+    "imaxabs": [
+     1,
+     0,
+     "v"
+    ],
+    "isalpha": [
+     1,
+     0,
+     "v"
+    ],
+    "isdigit": [
+     1,
+     0,
+     "v"
+    ],
+    "isspace": [
+     1,
+     0,
+     "v"
+    ],
+    "iswalpha_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswblank_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswcntrl_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswdigit_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswlower_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswprint_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswpunct_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswspace_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswupper_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswxdigit": [
+     1,
+     0,
+     "v"
+    ],
+    "iswxdigit_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "isxdigit": [
+     1,
+     0,
+     "v"
+    ],
+    "kill": [
+     2,
+     0,
+     "vv"
+    ],
+    "listen": [
+     2,
+     0,
+     "vv"
+    ],
+    "localeconv": [
+     0,
+     0,
+     ""
+    ],
+    "longjmp": [
+     2,
+     0,
+     "pv"
+    ],
+    "lseek": [
+     3,
+     0,
+     "vvv"
+    ],
+    "lseek64": [
+     3,
+     0,
+     "vvv"
+    ],
+    "lstat": [
+     2,
+     0,
+     "pp"
+    ],
+    "madvise": [
+     3,
+     0,
+     "pvv"
+    ],
+    "malloc": [
+     1,
+     0,
+     "v"
+    ],
+    "mbrlen": [
+     3,
+     0,
+     "pvp"
+    ],
+    "mbrtowc": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "mbsnrtowcs": [
+     5,
+     0,
+     "ppvvp"
+    ],
+    "mbsrtowcs": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "mbtowc": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memalign": [
+     2,
+     0,
+     "vv"
+    ],
+    "memccpy": [
+     4,
+     0,
+     "ppvv"
+    ],
+    "memchr": [
+     3,
+     0,
+     "pvv"
+    ],
+    "memcmp": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memcpy": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memmove": [
+     3,
+     0,
+     "ppv"
+    ],
+    "mempcpy": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memset": [
+     3,
+     0,
+     "pvv"
+    ],
+    "mlock": [
+     2,
+     0,
+     "pv"
+    ],
+    "mmap": [
+     6,
+     0,
+     "pvvvvv"
+    ],
+    "mmap64": [
+     6,
+     0,
+     "pvvvvv"
+    ],
+    "munmap": [
+     2,
+     0,
+     "pv"
+    ],
+    "nanosleep": [
+     2,
+     0,
+     "pp"
+    ],
+    "newlocale": [
+     3,
+     0,
+     "vpp"
+    ],
+    "open": [
+     2,
+     1,
+     "pv"
+    ],
+    "open64": [
+     2,
+     1,
+     "pv"
+    ],
+    "openat": [
+     3,
+     1,
+     "vpv"
+    ],
+    "opendir": [
+     1,
+     0,
+     "p"
+    ],
+    "posix_memalign": [
+     3,
+     0,
+     "pvv"
+    ],
+    "printf": [
+     1,
+     1,
+     "p"
+    ],
+    "pthread_attr_destroy": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_attr_getstack": [
+     3,
+     0,
+     "ppp"
+    ],
+    "pthread_attr_getstacksize": [
+     2,
+     0,
+     "pp"
+    ],
+    "pthread_attr_init": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_attr_setdetachstate": [
+     2,
+     0,
+     "pv"
+    ],
+    "pthread_attr_setstacksize": [
+     2,
+     0,
+     "pv"
+    ],
+    "pthread_cond_broadcast": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_cond_destroy": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_cond_init": [
+     2,
+     0,
+     "pp"
+    ],
+    "pthread_cond_signal": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_cond_timedwait": [
+     3,
+     0,
+     "ppp"
+    ],
+    "pthread_cond_wait": [
+     2,
+     0,
+     "pp"
+    ],
+    "pthread_create": [
+     4,
+     0,
+     "pppp"
+    ],
+    "pthread_detach": [
+     1,
+     0,
+     "v"
+    ],
+    "pthread_exit": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_getattr_np": [
+     2,
+     0,
+     "vp"
+    ],
+    "pthread_getspecific": [
+     1,
+     0,
+     "v"
+    ],
+    "pthread_join": [
+     2,
+     0,
+     "vp"
+    ],
+    "pthread_key_create": [
+     2,
+     0,
+     "pp"
+    ],
+    "pthread_key_delete": [
+     1,
+     0,
+     "v"
+    ],
+    "pthread_kill": [
+     2,
+     0,
+     "vv"
+    ],
+    "pthread_mutex_destroy": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_mutex_init": [
+     2,
+     0,
+     "pp"
+    ],
+    "pthread_mutex_lock": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_mutex_trylock": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_mutex_unlock": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_mutexattr_destroy": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_mutexattr_init": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_mutexattr_settype": [
+     2,
+     0,
+     "pv"
+    ],
+    "pthread_rwlock_rdlock": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_rwlock_unlock": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_rwlock_wrlock": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_self": [
+     0,
+     0,
+     ""
+    ],
+    "pthread_setspecific": [
+     2,
+     0,
+     "vp"
+    ],
+    "pthread_sigmask": [
+     3,
+     0,
+     "vpp"
+    ],
+    "putchar": [
+     1,
+     0,
+     "v"
+    ],
+    "putenv": [
+     1,
+     0,
+     "p"
+    ],
+    "puts": [
+     1,
+     0,
+     "p"
+    ],
+    "qsort": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "qsort_r": [
+     5,
+     0,
+     "pvvpp"
+    ],
+    "quick_exit": [
+     1,
+     0,
+     "v"
+    ],
+    "raise": [
+     1,
+     0,
+     "v"
+    ],
+    "rand": [
+     0,
+     0,
+     ""
+    ],
+    "read": [
+     3,
+     0,
+     "vpv"
+    ],
+    "readdir": [
+     1,
+     0,
+     "p"
+    ],
+    "readdir_r": [
+     3,
+     0,
+     "ppp"
+    ],
+    "readlink": [
+     3,
+     0,
+     "ppv"
+    ],
+    "realloc": [
+     2,
+     0,
+     "pv"
+    ],
+    "realpath": [
+     2,
+     0,
+     "pp"
+    ],
+    "recv": [
+     4,
+     0,
+     "vpvv"
+    ],
+    "recvfrom": [
+     6,
+     0,
+     "vpvvpp"
+    ],
+    "scanf": [
+     1,
+     1,
+     "p"
+    ],
+    "select": [
+     5,
+     0,
+     "vpppp"
+    ],
+    "send": [
+     4,
+     0,
+     "vpvv"
+    ],
+    "sendto": [
+     6,
+     0,
+     "vpvvpv"
+    ],
+    "setbuf": [
+     2,
+     0,
+     "pp"
+    ],
+    "setegid": [
+     1,
+     0,
+     "v"
+    ],
+    "setenv": [
+     3,
+     0,
+     "ppv"
+    ],
+    "seteuid": [
+     1,
+     0,
+     "v"
+    ],
+    "setgid": [
+     1,
+     0,
+     "v"
+    ],
+    "setgroups": [
+     2,
+     0,
+     "vp"
+    ],
+    "setjmp": [
+     1,
+     0,
+     "p"
+    ],
+    "setlocale": [
+     2,
+     0,
+     "vp"
+    ],
+    "setregid": [
+     2,
+     0,
+     "vv"
+    ],
+    "setresgid": [
+     3,
+     0,
+     "vvv"
+    ],
+    "setresuid": [
+     3,
+     0,
+     "vvv"
+    ],
+    "setreuid": [
+     2,
+     0,
+     "vv"
+    ],
+    "setrlimit": [
+     2,
+     0,
+     "vp"
+    ],
+    "setsockopt": [
+     5,
+     0,
+     "vvvpv"
+    ],
+    "setuid": [
+     1,
+     0,
+     "v"
+    ],
+    "setvbuf": [
+     4,
+     0,
+     "ppvv"
+    ],
+    "shutdown": [
+     2,
+     0,
+     "vv"
+    ],
+    "sigaction": [
+     3,
+     0,
+     "vpp"
+    ],
+    "sigaddset": [
+     2,
+     0,
+     "pv"
+    ],
+    "sigaltstack": [
+     2,
+     0,
+     "pp"
+    ],
+    "sigemptyset": [
+     1,
+     0,
+     "p"
+    ],
+    "sigfillset": [
+     1,
+     0,
+     "p"
+    ],
+    "sigismember": [
+     2,
+     0,
+     "pv"
+    ],
+    "siglongjmp": [
+     2,
+     0,
+     "pv"
+    ],
+    "signal": [
+     2,
+     0,
+     "vp"
+    ],
+    "snprintf": [
+     3,
+     1,
+     "pvp"
+    ],
+    "socket": [
+     3,
+     0,
+     "vvv"
+    ],
+    "sprintf": [
+     2,
+     1,
+     "pp"
+    ],
+    "sqrtl": [
+     1,
+     0,
+     "v"
+    ],
+    "sscanf": [
+     2,
+     1,
+     "pp"
+    ],
+    "stat": [
+     2,
+     0,
+     "pp"
+    ],
+    "stat64": [
+     2,
+     0,
+     "pp"
+    ],
+    "statx": [
+     5,
+     0,
+     "vpvvp"
+    ],
+    "stpcpy": [
+     2,
+     0,
+     "pp"
+    ],
+    "stpncpy": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strcat": [
+     2,
+     0,
+     "pp"
+    ],
+    "strchr": [
+     2,
+     0,
+     "pv"
+    ],
+    "strcmp": [
+     2,
+     0,
+     "pp"
+    ],
+    "strcoll_l": [
+     3,
+     0,
+     "ppp"
+    ],
+    "strcpy": [
+     2,
+     0,
+     "pp"
+    ],
+    "strcspn": [
+     2,
+     0,
+     "pp"
+    ],
+    "strdup": [
+     1,
+     0,
+     "p"
+    ],
+    "strerror": [
+     1,
+     0,
+     "v"
+    ],
+    "strerror_r": [
+     3,
+     0,
+     "vpv"
+    ],
+    "strftime_l": [
+     5,
+     0,
+     "pvppp"
+    ],
+    "strlen": [
+     1,
+     0,
+     "p"
+    ],
+    "strncat": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strncmp": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strncpy": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strndup": [
+     2,
+     0,
+     "pv"
+    ],
+    "strnlen": [
+     2,
+     0,
+     "pv"
+    ],
+    "strpbrk": [
+     2,
+     0,
+     "pp"
+    ],
+    "strrchr": [
+     2,
+     0,
+     "pv"
+    ],
+    "strspn": [
+     2,
+     0,
+     "pp"
+    ],
+    "strstr": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtod": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtod_l": [
+     3,
+     0,
+     "ppp"
+    ],
+    "strtof": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtof_l": [
+     3,
+     0,
+     "ppp"
+    ],
+    "strtok": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtok_r": [
+     3,
+     0,
+     "ppp"
+    ],
+    "strtol": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strtold": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtold_l": [
+     3,
+     0,
+     "ppp"
+    ],
+    "strtoll": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strtoul": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strtoull": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strxfrm_l": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "swprintf": [
+     3,
+     1,
+     "pvp"
+    ],
+    "swscanf": [
+     2,
+     1,
+     "pp"
+    ],
+    "syscall": [
+     1,
+     1,
+     "v"
+    ],
+    "sysconf": [
+     1,
+     0,
+     "v"
+    ],
+    "syslog": [
+     2,
+     1,
+     "vp"
+    ],
+    "tmpnam": [
+     1,
+     0,
+     "p"
+    ],
+    "tolower": [
+     1,
+     0,
+     "v"
+    ],
+    "tolower_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "toupper": [
+     1,
+     0,
+     "v"
+    ],
+    "toupper_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "towlower_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "towupper_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "ungetc": [
+     2,
+     0,
+     "vp"
+    ],
+    "ungetwc": [
+     2,
+     0,
+     "vp"
+    ],
+    "unlink": [
+     1,
+     0,
+     "p"
+    ],
+    "unsetenv": [
+     1,
+     0,
+     "p"
+    ],
+    "uselocale": [
+     1,
+     0,
+     "p"
+    ],
+    "usleep": [
+     1,
+     0,
+     "v"
+    ],
+    "vasprintf": [
+     3,
+     0,
+     "ppp"
+    ],
+    "vdprintf": [
+     3,
+     0,
+     "vpp"
+    ],
+    "verr": [
+     3,
+     0,
+     "vpp"
+    ],
+    "verrx": [
+     3,
+     0,
+     "vpp"
+    ],
+    "vfork": [
+     0,
+     0,
+     ""
+    ],
+    "vfprintf": [
+     3,
+     0,
+     "ppp"
+    ],
+    "vprintf": [
+     2,
+     0,
+     "pp"
+    ],
+    "vsnprintf": [
+     4,
+     0,
+     "pvpp"
+    ],
+    "vsprintf": [
+     3,
+     0,
+     "ppp"
+    ],
+    "wcrtomb": [
+     3,
+     0,
+     "pvp"
+    ],
+    "wcscoll_l": [
+     3,
+     0,
+     "ppp"
+    ],
+    "wcscpy": [
+     2,
+     0,
+     "pp"
+    ],
+    "wcslen": [
+     1,
+     0,
+     "p"
+    ],
+    "wcsnrtombs": [
+     5,
+     0,
+     "ppvvp"
+    ],
+    "wcstod": [
+     2,
+     0,
+     "pp"
+    ],
+    "wcstof": [
+     2,
+     0,
+     "pp"
+    ],
+    "wcstol": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wcstold": [
+     2,
+     0,
+     "pp"
+    ],
+    "wcstoll": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wcstoul": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wcstoull": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wcsxfrm_l": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "wctob": [
+     1,
+     0,
+     "v"
+    ],
+    "wmemchr": [
+     3,
+     0,
+     "pvv"
+    ],
+    "wmemcmp": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wmemset": [
+     3,
+     0,
+     "pvv"
+    ],
+    "wprintf": [
+     1,
+     1,
+     "p"
+    ],
+    "write": [
+     3,
+     0,
+     "vpv"
+    ],
+    "writev": [
+     3,
+     0,
+     "vpv"
+    ]
+   },
+   "undeclared": [
+    "_Unwind_Find_FDE",
+    "___tls_get_addr",
+    "__after_morecore_hook",
+    "__bzero",
+    "__chk_fail",
+    "__cxa_allocate_exception",
+    "__cxa_atexit",
+    "__cxa_begin_catch",
+    "__cxa_end_catch",
+    "__cxa_end_cleanup",
+    "__cxa_finalize",
+    "__cxa_free_exception",
+    "__cxa_rethrow",
+    "__cxa_thread_atexit_impl",
+    "__cxa_throw",
+    "__cxa_throw_bad_array_new_length",
+    "__divdi3",
+    "__floatditf",
+    "__fortify_fail",
+    "__fprintfieee128",
+    "__free_hook",
+    "__fstat64_time64",
+    "__fxstat",
+    "__fxstat64",
+    "__getf2",
+    "__isoc23_scanf",
+    "__isoc23_sscanf",
+    "__isoc23_strtol",
+    "__isoc23_swscanf",
+    "__isoc99_fscanf",
+    "__isoc99_fscanfieee128",
+    "__isoc99_scanf",
+    "__isoc99_scanfieee128",
+    "__isoc99_sscanf",
+    "__isoc99_sscanfieee128",
+    "__isoc99_swscanf",
+    "__isoc99_swscanfieee128",
+    "__letf2",
+    "__libc_start_main",
+    "__malloc_hook",
+    "__memalign_hook",
+    "__memcpy_chk",
+    "__memmove_chk",
+    "__memset_chk",
+    "__printfieee128",
+    "__realloc_hook",
+    "__register_atfork",
+    "__snprintfieee128",
+    "__sprintfieee128",
+    "__sqrtieee128",
+    "__stack_chk_fail",
+    "__stat64_time64",
+    "__strcat_chk",
+    "__strcpy_chk",
+    "__strncat_chk",
+    "__strncpy_chk",
+    "__strtoieee128",
+    "__strtoieee128_l",
+    "__swprintfieee128",
+    "__syslogieee128",
+    "__tls_get_addr",
+    "__toupper",
+    "__udivdi3",
+    "__vasprintfieee128",
+    "__vfprintfieee128",
+    "__vprintfieee128",
+    "__vsnprintfieee128",
+    "__wcstoieee128",
+    "__wprintfieee128",
+    "__xpg_strerror_r",
+    "__xstat",
+    "__xstat64",
+    "cfree",
+    "clock_gettime$DARWIN_EXTSN",
+    "fstat$INODE64",
+    "g_free",
+    "g_malloc",
+    "g_malloc0",
+    "g_realloc",
+    "g_strdup",
+    "gets",
+    "lstat$INODE64",
+    "pthread_cond_timedwait_relative_np",
+    "sigsetjmp",
+    "stat$INODE64",
+    "strlcpy",
+    "syslog$DARWIN_EXTSN"
+   ]
+  },
+  "mingw": {
+   "declared": {
+    "AcquireSRWLockExclusive": [
+     1,
+     0,
+     "p"
+    ],
+    "AcquireSRWLockShared": [
+     1,
+     0,
+     "p"
+    ],
+    "AddVectoredExceptionHandler": [
+     2,
+     0,
+     "vp"
+    ],
+    "CancelIo": [
+     1,
+     0,
+     "p"
+    ],
+    "CloseHandle": [
+     1,
+     0,
+     "p"
+    ],
+    "CoTaskMemAlloc": [
+     1,
+     0,
+     "v"
+    ],
+    "CoTaskMemFree": [
+     1,
+     0,
+     "p"
+    ],
+    "CompareStringOrdinal": [
+     5,
+     0,
+     "pvpvv"
+    ],
+    "CopyFileExW": [
+     6,
+     0,
+     "pppppv"
+    ],
+    "CreateDirectoryW": [
+     2,
+     0,
+     "pp"
+    ],
+    "CreateEventA": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "CreateEventW": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "CreateFileMappingA": [
+     6,
+     0,
+     "ppvvvp"
+    ],
+    "CreateFileW": [
+     7,
+     0,
+     "pvvpvvp"
+    ],
+    "CreateHardLinkW": [
+     3,
+     0,
+     "ppp"
+    ],
+    "CreatePipe": [
+     4,
+     0,
+     "pppv"
+    ],
+    "CreateProcessW": [
+     10,
+     0,
+     "ppppvvpppp"
+    ],
+    "CreateSymbolicLinkW": [
+     3,
+     0,
+     "ppv"
+    ],
+    "CreateThread": [
+     6,
+     0,
+     "pvppvp"
+    ],
+    "CreateToolhelp32Snapshot": [
+     2,
+     0,
+     "vv"
+    ],
+    "CreateWaitableTimerExW": [
+     4,
+     0,
+     "ppvv"
+    ],
+    "DeleteCriticalSection": [
+     1,
+     0,
+     "p"
+    ],
+    "DeleteFileW": [
+     1,
+     0,
+     "p"
+    ],
+    "DeleteProcThreadAttributeList": [
+     1,
+     0,
+     "p"
+    ],
+    "DeviceIoControl": [
+     8,
+     0,
+     "pvpvpvpp"
+    ],
+    "DuplicateHandle": [
+     7,
+     0,
+     "ppppvvv"
+    ],
+    "EnterCriticalSection": [
+     1,
+     0,
+     "p"
+    ],
+    "ExitProcess": [
+     1,
+     0,
+     "v"
+    ],
+    "FindClose": [
+     1,
+     0,
+     "p"
+    ],
+    "FindFirstFileExW": [
+     6,
+     0,
+     "pvpvpv"
+    ],
+    "FindNextFileW": [
+     2,
+     0,
+     "pp"
+    ],
+    "FlsAlloc": [
+     1,
+     0,
+     "p"
+    ],
+    "FlsFree": [
+     1,
+     0,
+     "v"
+    ],
+    "FlsGetValue": [
+     1,
+     0,
+     "v"
+    ],
+    "FlsSetValue": [
+     2,
+     0,
+     "vp"
+    ],
+    "FlushFileBuffers": [
+     1,
+     0,
+     "p"
+    ],
+    "FormatMessageA": [
+     7,
+     0,
+     "vpvvpvp"
+    ],
+    "FormatMessageW": [
+     7,
+     0,
+     "vpvvpvp"
+    ],
+    "FreeEnvironmentStringsW": [
+     1,
+     0,
+     "p"
+    ],
+    "GetActiveProcessorCount": [
+     1,
+     0,
+     "v"
+    ],
+    "GetCommandLineW": [
+     0,
+     0,
+     ""
+    ],
+    "GetConsoleMode": [
+     2,
+     0,
+     "pp"
+    ],
+    "GetConsoleOutputCP": [
+     0,
+     0,
+     ""
+    ],
+    "GetCurrentDirectoryW": [
+     2,
+     0,
+     "vp"
+    ],
+    "GetCurrentProcess": [
+     0,
+     0,
+     ""
+    ],
+    "GetCurrentProcessId": [
+     0,
+     0,
+     ""
+    ],
+    "GetCurrentThread": [
+     0,
+     0,
+     ""
+    ],
+    "GetCurrentThreadId": [
+     0,
+     0,
+     ""
+    ],
+    "GetEnvironmentStringsW": [
+     0,
+     0,
+     ""
+    ],
+    "GetEnvironmentVariableW": [
+     3,
+     0,
+     "ppv"
+    ],
+    "GetExitCodeProcess": [
+     2,
+     0,
+     "pp"
+    ],
+    "GetFileAttributesA": [
+     1,
+     0,
+     "p"
+    ],
+    "GetFileAttributesW": [
+     1,
+     0,
+     "p"
+    ],
+    "GetFileInformationByHandle": [
+     2,
+     0,
+     "pp"
+    ],
+    "GetFileInformationByHandleEx": [
+     4,
+     0,
+     "pvpv"
+    ],
+    "GetFileSizeEx": [
+     2,
+     0,
+     "pp"
+    ],
+    "GetFileType": [
+     1,
+     0,
+     "p"
+    ],
+    "GetFinalPathNameByHandleW": [
+     4,
+     0,
+     "ppvv"
+    ],
+    "GetFullPathNameW": [
+     4,
+     0,
+     "pvpp"
+    ],
+    "GetLastError": [
+     0,
+     0,
+     ""
+    ],
+    "GetLogicalDrives": [
+     0,
+     0,
+     ""
+    ],
+    "GetModuleFileNameW": [
+     3,
+     0,
+     "ppv"
+    ],
+    "GetModuleHandleA": [
+     1,
+     0,
+     "p"
+    ],
+    "GetModuleHandleExW": [
+     3,
+     0,
+     "vpp"
+    ],
+    "GetModuleHandleW": [
+     1,
+     0,
+     "p"
+    ],
+    "GetOverlappedResult": [
+     4,
+     0,
+     "pppv"
+    ],
+    "GetProcAddress": [
+     2,
+     0,
+     "pp"
+    ],
+    "GetProcessHeap": [
+     0,
+     0,
+     ""
+    ],
+    "GetProcessId": [
+     1,
+     0,
+     "p"
+    ],
+    "GetStdHandle": [
+     1,
+     0,
+     "v"
+    ],
+    "GetSystemDirectoryW": [
+     2,
+     0,
+     "pv"
+    ],
+    "GetSystemInfo": [
+     1,
+     0,
+     "p"
+    ],
+    "GetSystemTimePreciseAsFileTime": [
+     1,
+     0,
+     "p"
+    ],
+    "GetTempPathW": [
+     2,
+     0,
+     "vp"
+    ],
+    "GetThreadId": [
+     1,
+     0,
+     "p"
+    ],
+    "GetUserProfileDirectoryW": [
+     3,
+     0,
+     "ppp"
+    ],
+    "GetWindowsDirectoryW": [
+     2,
+     0,
+     "pv"
+    ],
+    "GlobalAlloc": [
+     2,
+     0,
+     "vv"
+    ],
+    "GlobalFree": [
+     1,
+     0,
+     "p"
+    ],
+    "HeapAlloc": [
+     3,
+     0,
+     "pvv"
+    ],
+    "HeapFree": [
+     3,
+     0,
+     "pvp"
+    ],
+    "HeapReAlloc": [
+     4,
+     0,
+     "pvpv"
+    ],
+    "InitOnceBeginInitialize": [
+     4,
+     0,
+     "pvpp"
+    ],
+    "InitOnceComplete": [
+     3,
+     0,
+     "pvp"
+    ],
+    "InitOnceExecuteOnce": [
+     4,
+     0,
+     "pppp"
+    ],
+    "InitializeCriticalSection": [
+     1,
+     0,
+     "p"
+    ],
+    "InitializeProcThreadAttributeList": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "IsThreadAFiber": [
+     0,
+     0,
+     ""
+    ],
+    "K32EnumProcessModules": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "LeaveCriticalSection": [
+     1,
+     0,
+     "p"
+    ],
+    "LocalAlloc": [
+     2,
+     0,
+     "vv"
+    ],
+    "LocalFree": [
+     1,
+     0,
+     "p"
+    ],
+    "LockFileEx": [
+     6,
+     0,
+     "pvvvvp"
+    ],
+    "MapViewOfFile": [
+     5,
+     0,
+     "pvvvv"
+    ],
+    "Module32FirstW": [
+     2,
+     0,
+     "pp"
+    ],
+    "Module32NextW": [
+     2,
+     0,
+     "pp"
+    ],
+    "MoveFileExW": [
+     3,
+     0,
+     "ppv"
+    ],
+    "MultiByteToWideChar": [
+     6,
+     0,
+     "vvpvpv"
+    ],
+    "NtCreateFile": [
+     11,
+     0,
+     "pvpppvvvvpv"
+    ],
+    "NtOpenFile": [
+     6,
+     0,
+     "pvppvv"
+    ],
+    "NtSetInformationFile": [
+     5,
+     0,
+     "pppvv"
+    ],
+    "QueryDosDeviceW": [
+     3,
+     0,
+     "ppv"
+    ],
+    "QueryPerformanceCounter": [
+     1,
+     0,
+     "p"
+    ],
+    "QueryPerformanceFrequency": [
+     1,
+     0,
+     "p"
+    ],
+    "RaiseException": [
+     4,
+     0,
+     "vvvp"
+    ],
+    "ReadConsoleW": [
+     5,
+     0,
+     "ppvpp"
+    ],
+    "ReadFile": [
+     5,
+     0,
+     "ppvpp"
+    ],
+    "ReadFileEx": [
+     5,
+     0,
+     "ppvpp"
+    ],
+    "ReleaseSRWLockExclusive": [
+     1,
+     0,
+     "p"
+    ],
+    "ReleaseSRWLockShared": [
+     1,
+     0,
+     "p"
+    ],
+    "RemoveDirectoryW": [
+     1,
+     0,
+     "p"
+    ],
+    "RtlCaptureContext": [
+     1,
+     0,
+     "p"
+    ],
+    "RtlLookupFunctionEntry": [
+     3,
+     0,
+     "vpp"
+    ],
+    "RtlNtStatusToDosError": [
+     1,
+     0,
+     "v"
+    ],
+    "RtlRestoreContext": [
+     2,
+     0,
+     "pp"
+    ],
+    "RtlUnwindEx": [
+     6,
+     0,
+     "pppppp"
+    ],
+    "RtlVirtualUnwind": [
+     8,
+     0,
+     "vvvppppp"
+    ],
+    "SetCurrentDirectoryW": [
+     1,
+     0,
+     "p"
+    ],
+    "SetEnvironmentVariableW": [
+     2,
+     0,
+     "pp"
+    ],
+    "SetEvent": [
+     1,
+     0,
+     "p"
+    ],
+    "SetFileAttributesW": [
+     2,
+     0,
+     "pv"
+    ],
+    "SetFileInformationByHandle": [
+     4,
+     0,
+     "pvpv"
+    ],
+    "SetFilePointerEx": [
+     4,
+     0,
+     "pvpv"
+    ],
+    "SetFileTime": [
+     4,
+     0,
+     "pppp"
+    ],
+    "SetHandleInformation": [
+     3,
+     0,
+     "pvv"
+    ],
+    "SetLastError": [
+     1,
+     0,
+     "v"
+    ],
+    "SetStdHandle": [
+     2,
+     0,
+     "vp"
+    ],
+    "SetThreadStackGuarantee": [
+     1,
+     0,
+     "p"
+    ],
+    "SetUnhandledExceptionFilter": [
+     1,
+     0,
+     "p"
+    ],
+    "SetWaitableTimer": [
+     6,
+     0,
+     "ppvppv"
+    ],
+    "Sleep": [
+     1,
+     0,
+     "v"
+    ],
+    "SleepConditionVariableSRW": [
+     4,
+     0,
+     "ppvv"
+    ],
+    "SleepEx": [
+     2,
+     0,
+     "vv"
+    ],
+    "SwitchToThread": [
+     0,
+     0,
+     ""
+    ],
+    "SysAllocString": [
+     1,
+     0,
+     "p"
+    ],
+    "SysFreeString": [
+     1,
+     0,
+     "p"
+    ],
+    "TerminateProcess": [
+     2,
+     0,
+     "pv"
+    ],
+    "TlsAlloc": [
+     0,
+     0,
+     ""
+    ],
+    "TlsFree": [
+     1,
+     0,
+     "v"
+    ],
+    "TlsGetValue": [
+     1,
+     0,
+     "v"
+    ],
+    "TlsSetValue": [
+     2,
+     0,
+     "vp"
+    ],
+    "TryAcquireSRWLockExclusive": [
+     1,
+     0,
+     "p"
+    ],
+    "TryEnterCriticalSection": [
+     1,
+     0,
+     "p"
+    ],
+    "UnlockFile": [
+     5,
+     0,
+     "pvvvv"
+    ],
+    "UnmapViewOfFile": [
+     1,
+     0,
+     "p"
+    ],
+    "UpdateProcThreadAttribute": [
+     7,
+     0,
+     "pvvpvpp"
+    ],
+    "VirtualAlloc": [
+     4,
+     0,
+     "pvvv"
+    ],
+    "VirtualFree": [
+     3,
+     0,
+     "pvv"
+    ],
+    "VirtualProtect": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "VirtualQuery": [
+     3,
+     0,
+     "ppv"
+    ],
+    "WSADuplicateSocketW": [
+     3,
+     0,
+     "vvp"
+    ],
+    "WSAGetLastError": [
+     0,
+     0,
+     ""
+    ],
+    "WSARecv": [
+     7,
+     0,
+     "vpvpppp"
+    ],
+    "WSASend": [
+     7,
+     0,
+     "vpvpvpp"
+    ],
+    "WSASocketW": [
+     6,
+     0,
+     "vvvpvv"
+    ],
+    "WSAStartup": [
+     2,
+     0,
+     "vp"
+    ],
+    "WaitForMultipleObjects": [
+     4,
+     0,
+     "vpvv"
+    ],
+    "WaitForSingleObject": [
+     2,
+     0,
+     "pv"
+    ],
+    "WaitForSingleObjectEx": [
+     3,
+     0,
+     "pvv"
+    ],
+    "WaitOnAddress": [
+     4,
+     0,
+     "ppvv"
+    ],
+    "WakeAllConditionVariable": [
+     1,
+     0,
+     "p"
+    ],
+    "WakeByAddressAll": [
+     1,
+     0,
+     "p"
+    ],
+    "WakeByAddressSingle": [
+     1,
+     0,
+     "p"
+    ],
+    "WakeConditionVariable": [
+     1,
+     0,
+     "p"
+    ],
+    "WideCharToMultiByte": [
+     8,
+     0,
+     "vvpvpvpp"
+    ],
+    "WriteConsoleW": [
+     5,
+     0,
+     "ppvpp"
+    ],
+    "WriteFileEx": [
+     5,
+     0,
+     "ppvpp"
+    ],
+    "_Exit": [
+     1,
+     0,
+     "v"
+    ],
+    "__fastfail": [
+     1,
+     0,
+     "v"
+    ],
+    "__mingw_fprintf": [
+     2,
+     1,
+     "pp"
+    ],
+    "__mingw_printf": [
+     1,
+     1,
+     "p"
+    ],
+    "__mingw_snprintf": [
+     3,
+     1,
+     "pvp"
+    ],
+    "__mingw_sprintf": [
+     2,
+     1,
+     "pp"
+    ],
+    "__mingw_vfprintf": [
+     3,
+     0,
+     "ppp"
+    ],
+    "__mingw_vprintf": [
+     2,
+     0,
+     "pp"
+    ],
+    "__mingw_vsnprintf": [
+     4,
+     0,
+     "pvpp"
+    ],
+    "__ms_vsnprintf": [
+     4,
+     0,
+     "pvpp"
+    ],
+    "__p__environ": [
+     0,
+     0,
+     ""
+    ],
+    "__p__fmode": [
+     0,
+     0,
+     ""
+    ],
+    "_aligned_free": [
+     1,
+     0,
+     "p"
+    ],
+    "_aligned_malloc": [
+     2,
+     0,
+     "vv"
+    ],
+    "_beginthreadex": [
+     6,
+     0,
+     "pvppvp"
+    ],
+    "_cexit": [
+     0,
+     0,
+     ""
+    ],
+    "_close": [
+     1,
+     0,
+     "v"
+    ],
+    "_configthreadlocale": [
+     1,
+     0,
+     "v"
+    ],
+    "_create_locale": [
+     2,
+     0,
+     "vp"
+    ],
+    "_errno": [
+     0,
+     0,
+     ""
+    ],
+    "_exit": [
+     1,
+     0,
+     "v"
+    ],
+    "_free_locale": [
+     1,
+     0,
+     "p"
+    ],
+    "_fseeki64": [
+     3,
+     0,
+     "pvv"
+    ],
+    "_fstat64i32": [
+     2,
+     0,
+     "vp"
+    ],
+    "_ftelli64": [
+     1,
+     0,
+     "p"
+    ],
+    "_initterm": [
+     2,
+     0,
+     "pp"
+    ],
+    "_initterm_e": [
+     2,
+     0,
+     "pp"
+    ],
+    "_iswalpha_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_iswcntrl_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_iswdigit_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_iswlower_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_iswprint_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_iswpunct_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_iswspace_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_iswupper_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_iswxdigit_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_mbtowc_l": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "_open": [
+     2,
+     1,
+     "pv"
+    ],
+    "_putenv": [
+     1,
+     0,
+     "p"
+    ],
+    "_read": [
+     3,
+     0,
+     "vpv"
+    ],
+    "_set_invalid_parameter_handler": [
+     1,
+     0,
+     "p"
+    ],
+    "_set_new_handler": [
+     1,
+     0,
+     "p"
+    ],
+    "_set_new_mode": [
+     1,
+     0,
+     "v"
+    ],
+    "_stat64i32": [
+     2,
+     0,
+     "pp"
+    ],
+    "_strcoll_l": [
+     3,
+     0,
+     "ppp"
+    ],
+    "_strdup": [
+     1,
+     0,
+     "p"
+    ],
+    "_strftime_l": [
+     5,
+     0,
+     "pvppp"
+    ],
+    "_strtod_l": [
+     3,
+     0,
+     "ppp"
+    ],
+    "_strxfrm_l": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "_tolower_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_toupper_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_towlower_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_towupper_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_wcscoll_l": [
+     3,
+     0,
+     "ppp"
+    ],
+    "_wcsxfrm_l": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "_wfopen": [
+     2,
+     0,
+     "pp"
+    ],
+    "_write": [
+     3,
+     0,
+     "vpv"
+    ],
+    "abort": [
+     0,
+     0,
+     ""
+    ],
+    "accept": [
+     3,
+     0,
+     "vpp"
+    ],
+    "access": [
+     2,
+     0,
+     "pv"
+    ],
+    "at_quick_exit": [
+     1,
+     0,
+     "p"
+    ],
+    "atexit": [
+     1,
+     0,
+     "p"
+    ],
+    "atof": [
+     1,
+     0,
+     "p"
+    ],
+    "atoi": [
+     1,
+     0,
+     "p"
+    ],
+    "atol": [
+     1,
+     0,
+     "p"
+    ],
+    "bind": [
+     3,
+     0,
+     "vpv"
+    ],
+    "bsearch": [
+     5,
+     0,
+     "ppvvp"
+    ],
+    "btowc": [
+     1,
+     0,
+     "v"
+    ],
+    "calloc": [
+     2,
+     0,
+     "vv"
+    ],
+    "close": [
+     1,
+     0,
+     "v"
+    ],
+    "closedir": [
+     1,
+     0,
+     "p"
+    ],
+    "closesocket": [
+     1,
+     0,
+     "v"
+    ],
+    "connect": [
+     3,
+     0,
+     "vpv"
+    ],
+    "exit": [
+     1,
+     0,
+     "v"
+    ],
+    "fclose": [
+     1,
+     0,
+     "p"
+    ],
+    "fflush": [
+     1,
+     0,
+     "p"
+    ],
+    "fgetc": [
+     1,
+     0,
+     "p"
+    ],
+    "fgets": [
+     3,
+     0,
+     "pvp"
+    ],
+    "fgetwc": [
+     1,
+     0,
+     "p"
+    ],
+    "fopen": [
+     2,
+     0,
+     "pp"
+    ],
+    "fprintf": [
+     2,
+     1,
+     "pp"
+    ],
+    "fputc": [
+     2,
+     0,
+     "vp"
+    ],
+    "fputs": [
+     2,
+     0,
+     "pp"
+    ],
+    "fputwc": [
+     2,
+     0,
+     "vp"
+    ],
+    "fread": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "free": [
+     1,
+     0,
+     "p"
+    ],
+    "freeaddrinfo": [
+     1,
+     0,
+     "p"
+    ],
+    "fscanf": [
+     2,
+     1,
+     "pp"
+    ],
+    "fseek": [
+     3,
+     0,
+     "pvv"
+    ],
+    "ftell": [
+     1,
+     0,
+     "p"
+    ],
+    "fwrite": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "getaddrinfo": [
+     4,
+     0,
+     "pppp"
+    ],
+    "getc": [
+     1,
+     0,
+     "p"
+    ],
+    "getcwd": [
+     2,
+     0,
+     "pv"
+    ],
+    "getenv": [
+     1,
+     0,
+     "p"
+    ],
+    "getopt": [
+     3,
+     0,
+     "vpp"
+    ],
+    "getopt_long": [
+     5,
+     0,
+     "vpppp"
+    ],
+    "getopt_long_only": [
+     5,
+     0,
+     "vpppp"
+    ],
+    "getpeername": [
+     3,
+     0,
+     "vpp"
+    ],
+    "gets": [
+     1,
+     0,
+     "p"
+    ],
+    "getsockname": [
+     3,
+     0,
+     "vpp"
+    ],
+    "getsockopt": [
+     5,
+     0,
+     "vvvpp"
+    ],
+    "getwc": [
+     1,
+     0,
+     "p"
+    ],
+    "ioctlsocket": [
+     3,
+     0,
+     "vvp"
+    ],
+    "isalpha": [
+     1,
+     0,
+     "v"
+    ],
+    "isdigit": [
+     1,
+     0,
+     "v"
+    ],
+    "isspace": [
+     1,
+     0,
+     "v"
+    ],
+    "iswxdigit": [
+     1,
+     0,
+     "v"
+    ],
+    "isxdigit": [
+     1,
+     0,
+     "v"
+    ],
+    "listen": [
+     2,
+     0,
+     "vv"
+    ],
+    "localeconv": [
+     0,
+     0,
+     ""
+    ],
+    "lstrcatA": [
+     2,
+     0,
+     "pp"
+    ],
+    "lstrcpyA": [
+     2,
+     0,
+     "pp"
+    ],
+    "lstrlenA": [
+     1,
+     0,
+     "p"
+    ],
+    "lstrlenW": [
+     1,
+     0,
+     "p"
+    ],
+    "malloc": [
+     1,
+     0,
+     "v"
+    ],
+    "mbrlen": [
+     3,
+     0,
+     "pvp"
+    ],
+    "mbrtowc": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "mbsrtowcs": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "mbtowc": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memchr": [
+     3,
+     0,
+     "pvv"
+    ],
+    "memcmp": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memcpy": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memmove": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memset": [
+     3,
+     0,
+     "pvv"
+    ],
+    "open": [
+     2,
+     1,
+     "pv"
+    ],
+    "opendir": [
+     1,
+     0,
+     "p"
+    ],
+    "printf": [
+     1,
+     1,
+     "p"
+    ],
+    "pthread_attr_destroy": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_attr_getstack": [
+     3,
+     0,
+     "ppp"
+    ],
+    "pthread_attr_getstacksize": [
+     2,
+     0,
+     "pp"
+    ],
+    "pthread_attr_init": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_attr_setdetachstate": [
+     2,
+     0,
+     "pv"
+    ],
+    "pthread_attr_setstacksize": [
+     2,
+     0,
+     "pv"
+    ],
+    "pthread_cond_broadcast": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_cond_destroy": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_cond_init": [
+     2,
+     0,
+     "pp"
+    ],
+    "pthread_cond_signal": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_cond_timedwait": [
+     3,
+     0,
+     "ppp"
+    ],
+    "pthread_cond_timedwait_relative_np": [
+     3,
+     0,
+     "ppp"
+    ],
+    "pthread_cond_wait": [
+     2,
+     0,
+     "pp"
+    ],
+    "pthread_create": [
+     4,
+     0,
+     "pppp"
+    ],
+    "pthread_detach": [
+     1,
+     0,
+     "v"
+    ],
+    "pthread_exit": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_getspecific": [
+     1,
+     0,
+     "v"
+    ],
+    "pthread_join": [
+     2,
+     0,
+     "vp"
+    ],
+    "pthread_key_create": [
+     2,
+     0,
+     "pp"
+    ],
+    "pthread_key_delete": [
+     1,
+     0,
+     "v"
+    ],
+    "pthread_kill": [
+     2,
+     0,
+     "vv"
+    ],
+    "pthread_mutex_destroy": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_mutex_init": [
+     2,
+     0,
+     "pp"
+    ],
+    "pthread_mutex_lock": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_mutex_trylock": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_mutex_unlock": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_mutexattr_destroy": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_mutexattr_init": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_mutexattr_settype": [
+     2,
+     0,
+     "pv"
+    ],
+    "pthread_rwlock_rdlock": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_rwlock_unlock": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_rwlock_wrlock": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_self": [
+     0,
+     0,
+     ""
+    ],
+    "pthread_setspecific": [
+     2,
+     0,
+     "vp"
+    ],
+    "putchar": [
+     1,
+     0,
+     "v"
+    ],
+    "putenv": [
+     1,
+     0,
+     "p"
+    ],
+    "puts": [
+     1,
+     0,
+     "p"
+    ],
+    "qsort": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "quick_exit": [
+     1,
+     0,
+     "v"
+    ],
+    "raise": [
+     1,
+     0,
+     "v"
+    ],
+    "rand": [
+     0,
+     0,
+     ""
+    ],
+    "read": [
+     3,
+     0,
+     "vpv"
+    ],
+    "realloc": [
+     2,
+     0,
+     "pv"
+    ],
+    "recv": [
+     4,
+     0,
+     "vpvv"
+    ],
+    "recvfrom": [
+     6,
+     0,
+     "vpvvpp"
+    ],
+    "scanf": [
+     1,
+     1,
+     "p"
+    ],
+    "select": [
+     5,
+     0,
+     "vpppp"
+    ],
+    "send": [
+     4,
+     0,
+     "vpvv"
+    ],
+    "sendto": [
+     6,
+     0,
+     "vpvvpv"
+    ],
+    "setbuf": [
+     2,
+     0,
+     "pp"
+    ],
+    "setlocale": [
+     2,
+     0,
+     "vp"
+    ],
+    "setsockopt": [
+     5,
+     0,
+     "vvvpv"
+    ],
+    "setvbuf": [
+     4,
+     0,
+     "ppvv"
+    ],
+    "shutdown": [
+     2,
+     0,
+     "vv"
+    ],
+    "snprintf": [
+     3,
+     1,
+     "pvp"
+    ],
+    "socket": [
+     3,
+     0,
+     "vvv"
+    ],
+    "sprintf": [
+     2,
+     1,
+     "pp"
+    ],
+    "sscanf": [
+     2,
+     1,
+     "pp"
+    ],
+    "strcat": [
+     2,
+     0,
+     "pp"
+    ],
+    "strchr": [
+     2,
+     0,
+     "pv"
+    ],
+    "strcmp": [
+     2,
+     0,
+     "pp"
+    ],
+    "strcpy": [
+     2,
+     0,
+     "pp"
+    ],
+    "strcspn": [
+     2,
+     0,
+     "pp"
+    ],
+    "strdup": [
+     1,
+     0,
+     "p"
+    ],
+    "strerror": [
+     1,
+     0,
+     "v"
+    ],
+    "strlen": [
+     1,
+     0,
+     "p"
+    ],
+    "strncat": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strncmp": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strncpy": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strpbrk": [
+     2,
+     0,
+     "pp"
+    ],
+    "strrchr": [
+     2,
+     0,
+     "pv"
+    ],
+    "strspn": [
+     2,
+     0,
+     "pp"
+    ],
+    "strstr": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtod": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtof": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtok": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtol": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strtold": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtoll": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strtoul": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strtoull": [
+     3,
+     0,
+     "ppv"
+    ],
+    "swprintf": [
+     3,
+     1,
+     "pvp"
+    ],
+    "swscanf": [
+     2,
+     1,
+     "pp"
+    ],
+    "tmpnam": [
+     1,
+     0,
+     "p"
+    ],
+    "tolower": [
+     1,
+     0,
+     "v"
+    ],
+    "toupper": [
+     1,
+     0,
+     "v"
+    ],
+    "ungetc": [
+     2,
+     0,
+     "vp"
+    ],
+    "ungetwc": [
+     2,
+     0,
+     "vp"
+    ],
+    "unlink": [
+     1,
+     0,
+     "p"
+    ],
+    "usleep": [
+     1,
+     0,
+     "v"
+    ],
+    "vfprintf": [
+     3,
+     0,
+     "ppp"
+    ],
+    "vprintf": [
+     2,
+     0,
+     "pp"
+    ],
+    "vsnprintf": [
+     4,
+     0,
+     "pvpp"
+    ],
+    "vsprintf": [
+     3,
+     0,
+     "ppp"
+    ],
+    "wcrtomb": [
+     3,
+     0,
+     "pvp"
+    ],
+    "wcscpy": [
+     2,
+     0,
+     "pp"
+    ],
+    "wcslen": [
+     1,
+     0,
+     "p"
+    ],
+    "wcstod": [
+     2,
+     0,
+     "pp"
+    ],
+    "wcstof": [
+     2,
+     0,
+     "pp"
+    ],
+    "wcstol": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wcstold": [
+     2,
+     0,
+     "pp"
+    ],
+    "wcstoll": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wcstoul": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wcstoull": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wctob": [
+     1,
+     0,
+     "v"
+    ],
+    "wmemchr": [
+     3,
+     0,
+     "pvv"
+    ],
+    "wmemcmp": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wmemset": [
+     3,
+     0,
+     "pvv"
+    ],
+    "wprintf": [
+     1,
+     1,
+     "p"
+    ],
+    "write": [
+     3,
+     0,
+     "vpv"
+    ]
+   },
+   "undeclared": [
+    "GetHostNameW",
+    "NtCreateNamedPipeFile",
+    "NtReadFile",
+    "NtWriteFile",
+    "ProcessPrng",
+    "__isoc23_scanf",
+    "__isoc23_sscanf",
+    "__isoc23_swscanf",
+    "__isoc99_scanf",
+    "__isoc99_sscanf",
+    "__isoc99_swscanf",
+    "__p__commode",
+    "__stack_chk_fail",
+    "__syslogieee128",
+    "_fpreset",
+    "_quick_exit",
+    "clearenv",
+    "dlsym",
+    "g_free",
+    "g_malloc",
+    "g_malloc0",
+    "g_realloc",
+    "g_strdup",
+    "syslog",
+    "syslog$DARWIN_EXTSN",
+    "unsetenv"
+   ]
+  },
+  "msvcrt": {
+   "declared": {
+    "AcquireSRWLockExclusive": [
+     1,
+     0,
+     "p"
+    ],
+    "AcquireSRWLockShared": [
+     1,
+     0,
+     "p"
+    ],
+    "AddVectoredExceptionHandler": [
+     2,
+     0,
+     "vp"
+    ],
+    "CancelIo": [
+     1,
+     0,
+     "p"
+    ],
+    "CloseHandle": [
+     1,
+     0,
+     "p"
+    ],
+    "CoTaskMemAlloc": [
+     1,
+     0,
+     "v"
+    ],
+    "CoTaskMemFree": [
+     1,
+     0,
+     "p"
+    ],
+    "CompareStringOrdinal": [
+     5,
+     0,
+     "pvpvv"
+    ],
+    "CopyFileExW": [
+     6,
+     0,
+     "pppppv"
+    ],
+    "CreateDirectoryW": [
+     2,
+     0,
+     "pp"
+    ],
+    "CreateEventA": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "CreateEventW": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "CreateFileMappingA": [
+     6,
+     0,
+     "ppvvvp"
+    ],
+    "CreateFileW": [
+     7,
+     0,
+     "pvvpvvp"
+    ],
+    "CreateHardLinkW": [
+     3,
+     0,
+     "ppp"
+    ],
+    "CreatePipe": [
+     4,
+     0,
+     "pppv"
+    ],
+    "CreateProcessW": [
+     10,
+     0,
+     "ppppvvpppp"
+    ],
+    "CreateSymbolicLinkW": [
+     3,
+     0,
+     "ppv"
+    ],
+    "CreateThread": [
+     6,
+     0,
+     "pvppvp"
+    ],
+    "CreateToolhelp32Snapshot": [
+     2,
+     0,
+     "vv"
+    ],
+    "CreateWaitableTimerExW": [
+     4,
+     0,
+     "ppvv"
+    ],
+    "DeleteCriticalSection": [
+     1,
+     0,
+     "p"
+    ],
+    "DeleteFileW": [
+     1,
+     0,
+     "p"
+    ],
+    "DeleteProcThreadAttributeList": [
+     1,
+     0,
+     "p"
+    ],
+    "DeviceIoControl": [
+     8,
+     0,
+     "pvpvpvpp"
+    ],
+    "DuplicateHandle": [
+     7,
+     0,
+     "ppppvvv"
+    ],
+    "EnterCriticalSection": [
+     1,
+     0,
+     "p"
+    ],
+    "ExitProcess": [
+     1,
+     0,
+     "v"
+    ],
+    "FindClose": [
+     1,
+     0,
+     "p"
+    ],
+    "FindFirstFileExW": [
+     6,
+     0,
+     "pvpvpv"
+    ],
+    "FindNextFileW": [
+     2,
+     0,
+     "pp"
+    ],
+    "FlsAlloc": [
+     1,
+     0,
+     "p"
+    ],
+    "FlsFree": [
+     1,
+     0,
+     "v"
+    ],
+    "FlsGetValue": [
+     1,
+     0,
+     "v"
+    ],
+    "FlsSetValue": [
+     2,
+     0,
+     "vp"
+    ],
+    "FlushFileBuffers": [
+     1,
+     0,
+     "p"
+    ],
+    "FormatMessageA": [
+     7,
+     0,
+     "vpvvpvp"
+    ],
+    "FormatMessageW": [
+     7,
+     0,
+     "vpvvpvp"
+    ],
+    "FreeEnvironmentStringsW": [
+     1,
+     0,
+     "p"
+    ],
+    "GetActiveProcessorCount": [
+     1,
+     0,
+     "v"
+    ],
+    "GetCommandLineW": [
+     0,
+     0,
+     ""
+    ],
+    "GetConsoleMode": [
+     2,
+     0,
+     "pp"
+    ],
+    "GetConsoleOutputCP": [
+     0,
+     0,
+     ""
+    ],
+    "GetCurrentDirectoryW": [
+     2,
+     0,
+     "vp"
+    ],
+    "GetCurrentProcess": [
+     0,
+     0,
+     ""
+    ],
+    "GetCurrentProcessId": [
+     0,
+     0,
+     ""
+    ],
+    "GetCurrentThread": [
+     0,
+     0,
+     ""
+    ],
+    "GetCurrentThreadId": [
+     0,
+     0,
+     ""
+    ],
+    "GetEnvironmentStringsW": [
+     0,
+     0,
+     ""
+    ],
+    "GetEnvironmentVariableW": [
+     3,
+     0,
+     "ppv"
+    ],
+    "GetExitCodeProcess": [
+     2,
+     0,
+     "pp"
+    ],
+    "GetFileAttributesA": [
+     1,
+     0,
+     "p"
+    ],
+    "GetFileAttributesW": [
+     1,
+     0,
+     "p"
+    ],
+    "GetFileInformationByHandle": [
+     2,
+     0,
+     "pp"
+    ],
+    "GetFileInformationByHandleEx": [
+     4,
+     0,
+     "pvpv"
+    ],
+    "GetFileSizeEx": [
+     2,
+     0,
+     "pp"
+    ],
+    "GetFileType": [
+     1,
+     0,
+     "p"
+    ],
+    "GetFinalPathNameByHandleW": [
+     4,
+     0,
+     "ppvv"
+    ],
+    "GetFullPathNameW": [
+     4,
+     0,
+     "pvpp"
+    ],
+    "GetLastError": [
+     0,
+     0,
+     ""
+    ],
+    "GetLogicalDrives": [
+     0,
+     0,
+     ""
+    ],
+    "GetModuleFileNameW": [
+     3,
+     0,
+     "ppv"
+    ],
+    "GetModuleHandleA": [
+     1,
+     0,
+     "p"
+    ],
+    "GetModuleHandleExW": [
+     3,
+     0,
+     "vpp"
+    ],
+    "GetModuleHandleW": [
+     1,
+     0,
+     "p"
+    ],
+    "GetOverlappedResult": [
+     4,
+     0,
+     "pppv"
+    ],
+    "GetProcAddress": [
+     2,
+     0,
+     "pp"
+    ],
+    "GetProcessHeap": [
+     0,
+     0,
+     ""
+    ],
+    "GetProcessId": [
+     1,
+     0,
+     "p"
+    ],
+    "GetStdHandle": [
+     1,
+     0,
+     "v"
+    ],
+    "GetSystemDirectoryW": [
+     2,
+     0,
+     "pv"
+    ],
+    "GetSystemInfo": [
+     1,
+     0,
+     "p"
+    ],
+    "GetSystemTimePreciseAsFileTime": [
+     1,
+     0,
+     "p"
+    ],
+    "GetTempPathW": [
+     2,
+     0,
+     "vp"
+    ],
+    "GetThreadId": [
+     1,
+     0,
+     "p"
+    ],
+    "GetUserProfileDirectoryW": [
+     3,
+     0,
+     "ppp"
+    ],
+    "GetWindowsDirectoryW": [
+     2,
+     0,
+     "pv"
+    ],
+    "GlobalAlloc": [
+     2,
+     0,
+     "vv"
+    ],
+    "GlobalFree": [
+     1,
+     0,
+     "p"
+    ],
+    "HeapAlloc": [
+     3,
+     0,
+     "pvv"
+    ],
+    "HeapFree": [
+     3,
+     0,
+     "pvp"
+    ],
+    "HeapReAlloc": [
+     4,
+     0,
+     "pvpv"
+    ],
+    "InitOnceBeginInitialize": [
+     4,
+     0,
+     "pvpp"
+    ],
+    "InitOnceComplete": [
+     3,
+     0,
+     "pvp"
+    ],
+    "InitOnceExecuteOnce": [
+     4,
+     0,
+     "pppp"
+    ],
+    "InitializeCriticalSection": [
+     1,
+     0,
+     "p"
+    ],
+    "InitializeProcThreadAttributeList": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "IsThreadAFiber": [
+     0,
+     0,
+     ""
+    ],
+    "K32EnumProcessModules": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "LeaveCriticalSection": [
+     1,
+     0,
+     "p"
+    ],
+    "LocalAlloc": [
+     2,
+     0,
+     "vv"
+    ],
+    "LocalFree": [
+     1,
+     0,
+     "p"
+    ],
+    "LockFileEx": [
+     6,
+     0,
+     "pvvvvp"
+    ],
+    "MapViewOfFile": [
+     5,
+     0,
+     "pvvvv"
+    ],
+    "Module32FirstW": [
+     2,
+     0,
+     "pp"
+    ],
+    "Module32NextW": [
+     2,
+     0,
+     "pp"
+    ],
+    "MoveFileExW": [
+     3,
+     0,
+     "ppv"
+    ],
+    "MultiByteToWideChar": [
+     6,
+     0,
+     "vvpvpv"
+    ],
+    "NtCreateFile": [
+     11,
+     0,
+     "pvpppvvvvpv"
+    ],
+    "NtOpenFile": [
+     6,
+     0,
+     "pvppvv"
+    ],
+    "NtSetInformationFile": [
+     5,
+     0,
+     "pppvv"
+    ],
+    "QueryDosDeviceW": [
+     3,
+     0,
+     "ppv"
+    ],
+    "QueryPerformanceCounter": [
+     1,
+     0,
+     "p"
+    ],
+    "QueryPerformanceFrequency": [
+     1,
+     0,
+     "p"
+    ],
+    "RaiseException": [
+     4,
+     0,
+     "vvvp"
+    ],
+    "ReadConsoleW": [
+     5,
+     0,
+     "ppvpp"
+    ],
+    "ReadFile": [
+     5,
+     0,
+     "ppvpp"
+    ],
+    "ReadFileEx": [
+     5,
+     0,
+     "ppvpp"
+    ],
+    "ReleaseSRWLockExclusive": [
+     1,
+     0,
+     "p"
+    ],
+    "ReleaseSRWLockShared": [
+     1,
+     0,
+     "p"
+    ],
+    "RemoveDirectoryW": [
+     1,
+     0,
+     "p"
+    ],
+    "RtlCaptureContext": [
+     1,
+     0,
+     "p"
+    ],
+    "RtlLookupFunctionEntry": [
+     3,
+     0,
+     "vpp"
+    ],
+    "RtlNtStatusToDosError": [
+     1,
+     0,
+     "v"
+    ],
+    "RtlRestoreContext": [
+     2,
+     0,
+     "pp"
+    ],
+    "RtlUnwindEx": [
+     6,
+     0,
+     "pppppp"
+    ],
+    "RtlVirtualUnwind": [
+     8,
+     0,
+     "vvvppppp"
+    ],
+    "SetCurrentDirectoryW": [
+     1,
+     0,
+     "p"
+    ],
+    "SetEnvironmentVariableW": [
+     2,
+     0,
+     "pp"
+    ],
+    "SetEvent": [
+     1,
+     0,
+     "p"
+    ],
+    "SetFileAttributesW": [
+     2,
+     0,
+     "pv"
+    ],
+    "SetFileInformationByHandle": [
+     4,
+     0,
+     "pvpv"
+    ],
+    "SetFilePointerEx": [
+     4,
+     0,
+     "pvpv"
+    ],
+    "SetFileTime": [
+     4,
+     0,
+     "pppp"
+    ],
+    "SetHandleInformation": [
+     3,
+     0,
+     "pvv"
+    ],
+    "SetLastError": [
+     1,
+     0,
+     "v"
+    ],
+    "SetStdHandle": [
+     2,
+     0,
+     "vp"
+    ],
+    "SetThreadStackGuarantee": [
+     1,
+     0,
+     "p"
+    ],
+    "SetUnhandledExceptionFilter": [
+     1,
+     0,
+     "p"
+    ],
+    "SetWaitableTimer": [
+     6,
+     0,
+     "ppvppv"
+    ],
+    "Sleep": [
+     1,
+     0,
+     "v"
+    ],
+    "SleepConditionVariableSRW": [
+     4,
+     0,
+     "ppvv"
+    ],
+    "SleepEx": [
+     2,
+     0,
+     "vv"
+    ],
+    "SwitchToThread": [
+     0,
+     0,
+     ""
+    ],
+    "SysAllocString": [
+     1,
+     0,
+     "p"
+    ],
+    "SysFreeString": [
+     1,
+     0,
+     "p"
+    ],
+    "TerminateProcess": [
+     2,
+     0,
+     "pv"
+    ],
+    "TlsAlloc": [
+     0,
+     0,
+     ""
+    ],
+    "TlsFree": [
+     1,
+     0,
+     "v"
+    ],
+    "TlsGetValue": [
+     1,
+     0,
+     "v"
+    ],
+    "TlsSetValue": [
+     2,
+     0,
+     "vp"
+    ],
+    "TryAcquireSRWLockExclusive": [
+     1,
+     0,
+     "p"
+    ],
+    "TryEnterCriticalSection": [
+     1,
+     0,
+     "p"
+    ],
+    "UnlockFile": [
+     5,
+     0,
+     "pvvvv"
+    ],
+    "UnmapViewOfFile": [
+     1,
+     0,
+     "p"
+    ],
+    "UpdateProcThreadAttribute": [
+     7,
+     0,
+     "pvvpvpp"
+    ],
+    "VirtualAlloc": [
+     4,
+     0,
+     "pvvv"
+    ],
+    "VirtualFree": [
+     3,
+     0,
+     "pvv"
+    ],
+    "VirtualProtect": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "VirtualQuery": [
+     3,
+     0,
+     "ppv"
+    ],
+    "WSADuplicateSocketW": [
+     3,
+     0,
+     "vvp"
+    ],
+    "WSAGetLastError": [
+     0,
+     0,
+     ""
+    ],
+    "WSARecv": [
+     7,
+     0,
+     "vpvpppp"
+    ],
+    "WSASend": [
+     7,
+     0,
+     "vpvpvpp"
+    ],
+    "WSASocketW": [
+     6,
+     0,
+     "vvvpvv"
+    ],
+    "WSAStartup": [
+     2,
+     0,
+     "vp"
+    ],
+    "WaitForMultipleObjects": [
+     4,
+     0,
+     "vpvv"
+    ],
+    "WaitForSingleObject": [
+     2,
+     0,
+     "pv"
+    ],
+    "WaitForSingleObjectEx": [
+     3,
+     0,
+     "pvv"
+    ],
+    "WaitOnAddress": [
+     4,
+     0,
+     "ppvv"
+    ],
+    "WakeAllConditionVariable": [
+     1,
+     0,
+     "p"
+    ],
+    "WakeByAddressAll": [
+     1,
+     0,
+     "p"
+    ],
+    "WakeByAddressSingle": [
+     1,
+     0,
+     "p"
+    ],
+    "WakeConditionVariable": [
+     1,
+     0,
+     "p"
+    ],
+    "WideCharToMultiByte": [
+     8,
+     0,
+     "vvpvpvpp"
+    ],
+    "WriteConsoleW": [
+     5,
+     0,
+     "ppvpp"
+    ],
+    "WriteFileEx": [
+     5,
+     0,
+     "ppvpp"
+    ],
+    "__fastfail": [
+     1,
+     0,
+     "v"
+    ],
+    "__p__environ": [
+     0,
+     0,
+     ""
+    ],
+    "__p__fmode": [
+     0,
+     0,
+     ""
+    ],
+    "_aligned_free": [
+     1,
+     0,
+     "p"
+    ],
+    "_aligned_malloc": [
+     2,
+     0,
+     "vv"
+    ],
+    "_beginthreadex": [
+     6,
+     0,
+     "pvppvp"
+    ],
+    "_cexit": [
+     0,
+     0,
+     ""
+    ],
+    "_close": [
+     1,
+     0,
+     "v"
+    ],
+    "_configthreadlocale": [
+     1,
+     0,
+     "v"
+    ],
+    "_create_locale": [
+     2,
+     0,
+     "vp"
+    ],
+    "_errno": [
+     0,
+     0,
+     ""
+    ],
+    "_exit": [
+     1,
+     0,
+     "v"
+    ],
+    "_free_locale": [
+     1,
+     0,
+     "p"
+    ],
+    "_fseeki64": [
+     3,
+     0,
+     "pvv"
+    ],
+    "_fstat64i32": [
+     2,
+     0,
+     "vp"
+    ],
+    "_ftelli64": [
+     1,
+     0,
+     "p"
+    ],
+    "_initterm": [
+     2,
+     0,
+     "pp"
+    ],
+    "_initterm_e": [
+     2,
+     0,
+     "pp"
+    ],
+    "_iswalpha_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_iswcntrl_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_iswdigit_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_iswlower_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_iswprint_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_iswpunct_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_iswspace_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_iswupper_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_iswxdigit_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_mbtowc_l": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "_open": [
+     2,
+     1,
+     "pv"
+    ],
+    "_putenv": [
+     1,
+     0,
+     "p"
+    ],
+    "_read": [
+     3,
+     0,
+     "vpv"
+    ],
+    "_set_invalid_parameter_handler": [
+     1,
+     0,
+     "p"
+    ],
+    "_set_new_handler": [
+     1,
+     0,
+     "p"
+    ],
+    "_set_new_mode": [
+     1,
+     0,
+     "v"
+    ],
+    "_stat64i32": [
+     2,
+     0,
+     "pp"
+    ],
+    "_strcoll_l": [
+     3,
+     0,
+     "ppp"
+    ],
+    "_strdup": [
+     1,
+     0,
+     "p"
+    ],
+    "_strftime_l": [
+     5,
+     0,
+     "pvppp"
+    ],
+    "_strtod_l": [
+     3,
+     0,
+     "ppp"
+    ],
+    "_strxfrm_l": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "_tolower_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_toupper_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_towlower_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_towupper_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_wcscoll_l": [
+     3,
+     0,
+     "ppp"
+    ],
+    "_wcsxfrm_l": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "_wfopen": [
+     2,
+     0,
+     "pp"
+    ],
+    "_write": [
+     3,
+     0,
+     "vpv"
+    ],
+    "abort": [
+     0,
+     0,
+     ""
+    ],
+    "accept": [
+     3,
+     0,
+     "vpp"
+    ],
+    "access": [
+     2,
+     0,
+     "pv"
+    ],
+    "at_quick_exit": [
+     1,
+     0,
+     "p"
+    ],
+    "atexit": [
+     1,
+     0,
+     "p"
+    ],
+    "atof": [
+     1,
+     0,
+     "p"
+    ],
+    "atoi": [
+     1,
+     0,
+     "p"
+    ],
+    "atol": [
+     1,
+     0,
+     "p"
+    ],
+    "bind": [
+     3,
+     0,
+     "vpv"
+    ],
+    "bsearch": [
+     5,
+     0,
+     "ppvvp"
+    ],
+    "btowc": [
+     1,
+     0,
+     "v"
+    ],
+    "calloc": [
+     2,
+     0,
+     "vv"
+    ],
+    "close": [
+     1,
+     0,
+     "v"
+    ],
+    "closedir": [
+     1,
+     0,
+     "p"
+    ],
+    "closesocket": [
+     1,
+     0,
+     "v"
+    ],
+    "connect": [
+     3,
+     0,
+     "vpv"
+    ],
+    "exit": [
+     1,
+     0,
+     "v"
+    ],
+    "fclose": [
+     1,
+     0,
+     "p"
+    ],
+    "fflush": [
+     1,
+     0,
+     "p"
+    ],
+    "fgetc": [
+     1,
+     0,
+     "p"
+    ],
+    "fgets": [
+     3,
+     0,
+     "pvp"
+    ],
+    "fgetwc": [
+     1,
+     0,
+     "p"
+    ],
+    "fopen": [
+     2,
+     0,
+     "pp"
+    ],
+    "fprintf": [
+     2,
+     1,
+     "pp"
+    ],
+    "fputc": [
+     2,
+     0,
+     "vp"
+    ],
+    "fputs": [
+     2,
+     0,
+     "pp"
+    ],
+    "fputwc": [
+     2,
+     0,
+     "vp"
+    ],
+    "fread": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "free": [
+     1,
+     0,
+     "p"
+    ],
+    "freeaddrinfo": [
+     1,
+     0,
+     "p"
+    ],
+    "fscanf": [
+     2,
+     1,
+     "pp"
+    ],
+    "fseek": [
+     3,
+     0,
+     "pvv"
+    ],
+    "ftell": [
+     1,
+     0,
+     "p"
+    ],
+    "fwrite": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "getaddrinfo": [
+     4,
+     0,
+     "pppp"
+    ],
+    "getc": [
+     1,
+     0,
+     "p"
+    ],
+    "getcwd": [
+     2,
+     0,
+     "pv"
+    ],
+    "getenv": [
+     1,
+     0,
+     "p"
+    ],
+    "getpeername": [
+     3,
+     0,
+     "vpp"
+    ],
+    "gets": [
+     1,
+     0,
+     "p"
+    ],
+    "getsockname": [
+     3,
+     0,
+     "vpp"
+    ],
+    "getsockopt": [
+     5,
+     0,
+     "vvvpp"
+    ],
+    "getwc": [
+     1,
+     0,
+     "p"
+    ],
+    "ioctlsocket": [
+     3,
+     0,
+     "vvp"
+    ],
+    "isalpha": [
+     1,
+     0,
+     "v"
+    ],
+    "isdigit": [
+     1,
+     0,
+     "v"
+    ],
+    "isspace": [
+     1,
+     0,
+     "v"
+    ],
+    "iswxdigit": [
+     1,
+     0,
+     "v"
+    ],
+    "isxdigit": [
+     1,
+     0,
+     "v"
+    ],
+    "listen": [
+     2,
+     0,
+     "vv"
+    ],
+    "localeconv": [
+     0,
+     0,
+     ""
+    ],
+    "lstrcatA": [
+     2,
+     0,
+     "pp"
+    ],
+    "lstrcpyA": [
+     2,
+     0,
+     "pp"
+    ],
+    "lstrlenA": [
+     1,
+     0,
+     "p"
+    ],
+    "lstrlenW": [
+     1,
+     0,
+     "p"
+    ],
+    "malloc": [
+     1,
+     0,
+     "v"
+    ],
+    "mbrlen": [
+     3,
+     0,
+     "pvp"
+    ],
+    "mbrtowc": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "mbsrtowcs": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "mbtowc": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memccpy": [
+     4,
+     0,
+     "ppvv"
+    ],
+    "memchr": [
+     3,
+     0,
+     "pvv"
+    ],
+    "memcmp": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memcpy": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memmove": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memset": [
+     3,
+     0,
+     "pvv"
+    ],
+    "open": [
+     2,
+     1,
+     "pv"
+    ],
+    "opendir": [
+     1,
+     0,
+     "p"
+    ],
+    "printf": [
+     1,
+     1,
+     "p"
+    ],
+    "putchar": [
+     1,
+     0,
+     "v"
+    ],
+    "puts": [
+     1,
+     0,
+     "p"
+    ],
+    "qsort": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "quick_exit": [
+     1,
+     0,
+     "v"
+    ],
+    "raise": [
+     1,
+     0,
+     "v"
+    ],
+    "rand": [
+     0,
+     0,
+     ""
+    ],
+    "read": [
+     3,
+     0,
+     "vpv"
+    ],
+    "realloc": [
+     2,
+     0,
+     "pv"
+    ],
+    "recv": [
+     4,
+     0,
+     "vpvv"
+    ],
+    "recvfrom": [
+     6,
+     0,
+     "vpvvpp"
+    ],
+    "scanf": [
+     1,
+     1,
+     "p"
+    ],
+    "select": [
+     5,
+     0,
+     "vpppp"
+    ],
+    "send": [
+     4,
+     0,
+     "vpvv"
+    ],
+    "sendto": [
+     6,
+     0,
+     "vpvvpv"
+    ],
+    "setbuf": [
+     2,
+     0,
+     "pp"
+    ],
+    "setlocale": [
+     2,
+     0,
+     "vp"
+    ],
+    "setsockopt": [
+     5,
+     0,
+     "vvvpv"
+    ],
+    "setvbuf": [
+     4,
+     0,
+     "ppvv"
+    ],
+    "shutdown": [
+     2,
+     0,
+     "vv"
+    ],
+    "socket": [
+     3,
+     0,
+     "vvv"
+    ],
+    "sprintf": [
+     2,
+     1,
+     "pp"
+    ],
+    "sscanf": [
+     2,
+     1,
+     "pp"
+    ],
+    "strcat": [
+     2,
+     0,
+     "pp"
+    ],
+    "strchr": [
+     2,
+     0,
+     "pv"
+    ],
+    "strcmp": [
+     2,
+     0,
+     "pp"
+    ],
+    "strcpy": [
+     2,
+     0,
+     "pp"
+    ],
+    "strcspn": [
+     2,
+     0,
+     "pp"
+    ],
+    "strdup": [
+     1,
+     0,
+     "p"
+    ],
+    "strerror": [
+     1,
+     0,
+     "v"
+    ],
+    "strerror_s": [
+     3,
+     0,
+     "pvv"
+    ],
+    "strlen": [
+     1,
+     0,
+     "p"
+    ],
+    "strncat": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strncmp": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strncpy": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strpbrk": [
+     2,
+     0,
+     "pp"
+    ],
+    "strrchr": [
+     2,
+     0,
+     "pv"
+    ],
+    "strspn": [
+     2,
+     0,
+     "pp"
+    ],
+    "strstr": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtod": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtof": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtok": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtol": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strtold": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtoll": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strtoul": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strtoull": [
+     3,
+     0,
+     "ppv"
+    ],
+    "swprintf": [
+     3,
+     1,
+     "pvp"
+    ],
+    "swscanf": [
+     2,
+     1,
+     "pp"
+    ],
+    "tmpnam": [
+     1,
+     0,
+     "p"
+    ],
+    "tolower": [
+     1,
+     0,
+     "v"
+    ],
+    "toupper": [
+     1,
+     0,
+     "v"
+    ],
+    "ungetc": [
+     2,
+     0,
+     "vp"
+    ],
+    "ungetwc": [
+     2,
+     0,
+     "vp"
+    ],
+    "unlink": [
+     1,
+     0,
+     "p"
+    ],
+    "vfprintf": [
+     3,
+     0,
+     "ppp"
+    ],
+    "vprintf": [
+     2,
+     0,
+     "pp"
+    ],
+    "vsprintf": [
+     3,
+     0,
+     "ppp"
+    ],
+    "wcrtomb": [
+     3,
+     0,
+     "pvp"
+    ],
+    "wcrtomb_s": [
+     5,
+     0,
+     "ppvvp"
+    ],
+    "wcscpy": [
+     2,
+     0,
+     "pp"
+    ],
+    "wcslen": [
+     1,
+     0,
+     "p"
+    ],
+    "wcstod": [
+     2,
+     0,
+     "pp"
+    ],
+    "wcstof": [
+     2,
+     0,
+     "pp"
+    ],
+    "wcstol": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wcstold": [
+     2,
+     0,
+     "pp"
+    ],
+    "wcstoll": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wcstoul": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wcstoull": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wctob": [
+     1,
+     0,
+     "v"
+    ],
+    "wmemchr": [
+     3,
+     0,
+     "pvv"
+    ],
+    "wmemcmp": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wmemset": [
+     3,
+     0,
+     "pvv"
+    ],
+    "wprintf": [
+     1,
+     1,
+     "p"
+    ],
+    "write": [
+     3,
+     0,
+     "vpv"
+    ]
+   },
+   "undeclared": [
+    "GetHostNameW",
+    "NtCreateNamedPipeFile",
+    "NtReadFile",
+    "NtWriteFile",
+    "ProcessPrng",
+    "__isoc23_scanf",
+    "__isoc23_sscanf",
+    "__isoc23_swscanf",
+    "__isoc99_scanf",
+    "__isoc99_sscanf",
+    "__isoc99_swscanf",
+    "__p__commode",
+    "_fpreset"
+   ]
+  },
+  "musl": {
+   "declared": {
+    "_Exit": [
+     1,
+     0,
+     "v"
+    ],
+    "_Unwind_Backtrace": [
+     2,
+     0,
+     "pp"
+    ],
+    "_Unwind_DeleteException": [
+     1,
+     0,
+     "p"
+    ],
+    "_Unwind_GetDataRelBase": [
+     1,
+     0,
+     "p"
+    ],
+    "_Unwind_GetIP": [
+     1,
+     0,
+     "p"
+    ],
+    "_Unwind_GetIPInfo": [
+     2,
+     0,
+     "pp"
+    ],
+    "_Unwind_GetLanguageSpecificData": [
+     1,
+     0,
+     "p"
+    ],
+    "_Unwind_GetRegionStart": [
+     1,
+     0,
+     "p"
+    ],
+    "_Unwind_GetTextRelBase": [
+     1,
+     0,
+     "p"
+    ],
+    "_Unwind_RaiseException": [
+     1,
+     0,
+     "p"
+    ],
+    "_Unwind_Resume": [
+     1,
+     0,
+     "p"
+    ],
+    "_Unwind_SetGR": [
+     3,
+     0,
+     "pvv"
+    ],
+    "_Unwind_SetIP": [
+     2,
+     0,
+     "pv"
+    ],
+    "__assert_fail": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "__ctype_get_mb_cur_max": [
+     0,
+     0,
+     ""
+    ],
+    "__errno_location": [
+     0,
+     0,
+     ""
+    ],
+    "_exit": [
+     1,
+     0,
+     "v"
+    ],
+    "_longjmp": [
+     2,
+     0,
+     "pv"
+    ],
+    "_setjmp": [
+     1,
+     0,
+     "p"
+    ],
+    "abort": [
+     0,
+     0,
+     ""
+    ],
+    "accept": [
+     3,
+     0,
+     "vpp"
+    ],
+    "access": [
+     2,
+     0,
+     "pv"
+    ],
+    "aligned_alloc": [
+     2,
+     0,
+     "vv"
+    ],
+    "at_quick_exit": [
+     1,
+     0,
+     "p"
+    ],
+    "atexit": [
+     1,
+     0,
+     "p"
+    ],
+    "atof": [
+     1,
+     0,
+     "p"
+    ],
+    "atoi": [
+     1,
+     0,
+     "p"
+    ],
+    "atol": [
+     1,
+     0,
+     "p"
+    ],
+    "bcmp": [
+     3,
+     0,
+     "ppv"
+    ],
+    "bcopy": [
+     3,
+     0,
+     "ppv"
+    ],
+    "bind": [
+     3,
+     0,
+     "vpv"
+    ],
+    "bsearch": [
+     5,
+     0,
+     "ppvvp"
+    ],
+    "btowc": [
+     1,
+     0,
+     "v"
+    ],
+    "bzero": [
+     2,
+     0,
+     "pv"
+    ],
+    "calloc": [
+     2,
+     0,
+     "vv"
+    ],
+    "catclose": [
+     1,
+     0,
+     "p"
+    ],
+    "catgets": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "catopen": [
+     2,
+     0,
+     "pv"
+    ],
+    "clearenv": [
+     0,
+     0,
+     ""
+    ],
+    "clock_gettime": [
+     2,
+     0,
+     "vp"
+    ],
+    "close": [
+     1,
+     0,
+     "v"
+    ],
+    "closedir": [
+     1,
+     0,
+     "p"
+    ],
+    "connect": [
+     3,
+     0,
+     "vpv"
+    ],
+    "dirfd": [
+     1,
+     0,
+     "p"
+    ],
+    "dl_iterate_phdr": [
+     2,
+     0,
+     "pp"
+    ],
+    "dladdr": [
+     2,
+     0,
+     "pp"
+    ],
+    "dlsym": [
+     2,
+     0,
+     "pp"
+    ],
+    "dprintf": [
+     2,
+     1,
+     "vp"
+    ],
+    "dup": [
+     1,
+     0,
+     "v"
+    ],
+    "dup2": [
+     2,
+     0,
+     "vv"
+    ],
+    "err": [
+     2,
+     1,
+     "vp"
+    ],
+    "errx": [
+     2,
+     1,
+     "vp"
+    ],
+    "execve": [
+     3,
+     0,
+     "ppp"
+    ],
+    "exit": [
+     1,
+     0,
+     "v"
+    ],
+    "fclose": [
+     1,
+     0,
+     "p"
+    ],
+    "fcntl": [
+     2,
+     1,
+     "vv"
+    ],
+    "fdopendir": [
+     1,
+     0,
+     "v"
+    ],
+    "fflush": [
+     1,
+     0,
+     "p"
+    ],
+    "fgetc": [
+     1,
+     0,
+     "p"
+    ],
+    "fgets": [
+     3,
+     0,
+     "pvp"
+    ],
+    "fgetwc": [
+     1,
+     0,
+     "p"
+    ],
+    "fopen": [
+     2,
+     0,
+     "pp"
+    ],
+    "fprintf": [
+     2,
+     1,
+     "pp"
+    ],
+    "fputc": [
+     2,
+     0,
+     "vp"
+    ],
+    "fputs": [
+     2,
+     0,
+     "pp"
+    ],
+    "fputwc": [
+     2,
+     0,
+     "vp"
+    ],
+    "fread": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "free": [
+     1,
+     0,
+     "p"
+    ],
+    "freeaddrinfo": [
+     1,
+     0,
+     "p"
+    ],
+    "freelocale": [
+     1,
+     0,
+     "p"
+    ],
+    "fscanf": [
+     2,
+     1,
+     "pp"
+    ],
+    "fseek": [
+     3,
+     0,
+     "pvv"
+    ],
+    "fseeko": [
+     3,
+     0,
+     "pvv"
+    ],
+    "fstat": [
+     2,
+     0,
+     "vp"
+    ],
+    "fstatat": [
+     4,
+     0,
+     "vppv"
+    ],
+    "ftell": [
+     1,
+     0,
+     "p"
+    ],
+    "ftello": [
+     1,
+     0,
+     "p"
+    ],
+    "fwrite": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "getaddrinfo": [
+     4,
+     0,
+     "pppp"
+    ],
+    "getauxval": [
+     1,
+     0,
+     "v"
+    ],
+    "getc": [
+     1,
+     0,
+     "p"
+    ],
+    "getcwd": [
+     2,
+     0,
+     "pv"
+    ],
+    "getenv": [
+     1,
+     0,
+     "p"
+    ],
+    "getopt": [
+     3,
+     0,
+     "vpp"
+    ],
+    "getpeername": [
+     3,
+     0,
+     "vpp"
+    ],
+    "getpid": [
+     0,
+     0,
+     ""
+    ],
+    "getrlimit": [
+     2,
+     0,
+     "vp"
+    ],
+    "getsockname": [
+     3,
+     0,
+     "vpp"
+    ],
+    "getsockopt": [
+     5,
+     0,
+     "vvvpp"
+    ],
+    "gettid": [
+     0,
+     0,
+     ""
+    ],
+    "getwc": [
+     1,
+     0,
+     "p"
+    ],
+    "imaxabs": [
+     1,
+     0,
+     "v"
+    ],
+    "isalpha": [
+     1,
+     0,
+     "v"
+    ],
+    "isdigit": [
+     1,
+     0,
+     "v"
+    ],
+    "issetugid": [
+     0,
+     0,
+     ""
+    ],
+    "isspace": [
+     1,
+     0,
+     "v"
+    ],
+    "iswalpha_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswblank_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswcntrl_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswdigit_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswlower_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswprint_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswpunct_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswspace_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswupper_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "iswxdigit": [
+     1,
+     0,
+     "v"
+    ],
+    "iswxdigit_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "isxdigit": [
+     1,
+     0,
+     "v"
+    ],
+    "kill": [
+     2,
+     0,
+     "vv"
+    ],
+    "listen": [
+     2,
+     0,
+     "vv"
+    ],
+    "localeconv": [
+     0,
+     0,
+     ""
+    ],
+    "longjmp": [
+     2,
+     0,
+     "pv"
+    ],
+    "lseek": [
+     3,
+     0,
+     "vvv"
+    ],
+    "lstat": [
+     2,
+     0,
+     "pp"
+    ],
+    "madvise": [
+     3,
+     0,
+     "pvv"
+    ],
+    "malloc": [
+     1,
+     0,
+     "v"
+    ],
+    "mbrlen": [
+     3,
+     0,
+     "pvp"
+    ],
+    "mbrtowc": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "mbsnrtowcs": [
+     5,
+     0,
+     "ppvvp"
+    ],
+    "mbsrtowcs": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "mbtowc": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memalign": [
+     2,
+     0,
+     "vv"
+    ],
+    "memccpy": [
+     4,
+     0,
+     "ppvv"
+    ],
+    "memchr": [
+     3,
+     0,
+     "pvv"
+    ],
+    "memcmp": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memcpy": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memmove": [
+     3,
+     0,
+     "ppv"
+    ],
+    "mempcpy": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memset": [
+     3,
+     0,
+     "pvv"
+    ],
+    "mlock": [
+     2,
+     0,
+     "pv"
+    ],
+    "mmap": [
+     6,
+     0,
+     "pvvvvv"
+    ],
+    "munmap": [
+     2,
+     0,
+     "pv"
+    ],
+    "nanosleep": [
+     2,
+     0,
+     "pp"
+    ],
+    "newlocale": [
+     3,
+     0,
+     "vpp"
+    ],
+    "open": [
+     2,
+     1,
+     "pv"
+    ],
+    "openat": [
+     3,
+     1,
+     "vpv"
+    ],
+    "opendir": [
+     1,
+     0,
+     "p"
+    ],
+    "posix_memalign": [
+     3,
+     0,
+     "pvv"
+    ],
+    "printf": [
+     1,
+     1,
+     "p"
+    ],
+    "pthread_attr_destroy": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_attr_getstack": [
+     3,
+     0,
+     "ppp"
+    ],
+    "pthread_attr_getstacksize": [
+     2,
+     0,
+     "pp"
+    ],
+    "pthread_attr_init": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_attr_setdetachstate": [
+     2,
+     0,
+     "pv"
+    ],
+    "pthread_attr_setstacksize": [
+     2,
+     0,
+     "pv"
+    ],
+    "pthread_cond_broadcast": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_cond_destroy": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_cond_init": [
+     2,
+     0,
+     "pp"
+    ],
+    "pthread_cond_signal": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_cond_timedwait": [
+     3,
+     0,
+     "ppp"
+    ],
+    "pthread_cond_wait": [
+     2,
+     0,
+     "pp"
+    ],
+    "pthread_create": [
+     4,
+     0,
+     "pppp"
+    ],
+    "pthread_detach": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_exit": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_getattr_np": [
+     2,
+     0,
+     "pp"
+    ],
+    "pthread_getspecific": [
+     1,
+     0,
+     "v"
+    ],
+    "pthread_join": [
+     2,
+     0,
+     "pp"
+    ],
+    "pthread_key_create": [
+     2,
+     0,
+     "pp"
+    ],
+    "pthread_key_delete": [
+     1,
+     0,
+     "v"
+    ],
+    "pthread_kill": [
+     2,
+     0,
+     "pv"
+    ],
+    "pthread_mutex_destroy": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_mutex_init": [
+     2,
+     0,
+     "pp"
+    ],
+    "pthread_mutex_lock": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_mutex_trylock": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_mutex_unlock": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_mutexattr_destroy": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_mutexattr_init": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_mutexattr_settype": [
+     2,
+     0,
+     "pv"
+    ],
+    "pthread_rwlock_rdlock": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_rwlock_unlock": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_rwlock_wrlock": [
+     1,
+     0,
+     "p"
+    ],
+    "pthread_self": [
+     0,
+     0,
+     ""
+    ],
+    "pthread_setspecific": [
+     2,
+     0,
+     "vp"
+    ],
+    "pthread_sigmask": [
+     3,
+     0,
+     "vpp"
+    ],
+    "putchar": [
+     1,
+     0,
+     "v"
+    ],
+    "putenv": [
+     1,
+     0,
+     "p"
+    ],
+    "puts": [
+     1,
+     0,
+     "p"
+    ],
+    "qsort": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "qsort_r": [
+     5,
+     0,
+     "pvvpp"
+    ],
+    "quick_exit": [
+     1,
+     0,
+     "v"
+    ],
+    "raise": [
+     1,
+     0,
+     "v"
+    ],
+    "rand": [
+     0,
+     0,
+     ""
+    ],
+    "read": [
+     3,
+     0,
+     "vpv"
+    ],
+    "readdir": [
+     1,
+     0,
+     "p"
+    ],
+    "readdir_r": [
+     3,
+     0,
+     "ppp"
+    ],
+    "readlink": [
+     3,
+     0,
+     "ppv"
+    ],
+    "realloc": [
+     2,
+     0,
+     "pv"
+    ],
+    "realpath": [
+     2,
+     0,
+     "pp"
+    ],
+    "recv": [
+     4,
+     0,
+     "vpvv"
+    ],
+    "recvfrom": [
+     6,
+     0,
+     "vpvvpp"
+    ],
+    "scanf": [
+     1,
+     1,
+     "p"
+    ],
+    "select": [
+     5,
+     0,
+     "vpppp"
+    ],
+    "send": [
+     4,
+     0,
+     "vpvv"
+    ],
+    "sendto": [
+     6,
+     0,
+     "vpvvpv"
+    ],
+    "setbuf": [
+     2,
+     0,
+     "pp"
+    ],
+    "setegid": [
+     1,
+     0,
+     "v"
+    ],
+    "setenv": [
+     3,
+     0,
+     "ppv"
+    ],
+    "seteuid": [
+     1,
+     0,
+     "v"
+    ],
+    "setgid": [
+     1,
+     0,
+     "v"
+    ],
+    "setgroups": [
+     2,
+     0,
+     "vp"
+    ],
+    "setjmp": [
+     1,
+     0,
+     "p"
+    ],
+    "setlocale": [
+     2,
+     0,
+     "vp"
+    ],
+    "setregid": [
+     2,
+     0,
+     "vv"
+    ],
+    "setresgid": [
+     3,
+     0,
+     "vvv"
+    ],
+    "setresuid": [
+     3,
+     0,
+     "vvv"
+    ],
+    "setreuid": [
+     2,
+     0,
+     "vv"
+    ],
+    "setrlimit": [
+     2,
+     0,
+     "vp"
+    ],
+    "setsockopt": [
+     5,
+     0,
+     "vvvpv"
+    ],
+    "setuid": [
+     1,
+     0,
+     "v"
+    ],
+    "setvbuf": [
+     4,
+     0,
+     "ppvv"
+    ],
+    "shutdown": [
+     2,
+     0,
+     "vv"
+    ],
+    "sigaction": [
+     3,
+     0,
+     "vpp"
+    ],
+    "sigaddset": [
+     2,
+     0,
+     "pv"
+    ],
+    "sigaltstack": [
+     2,
+     0,
+     "pp"
+    ],
+    "sigemptyset": [
+     1,
+     0,
+     "p"
+    ],
+    "sigfillset": [
+     1,
+     0,
+     "p"
+    ],
+    "sigismember": [
+     2,
+     0,
+     "pv"
+    ],
+    "siglongjmp": [
+     2,
+     0,
+     "pv"
+    ],
+    "signal": [
+     2,
+     0,
+     "vp"
+    ],
+    "sigsetjmp": [
+     2,
+     0,
+     "pv"
+    ],
+    "snprintf": [
+     3,
+     1,
+     "pvp"
+    ],
+    "socket": [
+     3,
+     0,
+     "vvv"
+    ],
+    "sprintf": [
+     2,
+     1,
+     "pp"
+    ],
+    "sqrtl": [
+     1,
+     0,
+     "v"
+    ],
+    "sscanf": [
+     2,
+     1,
+     "pp"
+    ],
+    "stat": [
+     2,
+     0,
+     "pp"
+    ],
+    "statx": [
+     5,
+     0,
+     "vpvvp"
+    ],
+    "stpcpy": [
+     2,
+     0,
+     "pp"
+    ],
+    "stpncpy": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strcat": [
+     2,
+     0,
+     "pp"
+    ],
+    "strchr": [
+     2,
+     0,
+     "pv"
+    ],
+    "strcmp": [
+     2,
+     0,
+     "pp"
+    ],
+    "strcoll_l": [
+     3,
+     0,
+     "ppp"
+    ],
+    "strcpy": [
+     2,
+     0,
+     "pp"
+    ],
+    "strcspn": [
+     2,
+     0,
+     "pp"
+    ],
+    "strdup": [
+     1,
+     0,
+     "p"
+    ],
+    "strerror": [
+     1,
+     0,
+     "v"
+    ],
+    "strerror_r": [
+     3,
+     0,
+     "vpv"
+    ],
+    "strftime_l": [
+     5,
+     0,
+     "pvppp"
+    ],
+    "strlcat": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strlcpy": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strlen": [
+     1,
+     0,
+     "p"
+    ],
+    "strncat": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strncmp": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strncpy": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strndup": [
+     2,
+     0,
+     "pv"
+    ],
+    "strnlen": [
+     2,
+     0,
+     "pv"
+    ],
+    "strpbrk": [
+     2,
+     0,
+     "pp"
+    ],
+    "strrchr": [
+     2,
+     0,
+     "pv"
+    ],
+    "strspn": [
+     2,
+     0,
+     "pp"
+    ],
+    "strstr": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtod": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtod_l": [
+     3,
+     0,
+     "ppp"
+    ],
+    "strtof": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtof_l": [
+     3,
+     0,
+     "ppp"
+    ],
+    "strtok": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtok_r": [
+     3,
+     0,
+     "ppp"
+    ],
+    "strtol": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strtold": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtold_l": [
+     3,
+     0,
+     "ppp"
+    ],
+    "strtoll": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strtoul": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strtoull": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strxfrm_l": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "swprintf": [
+     3,
+     1,
+     "pvp"
+    ],
+    "swscanf": [
+     2,
+     1,
+     "pp"
+    ],
+    "syscall": [
+     1,
+     1,
+     "v"
+    ],
+    "sysconf": [
+     1,
+     0,
+     "v"
+    ],
+    "syslog": [
+     2,
+     1,
+     "vp"
+    ],
+    "tmpnam": [
+     1,
+     0,
+     "p"
+    ],
+    "tolower": [
+     1,
+     0,
+     "v"
+    ],
+    "tolower_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "toupper": [
+     1,
+     0,
+     "v"
+    ],
+    "toupper_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "towlower_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "towupper_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "ungetc": [
+     2,
+     0,
+     "vp"
+    ],
+    "ungetwc": [
+     2,
+     0,
+     "vp"
+    ],
+    "unlink": [
+     1,
+     0,
+     "p"
+    ],
+    "unsetenv": [
+     1,
+     0,
+     "p"
+    ],
+    "uselocale": [
+     1,
+     0,
+     "p"
+    ],
+    "usleep": [
+     1,
+     0,
+     "v"
+    ],
+    "vasprintf": [
+     3,
+     0,
+     "ppp"
+    ],
+    "vdprintf": [
+     3,
+     0,
+     "vpp"
+    ],
+    "verr": [
+     3,
+     0,
+     "vpp"
+    ],
+    "verrx": [
+     3,
+     0,
+     "vpp"
+    ],
+    "vfork": [
+     0,
+     0,
+     ""
+    ],
+    "vfprintf": [
+     3,
+     0,
+     "ppp"
+    ],
+    "vprintf": [
+     2,
+     0,
+     "pp"
+    ],
+    "vsnprintf": [
+     4,
+     0,
+     "pvpp"
+    ],
+    "vsprintf": [
+     3,
+     0,
+     "ppp"
+    ],
+    "wcrtomb": [
+     3,
+     0,
+     "pvp"
+    ],
+    "wcscoll_l": [
+     3,
+     0,
+     "ppp"
+    ],
+    "wcscpy": [
+     2,
+     0,
+     "pp"
+    ],
+    "wcslen": [
+     1,
+     0,
+     "p"
+    ],
+    "wcsnrtombs": [
+     5,
+     0,
+     "ppvvp"
+    ],
+    "wcstod": [
+     2,
+     0,
+     "pp"
+    ],
+    "wcstof": [
+     2,
+     0,
+     "pp"
+    ],
+    "wcstol": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wcstold": [
+     2,
+     0,
+     "pp"
+    ],
+    "wcstoll": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wcstoul": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wcstoull": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wcsxfrm_l": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "wctob": [
+     1,
+     0,
+     "v"
+    ],
+    "wmemchr": [
+     3,
+     0,
+     "pvv"
+    ],
+    "wmemcmp": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wmemset": [
+     3,
+     0,
+     "pvv"
+    ],
+    "wprintf": [
+     1,
+     1,
+     "p"
+    ],
+    "write": [
+     3,
+     0,
+     "vpv"
+    ],
+    "writev": [
+     3,
+     0,
+     "vpv"
+    ]
+   },
+   "undeclared": [
+    "_Unwind_Find_FDE",
+    "___tls_get_addr",
+    "__bzero",
+    "__cxa_allocate_exception",
+    "__cxa_atexit",
+    "__cxa_begin_catch",
+    "__cxa_end_catch",
+    "__cxa_end_cleanup",
+    "__cxa_finalize",
+    "__cxa_free_exception",
+    "__cxa_rethrow",
+    "__cxa_thread_atexit_impl",
+    "__cxa_throw",
+    "__cxa_throw_bad_array_new_length",
+    "__divdi3",
+    "__floatditf",
+    "__getf2",
+    "__isoc23_scanf",
+    "__isoc23_sscanf",
+    "__isoc23_swscanf",
+    "__isoc99_scanf",
+    "__isoc99_sscanf",
+    "__isoc99_swscanf",
+    "__letf2",
+    "__libc_start_main",
+    "__sigsetjmp",
+    "__stack_chk_fail",
+    "__syslogieee128",
+    "__tls_get_addr",
+    "__udivdi3",
+    "arc4random_buf",
+    "clock_gettime$DARWIN_EXTSN",
+    "fopen64",
+    "fstat$INODE64",
+    "fstat64",
+    "g_free",
+    "g_malloc",
+    "g_malloc0",
+    "g_realloc",
+    "g_strdup",
+    "gets",
+    "lseek64",
+    "lstat$INODE64",
+    "mmap64",
+    "open64",
+    "pthread_cond_timedwait_relative_np",
+    "stat$INODE64",
+    "stat64",
+    "syslog$DARWIN_EXTSN"
+   ]
+  },
+  "ucrt": {
+   "declared": {
+    "AcquireSRWLockExclusive": [
+     1,
+     0,
+     "p"
+    ],
+    "AcquireSRWLockShared": [
+     1,
+     0,
+     "p"
+    ],
+    "AddVectoredExceptionHandler": [
+     2,
+     0,
+     "vp"
+    ],
+    "CancelIo": [
+     1,
+     0,
+     "p"
+    ],
+    "CloseHandle": [
+     1,
+     0,
+     "p"
+    ],
+    "CoTaskMemAlloc": [
+     1,
+     0,
+     "v"
+    ],
+    "CoTaskMemFree": [
+     1,
+     0,
+     "p"
+    ],
+    "CompareStringOrdinal": [
+     5,
+     0,
+     "pvpvv"
+    ],
+    "CopyFileExW": [
+     6,
+     0,
+     "pppppv"
+    ],
+    "CreateDirectoryW": [
+     2,
+     0,
+     "pp"
+    ],
+    "CreateEventA": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "CreateEventW": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "CreateFileMappingA": [
+     6,
+     0,
+     "ppvvvp"
+    ],
+    "CreateFileW": [
+     7,
+     0,
+     "pvvpvvp"
+    ],
+    "CreateHardLinkW": [
+     3,
+     0,
+     "ppp"
+    ],
+    "CreatePipe": [
+     4,
+     0,
+     "pppv"
+    ],
+    "CreateProcessW": [
+     10,
+     0,
+     "ppppvvpppp"
+    ],
+    "CreateSymbolicLinkW": [
+     3,
+     0,
+     "ppv"
+    ],
+    "CreateThread": [
+     6,
+     0,
+     "pvppvp"
+    ],
+    "CreateToolhelp32Snapshot": [
+     2,
+     0,
+     "vv"
+    ],
+    "CreateWaitableTimerExW": [
+     4,
+     0,
+     "ppvv"
+    ],
+    "DeleteCriticalSection": [
+     1,
+     0,
+     "p"
+    ],
+    "DeleteFileW": [
+     1,
+     0,
+     "p"
+    ],
+    "DeleteProcThreadAttributeList": [
+     1,
+     0,
+     "p"
+    ],
+    "DeviceIoControl": [
+     8,
+     0,
+     "pvpvpvpp"
+    ],
+    "DuplicateHandle": [
+     7,
+     0,
+     "ppppvvv"
+    ],
+    "EnterCriticalSection": [
+     1,
+     0,
+     "p"
+    ],
+    "ExitProcess": [
+     1,
+     0,
+     "v"
+    ],
+    "FindClose": [
+     1,
+     0,
+     "p"
+    ],
+    "FindFirstFileExW": [
+     6,
+     0,
+     "pvpvpv"
+    ],
+    "FindNextFileW": [
+     2,
+     0,
+     "pp"
+    ],
+    "FlsAlloc": [
+     1,
+     0,
+     "p"
+    ],
+    "FlsFree": [
+     1,
+     0,
+     "v"
+    ],
+    "FlsGetValue": [
+     1,
+     0,
+     "v"
+    ],
+    "FlsSetValue": [
+     2,
+     0,
+     "vp"
+    ],
+    "FlushFileBuffers": [
+     1,
+     0,
+     "p"
+    ],
+    "FormatMessageA": [
+     7,
+     0,
+     "vpvvpvp"
+    ],
+    "FormatMessageW": [
+     7,
+     0,
+     "vpvvpvp"
+    ],
+    "FreeEnvironmentStringsW": [
+     1,
+     0,
+     "p"
+    ],
+    "GetActiveProcessorCount": [
+     1,
+     0,
+     "v"
+    ],
+    "GetCommandLineW": [
+     0,
+     0,
+     ""
+    ],
+    "GetConsoleMode": [
+     2,
+     0,
+     "pp"
+    ],
+    "GetConsoleOutputCP": [
+     0,
+     0,
+     ""
+    ],
+    "GetCurrentDirectoryW": [
+     2,
+     0,
+     "vp"
+    ],
+    "GetCurrentProcess": [
+     0,
+     0,
+     ""
+    ],
+    "GetCurrentProcessId": [
+     0,
+     0,
+     ""
+    ],
+    "GetCurrentThread": [
+     0,
+     0,
+     ""
+    ],
+    "GetCurrentThreadId": [
+     0,
+     0,
+     ""
+    ],
+    "GetEnvironmentStringsW": [
+     0,
+     0,
+     ""
+    ],
+    "GetEnvironmentVariableW": [
+     3,
+     0,
+     "ppv"
+    ],
+    "GetExitCodeProcess": [
+     2,
+     0,
+     "pp"
+    ],
+    "GetFileAttributesA": [
+     1,
+     0,
+     "p"
+    ],
+    "GetFileAttributesW": [
+     1,
+     0,
+     "p"
+    ],
+    "GetFileInformationByHandle": [
+     2,
+     0,
+     "pp"
+    ],
+    "GetFileInformationByHandleEx": [
+     4,
+     0,
+     "pvpv"
+    ],
+    "GetFileSizeEx": [
+     2,
+     0,
+     "pp"
+    ],
+    "GetFileType": [
+     1,
+     0,
+     "p"
+    ],
+    "GetFinalPathNameByHandleW": [
+     4,
+     0,
+     "ppvv"
+    ],
+    "GetFullPathNameW": [
+     4,
+     0,
+     "pvpp"
+    ],
+    "GetLastError": [
+     0,
+     0,
+     ""
+    ],
+    "GetLogicalDrives": [
+     0,
+     0,
+     ""
+    ],
+    "GetModuleFileNameW": [
+     3,
+     0,
+     "ppv"
+    ],
+    "GetModuleHandleA": [
+     1,
+     0,
+     "p"
+    ],
+    "GetModuleHandleExW": [
+     3,
+     0,
+     "vpp"
+    ],
+    "GetModuleHandleW": [
+     1,
+     0,
+     "p"
+    ],
+    "GetOverlappedResult": [
+     4,
+     0,
+     "pppv"
+    ],
+    "GetProcAddress": [
+     2,
+     0,
+     "pp"
+    ],
+    "GetProcessHeap": [
+     0,
+     0,
+     ""
+    ],
+    "GetProcessId": [
+     1,
+     0,
+     "p"
+    ],
+    "GetStdHandle": [
+     1,
+     0,
+     "v"
+    ],
+    "GetSystemDirectoryW": [
+     2,
+     0,
+     "pv"
+    ],
+    "GetSystemInfo": [
+     1,
+     0,
+     "p"
+    ],
+    "GetSystemTimePreciseAsFileTime": [
+     1,
+     0,
+     "p"
+    ],
+    "GetTempPathW": [
+     2,
+     0,
+     "vp"
+    ],
+    "GetThreadId": [
+     1,
+     0,
+     "p"
+    ],
+    "GetUserProfileDirectoryW": [
+     3,
+     0,
+     "ppp"
+    ],
+    "GetWindowsDirectoryW": [
+     2,
+     0,
+     "pv"
+    ],
+    "GlobalAlloc": [
+     2,
+     0,
+     "vv"
+    ],
+    "GlobalFree": [
+     1,
+     0,
+     "p"
+    ],
+    "HeapAlloc": [
+     3,
+     0,
+     "pvv"
+    ],
+    "HeapFree": [
+     3,
+     0,
+     "pvp"
+    ],
+    "HeapReAlloc": [
+     4,
+     0,
+     "pvpv"
+    ],
+    "InitOnceBeginInitialize": [
+     4,
+     0,
+     "pvpp"
+    ],
+    "InitOnceComplete": [
+     3,
+     0,
+     "pvp"
+    ],
+    "InitOnceExecuteOnce": [
+     4,
+     0,
+     "pppp"
+    ],
+    "InitializeCriticalSection": [
+     1,
+     0,
+     "p"
+    ],
+    "InitializeProcThreadAttributeList": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "IsThreadAFiber": [
+     0,
+     0,
+     ""
+    ],
+    "K32EnumProcessModules": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "LeaveCriticalSection": [
+     1,
+     0,
+     "p"
+    ],
+    "LocalAlloc": [
+     2,
+     0,
+     "vv"
+    ],
+    "LocalFree": [
+     1,
+     0,
+     "p"
+    ],
+    "LockFileEx": [
+     6,
+     0,
+     "pvvvvp"
+    ],
+    "MapViewOfFile": [
+     5,
+     0,
+     "pvvvv"
+    ],
+    "Module32FirstW": [
+     2,
+     0,
+     "pp"
+    ],
+    "Module32NextW": [
+     2,
+     0,
+     "pp"
+    ],
+    "MoveFileExW": [
+     3,
+     0,
+     "ppv"
+    ],
+    "MultiByteToWideChar": [
+     6,
+     0,
+     "vvpvpv"
+    ],
+    "NtCreateFile": [
+     11,
+     0,
+     "pvpppvvvvpv"
+    ],
+    "NtOpenFile": [
+     6,
+     0,
+     "pvppvv"
+    ],
+    "NtSetInformationFile": [
+     5,
+     0,
+     "pppvv"
+    ],
+    "QueryDosDeviceW": [
+     3,
+     0,
+     "ppv"
+    ],
+    "QueryPerformanceCounter": [
+     1,
+     0,
+     "p"
+    ],
+    "QueryPerformanceFrequency": [
+     1,
+     0,
+     "p"
+    ],
+    "RaiseException": [
+     4,
+     0,
+     "vvvp"
+    ],
+    "ReadConsoleW": [
+     5,
+     0,
+     "ppvpp"
+    ],
+    "ReadFile": [
+     5,
+     0,
+     "ppvpp"
+    ],
+    "ReadFileEx": [
+     5,
+     0,
+     "ppvpp"
+    ],
+    "ReleaseSRWLockExclusive": [
+     1,
+     0,
+     "p"
+    ],
+    "ReleaseSRWLockShared": [
+     1,
+     0,
+     "p"
+    ],
+    "RemoveDirectoryW": [
+     1,
+     0,
+     "p"
+    ],
+    "RtlCaptureContext": [
+     1,
+     0,
+     "p"
+    ],
+    "RtlLookupFunctionEntry": [
+     3,
+     0,
+     "vpp"
+    ],
+    "RtlNtStatusToDosError": [
+     1,
+     0,
+     "v"
+    ],
+    "RtlRestoreContext": [
+     2,
+     0,
+     "pp"
+    ],
+    "RtlUnwindEx": [
+     6,
+     0,
+     "pppppp"
+    ],
+    "RtlVirtualUnwind": [
+     8,
+     0,
+     "vvvppppp"
+    ],
+    "SetCurrentDirectoryW": [
+     1,
+     0,
+     "p"
+    ],
+    "SetEnvironmentVariableW": [
+     2,
+     0,
+     "pp"
+    ],
+    "SetEvent": [
+     1,
+     0,
+     "p"
+    ],
+    "SetFileAttributesW": [
+     2,
+     0,
+     "pv"
+    ],
+    "SetFileInformationByHandle": [
+     4,
+     0,
+     "pvpv"
+    ],
+    "SetFilePointerEx": [
+     4,
+     0,
+     "pvpv"
+    ],
+    "SetFileTime": [
+     4,
+     0,
+     "pppp"
+    ],
+    "SetHandleInformation": [
+     3,
+     0,
+     "pvv"
+    ],
+    "SetLastError": [
+     1,
+     0,
+     "v"
+    ],
+    "SetStdHandle": [
+     2,
+     0,
+     "vp"
+    ],
+    "SetThreadStackGuarantee": [
+     1,
+     0,
+     "p"
+    ],
+    "SetUnhandledExceptionFilter": [
+     1,
+     0,
+     "p"
+    ],
+    "SetWaitableTimer": [
+     6,
+     0,
+     "ppvppv"
+    ],
+    "Sleep": [
+     1,
+     0,
+     "v"
+    ],
+    "SleepConditionVariableSRW": [
+     4,
+     0,
+     "ppvv"
+    ],
+    "SleepEx": [
+     2,
+     0,
+     "vv"
+    ],
+    "SwitchToThread": [
+     0,
+     0,
+     ""
+    ],
+    "SysAllocString": [
+     1,
+     0,
+     "p"
+    ],
+    "SysFreeString": [
+     1,
+     0,
+     "p"
+    ],
+    "TerminateProcess": [
+     2,
+     0,
+     "pv"
+    ],
+    "TlsAlloc": [
+     0,
+     0,
+     ""
+    ],
+    "TlsFree": [
+     1,
+     0,
+     "v"
+    ],
+    "TlsGetValue": [
+     1,
+     0,
+     "v"
+    ],
+    "TlsSetValue": [
+     2,
+     0,
+     "vp"
+    ],
+    "TryAcquireSRWLockExclusive": [
+     1,
+     0,
+     "p"
+    ],
+    "TryEnterCriticalSection": [
+     1,
+     0,
+     "p"
+    ],
+    "UnlockFile": [
+     5,
+     0,
+     "pvvvv"
+    ],
+    "UnmapViewOfFile": [
+     1,
+     0,
+     "p"
+    ],
+    "UpdateProcThreadAttribute": [
+     7,
+     0,
+     "pvvpvpp"
+    ],
+    "VirtualAlloc": [
+     4,
+     0,
+     "pvvv"
+    ],
+    "VirtualFree": [
+     3,
+     0,
+     "pvv"
+    ],
+    "VirtualProtect": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "VirtualQuery": [
+     3,
+     0,
+     "ppv"
+    ],
+    "WSADuplicateSocketW": [
+     3,
+     0,
+     "vvp"
+    ],
+    "WSAGetLastError": [
+     0,
+     0,
+     ""
+    ],
+    "WSARecv": [
+     7,
+     0,
+     "vpvpppp"
+    ],
+    "WSASend": [
+     7,
+     0,
+     "vpvpvpp"
+    ],
+    "WSASocketW": [
+     6,
+     0,
+     "vvvpvv"
+    ],
+    "WSAStartup": [
+     2,
+     0,
+     "vp"
+    ],
+    "WaitForMultipleObjects": [
+     4,
+     0,
+     "vpvv"
+    ],
+    "WaitForSingleObject": [
+     2,
+     0,
+     "pv"
+    ],
+    "WaitForSingleObjectEx": [
+     3,
+     0,
+     "pvv"
+    ],
+    "WaitOnAddress": [
+     4,
+     0,
+     "ppvv"
+    ],
+    "WakeAllConditionVariable": [
+     1,
+     0,
+     "p"
+    ],
+    "WakeByAddressAll": [
+     1,
+     0,
+     "p"
+    ],
+    "WakeByAddressSingle": [
+     1,
+     0,
+     "p"
+    ],
+    "WakeConditionVariable": [
+     1,
+     0,
+     "p"
+    ],
+    "WideCharToMultiByte": [
+     8,
+     0,
+     "vvpvpvpp"
+    ],
+    "WriteConsoleW": [
+     5,
+     0,
+     "ppvpp"
+    ],
+    "WriteFileEx": [
+     5,
+     0,
+     "ppvpp"
+    ],
+    "___lc_codepage_func": [
+     0,
+     0,
+     ""
+    ],
+    "___mb_cur_max_func": [
+     0,
+     0,
+     ""
+    ],
+    "__acrt_iob_func": [
+     1,
+     0,
+     "v"
+    ],
+    "__fastfail": [
+     1,
+     0,
+     "v"
+    ],
+    "__p___argc": [
+     0,
+     0,
+     ""
+    ],
+    "__p___argv": [
+     0,
+     0,
+     ""
+    ],
+    "__p__environ": [
+     0,
+     0,
+     ""
+    ],
+    "__p__fmode": [
+     0,
+     0,
+     ""
+    ],
+    "__pctype_func": [
+     0,
+     0,
+     ""
+    ],
+    "__setusermatherr": [
+     1,
+     0,
+     "p"
+    ],
+    "__stdio_common_vfprintf": [
+     5,
+     0,
+     "vpppp"
+    ],
+    "__stdio_common_vfscanf": [
+     5,
+     0,
+     "vpppp"
+    ],
+    "__stdio_common_vfwprintf": [
+     5,
+     0,
+     "vpppp"
+    ],
+    "__stdio_common_vsprintf": [
+     6,
+     0,
+     "vpvppp"
+    ],
+    "__stdio_common_vsscanf": [
+     6,
+     0,
+     "vpvppp"
+    ],
+    "__stdio_common_vswprintf": [
+     6,
+     0,
+     "vpvppp"
+    ],
+    "__stdio_common_vswscanf": [
+     6,
+     0,
+     "vpvppp"
+    ],
+    "__sys_nerr": [
+     0,
+     0,
+     ""
+    ],
+    "_aligned_free": [
+     1,
+     0,
+     "p"
+    ],
+    "_aligned_malloc": [
+     2,
+     0,
+     "vv"
+    ],
+    "_beginthreadex": [
+     6,
+     0,
+     "pvppvp"
+    ],
+    "_cexit": [
+     0,
+     0,
+     ""
+    ],
+    "_close": [
+     1,
+     0,
+     "v"
+    ],
+    "_configthreadlocale": [
+     1,
+     0,
+     "v"
+    ],
+    "_configure_narrow_argv": [
+     1,
+     0,
+     "v"
+    ],
+    "_create_locale": [
+     2,
+     0,
+     "vp"
+    ],
+    "_crt_atexit": [
+     1,
+     0,
+     "p"
+    ],
+    "_errno": [
+     0,
+     0,
+     ""
+    ],
+    "_execute_onexit_table": [
+     1,
+     0,
+     "p"
+    ],
+    "_exit": [
+     1,
+     0,
+     "v"
+    ],
+    "_free_locale": [
+     1,
+     0,
+     "p"
+    ],
+    "_fseeki64": [
+     3,
+     0,
+     "pvv"
+    ],
+    "_fstat64i32": [
+     2,
+     0,
+     "vp"
+    ],
+    "_ftelli64": [
+     1,
+     0,
+     "p"
+    ],
+    "_initialize_narrow_environment": [
+     0,
+     0,
+     ""
+    ],
+    "_initialize_onexit_table": [
+     1,
+     0,
+     "p"
+    ],
+    "_initterm": [
+     2,
+     0,
+     "pp"
+    ],
+    "_initterm_e": [
+     2,
+     0,
+     "pp"
+    ],
+    "_iswalpha_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_iswcntrl_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_iswdigit_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_iswlower_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_iswprint_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_iswpunct_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_iswspace_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_iswupper_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_iswxdigit_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_mbtowc_l": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "_open": [
+     2,
+     1,
+     "pv"
+    ],
+    "_putenv": [
+     1,
+     0,
+     "p"
+    ],
+    "_read": [
+     3,
+     0,
+     "vpv"
+    ],
+    "_register_onexit_function": [
+     2,
+     0,
+     "pp"
+    ],
+    "_set_app_type": [
+     1,
+     0,
+     "v"
+    ],
+    "_set_invalid_parameter_handler": [
+     1,
+     0,
+     "p"
+    ],
+    "_set_new_handler": [
+     1,
+     0,
+     "p"
+    ],
+    "_set_new_mode": [
+     1,
+     0,
+     "v"
+    ],
+    "_stat64i32": [
+     2,
+     0,
+     "pp"
+    ],
+    "_strcoll_l": [
+     3,
+     0,
+     "ppp"
+    ],
+    "_strdup": [
+     1,
+     0,
+     "p"
+    ],
+    "_strftime_l": [
+     5,
+     0,
+     "pvppp"
+    ],
+    "_strtod_l": [
+     3,
+     0,
+     "ppp"
+    ],
+    "_strxfrm_l": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "_tolower_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_toupper_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_towlower_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_towupper_l": [
+     2,
+     0,
+     "vp"
+    ],
+    "_wcscoll_l": [
+     3,
+     0,
+     "ppp"
+    ],
+    "_wcsxfrm_l": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "_wfopen": [
+     2,
+     0,
+     "pp"
+    ],
+    "_write": [
+     3,
+     0,
+     "vpv"
+    ],
+    "abort": [
+     0,
+     0,
+     ""
+    ],
+    "accept": [
+     3,
+     0,
+     "vpp"
+    ],
+    "access": [
+     2,
+     0,
+     "pv"
+    ],
+    "at_quick_exit": [
+     1,
+     0,
+     "p"
+    ],
+    "atexit": [
+     1,
+     0,
+     "p"
+    ],
+    "atof": [
+     1,
+     0,
+     "p"
+    ],
+    "atoi": [
+     1,
+     0,
+     "p"
+    ],
+    "atol": [
+     1,
+     0,
+     "p"
+    ],
+    "bind": [
+     3,
+     0,
+     "vpv"
+    ],
+    "bsearch": [
+     5,
+     0,
+     "ppvvp"
+    ],
+    "btowc": [
+     1,
+     0,
+     "v"
+    ],
+    "calloc": [
+     2,
+     0,
+     "vv"
+    ],
+    "closedir": [
+     1,
+     0,
+     "p"
+    ],
+    "closesocket": [
+     1,
+     0,
+     "v"
+    ],
+    "connect": [
+     3,
+     0,
+     "vpv"
+    ],
+    "exit": [
+     1,
+     0,
+     "v"
+    ],
+    "fclose": [
+     1,
+     0,
+     "p"
+    ],
+    "fflush": [
+     1,
+     0,
+     "p"
+    ],
+    "fgetc": [
+     1,
+     0,
+     "p"
+    ],
+    "fgets": [
+     3,
+     0,
+     "pvp"
+    ],
+    "fgetwc": [
+     1,
+     0,
+     "p"
+    ],
+    "fopen": [
+     2,
+     0,
+     "pp"
+    ],
+    "fprintf": [
+     2,
+     1,
+     "pp"
+    ],
+    "fputc": [
+     2,
+     0,
+     "vp"
+    ],
+    "fputs": [
+     2,
+     0,
+     "pp"
+    ],
+    "fputwc": [
+     2,
+     0,
+     "vp"
+    ],
+    "fread": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "free": [
+     1,
+     0,
+     "p"
+    ],
+    "freeaddrinfo": [
+     1,
+     0,
+     "p"
+    ],
+    "fscanf": [
+     2,
+     1,
+     "pp"
+    ],
+    "fseek": [
+     3,
+     0,
+     "pvv"
+    ],
+    "ftell": [
+     1,
+     0,
+     "p"
+    ],
+    "fwrite": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "getaddrinfo": [
+     4,
+     0,
+     "pppp"
+    ],
+    "getc": [
+     1,
+     0,
+     "p"
+    ],
+    "getcwd": [
+     2,
+     0,
+     "pv"
+    ],
+    "getenv": [
+     1,
+     0,
+     "p"
+    ],
+    "getpeername": [
+     3,
+     0,
+     "vpp"
+    ],
+    "gets": [
+     1,
+     0,
+     "p"
+    ],
+    "getsockname": [
+     3,
+     0,
+     "vpp"
+    ],
+    "getsockopt": [
+     5,
+     0,
+     "vvvpp"
+    ],
+    "getwc": [
+     1,
+     0,
+     "p"
+    ],
+    "ioctlsocket": [
+     3,
+     0,
+     "vvp"
+    ],
+    "isalpha": [
+     1,
+     0,
+     "v"
+    ],
+    "isdigit": [
+     1,
+     0,
+     "v"
+    ],
+    "isspace": [
+     1,
+     0,
+     "v"
+    ],
+    "iswxdigit": [
+     1,
+     0,
+     "v"
+    ],
+    "isxdigit": [
+     1,
+     0,
+     "v"
+    ],
+    "listen": [
+     2,
+     0,
+     "vv"
+    ],
+    "localeconv": [
+     0,
+     0,
+     ""
+    ],
+    "lstrcatA": [
+     2,
+     0,
+     "pp"
+    ],
+    "lstrcpyA": [
+     2,
+     0,
+     "pp"
+    ],
+    "lstrlenA": [
+     1,
+     0,
+     "p"
+    ],
+    "lstrlenW": [
+     1,
+     0,
+     "p"
+    ],
+    "malloc": [
+     1,
+     0,
+     "v"
+    ],
+    "mbrlen": [
+     3,
+     0,
+     "pvp"
+    ],
+    "mbrtowc": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "mbsrtowcs": [
+     4,
+     0,
+     "ppvp"
+    ],
+    "mbtowc": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memchr": [
+     3,
+     0,
+     "pvv"
+    ],
+    "memcmp": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memcpy": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memmove": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memset": [
+     3,
+     0,
+     "pvv"
+    ],
+    "opendir": [
+     1,
+     0,
+     "p"
+    ],
+    "printf": [
+     1,
+     1,
+     "p"
+    ],
+    "putchar": [
+     1,
+     0,
+     "v"
+    ],
+    "puts": [
+     1,
+     0,
+     "p"
+    ],
+    "qsort": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "quick_exit": [
+     1,
+     0,
+     "v"
+    ],
+    "raise": [
+     1,
+     0,
+     "v"
+    ],
+    "rand": [
+     0,
+     0,
+     ""
+    ],
+    "realloc": [
+     2,
+     0,
+     "pv"
+    ],
+    "recv": [
+     4,
+     0,
+     "vpvv"
+    ],
+    "recvfrom": [
+     6,
+     0,
+     "vpvvpp"
+    ],
+    "scanf": [
+     1,
+     1,
+     "p"
+    ],
+    "select": [
+     5,
+     0,
+     "vpppp"
+    ],
+    "send": [
+     4,
+     0,
+     "vpvv"
+    ],
+    "sendto": [
+     6,
+     0,
+     "vpvvpv"
+    ],
+    "setbuf": [
+     2,
+     0,
+     "pp"
+    ],
+    "setlocale": [
+     2,
+     0,
+     "vp"
+    ],
+    "setsockopt": [
+     5,
+     0,
+     "vvvpv"
+    ],
+    "setvbuf": [
+     4,
+     0,
+     "ppvv"
+    ],
+    "shutdown": [
+     2,
+     0,
+     "vv"
+    ],
+    "snprintf": [
+     3,
+     1,
+     "pvp"
+    ],
+    "socket": [
+     3,
+     0,
+     "vvv"
+    ],
+    "sprintf": [
+     2,
+     1,
+     "pp"
+    ],
+    "sscanf": [
+     2,
+     1,
+     "pp"
+    ],
+    "strcat": [
+     2,
+     0,
+     "pp"
+    ],
+    "strchr": [
+     2,
+     0,
+     "pv"
+    ],
+    "strcmp": [
+     2,
+     0,
+     "pp"
+    ],
+    "strcpy": [
+     2,
+     0,
+     "pp"
+    ],
+    "strcspn": [
+     2,
+     0,
+     "pp"
+    ],
+    "strdup": [
+     1,
+     0,
+     "p"
+    ],
+    "strerror": [
+     1,
+     0,
+     "v"
+    ],
+    "strerror_s": [
+     3,
+     0,
+     "pvv"
+    ],
+    "strlen": [
+     1,
+     0,
+     "p"
+    ],
+    "strncat": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strncmp": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strncpy": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strpbrk": [
+     2,
+     0,
+     "pp"
+    ],
+    "strrchr": [
+     2,
+     0,
+     "pv"
+    ],
+    "strspn": [
+     2,
+     0,
+     "pp"
+    ],
+    "strstr": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtod": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtof": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtok": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtol": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strtold": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtoll": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strtoul": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strtoull": [
+     3,
+     0,
+     "ppv"
+    ],
+    "swprintf": [
+     3,
+     1,
+     "pvp"
+    ],
+    "swscanf": [
+     2,
+     1,
+     "pp"
+    ],
+    "tmpnam": [
+     1,
+     0,
+     "p"
+    ],
+    "tolower": [
+     1,
+     0,
+     "v"
+    ],
+    "toupper": [
+     1,
+     0,
+     "v"
+    ],
+    "ungetc": [
+     2,
+     0,
+     "vp"
+    ],
+    "ungetwc": [
+     2,
+     0,
+     "vp"
+    ],
+    "vfprintf": [
+     3,
+     0,
+     "ppp"
+    ],
+    "vprintf": [
+     2,
+     0,
+     "pp"
+    ],
+    "vsnprintf": [
+     4,
+     0,
+     "pvpp"
+    ],
+    "vsprintf": [
+     3,
+     0,
+     "ppp"
+    ],
+    "wcrtomb": [
+     3,
+     0,
+     "pvp"
+    ],
+    "wcrtomb_s": [
+     5,
+     0,
+     "ppvvp"
+    ],
+    "wcscpy": [
+     2,
+     0,
+     "pp"
+    ],
+    "wcslen": [
+     1,
+     0,
+     "p"
+    ],
+    "wcstod": [
+     2,
+     0,
+     "pp"
+    ],
+    "wcstof": [
+     2,
+     0,
+     "pp"
+    ],
+    "wcstol": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wcstold": [
+     2,
+     0,
+     "pp"
+    ],
+    "wcstoll": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wcstoul": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wcstoull": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wctob": [
+     1,
+     0,
+     "v"
+    ],
+    "wmemchr": [
+     3,
+     0,
+     "pvv"
+    ],
+    "wmemcmp": [
+     3,
+     0,
+     "ppv"
+    ],
+    "wmemset": [
+     3,
+     0,
+     "pvv"
+    ],
+    "wprintf": [
+     1,
+     1,
+     "p"
+    ]
+   },
+   "undeclared": [
+    "GetHostNameW",
+    "NtCreateNamedPipeFile",
+    "NtReadFile",
+    "NtWriteFile",
+    "ProcessPrng",
+    "__isoc23_scanf",
+    "__isoc23_sscanf",
+    "__isoc23_swscanf",
+    "__isoc99_scanf",
+    "__isoc99_sscanf",
+    "__isoc99_swscanf",
+    "__p__commode",
+    "_fpreset",
+    "_seh_filter_exe"
+   ]
+  },
+  "wasi": {
+   "declared": {
+    "abort": [
+     0,
+     0,
+     ""
+    ],
+    "access": [
+     2,
+     0,
+     "pv"
+    ],
+    "aligned_alloc": [
+     2,
+     0,
+     "vv"
+    ],
+    "atexit": [
+     1,
+     0,
+     "p"
+    ],
+    "atof": [
+     1,
+     0,
+     "p"
+    ],
+    "atoi": [
+     1,
+     0,
+     "p"
+    ],
+    "atol": [
+     1,
+     0,
+     "p"
+    ],
+    "bsearch": [
+     5,
+     0,
+     "ppvvp"
+    ],
+    "calloc": [
+     2,
+     0,
+     "vv"
+    ],
+    "close": [
+     1,
+     0,
+     "v"
+    ],
+    "exit": [
+     1,
+     0,
+     "v"
+    ],
+    "fclose": [
+     1,
+     0,
+     "p"
+    ],
+    "fflush": [
+     1,
+     0,
+     "p"
+    ],
+    "fgetc": [
+     1,
+     0,
+     "p"
+    ],
+    "fgets": [
+     3,
+     0,
+     "pvp"
+    ],
+    "fopen": [
+     2,
+     0,
+     "pp"
+    ],
+    "fprintf": [
+     2,
+     1,
+     "pp"
+    ],
+    "fputc": [
+     2,
+     0,
+     "vp"
+    ],
+    "fputs": [
+     2,
+     0,
+     "pp"
+    ],
+    "fread": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "free": [
+     1,
+     0,
+     "p"
+    ],
+    "freeaddrinfo": [
+     1,
+     0,
+     "p"
+    ],
+    "fscanf": [
+     2,
+     1,
+     "pp"
+    ],
+    "fseek": [
+     3,
+     0,
+     "pvv"
+    ],
+    "ftell": [
+     1,
+     0,
+     "p"
+    ],
+    "fwrite": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "getaddrinfo": [
+     4,
+     0,
+     "pppp"
+    ],
+    "getc": [
+     1,
+     0,
+     "p"
+    ],
+    "getenv": [
+     1,
+     0,
+     "p"
+    ],
+    "imaxabs": [
+     1,
+     0,
+     "v"
+    ],
+    "isalpha": [
+     1,
+     0,
+     "v"
+    ],
+    "isdigit": [
+     1,
+     0,
+     "v"
+    ],
+    "isspace": [
+     1,
+     0,
+     "v"
+    ],
+    "iswxdigit": [
+     1,
+     0,
+     "v"
+    ],
+    "isxdigit": [
+     1,
+     0,
+     "v"
+    ],
+    "localeconv": [
+     0,
+     0,
+     ""
+    ],
+    "malloc": [
+     1,
+     0,
+     "v"
+    ],
+    "memchr": [
+     3,
+     0,
+     "pvv"
+    ],
+    "memcmp": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memcpy": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memmove": [
+     3,
+     0,
+     "ppv"
+    ],
+    "memset": [
+     3,
+     0,
+     "pvv"
+    ],
+    "printf": [
+     1,
+     1,
+     "p"
+    ],
+    "putchar": [
+     1,
+     0,
+     "v"
+    ],
+    "puts": [
+     1,
+     0,
+     "p"
+    ],
+    "qsort": [
+     4,
+     0,
+     "pvvp"
+    ],
+    "rand": [
+     0,
+     0,
+     ""
+    ],
+    "read": [
+     3,
+     0,
+     "vpv"
+    ],
+    "realloc": [
+     2,
+     0,
+     "pv"
+    ],
+    "scanf": [
+     1,
+     1,
+     "p"
+    ],
+    "sched_yield": [
+     0,
+     0,
+     ""
+    ],
+    "setbuf": [
+     2,
+     0,
+     "pp"
+    ],
+    "setlocale": [
+     2,
+     0,
+     "vp"
+    ],
+    "setvbuf": [
+     4,
+     0,
+     "ppvv"
+    ],
+    "snprintf": [
+     3,
+     1,
+     "pvp"
+    ],
+    "sprintf": [
+     2,
+     1,
+     "pp"
+    ],
+    "sqrtl": [
+     1,
+     0,
+     "v"
+    ],
+    "sscanf": [
+     2,
+     1,
+     "pp"
+    ],
+    "strcat": [
+     2,
+     0,
+     "pp"
+    ],
+    "strchr": [
+     2,
+     0,
+     "pv"
+    ],
+    "strcmp": [
+     2,
+     0,
+     "pp"
+    ],
+    "strcpy": [
+     2,
+     0,
+     "pp"
+    ],
+    "strcspn": [
+     2,
+     0,
+     "pp"
+    ],
+    "strdup": [
+     1,
+     0,
+     "p"
+    ],
+    "strerror": [
+     1,
+     0,
+     "v"
+    ],
+    "strlen": [
+     1,
+     0,
+     "p"
+    ],
+    "strncat": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strncmp": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strncpy": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strpbrk": [
+     2,
+     0,
+     "pp"
+    ],
+    "strrchr": [
+     2,
+     0,
+     "pv"
+    ],
+    "strspn": [
+     2,
+     0,
+     "pp"
+    ],
+    "strstr": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtod": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtof": [
+     2,
+     0,
+     "pp"
+    ],
+    "strtol": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strtoll": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strtoul": [
+     3,
+     0,
+     "ppv"
+    ],
+    "strtoull": [
+     3,
+     0,
+     "ppv"
+    ],
+    "sysconf": [
+     1,
+     0,
+     "v"
+    ],
+    "tolower": [
+     1,
+     0,
+     "v"
+    ],
+    "toupper": [
+     1,
+     0,
+     "v"
+    ],
+    "ungetc": [
+     2,
+     0,
+     "vp"
+    ],
+    "vfprintf": [
+     3,
+     0,
+     "ppp"
+    ],
+    "vprintf": [
+     2,
+     0,
+     "pp"
+    ],
+    "vsnprintf": [
+     4,
+     0,
+     "pvpp"
+    ],
+    "vsprintf": [
+     3,
+     0,
+     "ppp"
+    ],
+    "write": [
+     3,
+     0,
+     "vpv"
+    ]
+   },
+   "undeclared": [
+    "__isoc23_scanf",
+    "__isoc23_sscanf",
+    "__isoc99_scanf",
+    "__isoc99_sscanf",
+    "args_get",
+    "args_sizes_get",
+    "clock_time_get",
+    "environ_get",
+    "environ_sizes_get",
+    "fd_close",
+    "fd_fdstat_get",
+    "fd_fdstat_set_flags",
+    "fd_prestat_dir_name",
+    "fd_prestat_get",
+    "fd_read",
+    "fd_seek",
+    "fd_write",
+    "poll_oneoff",
+    "proc_exit",
+    "proc_raise",
+    "random_get"
+   ]
+  }
+ },
+ "generator": "tests/scripts/memsafe_apis_prototypes.py",
+ "zig": "0.17.1"
+}

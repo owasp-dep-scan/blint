@@ -26,6 +26,7 @@ from blint.lib.disassembler import (
     fill_noreturn_calls,
     import_name_of_call,
 )
+from blint.lib.memsafe.apis import ApiSummaryProvider
 from blint.lib.memsafe.driver import FunctionAnalysis, analyze_cfg
 from blint.lib.memsafe.effects import SummaryProvider
 from blint.lib.memsafe.frames import FRAME_ARCHITECTURES, recover_frame_layout
@@ -195,7 +196,9 @@ def analyze_function(
     with ``call_name_lookup`` and passes it to each.
 
     ``summary_provider`` hands the call-effect step a summary per
-    callee. Without one every call takes the conservative effect.
+    callee. None, the default, builds the API-summary provider from the
+    table that ships with blint, keyed on the binary's own import
+    tables and platform families.
 
     ``memory`` is the binary's memory view the block graph reads jump
     tables through (``cfg_memory_view``); a caller analysing several
@@ -263,6 +266,7 @@ def analyze_function(
         ranges.append((fragment_address, fragment_address + fragment_size))
         instructions = [*instructions, *fragment]
     import_names: dict[int, str] = {}
+    import_libraries: dict[int, str] = {}
     if lookup:
         # The body's and the fragments' calls alike: a call that lands
         # on, or reads its target from, an address the import tables
@@ -273,6 +277,7 @@ def analyze_function(
             import_name = import_name_of_call(ins, lookup, thumb=False)
             if import_name is not None:
                 import_names[ins.address] = import_name.name
+                import_libraries[ins.address] = import_name.library
     memory = memory if memory is not None else cfg_memory_view(parsed_obj)
     layout = None
     if arch in FRAME_ARCHITECTURES:
@@ -287,8 +292,14 @@ def analyze_function(
             memory=memory,
         )
     ctx = TransferContext(arch=arch, convention=convention, frame=layout)
+    if summary_provider is None:
+        # Production runs with the API-summary provider: the table ships
+        # with blint, and the provider answers from the binary's own
+        # import tables and platform families.
+        summary_provider = ApiSummaryProvider.for_binary(parsed_obj)
     ctx.summary_provider = summary_provider
     ctx.import_names = import_names
+    ctx.import_libraries = import_libraries
     cfg = build_function_cfg(instructions, address, segment_starts=segment_starts or None, memory=memory)
     analysis = analyze_cfg(instructions, cfg, ctx, call_names)
     analysis.frame = layout

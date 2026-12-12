@@ -131,6 +131,9 @@ class TransferContext:
     # The import each call lands on, by call address, from the binary's
     # own import tables; what a summary provider keys an API summary on.
     import_names: dict[int, str] = field(default_factory=dict)
+    # The supplying library of each import, from the same tables, which
+    # separates the DLL families on PE.
+    import_libraries: dict[int, str] = field(default_factory=dict)
 
     @property
     def sp_family(self) -> str:

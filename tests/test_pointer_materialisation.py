@@ -343,29 +343,34 @@ def test_line_address_spans_rejects_missing_block_vas():
 # ---------------------------------------------------------------------------
 
 
-def test_materialised_strings_resolve_in_a_real_image():
+@pytest.mark.needs_disassembler
+@pytest.mark.parametrize(
+    "path",
+    (
+        "tests/data/memory-safety/bin/zig/linux-x86_64-gnu/plain-O0/binary__bin14_api_summaries.so",
+        "tests/data/memory-safety/bin/zig/linux-aarch64-gnu/plain-O0/binary__bin14_api_summaries.so",
+    ),
+    ids=("x86_64", "aarch64"),
+)
+def test_materialised_strings_resolve_in_a_real_image(path):
     """Any string the materialised pointer names must really live there.
 
     Checked against the one authority that did not produce it: the image's
     own bytes, read straight off the recovered address. Re-running the
-    resolver would only prove it is deterministic — it is the function that
-    produced the string in the first place — so the bytes are compared
-    here instead. A fixture cannot certify address arithmetic; this can.
+    resolver would only prove it is deterministic, since it is the function
+    that produced the string in the first place, so the bytes are compared
+    here instead. The committed fixture builds carry format strings that
+    RIP-relative and ADRP pairs materialise.
     """
     import lief
-    import pytest
 
     from blint.lib.binary import parse
 
-    parsed = lief.parse("/bin/ls")
-    if parsed is None:  # pragma: no cover - platform without the fixture
-        pytest.skip("/bin/ls is not parseable here")
-    metadata = parse("/bin/ls", disassemble=True)
-    entries = metadata.get("call_site_arguments") or []
-    resolved = [entry for entry in entries if entry.get("string")]
-    if not resolved:  # pragma: no cover - disassembly unavailable on this run
-        pytest.skip("no strings resolved on this platform's slice")
-    for entry in resolved[:20]:
+    parsed = lief.parse(path)
+    metadata = parse(path, disassemble=True)
+    resolved = [entry for entry in metadata.get("call_site_arguments") or [] if entry.get("string")]
+    assert len(resolved) >= 3
+    for entry in resolved:
         expected = entry["string"].encode("utf-8")
         raw = bytes(parsed.get_content_from_virtual_address(entry["value"], len(expected) + 1))
         assert raw == expected + b"\x00"

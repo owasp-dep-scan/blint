@@ -342,10 +342,14 @@ def test_replayed_states_read_off_the_disassembly():
             (0x11150, "{-96}", {}, {}),
             (0x11154, "{-96}", {}, {"x1": "frame@{-84}"}),
             (0x11158, "{-96}", {}, {"x1": "frame@{-84}", "x2": "{128}"}),
-            (0x1115C, "{-96}", {(-20, 4): "unknown32"}, {}),
+            # ``read`` writes at most its count of bytes from the
+            # buffer, so the call marks the whole 128-byte range from
+            # the buffer unknown, and the 4-byte slot at -20 that the
+            # range covers goes with it.
+            (0x1115C, "{-96}", {(-84, 128): "unknown1024"}, {}),
             (0x11160, "{-96}", {(-96, 8): "unknown64"}, {}),
             (0x11174, "{-96}", {}, {"x0": "frame@{-84}"}),
-            (0x11178, "{-96}", {(-20, 4): "unknown32"}, {}),
+            (0x11178, "{-96}", {}, {}),
         ]
         for address, sp, slots, registers in rows:
             state = state_before(fx, address, function.call_names)

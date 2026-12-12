@@ -54,6 +54,15 @@
   "negatives_total": 2
  },
  {
+  "binary": "bin/apple/macos-arm64/plain-O0/binary__bin14_api_summaries.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O0/binary__bin14_api_summaries.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O0/binary__bin14_api_summaries.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 23,
+  "negatives_total": 23
+ },
+ {
   "binary": "bin/apple/macos-arm64/plain-O2/binary__bin01_libc_call_sizes.dylib",
   "stripped": "stripped/apple/macos-arm64/plain-O2/binary__bin01_libc_call_sizes.dylib",
   "truth": "truth/apple/macos-arm64/plain-O2/binary__bin01_libc_call_sizes.json",
@@ -169,6 +178,15 @@
   "expected_total": 0,
   "negatives_present": 5,
   "negatives_total": 5
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O2/binary__bin14_api_summaries.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/binary__bin14_api_summaries.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/binary__bin14_api_summaries.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 19,
+  "negatives_total": 23
  },
  {
   "binary": "bin/apple/macos-arm64/plain-O2/c__cwe122_heap_buffer_overflow.dylib",
@@ -387,6 +405,15 @@
   "negatives_total": 5
  },
  {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin14_api_summaries.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin14_api_summaries.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O0/binary__bin14_api_summaries.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 23,
+  "negatives_total": 23
+ },
+ {
   "binary": "bin/zig/linux-aarch64-gnu/plain-O0/c__cwe122_heap_buffer_overflow.so",
   "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/c__cwe122_heap_buffer_overflow.so",
   "truth": "truth/zig/linux-aarch64-gnu/plain-O0/c__cwe122_heap_buffer_overflow.json",
@@ -592,6 +619,15 @@
   "expected_total": 0,
   "negatives_present": 5,
   "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin14_api_summaries.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin14_api_summaries.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O2/binary__bin14_api_summaries.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 19,
+  "negatives_total": 23
  },
  {
   "binary": "bin/zig/linux-aarch64-gnu/plain-O2/c__cwe122_heap_buffer_overflow.so",
@@ -801,6 +837,15 @@
   "negatives_total": 5
  },
  {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O0/binary__bin14_api_summaries.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin14_api_summaries.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O0/binary__bin14_api_summaries.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 23,
+  "negatives_total": 23
+ },
+ {
   "binary": "bin/zig/linux-armhf-gnu/plain-O2/binary__bin01_libc_call_sizes.so",
   "stripped": "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin01_libc_call_sizes.so",
   "truth": "truth/zig/linux-armhf-gnu/plain-O2/binary__bin01_libc_call_sizes.json",
@@ -907,6 +952,15 @@
   "expected_total": 0,
   "negatives_present": 5,
   "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O2/binary__bin14_api_summaries.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin14_api_summaries.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O2/binary__bin14_api_summaries.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 19,
+  "negatives_total": 23
  },
  {
   "binary": "bin/zig/linux-i386-gnu/plain-O0/binary__bin01_libc_call_sizes.so",
@@ -1017,6 +1071,15 @@
   "negatives_total": 5
  },
  {
+  "binary": "bin/zig/linux-i386-gnu/plain-O0/binary__bin14_api_summaries.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O0/binary__bin14_api_summaries.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O0/binary__bin14_api_summaries.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 23,
+  "negatives_total": 23
+ },
+ {
   "binary": "bin/zig/linux-i386-gnu/plain-O2/binary__bin01_libc_call_sizes.so",
   "stripped": "stripped/zig/linux-i386-gnu/plain-O2/binary__bin01_libc_call_sizes.so",
   "truth": "truth/zig/linux-i386-gnu/plain-O2/binary__bin01_libc_call_sizes.json",
@@ -1125,6 +1188,15 @@
   "negatives_total": 5
  },
  {
+  "binary": "bin/zig/linux-i386-gnu/plain-O2/binary__bin14_api_summaries.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O2/binary__bin14_api_summaries.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O2/binary__bin14_api_summaries.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 19,
+  "negatives_total": 23
+ },
+ {
   "binary": "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin01_libc_call_sizes.so",
   "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin01_libc_call_sizes.so",
   "truth": "truth/zig/linux-x86_64-gnu/plain-O0/binary__bin01_libc_call_sizes.json",
@@ -1231,6 +1303,15 @@
   "expected_total": 0,
   "negatives_present": 5,
   "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin14_api_summaries.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin14_api_summaries.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O0/binary__bin14_api_summaries.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 23,
+  "negatives_total": 23
  },
  {
   "binary": "bin/zig/linux-x86_64-gnu/plain-O0/c__cwe122_heap_buffer_overflow.so",
@@ -1447,6 +1528,15 @@
   "expected_total": 0,
   "negatives_present": 5,
   "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin14_api_summaries.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin14_api_summaries.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/binary__bin14_api_summaries.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 19,
+  "negatives_total": 23
  },
  {
   "binary": "bin/zig/linux-x86_64-gnu/plain-O2/c__cwe122_heap_buffer_overflow.so",
@@ -1674,6 +1764,15 @@
   "negatives_total": 5
  },
  {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/binary__bin14_api_summaries.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/binary__bin14_api_summaries.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/binary__bin14_api_summaries.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 16,
+  "negatives_total": 23
+ },
+ {
   "binary": "bin/zig/wasm32-wasi/plain-O0/c__cwe122_heap_buffer_overflow.wasm",
   "stripped": "stripped/zig/wasm32-wasi/plain-O0/c__cwe122_heap_buffer_overflow.wasm",
   "truth": "truth/zig/wasm32-wasi/plain-O0/c__cwe122_heap_buffer_overflow.json",
@@ -1899,6 +1998,15 @@
   "negatives_total": 5
  },
  {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/binary__bin14_api_summaries.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/binary__bin14_api_summaries.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/binary__bin14_api_summaries.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 12,
+  "negatives_total": 23
+ },
+ {
   "binary": "bin/zig/wasm32-wasi/plain-O2/c__cwe122_heap_buffer_overflow.wasm",
   "stripped": "stripped/zig/wasm32-wasi/plain-O2/c__cwe122_heap_buffer_overflow.wasm",
   "truth": "truth/zig/wasm32-wasi/plain-O2/c__cwe122_heap_buffer_overflow.json",
@@ -2059,5 +2167,14 @@
   "expected_total": 4,
   "negatives_present": 2,
   "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/windows-x86_64-gnu/plain-O2/binary__bin14_api_summaries.dll",
+  "stripped": "stripped/zig/windows-x86_64-gnu/plain-O2/binary__bin14_api_summaries.dll",
+  "truth": "truth/zig/windows-x86_64-gnu/plain-O2/binary__bin14_api_summaries.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 10,
+  "negatives_total": 23
  }
 ]
