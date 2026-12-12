@@ -1,0 +1,31 @@
+tests/test_memsafe_effects.py
+  s_4103536ba0bfe0::t_62acaec6ecab12 641-670
+  s_4103536ba0bfe0::t_dd6cc1b7e63d4d 598-640,671-687
+blint/lib/memsafe/driver.py
+  s_4103536ba0bfe0::t_5929ecad7a217a 313-320
+blint/lib/memsafe/replay.py
+  s_4103536ba0bfe0::t_f16276c565a98d 376-378,398-418,556-559,565-571
+  s_4103536ba0bfe0::t_ee44137ae93023 605-608
+blint/lib/memsafe/state.py
+  s_4103536ba0bfe0::t_5929ecad7a217a 720-735,739,755,813-817,819,845-847
+blint/lib/memsafe/effects.py
+  s_4103536ba0bfe0::t_62acaec6ecab12 29-33,244-247
+tests/test_memsafe_replay.py
+  s_4103536ba0bfe0::t_de948678fdef82 853-936
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1d5e201c6c8bbcd8a472a80d67db9c9aa88b47f6",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}

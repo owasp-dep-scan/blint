@@ -1,0 +1,42 @@
+blint/lib/disassembler.py
+  s_4103536ba0bfe0::t_1624e233d967ea 3794-3798
+blint/lib/memsafe/state.py
+  s_4103536ba0bfe0::t_b9399286c7efa6 729-740,851-856
+tests/test_memsafe_effects.py
+  s_4103536ba0bfe0::t_e94c454d93023d 694-716
+  s_4103536ba0bfe0::t_5a7349f763fdd1 688-693,717-718
+tests/test_memsafe_replay.py
+  s_4103536ba0bfe0::t_e94c454d93023d 894-897
+  s_4103536ba0bfe0::t_e9cd6815a75452 936-1036
+blint/lib/memsafe/driver.py
+  s_4103536ba0bfe0::t_1624e233d967ea 395-402,547-573
+  s_4103536ba0bfe0::t_2dfac8cb82412c 574-575
+blint/lib/memsafe/frames.py
+  s_4103536ba0bfe0::t_6e284e31d7b596 712,719-721,733,748,916,954,1822,1831-1833,1842-1844
+  s_4103536ba0bfe0::t_d44b611fc51df7 937-938
+blint/lib/memsafe/engine.py
+  s_4103536ba0bfe0::t_1624e233d967ea 23-28,170,199-202,251-259,276,287,292
+blint/lib/memsafe/replay.py
+  s_4103536ba0bfe0::t_d5cf499b284ea8 390-394,417,422-434,637,682-686
+tests/test_memsafe_engine_fixtures.py
+  s_4103536ba0bfe0::t_92b0103bbdac3f 685
+  s_4103536ba0bfe0::t_c93d35c491db66 678-684,686-704
+tests/test_nuget_package.py
+  s_4103536ba0bfe0::t_5a0be2bb56e7e8 340,343-349
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1a824b407313bc64aca6b893b9d48ccf013b3b56",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}

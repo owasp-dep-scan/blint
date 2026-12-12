@@ -1,0 +1,22 @@
+blint/lib/memsafe/driver.py
+  s_4103536ba0bfe0::t_2a058065624e68 561-562,564-567,580-587
+  s_4103536ba0bfe0::t_5f592ff5fc034f 588-589
+tests/test_memsafe_replay.py
+  s_4103536ba0bfe0::t_2a058065624e68 1037-1053
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e854a5148ce2d2a804e3b12f28aa7b636ab472a2",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
