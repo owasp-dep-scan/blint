@@ -1,0 +1,23 @@
+tests/scripts/memsafe_debug_state.py
+  s_899c1a798c3de4::t_f9e14b8bff79c9 211,213-214
+  s_899c1a798c3de4::t_048dfd71f5b9b7 139-149
+  s_899c1a798c3de4::t_fdc2f17fd768bd 92,212
+  s_899c1a798c3de4::t_f97e6cb6e1c278 78-91,93-128
+  s_899c1a798c3de4::t_0356ff1e3497d4 47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "80a62f0dd599461ab463d635a3e9b4a523f90d28",
+  "prompts": {},
+  "sessions": {
+    "s_899c1a798c3de4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_0d3ed768-4991-4112-97cf-0dc6978bf9e5",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
