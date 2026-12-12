@@ -1,0 +1,19 @@
+blint/lib/memsafe/frames.py
+  s_4103536ba0bfe0::t_266157f2652a67 219-221,1578,1581-1584,1597,1600,1621,1623-1626,1629-1651,1866,1870,1872,1881,1900-1903,1943
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b3fcb4bb1507dd25df13c0f458ffdfd3fe5fc2c7",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
