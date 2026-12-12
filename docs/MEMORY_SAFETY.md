@@ -362,6 +362,41 @@ analysis engine treats any function containing a not-parsed instruction as not
 assessed with `NotAssessedReason.UNSUPPORTED_INSTRUCTION` rather than guessing
 an operand or skipping the instruction.
 
+## Library-function summaries
+
+A call to a library function can write any memory the callee can reach, so
+without more knowledge the engine forgets every global, every heap object and
+every frame slot whose address has escaped. `blint/data/memsafe/apis.yml`
+holds what the C and C++ runtime manuals promise about each function instead:
+the arguments it writes and how many bytes, the objects it frees, what it
+returns, whether it never returns or returns twice (`setjmp`), and whether it
+writes nothing beyond its arguments. Every entry names the platform families
+it holds for (glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi, and the
+libstdc++, libc++ and Microsoft C++ runtimes) and cites the manual page or
+header that makes the promise. The same file is the source of the no-return
+names the block graph uses and of the allocator names.
+
+The engine applies an entry only to a call that the binary's own import tables
+name, under the families read from the binary itself (the ELF interpreter and
+needed libraries, the Mach-O format, the imported PE DLLs). A local function
+that shares a library name never takes the library's summary, and a binary
+whose C library is not recognised, such as a BSD libc or a shared object that
+names no libc at all, keeps the conservative effect for every call. An entry
+marked `effect: conservative` documents the function without narrowing
+anything. A printf-style entry narrows only when the format argument is a
+constant string in read-only memory that uses no `%n` in any spelling and no
+conversion outside the standard set, and a binary that installs an allocation
+hook or defines its own allocator loses every "writes only its arguments"
+promise.
+
+Adding an entry needs no code change. The loader validates every field and
+rejects an entry whose promise it cannot keep, for example a written role with
+no write, or a callback, a library global or a second return on an entry that
+promises to write only its arguments. `tests/test_memsafe_api_prototypes.py`
+checks every entry against the header prototypes that zig ships (parameter
+count, variadic mark, and which parameters are pointers), from a snapshot that
+`tests/scripts/memsafe_apis_prototypes.py` regenerates.
+
 ## SARIF
 
 `--sarif` writes `blint.sarif`, one SARIF 2.1.0 log for the whole run. It is

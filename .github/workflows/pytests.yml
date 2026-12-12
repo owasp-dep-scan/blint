@@ -121,6 +121,11 @@ jobs:
     - name: Test with pytest
       run: |
         poetry run pytest --cov=blint -m "not slow" tests
+      env:
+        # Coverage through sys.monitoring on 3.12 and later: the settrace
+        # tracer made the 3.12 and 3.13 jobs run past the job timeout.
+        # Older interpreters fall back to the default tracer.
+        COVERAGE_CORE: sysmon
     - name: Lint with flake8
       run: |
         # stop the build if there are Python syntax errors or undefined names

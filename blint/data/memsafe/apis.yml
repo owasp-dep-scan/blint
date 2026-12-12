@@ -1,0 +1,5127 @@
+# Library function summaries for the memory-safety engine.
+#
+# The schema is "blint.memsafe.apis/1". The document is a mapping with
+# "schema" and "functions", a list of entries. One entry describes one
+# function; platforms that differ in behaviour are family overrides on
+# the same entry, so both forms sit side by side. Adding an entry needs
+# no code change: the loader validates these fields and rejects a
+# malformed entry with the entry's name in the error.
+#
+# Entry fields:
+#
+#   name: the canonical name, unique in the file.
+#   families: platforms the entry applies to, from:
+#     glibc, musl, bionic, darwin (Apple libSystem), msvcrt, ucrt,
+#     mingw (mingw-w64), wasi, and the C++ runtimes libstdcxx, libcxx
+#     and msvccxx. The engine reads a binary's own tables to decide
+#     which families apply: the ELF interpreter and needed libraries,
+#     the linked Mach-O libraries, or the imported PE DLLs.
+#   names: the spellings the call sites use, a list, or a mapping of
+#     family to extra spellings (the C++ mangling differs by ABI).
+#     Defaults to [name]. A spelling may appear in one entry only;
+#     Mach-O's leading underscore is already stripped by the call-name
+#     code, so entries spell names without it.
+#   roles: position (0-based) to role word, from:
+#     destination, source, length, count, element_size, format,
+#     variadic, descriptor, stream, allocation_size, freed_pointer,
+#     callback, output_pointer, options, locale, va_list, mode, path,
+#     argc, argv, envp, handler, context, signal, action, key, value.
+#     A position without a role is read by position alone.
+#   writes: position to the write the manual promises, with
+#     length: {argument: N} or {argument: N, plus: M} or {constant: N}
+#       or 'unknown',
+#     bound: 'exact' (memcpy) or 'at-most' (fgets), default 'at-most',
+#     zeroed: true when the bytes written are zero (calloc).
+#     A length of 'unknown' keeps the conservative effect for that
+#     argument: the whole object the pointer reaches goes.
+#   frees: positions the callee may free.
+#   returns: kind: allocation | destination | argument | count |
+#     descriptor | resource | unknown, and for an allocation the family
+#     that pairs with its deallocations, plus may_null, moves (realloc),
+#     size, zeroed (calloc) and zero_size (what a zero size does:
+#     'frees_returns_null' or 'new_block'). Only 'allocation' reaches
+#     the call effect; the other kinds are facts for the detectors.
+#   never_returns: true when control never comes back.
+#   returns_twice: true for setjmp and its kin; the call effect stays
+#     conservative because the domain holds no second state.
+#   writes_only_arguments: the promise that the callee writes no memory
+#     beyond the arguments "writes" names. False keeps every global and
+#     heap slot going at the call. A format function may promise it only
+#     when its format argument is a constant string with no %n, which
+#     the provider proves per call site.
+#   format: {argument: N, variadic_from: M} on a format function.
+#   callback_arguments: positions the callee may invoke; the callback
+#     can write anything the program can reach, so such entries carry
+#     effect: conservative.
+#   globals_written: names the callee may write when they are
+#     copy-relocated into the binary (getopt writes optind and optarg).
+#   fortify: {checks: <plain function>, object_size_argument: N} on a
+#     FORTIFY variant; the printf, syslog, fdelt and open wrappers check
+#     no object and name no object_size_argument.
+#   deallocation: {family: <family>, positions: [N], null_ok: true}.
+#   effect: 'narrow' (the default) or 'conservative'. A conservative
+#     entry promises nothing about memory; its return and no-return
+#     facts still apply.
+#   citation: the manual page or header that defines the function,
+#     with the section or the header path. Required.
+#   overrides: per-family replacements of any field above, each with
+#     its own 'family'. Fields the override leaves out keep the entry's
+#     form; an override never lists names, which the entry owns.
+#
+# Families differ in argument order (musl's qsort_r swaps glibc's
+# comparator and argument), in the C++ mangling of operator new and
+# delete (_Znwm on LP64, _Znwj on ILP32, ??2@YAPEAX_K@Z on MSVC x64,
+# with nothrow, aligned and sized forms), and in the UCRT, where printf
+# and its siblings reach __stdio_common_vfprintf with an options word
+# first. The mingw-w64 helpers (__mingw_printf, __ms_vsnprintf) have
+# their own prototypes and their own entries.
+
+schema: blint.memsafe.apis/1
+
+functions:
+
+  # -- memory copy and fill ----------------------------------------------------
+
+  - name: memcpy
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: destination, 1: source, 2: length}
+    writes: {0: {length: {argument: 2}, bound: exact}}
+    returns: {kind: destination}
+    writes_only_arguments: true
+    citation: "C17 7.24.1.1; man 3 memcpy"
+
+  - name: memmove
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: destination, 1: source, 2: length}
+    writes: {0: {length: {argument: 2}, bound: exact}}
+    returns: {kind: destination}
+    writes_only_arguments: true
+    citation: "C17 7.24.2.1; man 3 memmove"
+
+  - name: memset
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: destination, 1: value, 2: length}
+    writes: {0: {length: {argument: 2}, bound: exact}}
+    returns: {kind: destination}
+    writes_only_arguments: true
+    citation: "C17 7.24.6.1; man 3 memset"
+
+  - name: bcopy
+    families: [glibc, musl, darwin]
+    roles: {0: source, 1: destination, 2: length}
+    writes: {1: {length: {argument: 2}, bound: exact}}
+    writes_only_arguments: true
+    citation: "man 3 bcopy (legacy BSD interface)"
+
+  - name: mempcpy
+    families: [glibc, musl]
+    roles: {0: destination, 1: source, 2: length}
+    writes: {0: {length: {argument: 2}, bound: exact}}
+    returns: {kind: unknown}
+    writes_only_arguments: true
+    citation: "man 3 mempcpy (GNU extension)"
+
+  - name: memccpy
+    families: [glibc, musl, darwin, msvcrt]
+    roles: {0: destination, 1: source, 2: value, 3: length}
+    writes: {0: {length: {argument: 3}, bound: at-most}}
+    returns: {kind: unknown}
+    writes_only_arguments: true
+    citation: "man 3 memccpy"
+
+  # -- string copy --------------------------------------------------------------
+
+  - name: strcpy
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: destination, 1: source}
+    writes: {0: {length: unknown}}
+    returns: {kind: destination}
+    writes_only_arguments: true
+    citation: "C17 7.24.2.3; man 3 strcpy"
+
+  - name: stpcpy
+    families: [glibc, musl, darwin]
+    roles: {0: destination, 1: source}
+    writes: {0: {length: unknown}}
+    returns: {kind: unknown}
+    writes_only_arguments: true
+    citation: "man 3 stpcpy"
+
+  - name: strncpy
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: destination, 1: source, 2: length}
+    writes: {0: {length: {argument: 2}, bound: exact}}
+    returns: {kind: destination}
+    writes_only_arguments: true
+    citation: "C17 7.24.2.4; man 3 strncpy"
+
+  - name: stpncpy
+    families: [glibc, musl]
+    roles: {0: destination, 1: source, 2: length}
+    writes: {0: {length: {argument: 2}, bound: at-most}}
+    returns: {kind: argument}
+    writes_only_arguments: true
+    citation: "man 3 stpncpy"
+
+  - name: strcat
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: destination, 1: source}
+    writes: {0: {length: unknown}}
+    returns: {kind: destination}
+    writes_only_arguments: true
+    citation: "C17 7.24.3.1; man 3 strcat"
+
+  - name: strncat
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: destination, 1: source, 2: length}
+    writes: {0: {length: unknown}}
+    returns: {kind: destination}
+    writes_only_arguments: true
+    citation: "C17 7.24.3.2; man 3 strncat"
+
+  - name: strlcpy
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: destination, 1: source, 2: length}
+    writes: {0: {length: {argument: 2}, bound: at-most}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 3bsd strlcpy; musl 1.2.4 added the BSD functions"
+
+  - name: strlcat
+    families: [darwin, musl]
+    roles: {0: destination, 1: source, 2: length}
+    writes: {0: {length: {argument: 2}, bound: at-most}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 3bsd strlcat; musl 1.2.4 added the BSD functions"
+
+  - name: strdup
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source}
+    returns:
+      kind: allocation
+      family: malloc
+      may_null: true
+    writes_only_arguments: true
+    citation: "C23 7.24.4.1; man 3 strdup"
+
+  - name: strndup
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: source, 1: length}
+    returns:
+      kind: allocation
+      family: malloc
+      may_null: true
+    writes_only_arguments: true
+    citation: "POSIX 2024 strdup; man 3 strndup (GNU/POSIX 2008)"
+
+  # -- string examination -------------------------------------------------------
+
+  - name: strlen
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.24.6.3; man 3 strlen"
+
+  - name: strnlen
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: source, 1: length}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "POSIX 2008; man 3 strnlen"
+
+  - name: strcmp
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source, 1: source}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.24.4.2; man 3 strcmp"
+
+  - name: strncmp
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source, 1: source, 2: length}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.24.4.4; man 3 strncmp"
+
+  - name: memcmp
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source, 1: source, 2: length}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.24.4.1; man 3 memcmp"
+
+  - name: strchr
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source, 1: value}
+    returns: {kind: argument, may_null: true}
+    writes_only_arguments: true
+    citation: "C17 7.24.5.2; man 3 strchr"
+
+  - name: strrchr
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source, 1: value}
+    returns: {kind: argument, may_null: true}
+    writes_only_arguments: true
+    citation: "C17 7.24.5.5; man 3 strrchr"
+
+  - name: strstr
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source, 1: source}
+    returns: {kind: argument, may_null: true}
+    writes_only_arguments: true
+    citation: "C17 7.24.5.7; man 3 strstr"
+
+  - name: strpbrk
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source, 1: source}
+    returns: {kind: argument, may_null: true}
+    writes_only_arguments: true
+    citation: "C17 7.24.5.4; man 3 strpbrk"
+
+  - name: strspn
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source, 1: source}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.24.5.6; man 3 strspn"
+
+  - name: strcspn
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source, 1: source}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.24.5.3; man 3 strcspn"
+
+  - name: strtok
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: source, 1: source}
+    returns: {kind: argument, may_null: true}
+    globals_written: []
+    effect: conservative
+    citation: "C17 7.24.5.8; man 3 strtok (state is thread-local in glibc and musl); writes NUL bytes into its string and keeps a static position"
+
+  - name: strtok_r
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: source, 1: source, 2: output_pointer}
+    returns: {kind: argument, may_null: true}
+    effect: conservative
+    citation: "POSIX 2008; man 3 strtok_r; writes NUL bytes into its string, or into the one the save pointer holds"
+
+  - name: strerror
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: count}
+    returns: {kind: unknown}
+    writes_only_arguments: true
+    citation: "C17 7.24.6.2; man 3 strerror"
+
+  # -- format functions ----------------------------------------------------------
+  # A format function writes through a variadic argument on %n, so the
+  # provider promises writes_only_arguments only for a call whose format
+  # argument is a constant string with no %n, provably loaded in the
+  # call's own block. Without that the call takes the conservative rule.
+
+  - name: printf
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: format, 1: variadic}
+    format: {argument: 0, variadic_from: 1}
+    returns: {kind: count}
+    citation: "C17 7.21.6.3; man 3 printf; writes the standard stream, whose buffer setvbuf may have placed in program memory"
+
+  - name: vprintf
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: format, 1: va_list}
+    writes: {1: {length: unknown}}
+    format: {argument: 0}
+    returns: {kind: count}
+    citation: "C17 7.21.6.8; man 3 vprintf; writes the standard stream, whose buffer setvbuf may have placed in program memory"
+
+  - name: fprintf
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: stream, 1: format, 2: variadic}
+    writes: {0: {length: unknown}}
+    format: {argument: 1, variadic_from: 2}
+    returns: {kind: count}
+    citation: "C17 7.21.6.1; man 3 fprintf"
+
+  - name: vfprintf
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: stream, 1: format, 2: va_list}
+    writes: {0: {length: unknown}, 2: {length: unknown}}
+    format: {argument: 1}
+    returns: {kind: count}
+    citation: "C17 7.21.6.9; man 3 vfprintf"
+
+  - name: sprintf
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: destination, 1: format, 2: variadic}
+    writes: {0: {length: unknown}}
+    format: {argument: 1, variadic_from: 2}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.21.6.6; man 3 sprintf"
+
+  - name: vsprintf
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: destination, 1: format, 2: va_list}
+    writes: {0: {length: unknown}, 2: {length: unknown}}
+    format: {argument: 1}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.21.6.12; man 3 vsprintf"
+
+  - name: snprintf
+    families: [glibc, musl, bionic, darwin, ucrt, mingw, wasi]
+    roles: {0: destination, 1: length, 2: format, 3: variadic}
+    writes: {0: {length: {argument: 1}, bound: at-most}}
+    format: {argument: 2, variadic_from: 3}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.21.6.5; man 3 snprintf"
+
+  - name: vsnprintf
+    families: [glibc, musl, bionic, darwin, ucrt, mingw, wasi]
+    roles: {0: destination, 1: length, 2: format, 3: va_list}
+    writes: {0: {length: {argument: 1}, bound: at-most}, 3: {length: unknown}}
+    format: {argument: 2}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.21.6.13; man 3 vsnprintf"
+
+  - name: asprintf
+    families: [glibc]
+    roles: {0: output_pointer, 1: format, 2: variadic}
+    writes: {0: {length: {constant: 8}, bound: exact}}
+    format: {argument: 1, variadic_from: 2}
+    returns: {kind: count}
+    citation: "man 3 asprintf (GNU extension)"
+
+  - name: vasprintf
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: output_pointer, 1: format, 2: va_list}
+    writes: {0: {length: {constant: 8}, bound: exact}, 2: {length: unknown}}
+    format: {argument: 1}
+    returns: {kind: count}
+    citation: "man 3 vasprintf (GNU extension)"
+
+  - name: dprintf
+    families: [glibc, musl]
+    roles: {0: descriptor, 1: format, 2: variadic}
+    format: {argument: 1, variadic_from: 2}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "POSIX 2008; man 3 dprintf"
+
+  - name: vdprintf
+    families: [glibc, musl]
+    roles: {0: descriptor, 1: format, 2: va_list}
+    writes: {2: {length: unknown}}
+    format: {argument: 1}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "POSIX 2008; man 3 vdprintf"
+
+  - name: __mingw_printf
+    families: [mingw]
+    roles: {0: format, 1: variadic}
+    format: {argument: 0, variadic_from: 1}
+    returns: {kind: count}
+    citation: "mingw-w64 mingw_printf.c and stdio.h __mingw_ovr declarations; writes the standard stream, whose buffer setvbuf may have placed in program memory"
+
+  - name: __mingw_vprintf
+    families: [mingw]
+    roles: {0: format, 1: va_list}
+    writes: {1: {length: unknown}}
+    format: {argument: 0}
+    returns: {kind: count}
+    citation: "mingw-w64 mingw_vprintf.c and stdio.h declarations; writes the standard stream, whose buffer setvbuf may have placed in program memory"
+
+  - name: __mingw_fprintf
+    families: [mingw]
+    roles: {0: stream, 1: format, 2: variadic}
+    writes: {0: {length: unknown}}
+    format: {argument: 1, variadic_from: 2}
+    returns: {kind: count}
+    citation: "mingw-w64 mingw_fprintf.c and stdio.h declarations"
+
+  - name: __mingw_vfprintf
+    families: [mingw]
+    roles: {0: stream, 1: format, 2: va_list}
+    writes: {0: {length: unknown}, 2: {length: unknown}}
+    format: {argument: 1}
+    returns: {kind: count}
+    citation: "mingw-w64 mingw_vfprintf.c and stdio.h declarations"
+
+  - name: __mingw_sprintf
+    families: [mingw]
+    roles: {0: destination, 1: format, 2: variadic}
+    writes: {0: {length: unknown}}
+    format: {argument: 1, variadic_from: 2}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "mingw-w64 mingw_sprintf.c and stdio.h declarations"
+
+  - name: __mingw_snprintf
+    families: [mingw]
+    roles: {0: destination, 1: length, 2: format, 3: variadic}
+    writes: {0: {length: {argument: 1}, bound: at-most}}
+    format: {argument: 2, variadic_from: 3}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "mingw-w64 mingw_snprintf.c and stdio.h declarations"
+
+  - name: __mingw_vsnprintf
+    families: [mingw]
+    roles: {0: destination, 1: length, 2: format, 3: va_list}
+    writes: {0: {length: {argument: 1}, bound: at-most}, 3: {length: unknown}}
+    format: {argument: 2}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "mingw-w64 mingw_vsnprintf.c and stdio.h declarations"
+
+  - name: __ms_vsnprintf
+    families: [mingw]
+    roles: {0: destination, 1: length, 2: format, 3: va_list}
+    writes: {0: {length: {argument: 1}, bound: at-most}, 3: {length: unknown}}
+    format: {argument: 2}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "mingw-w64 misc__ms_vsnprintf.c"
+
+  # The UCRT entry points: on Windows the printf family reaches these
+  # through the statically linked startup glue, and a binary may import
+  # them directly. The first argument is an options word, then the
+  # stream or buffer, the count, the format, the locale and the va_list.
+
+  - name: __stdio_common_vfprintf
+    families: [ucrt]
+    library: ucrtbase.dll
+    roles: {0: options, 1: stream, 2: format, 3: locale, 4: va_list}
+    writes: {1: {length: unknown}, 4: {length: unknown}}
+    format: {argument: 2}
+    returns: {kind: count}
+    citation: "Microsoft Learn, __stdio_common_vfprintf (corecrt_stdio_config.h)"
+
+  - name: __stdio_common_vfwprintf
+    families: [ucrt]
+    library: ucrtbase.dll
+    roles: {0: options, 1: stream, 2: format, 3: locale, 4: va_list}
+    format: {argument: 2}
+    returns: {kind: count}
+    effect: conservative
+    citation: "Microsoft Learn, __stdio_common_vfwprintf; a wide format is not read by the format gate"
+
+  - name: __stdio_common_vsprintf
+    families: [ucrt]
+    library: ucrtbase.dll
+    roles: {0: options, 1: destination, 2: length, 3: format, 4: locale, 5: va_list}
+    writes: {1: {length: {argument: 2}, bound: at-most}, 5: {length: unknown}}
+    format: {argument: 3}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "Microsoft Learn, __stdio_common_vsprintf"
+
+  - name: __stdio_common_vswprintf
+    families: [ucrt]
+    library: ucrtbase.dll
+    roles: {0: options, 1: destination, 2: length, 3: format, 4: locale, 5: va_list}
+    format: {argument: 3}
+    returns: {kind: count}
+    effect: conservative
+    citation: "Microsoft Learn, __stdio_common_vswprintf; the count is in wide characters"
+
+  # -- character and conversion ---------------------------------------------------
+
+  - name: atoi
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.22.1.2; man 3 atoi"
+
+  - name: atol
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.22.1.3; man 3 atol"
+
+  - name: strtol
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source, 1: output_pointer, 2: count}
+    writes: {1: {length: {constant: 8}, bound: exact}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.22.1.4; man 3 strtol"
+
+  - name: strtoul
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source, 1: output_pointer, 2: count}
+    writes: {1: {length: {constant: 8}, bound: exact}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.22.1.6; man 3 strtoul"
+
+  - name: isdigit
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: count}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.4.1.5; man 3 isdigit"
+
+  - name: isalpha
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: count}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.4.1.2; man 3 isalpha"
+
+  - name: isspace
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: count}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.4.1.9; man 3 isspace"
+
+  - name: tolower
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: count}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.4.2.1; man 3 tolower"
+
+  - name: toupper
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: count}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.4.2.2; man 3 toupper"
+
+  # -- stdio ---------------------------------------------------------------------
+
+  - name: puts
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source}
+    returns: {kind: count}
+    citation: "C17 7.21.7.10; man 3 puts; writes the standard stream, whose buffer setvbuf may have placed in program memory"
+
+  - name: putchar
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: count}
+    returns: {kind: count}
+    citation: "C17 7.21.7.8; man 3 putchar; writes the standard stream, whose buffer setvbuf may have placed in program memory"
+
+  - name: fputs
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source, 1: stream}
+    writes: {1: {length: unknown}}
+    returns: {kind: count}
+    citation: "C17 7.21.7.4; man 3 fputs"
+
+  - name: fputc
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: count, 1: stream}
+    writes: {1: {length: unknown}}
+    returns: {kind: count}
+    citation: "C17 7.21.7.3; man 3 fputc"
+
+  - name: fgets
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: destination, 1: length, 2: stream}
+    writes:
+      0: {length: {argument: 1}, bound: at-most}
+      2: {length: unknown}
+    returns: {kind: argument, may_null: true}
+    citation: "C17 7.21.7.2; man 3 fgets"
+
+  - name: fread
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: destination, 1: element_size, 2: count, 3: stream}
+    writes:
+      0: {length: unknown}
+      3: {length: unknown}
+    returns: {kind: count}
+    citation: "C17 7.21.8.1; man 3 fread"
+
+  - name: fwrite
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source, 1: element_size, 2: count, 3: stream}
+    writes: {3: {length: unknown}}
+    returns: {kind: count}
+    citation: "C17 7.21.8.2; man 3 fwrite"
+
+  - name: fflush
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: stream}
+    writes: {0: {length: unknown}}
+    returns: {kind: count}
+    citation: "C17 7.21.5.2; man 3 fflush"
+
+  - name: fopen
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: path, 1: mode}
+    returns: {kind: allocation, family: file, may_null: true}
+    writes_only_arguments: true
+    citation: "C17 7.21.5.3; man 3 fopen"
+
+  - name: fclose
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: stream}
+    writes: {0: {length: unknown}}
+    frees: [0]
+    returns: {kind: count}
+    deallocation: {family: file, positions: [0], null_ok: false}
+    citation: "C17 7.21.5.1; man 3 fclose"
+
+  - name: fseek
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: stream, 1: count, 2: count}
+    writes: {0: {length: unknown}}
+    returns: {kind: count}
+    citation: "C17 7.21.9.2; man 3 fseek"
+
+  - name: ftell
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: stream}
+    writes: {0: {length: unknown}}
+    returns: {kind: count}
+    citation: "C17 7.21.9.4; man 3 ftell"
+
+  # -- file descriptors -------------------------------------------------------------
+
+  - name: read
+    families: [glibc, musl, bionic, darwin, msvcrt, mingw, wasi]
+    roles: {0: descriptor, 1: destination, 2: length}
+    writes: {1: {length: {argument: 2}, bound: at-most}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 2 read; POSIX unistd.h"
+
+  - name: write
+    families: [glibc, musl, bionic, darwin, msvcrt, mingw, wasi]
+    roles: {0: descriptor, 1: source, 2: length}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 2 write; POSIX unistd.h"
+
+  - name: open
+    families: [glibc, musl, bionic, darwin, msvcrt, mingw]
+    roles: {0: path, 1: options, 2: variadic}
+    returns: {kind: descriptor}
+    writes_only_arguments: true
+    citation: "man 2 open; POSIX fcntl.h"
+
+  - name: open64
+    families: [glibc, musl]
+    roles: {0: path, 1: options, 2: variadic}
+    returns: {kind: descriptor}
+    writes_only_arguments: true
+    citation: "glibc, large file support (fcntl.h)"
+
+  - name: openat
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: descriptor, 1: path, 2: options, 3: variadic}
+    returns: {kind: descriptor}
+    writes_only_arguments: true
+    citation: "man 2 openat; POSIX fcntl.h"
+
+  - name: close
+    families: [glibc, musl, bionic, darwin, msvcrt, mingw, wasi]
+    roles: {0: descriptor}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 2 close; POSIX unistd.h"
+
+  - name: recv
+    families: [glibc, musl, bionic, darwin, msvcrt, mingw, ucrt]
+    roles: {0: descriptor, 1: destination, 2: length, 3: options}
+    writes: {1: {length: {argument: 2}, bound: at-most}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 2 recv; POSIX sys/socket.h"
+
+  - name: recvfrom
+    families: [glibc, musl, bionic, darwin, msvcrt, mingw, ucrt]
+    roles: {0: descriptor, 1: destination, 2: length, 3: options, 4: output_pointer, 5: output_pointer}
+    writes:
+      1: {length: {argument: 2}, bound: at-most}
+      4: {length: unknown}
+      5: {length: {constant: 4}, bound: exact}
+    returns: {kind: count}
+    citation: "man 2 recvfrom; POSIX sys/socket.h"
+
+  - name: send
+    families: [glibc, musl, bionic, darwin, msvcrt, mingw, ucrt]
+    roles: {0: descriptor, 1: source, 2: length, 3: options}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 2 send; POSIX sys/socket.h"
+
+  - name: readlink
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: path, 1: destination, 2: length}
+    writes: {1: {length: {argument: 2}, bound: at-most}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 2 readlink; POSIX unistd.h"
+
+  - name: getcwd
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: length}
+    writes: {0: {length: {argument: 1}, bound: at-most}}
+    returns: {kind: unknown, may_null: true}
+    writes_only_arguments: true
+    citation: "POSIX 2008; man 3 getcwd"
+
+  - name: realpath
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: path, 1: destination}
+    writes: {1: {length: unknown}}
+    returns: {kind: unknown, may_null: true}
+    writes_only_arguments: true
+    citation: "POSIX 2008; man 3 realpath"
+
+  - name: unlink
+    families: [glibc, musl, bionic, darwin, msvcrt, mingw]
+    roles: {0: path}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 2 unlink; POSIX unistd.h"
+
+  - name: stat
+    families: [glibc, musl, bionic, darwin]
+    names: [stat, "stat$INODE64"]
+    roles: {0: path, 1: output_pointer}
+    writes: {1: {length: unknown}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 2 stat; POSIX sys/stat.h"
+
+  - name: lseek
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: descriptor, 1: count, 2: count}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 2 lseek; POSIX unistd.h"
+
+  - name: dup
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: descriptor}
+    returns: {kind: descriptor}
+    writes_only_arguments: true
+    citation: "man 2 dup; POSIX unistd.h"
+
+  - name: getpid
+    families: [glibc, musl, bionic, darwin]
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 2 getpid; POSIX unistd.h"
+
+  # -- environment -------------------------------------------------------------------
+
+  - name: getenv
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source}
+    returns: {kind: unknown, may_null: true}
+    writes_only_arguments: true
+    citation: "C17 7.22.4.5; man 3 getenv"
+
+  - name: putenv
+    families: [glibc, musl, bionic, darwin, mingw]
+    roles: {0: source}
+    writes_only_arguments: false
+    effect: conservative
+    citation: "man 3 putenv; POSIX stdlib.h (keeps the string pointer)"
+
+  - name: setenv
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: source, 1: source, 2: count}
+    effect: conservative
+    citation: "man 3 setenv; POSIX stdlib.h"
+
+  - name: getopt
+    families: [glibc, musl, bionic, darwin, mingw]
+    roles: {0: argc, 1: argv, 2: source}
+    effect: conservative
+    globals_written: [optind, optarg, opterr, optopt]
+    returns: {kind: count}
+    citation: "man 3 getopt; unistd.h and getopt.h (writes optind, optarg, opterr and optopt, which may be copy-relocated)"
+
+  - name: getopt_long
+    families: [glibc, darwin, mingw]
+    roles: {0: argc, 1: argv, 2: source, 3: source, 4: output_pointer}
+    effect: conservative
+    globals_written: [optind, optarg, opterr, optopt]
+    returns: {kind: count}
+    citation: "man 3 getopt_long; getopt.h"
+
+  - name: getopt_long_only
+    families: [glibc, darwin, mingw]
+    roles: {0: argc, 1: argv, 2: source, 3: source, 4: output_pointer}
+    effect: conservative
+    globals_written: [optind, optarg, opterr, optopt]
+    returns: {kind: count}
+    citation: "man 3 getopt_long_only; getopt.h"
+
+  # -- memory management ---------------------------------------------------------------
+
+  - name: malloc
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: allocation_size}
+    returns:
+      kind: allocation
+      family: malloc
+      may_null: true
+      size: {argument: 0}
+    writes_only_arguments: true
+    citation: "C17 7.22.3.4; man 3 malloc"
+
+  - name: calloc
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: count, 1: element_size}
+    returns:
+      kind: allocation
+      family: malloc
+      may_null: true
+      zeroed: true
+    writes_only_arguments: true
+    citation: "C17 7.22.3.2; man 3 calloc"
+
+  - name: realloc
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: freed_pointer, 1: allocation_size}
+    writes: {0: {length: unknown}}
+    frees: [0]
+    returns:
+      kind: allocation
+      family: malloc
+      may_null: true
+      moves: true
+      size: {argument: 1}
+      zero_size: frees_returns_null
+    writes_only_arguments: true
+    deallocation: {family: malloc, positions: [0], null_ok: true}
+    overrides:
+      - family: darwin
+        returns:
+          kind: allocation
+          family: malloc
+          may_null: true
+          moves: true
+          size: {argument: 1}
+          zero_size: new_block
+      - family: musl
+        returns:
+          kind: allocation
+          family: malloc
+          may_null: true
+          moves: true
+          size: {argument: 1}
+          zero_size: new_block
+    citation: "C17 7.22.3.5 (a zero size is implementation-defined); man 3 realloc (glibc frees and returns NULL); Microsoft Learn realloc (the block is freed and NULL returned); Apple man 3 realloc and musl src/malloc (a new minimum-sized block)"
+
+  - name: free
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: freed_pointer}
+    writes: {0: {length: unknown}}
+    frees: [0]
+    writes_only_arguments: true
+    deallocation: {family: malloc, positions: [0], null_ok: true}
+    citation: "C17 7.22.3.3; man 3 free (free(NULL) does nothing)"
+
+  - name: aligned_alloc
+    families: [glibc, musl, bionic, darwin, wasi]
+    roles: {0: count, 1: allocation_size}
+    returns:
+      kind: allocation
+      family: malloc
+      may_null: true
+      size: {argument: 1}
+    writes_only_arguments: true
+    citation: "C17 7.22.3.1; man 3 aligned_alloc"
+
+  - name: memalign
+    families: [glibc, musl, bionic]
+    roles: {0: count, 1: allocation_size}
+    returns:
+      kind: allocation
+      family: malloc
+      may_null: true
+      size: {argument: 1}
+    writes_only_arguments: true
+    citation: "man 3 posix_memalign (legacy memalign)"
+
+  - name: posix_memalign
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: output_pointer, 1: count, 2: allocation_size}
+    writes: {0: {length: {constant: 8}, bound: exact}}
+    returns: {kind: count}
+    citation: "POSIX 2008; man 3 posix_memalign"
+
+  - name: cfree
+    families: [glibc]
+    roles: {0: freed_pointer}
+    writes: {0: {length: unknown}}
+    frees: [0]
+    writes_only_arguments: true
+    deallocation: {family: malloc, positions: [0], null_ok: true}
+    citation: "man 3 cfree (removed in glibc 2.26, kept for old builds)"
+
+  # -- sorting and callbacks --------------------------------------------------------------
+  # A function that calls back into the program can write anything the
+  # program can reach through the callback, so these entries promise
+  # nothing and the call takes the conservative rule whole.
+
+  - name: qsort
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: destination, 1: count, 2: element_size, 3: callback}
+    callback_arguments: [3]
+    effect: conservative
+    citation: "C17 7.22.5.2; man 3 qsort"
+
+  - name: qsort_r
+    families: [glibc, musl]
+    roles: {0: destination, 1: count, 2: element_size, 3: callback, 4: context}
+    callback_arguments: [3]
+    effect: conservative
+    citation: "man 3 qsort_r (GNU); musl include/stdlib.h qsort_r since 1.2.3 (the same order, comparator before context)"
+
+  - name: bsearch
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source, 1: source, 2: count, 3: element_size, 4: callback}
+    callback_arguments: [4]
+    effect: conservative
+    citation: "C17 7.22.5.1; man 3 bsearch"
+
+  - name: atexit
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: callback}
+    callback_arguments: [0]
+    effect: conservative
+    citation: "C17 7.22.4.2; man 3 atexit"
+
+  - name: at_quick_exit
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: callback}
+    callback_arguments: [0]
+    effect: conservative
+    citation: "C17 7.22.4.3; man 3 at_quick_exit"
+
+  - name: __cxa_atexit
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: callback, 1: context, 2: context}
+    callback_arguments: [0]
+    effect: conservative
+    citation: "Itanium C++ ABI, <cxxabi.h> __cxa_atexit"
+
+  - name: __cxa_finalize
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: context}
+    effect: conservative
+    citation: "Itanium C++ ABI, <cxxabi.h> __cxa_finalize"
+
+  - name: pthread_create
+    families: [glibc, musl, bionic, darwin, mingw]
+    roles: {0: output_pointer, 1: options, 2: callback, 3: context}
+    callback_arguments: [2]
+    effect: conservative
+    citation: "man 3 pthread_create; POSIX pthread.h"
+
+  - name: pthread_join
+    families: [glibc, musl, bionic, darwin, mingw]
+    roles: {0: context, 1: output_pointer}
+    effect: conservative
+    citation: "man 3 pthread_join; POSIX pthread.h; a memory-synchronisation point: the joined thread's writes become visible"
+
+  - name: pthread_mutex_lock
+    families: [glibc, musl, bionic, darwin, mingw]
+    roles: {0: context}
+    effect: conservative
+    citation: "man 3 pthread_mutex_lock; POSIX pthread.h"
+
+  - name: pthread_mutex_unlock
+    families: [glibc, musl, bionic, darwin, mingw]
+    roles: {0: context}
+    effect: conservative
+    citation: "man 3 pthread_mutex_unlock; POSIX pthread.h"
+
+  - name: signal
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: signal, 1: handler}
+    callback_arguments: [1]
+    effect: conservative
+    returns: {kind: argument}
+    citation: "C17 7.14.1.2; man 2 signal"
+
+  - name: sigaction
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: signal, 1: action, 2: action}
+    callback_arguments: [1]
+    effect: conservative
+    citation: "POSIX 2008; man 2 sigaction"
+
+  - name: raise
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: signal}
+    effect: conservative
+    citation: "C17 7.14.2.1; man 3 raise"
+
+  # -- jumps and returns twice -------------------------------------------------------------
+
+  - name: setjmp
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: destination}
+    returns_twice: true
+    effect: conservative
+    citation: "C17 7.13.1.1; man 3 setjmp"
+
+  - name: _setjmp
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: destination}
+    returns_twice: true
+    effect: conservative
+    citation: "man 3 setjmp (the raw form)"
+
+  - name: sigsetjmp
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: destination, 1: count}
+    returns_twice: true
+    effect: conservative
+    citation: "POSIX 2008; man 3 sigsetjmp"
+
+  - name: __sigsetjmp
+    families: [glibc, musl, bionic]
+    roles: {0: destination, 1: count}
+    returns_twice: true
+    effect: conservative
+    citation: "glibc setjmp.h __sigsetjmp"
+
+  - name: vfork
+    families: [glibc, musl, bionic, darwin]
+    returns_twice: true
+    effect: conservative
+    citation: "man 2 vfork"
+
+  - name: longjmp
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: context, 1: count}
+    never_returns: true
+    effect: conservative
+    citation: "C17 7.13.2.1; man 3 longjmp"
+
+  - name: siglongjmp
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: context, 1: count}
+    never_returns: true
+    effect: conservative
+    citation: "POSIX 2008; man 3 siglongjmp"
+
+  - name: _longjmp
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: context, 1: count}
+    never_returns: true
+    effect: conservative
+    citation: "man 3 _longjmp"
+
+  # -- no-return functions -------------------------------------------------------------------
+
+  - name: abort
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    never_returns: true
+    effect: conservative
+    citation: "C17 7.22.4.1; man 3 abort"
+
+  - name: exit
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: count}
+    never_returns: true
+    effect: conservative
+    citation: "C17 7.22.4.4; man 3 exit"
+
+  - name: _exit
+    families: [glibc, musl, bionic, darwin, mingw, msvcrt, ucrt]
+    roles: {0: count}
+    never_returns: true
+    effect: conservative
+    citation: "POSIX 2008; man 2 _exit"
+
+  - name: _Exit
+    families: [glibc, musl, bionic, darwin, mingw]
+    roles: {0: count}
+    never_returns: true
+    effect: conservative
+    citation: "C17 7.22.4.5; man 3 _Exit"
+
+  - name: quick_exit
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: count}
+    never_returns: true
+    effect: conservative
+    citation: "C17 7.22.4.7; man 3 quick_exit"
+
+  - name: _quick_exit
+    families: [mingw]
+    roles: {0: count}
+    never_returns: true
+    effect: conservative
+    citation: "mingw-w64 stdlib.h _quick_exit"
+
+  - name: pthread_exit
+    families: [glibc, musl, bionic, darwin, mingw]
+    roles: {0: context}
+    never_returns: true
+    effect: conservative
+    citation: "man 3 pthread_exit; POSIX pthread.h"
+
+  - name: err
+    families: [glibc, musl, darwin]
+    roles: {0: count, 1: format, 2: variadic}
+    format: {argument: 1, variadic_from: 2}
+    never_returns: true
+    effect: conservative
+    citation: "man 3 err; BSD err.h"
+
+  - name: errx
+    families: [glibc, musl, darwin]
+    roles: {0: count, 1: format, 2: variadic}
+    format: {argument: 1, variadic_from: 2}
+    never_returns: true
+    effect: conservative
+    citation: "man 3 errx; BSD err.h"
+
+  - name: verr
+    families: [glibc, musl, darwin]
+    roles: {0: count, 1: format, 2: va_list}
+    format: {argument: 1}
+    never_returns: true
+    effect: conservative
+    citation: "man 3 verr; BSD err.h"
+
+  - name: verrx
+    families: [glibc, musl, darwin]
+    roles: {0: count, 1: format, 2: va_list}
+    format: {argument: 1}
+    never_returns: true
+    effect: conservative
+    citation: "man 3 verrx; BSD err.h"
+
+  - name: __stack_chk_fail
+    families: [glibc, musl, bionic, darwin, mingw]
+    never_returns: true
+    effect: conservative
+    citation: "glibc stack_chk_fail.c; SSP handler declared noreturn in ssp/string.h and stdlib.h"
+
+  - name: __chk_fail
+    families: [glibc]
+    never_returns: true
+    effect: conservative
+    citation: "glibc fortified functions, __chk_fail (struct __..._chk declarations)"
+
+  - name: __fortify_fail
+    families: [glibc]
+    never_returns: true
+    effect: conservative
+    citation: "glibc fortify handler, include/bits/fcntl2.h and stdlib headers"
+
+  - name: __assert_fail
+    families: [glibc, musl]
+    roles: {0: source, 1: source, 2: count, 3: source}
+    never_returns: true
+    effect: conservative
+    citation: "C17 7.2.1.1 assert; glibc assert.h (__assert_fail) and Apple assert.h"
+
+  - name: __assert_rtn
+    families: [darwin]
+    roles: {0: source, 1: source, 2: count, 3: source}
+    never_returns: true
+    effect: conservative
+    citation: "Apple assert.h __assert_rtn"
+
+  - name: __cxa_throw
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: context, 1: context, 2: callback}
+    callback_arguments: [2]
+    never_returns: true
+    effect: conservative
+    citation: "Itanium C++ ABI, <cxxabi.h> __cxa_throw"
+
+  - name: __cxa_rethrow
+    families: [glibc, musl, bionic, darwin]
+    never_returns: true
+    effect: conservative
+    citation: "Itanium C++ ABI, <cxxabi.h> __cxa_rethrow"
+
+  - name: _Unwind_Resume
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: context}
+    never_returns: true
+    effect: conservative
+    citation: "Itanium C++ ABI exception handling, _Unwind_Resume (libgcc/unwind.h)"
+
+  - name: ExitProcess
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: count}
+    never_returns: true
+    effect: conservative
+    citation: "Microsoft Learn, ExitProcess (processthreadsapi.h)"
+
+  - name: __fastfail
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: count}
+    never_returns: true
+    effect: conservative
+    citation: "Microsoft Learn, __fastfail (intrin.h)"
+
+  # -- FORTIFY variants ------------------------------------------------------------------------
+  # Each checks the plain function named in "checks"; the object-size
+  # argument is the compiler's __builtin_object_size result, which gives
+  # the destination's exact extent as a constant when it is one.
+
+  - name: __memcpy_chk
+    families: [glibc, bionic, darwin]
+    fortify: {checks: memcpy, object_size_argument: 3}
+    roles: {0: destination, 1: source, 2: length, 3: length}
+    writes: {0: {length: {argument: 2}, bound: exact}}
+    returns: {kind: destination}
+    writes_only_arguments: true
+    citation: "glibc string.h __memcpy_chk (FORTIFY_SOURCE); glibc manual, Source Fortification"
+
+  - name: __memmove_chk
+    families: [glibc]
+    fortify: {checks: memmove, object_size_argument: 3}
+    roles: {0: destination, 1: source, 2: length, 3: length}
+    writes: {0: {length: {argument: 2}, bound: exact}}
+    returns: {kind: destination}
+    writes_only_arguments: true
+    citation: "glibc string.h __memmove_chk (FORTIFY_SOURCE)"
+
+  - name: __memset_chk
+    families: [glibc, bionic, darwin]
+    fortify: {checks: memset, object_size_argument: 3}
+    roles: {0: destination, 1: value, 2: length, 3: length}
+    writes: {0: {length: {argument: 2}, bound: exact}}
+    returns: {kind: destination}
+    writes_only_arguments: true
+    citation: "glibc string.h __memset_chk (FORTIFY_SOURCE)"
+
+  - name: __strcpy_chk
+    families: [glibc, bionic, darwin]
+    fortify: {checks: strcpy, object_size_argument: 2}
+    roles: {0: destination, 1: source, 2: length}
+    writes: {0: {length: unknown}}
+    returns: {kind: destination}
+    writes_only_arguments: true
+    citation: "glibc string.h __strcpy_chk (FORTIFY_SOURCE)"
+
+  - name: __strncpy_chk
+    families: [glibc, bionic, darwin]
+    fortify: {checks: strncpy, object_size_argument: 3}
+    roles: {0: destination, 1: source, 2: length, 3: length}
+    writes: {0: {length: {argument: 2}, bound: at-most}}
+    returns: {kind: destination}
+    writes_only_arguments: true
+    citation: "glibc string.h __strncpy_chk (FORTIFY_SOURCE)"
+
+  - name: __strcat_chk
+    families: [glibc, bionic, darwin]
+    fortify: {checks: strcat, object_size_argument: 2}
+    roles: {0: destination, 1: source, 2: length}
+    writes: {0: {length: unknown}}
+    returns: {kind: destination}
+    writes_only_arguments: true
+    citation: "glibc string.h __strcat_chk (FORTIFY_SOURCE)"
+
+  - name: __strncat_chk
+    families: [glibc, bionic, darwin]
+    fortify: {checks: strncat, object_size_argument: 3}
+    roles: {0: destination, 1: source, 2: length, 3: length}
+    writes: {0: {length: unknown}}
+    returns: {kind: destination}
+    writes_only_arguments: true
+    citation: "glibc string.h __strncat_chk (FORTIFY_SOURCE)"
+
+  - name: __sprintf_chk
+    families: [glibc, bionic, darwin]
+    fortify: {checks: sprintf, object_size_argument: 2}
+    roles: {0: destination, 1: options, 2: length, 3: format, 4: variadic}
+    writes: {0: {length: unknown}}
+    format: {argument: 3, variadic_from: 4}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "glibc stdio.h __sprintf_chk (FORTIFY_SOURCE)"
+
+  - name: __snprintf_chk
+    families: [glibc, bionic, darwin]
+    fortify: {checks: snprintf, object_size_argument: 3}
+    roles: {0: destination, 1: length, 2: options, 3: length, 4: format, 5: variadic}
+    writes: {0: {length: {argument: 1}, bound: at-most}}
+    format: {argument: 4, variadic_from: 5}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "glibc stdio.h __snprintf_chk (FORTIFY_SOURCE)"
+
+  - name: __vsprintf_chk
+    families: [glibc, bionic, darwin]
+    fortify: {checks: vsprintf, object_size_argument: 2}
+    roles: {0: destination, 1: options, 2: length, 3: format, 4: va_list}
+    writes: {0: {length: unknown}, 4: {length: unknown}}
+    format: {argument: 3}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "glibc stdio.h __vsprintf_chk (FORTIFY_SOURCE)"
+
+  - name: __vsnprintf_chk
+    families: [glibc, bionic, darwin]
+    fortify: {checks: vsnprintf, object_size_argument: 3}
+    roles: {0: destination, 1: length, 2: options, 3: length, 4: format, 5: va_list}
+    writes: {0: {length: {argument: 1}, bound: at-most}, 5: {length: unknown}}
+    format: {argument: 4}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "glibc stdio.h __vsnprintf_chk (FORTIFY_SOURCE)"
+
+  - name: __printf_chk
+    families: [glibc]
+    fortify: {checks: printf}
+    roles: {0: options, 1: format, 2: variadic}
+    format: {argument: 1, variadic_from: 2}
+    returns: {kind: count}
+    citation: "glibc stdio2.h __printf_chk (FORTIFY_SOURCE); writes the standard stream, whose buffer setvbuf may have placed in program memory"
+
+  - name: __fprintf_chk
+    families: [glibc]
+    fortify: {checks: fprintf}
+    roles: {0: stream, 1: options, 2: format, 3: variadic}
+    writes: {0: {length: unknown}}
+    format: {argument: 2, variadic_from: 3}
+    returns: {kind: count}
+    citation: "glibc stdio2.h __fprintf_chk (FORTIFY_SOURCE)"
+
+  - name: __vfprintf_chk
+    families: [glibc]
+    fortify: {checks: vfprintf}
+    roles: {0: stream, 1: options, 2: format, 3: va_list}
+    writes: {0: {length: unknown}, 3: {length: unknown}}
+    format: {argument: 2}
+    returns: {kind: count}
+    citation: "glibc stdio2.h __vfprintf_chk (FORTIFY_SOURCE)"
+
+  - name: __dprintf_chk
+    families: [glibc]
+    fortify: {checks: dprintf}
+    roles: {0: descriptor, 1: options, 2: format, 3: variadic}
+    format: {argument: 2, variadic_from: 3}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "glibc stdio2.h __dprintf_chk (FORTIFY_SOURCE)"
+
+  - name: __read_chk
+    families: [glibc, bionic]
+    fortify: {checks: read, object_size_argument: 3}
+    roles: {0: descriptor, 1: destination, 2: length, 3: length}
+    writes: {1: {length: {argument: 2}, bound: at-most}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "glibc unistd.h __read_chk (FORTIFY_SOURCE)"
+
+  - name: __fgets_chk
+    families: [glibc]
+    fortify: {checks: fgets, object_size_argument: 1}
+    roles: {0: destination, 1: length, 2: length, 3: stream}
+    writes:
+      0: {length: {argument: 2}, bound: at-most}
+      3: {length: unknown}
+    returns: {kind: argument, may_null: true}
+    citation: "glibc stdio2.h __fgets_chk (FORTIFY_SOURCE)"
+
+  - name: __recv_chk
+    families: [glibc]
+    fortify: {checks: recv, object_size_argument: 3}
+    roles: {0: descriptor, 1: destination, 2: length, 3: length, 4: options}
+    writes: {1: {length: {argument: 2}, bound: at-most}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "glibc sys/socket2.h __recv_chk (FORTIFY_SOURCE)"
+
+  - name: __readlink_chk
+    families: [glibc]
+    fortify: {checks: readlink, object_size_argument: 3}
+    roles: {0: path, 1: destination, 2: length, 3: length}
+    writes: {1: {length: {argument: 2}, bound: at-most}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "glibc unistd.h __readlink_chk (FORTIFY_SOURCE)"
+
+  - name: __getcwd_chk
+    families: [glibc]
+    fortify: {checks: getcwd, object_size_argument: 2}
+    roles: {0: destination, 1: length, 2: length}
+    writes: {0: {length: {argument: 2}, bound: at-most}}
+    returns: {kind: unknown, may_null: true}
+    writes_only_arguments: true
+    citation: "glibc unistd.h __getcwd_chk (FORTIFY_SOURCE)"
+
+  - name: __realpath_chk
+    families: [glibc]
+    fortify: {checks: realpath, object_size_argument: 2}
+    roles: {0: path, 1: destination, 2: length}
+    writes: {1: {length: unknown}}
+    returns: {kind: argument, may_null: true}
+    writes_only_arguments: true
+    citation: "glibc stdlib.h __realpath_chk (FORTIFY_SOURCE)"
+
+  - name: __fdelt_chk
+    families: [glibc]
+    fortify: {checks: fdelt}
+    roles: {0: count}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "glibc select.h __fdelt_chk (FORTIFY_SOURCE)"
+
+  # -- Windows memory and strings --------------------------------------------------
+
+  - name: HeapAlloc
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: options, 2: allocation_size}
+    returns:
+      kind: allocation
+      family: heap
+      may_null: true
+      size: {argument: 2}
+    citation: "Microsoft Learn, HeapAlloc (heapapi.h); HEAP_GENERATE_EXCEPTIONS raises an exception whose filters run program code"
+
+  - name: HeapFree
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: options, 2: freed_pointer}
+    writes: {2: {length: unknown}}
+    frees: [2]
+    writes_only_arguments: true
+    deallocation: {family: heap, positions: [2], null_ok: false}
+    citation: "Microsoft Learn, HeapFree (heapapi.h)"
+
+  - name: HeapReAlloc
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: options, 2: freed_pointer, 3: allocation_size}
+    frees: [2]
+    returns:
+      kind: allocation
+      may_alias: true
+      family: heap
+      may_null: true
+      moves: true
+      size: {argument: 3}
+    effect: conservative
+    citation: "Microsoft Learn, HeapReAlloc (heapapi.h); HEAP_REALLOC_IN_PLACE_ONLY keeps the old pointer valid"
+
+  - name: LocalAlloc
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: options, 1: allocation_size}
+    returns:
+      kind: allocation
+      family: local
+      may_null: true
+      size: {argument: 1}
+    writes_only_arguments: true
+    citation: "Microsoft Learn, LocalAlloc (winbase.h)"
+
+  - name: LocalFree
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: freed_pointer}
+    writes: {0: {length: unknown}}
+    frees: [0]
+    writes_only_arguments: true
+    deallocation: {family: local, positions: [0], null_ok: false}
+    citation: "Microsoft Learn, LocalFree (winbase.h)"
+
+  - name: GlobalAlloc
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: options, 1: allocation_size}
+    returns:
+      kind: allocation
+      family: global
+      may_null: true
+      size: {argument: 1}
+    writes_only_arguments: true
+    citation: "Microsoft Learn, GlobalAlloc (winbase.h)"
+
+  - name: GlobalFree
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: freed_pointer}
+    writes: {0: {length: unknown}}
+    frees: [0]
+    writes_only_arguments: true
+    deallocation: {family: global, positions: [0], null_ok: false}
+    citation: "Microsoft Learn, GlobalFree (winbase.h)"
+
+  - name: VirtualAlloc
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: allocation_size, 2: options, 3: options}
+    returns:
+      kind: allocation
+      may_alias: true
+      family: virtual
+      may_null: true
+      size: {argument: 1}
+    writes_only_arguments: true
+    citation: "Microsoft Learn, VirtualAlloc (memoryapi.h)"
+
+  - name: VirtualFree
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: allocation_size, 2: options}
+    effect: conservative
+    citation: "Microsoft Learn, VirtualFree (memoryapi.h)"
+
+  - name: CoTaskMemAlloc
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: allocation_size}
+    returns:
+      kind: allocation
+      family: cotaskmem
+      may_null: true
+      size: {argument: 0}
+    writes_only_arguments: true
+    citation: "Microsoft Learn, CoTaskMemAlloc (combaseapi.h)"
+
+  - name: CoTaskMemFree
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: freed_pointer}
+    writes: {0: {length: unknown}}
+    frees: [0]
+    writes_only_arguments: true
+    deallocation: {family: cotaskmem, positions: [0], null_ok: true}
+    citation: "Microsoft Learn, CoTaskMemFree (combaseapi.h)"
+
+  - name: SysAllocString
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: source}
+    returns: {kind: allocation, family: olestring, may_null: true}
+    writes_only_arguments: true
+    citation: "Microsoft Learn, SysAllocString (oleauto.h)"
+
+  - name: SysFreeString
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: freed_pointer}
+    writes: {0: {length: unknown}}
+    frees: [0]
+    writes_only_arguments: true
+    deallocation: {family: olestring, positions: [0], null_ok: true}
+    citation: "Microsoft Learn, SysFreeString (oleauto.h)"
+
+  - name: lstrlenA
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: source}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "Microsoft Learn, lstrlenA (winbase.h)"
+
+  - name: lstrlenW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: source}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "Microsoft Learn, lstrlenW (winbase.h)"
+
+  - name: lstrcpyA
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: source}
+    writes: {0: {length: unknown}}
+    returns: {kind: unknown}
+    writes_only_arguments: true
+    citation: "Microsoft Learn, lstrcpyA (winbase.h)"
+
+  - name: lstrcatA
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: source}
+    writes: {0: {length: unknown}}
+    returns: {kind: unknown}
+    writes_only_arguments: true
+    citation: "Microsoft Learn, lstrcatA (winbase.h)"
+
+  # -- glib ---------------------------------------------------------------------------
+
+  - name: g_malloc
+    families: [glibc, musl, darwin, mingw]
+    roles: {0: allocation_size}
+    returns:
+      kind: allocation
+      family: glib
+      may_null: true
+      size: {argument: 0}
+    writes_only_arguments: true
+    citation: "GLib reference manual, g_malloc (glib/gmem.h)"
+
+  - name: g_malloc0
+    families: [glibc, musl, darwin, mingw]
+    roles: {0: allocation_size}
+    returns:
+      kind: allocation
+      family: glib
+      may_null: true
+      size: {argument: 0}
+      zeroed: true
+    writes_only_arguments: true
+    citation: "GLib reference manual, g_malloc0 (glib/gmem.h)"
+
+  - name: g_realloc
+    families: [glibc, musl, darwin, mingw]
+    roles: {0: freed_pointer, 1: allocation_size}
+    writes: {0: {length: unknown}}
+    frees: [0]
+    returns:
+      kind: allocation
+      family: glib
+      may_null: true
+      moves: true
+      size: {argument: 1}
+    writes_only_arguments: true
+    citation: "GLib reference manual, g_realloc (glib/gmem.h)"
+
+  - name: g_free
+    families: [glibc, musl, darwin, mingw, bionic]
+    roles: {0: freed_pointer}
+    writes: {0: {length: unknown}}
+    frees: [0]
+    writes_only_arguments: true
+    deallocation: {family: glib, positions: [0], null_ok: true}
+    citation: "GLib reference manual, g_free (glib/gmem.h)"
+
+  - name: g_strdup
+    families: [glibc, musl, darwin, mingw, bionic]
+    roles: {0: source}
+    returns: {kind: allocation, family: glib, may_null: true}
+    writes_only_arguments: true
+    citation: "GLib reference manual, g_strdup (glib/gstrfuncs.h)"
+
+  # -- the C++ runtimes ------------------------------------------------------------------
+  # The mangling differs by ABI: _Znwm (LP64) and _Znwj (ILP32) are the
+  # Itanium forms of throwing operator new, ??2@YAPEAX_K@Z the MSVC x64
+  # form. The nothrow, aligned and sized forms are functions of their
+  # own, one entry each. A throwing operator new never returns NULL;
+  # the nothrow form may. Sized delete takes the allocation's extent
+  # after the pointer; aligned forms take the alignment.
+
+  - name: operator new
+    families: [libstdcxx, libcxx, msvccxx]
+    names:
+      libstdcxx: ["_Znwm", "_Znwj"]
+      msvccxx: ["??2@YAPEAX_K@Z", "??2@YAPAXI@Z"]
+    roles: {0: allocation_size}
+    returns:
+      kind: allocation
+      family: new
+      may_null: false
+      size: {argument: 0}
+    writes_only_arguments: true
+    citation: "C++17 [expr.new]; libstdc++ <new> and libc++ <new> operator new(std::size_t)"
+
+  - name: operator new nothrow
+    families: [libstdcxx, libcxx, msvccxx]
+    names:
+      libstdcxx: ["_ZnwmRKSt9nothrow_t", "_ZnwjRKSt9nothrow_t"]
+      msvccxx: ["??2@YAPEAX_KAEBUnothrow_t@std@@@Z"]
+    roles: {0: allocation_size, 1: context}
+    returns:
+      kind: allocation
+      family: new
+      may_null: true
+      size: {argument: 0}
+    writes_only_arguments: true
+    citation: "C++17 [expr.new]; <new> operator new(std::size_t, const std::nothrow_t&)"
+
+  - name: operator new aligned
+    families: [libstdcxx, libcxx, msvccxx]
+    names:
+      libstdcxx: ["_ZnwmSt11align_val_t", "_ZnwjSt11align_val_t"]
+    roles: {0: allocation_size, 1: count}
+    returns:
+      kind: allocation
+      family: new
+      may_null: false
+      size: {argument: 0}
+    writes_only_arguments: true
+    citation: "C++17 [new.delete.planned]; <new> operator new(std::size_t, std::align_val_t)"
+
+  - name: operator new nothrow aligned
+    families: [libstdcxx, libcxx]
+    names:
+      libstdcxx: ["_ZnwmSt11align_val_tRKSt9nothrow_t", "_ZnwjSt11align_val_tRKSt9nothrow_t"]
+    roles: {0: allocation_size, 1: count, 2: context}
+    returns:
+      kind: allocation
+      family: new
+      may_null: true
+      size: {argument: 0}
+    writes_only_arguments: true
+    citation: "C++17 [new.delete.planned]; <new> operator new(std::size_t, std::align_val_t, const std::nothrow_t&)"
+
+  - name: operator new array
+    families: [libstdcxx, libcxx, msvccxx]
+    names:
+      libstdcxx: ["_Znam", "_Znaj"]
+      msvccxx: ["??_U@YAPEAX_K@Z", "??_U@YAPAXI@Z"]
+    roles: {0: allocation_size}
+    returns:
+      kind: allocation
+      family: new_array
+      may_null: false
+      size: {argument: 0}
+    writes_only_arguments: true
+    citation: "C++17 [expr.new]; <new> operator new[](std::size_t)"
+
+  - name: operator new array nothrow
+    families: [libstdcxx, libcxx, msvccxx]
+    names:
+      libstdcxx: ["_ZnamRKSt9nothrow_t", "_ZnajRKSt9nothrow_t"]
+    roles: {0: allocation_size, 1: context}
+    returns:
+      kind: allocation
+      family: new_array
+      may_null: true
+      size: {argument: 0}
+    writes_only_arguments: true
+    citation: "C++17 [expr.new]; <new> operator new[](std::size_t, const std::nothrow_t&)"
+
+  - name: operator new array aligned
+    families: [libstdcxx, libcxx]
+    names:
+      libstdcxx: ["_ZnamSt11align_val_t", "_ZnajSt11align_val_t"]
+    roles: {0: allocation_size, 1: count}
+    returns:
+      kind: allocation
+      family: new_array
+      may_null: false
+      size: {argument: 0}
+    writes_only_arguments: true
+    citation: "C++17 [new.delete.array]; <new> operator new[](std::size_t, std::align_val_t)"
+
+  - name: operator delete
+    families: [libstdcxx, libcxx, msvccxx]
+    names:
+      libstdcxx: ["_ZdlPv"]
+      msvccxx: ["??3@YAXPEAX@Z"]
+    roles: {0: freed_pointer}
+    writes: {0: {length: unknown}}
+    frees: [0]
+    writes_only_arguments: true
+    deallocation: {family: new, positions: [0], null_ok: true}
+    citation: "C++17 [expr.delete]; <new> operator delete(void*)"
+
+  - name: operator delete sized
+    families: [libstdcxx, libcxx, msvccxx]
+    names:
+      libstdcxx: ["_ZdlPvm", "_ZdlPvj"]
+      msvccxx: ["??3@YAXPEAX_K@Z", "??3@YAXPEAXI@Z"]
+    roles: {0: freed_pointer, 1: allocation_size}
+    writes: {0: {length: unknown}}
+    frees: [0]
+    writes_only_arguments: true
+    deallocation: {family: new, positions: [0], null_ok: true}
+    citation: "C++17 [new.delete.singular]; <new> operator delete(void*, std::size_t)"
+
+  - name: operator delete aligned
+    families: [libstdcxx, libcxx]
+    names:
+      libstdcxx: ["_ZdlPvSt11align_val_t"]
+    roles: {0: freed_pointer, 1: count}
+    writes: {0: {length: unknown}}
+    frees: [0]
+    writes_only_arguments: true
+    deallocation: {family: new, positions: [0], null_ok: true}
+    citation: "C++17 [new.delete.planned]; <new> operator delete(void*, std::align_val_t)"
+
+  - name: operator delete aligned sized
+    families: [libstdcxx, libcxx]
+    names:
+      libstdcxx: ["_ZdlPvmSt11align_val_t", "_ZdlPvjSt11align_val_t"]
+    roles: {0: freed_pointer, 1: allocation_size, 2: count}
+    writes: {0: {length: unknown}}
+    frees: [0]
+    writes_only_arguments: true
+    deallocation: {family: new, positions: [0], null_ok: true}
+    citation: "C++17 [new.delete.planned]; <new> operator delete(void*, std::size_t, std::align_val_t)"
+
+  - name: operator delete array
+    families: [libstdcxx, libcxx, msvccxx]
+    names:
+      libstdcxx: ["_ZdaPv"]
+      msvccxx: ["??_V@YAXPEAX@Z"]
+    roles: {0: freed_pointer}
+    writes: {0: {length: unknown}}
+    frees: [0]
+    writes_only_arguments: true
+    deallocation: {family: new_array, positions: [0], null_ok: true}
+    citation: "C++17 [expr.delete]; <new> operator delete[](void*)"
+
+  - name: operator delete array sized
+    families: [libstdcxx, libcxx, msvccxx]
+    names:
+      libstdcxx: ["_ZdaPvm", "_ZdaPvj"]
+      msvccxx: ["??_V@YAXPEAX_K@Z", "??_V@YAXPEAXI@Z"]
+    roles: {0: freed_pointer, 1: allocation_size}
+    writes: {0: {length: unknown}}
+    frees: [0]
+    writes_only_arguments: true
+    deallocation: {family: new_array, positions: [0], null_ok: true}
+    citation: "C++17 [new.delete.array]; <new> operator delete[](void*, std::size_t)"
+
+  - name: operator delete array aligned
+    families: [libstdcxx, libcxx]
+    names:
+      libstdcxx: ["_ZdaPvSt11align_val_t"]
+    roles: {0: freed_pointer, 1: count}
+    writes: {0: {length: unknown}}
+    frees: [0]
+    writes_only_arguments: true
+    deallocation: {family: new_array, positions: [0], null_ok: true}
+    citation: "C++17 [new.delete.array]; <new> operator delete[](void*, std::align_val_t)"
+
+  - name: std terminate
+    families: [libstdcxx, libcxx, msvccxx]
+    names:
+      libstdcxx: ["_ZSt9terminatev"]
+    never_returns: true
+    effect: conservative
+    citation: "C++17 [except.terminate]; libstdc++ <exception> std::terminate(), libc++ <exception> std::__1::terminate()"
+
+
+  # -- WASI ---------------------------------------------------------------------------
+
+  - name: proc_exit
+    families: [wasi]
+    roles: {0: count}
+    never_returns: true
+    effect: conservative
+    citation: "WASI preview 1, proc_exit (wasi_snapshot_preview1)"
+
+  - name: fd_write
+    families: [wasi]
+    roles: {0: descriptor, 1: source, 2: length, 3: output_pointer}
+    writes: {3: {length: {constant: 4}, bound: exact}}
+    writes_only_arguments: true
+    citation: "WASI preview 1, fd_write (wasi_snapshot_preview1)"
+
+  - name: fd_read
+    families: [wasi]
+    roles: {0: descriptor, 1: destination, 2: length, 3: output_pointer}
+    effect: conservative
+    citation: "WASI preview 1, fd_read (wasi_snapshot_preview1); the data lands in the buffers the iovec array points to"
+
+  - name: fd_close
+    families: [wasi]
+    roles: {0: descriptor}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "WASI preview 1, fd_close (wasi_snapshot_preview1)"
+
+  - name: random_get
+    families: [wasi]
+    roles: {0: destination, 1: length}
+    writes: {0: {length: {argument: 1}, bound: exact}}
+    writes_only_arguments: true
+    citation: "WASI preview 1, random_get (wasi_snapshot_preview1)"
+
+  - name: clock_time_get
+    families: [wasi]
+    roles: {0: count, 1: count, 2: output_pointer}
+    writes: {2: {length: {constant: 8}, bound: exact}}
+    writes_only_arguments: true
+    citation: "WASI preview 1, clock_time_get (wasi_snapshot_preview1)"
+
+  - name: sched_yield
+    families: [wasi]
+    returns: {kind: count}
+    effect: conservative
+    citation: "WASI preview 1, sched_yield (wasi_snapshot_preview1); other threads run, as at nanosleep"
+
+  # -- process, signals and jobs -----------------------------------------------
+
+  - name: execve
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: path, 1: argv, 2: envp}
+    effect: conservative
+    citation: "man 2 execve; POSIX unistd.h"
+
+  - name: gettid
+    families: [glibc, musl, bionic]
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 2 gettid; Linux gettid(2)"
+
+  - name: issetugid
+    families: [musl, darwin]
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 2 issetugid (OpenBSD, carried by musl and Darwin)"
+
+  - name: kill
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: count, 1: signal}
+    effect: conservative
+    citation: "man 2 kill; POSIX signal.h; a signal sent to the calling process is delivered before kill returns"
+
+  - name: nanosleep
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: source, 1: destination}
+    effect: conservative
+    citation: "man 2 nanosleep; POSIX time.h (writes the remainder when interrupted)"
+
+  - name: pthread_kill
+    families: [glibc, musl, bionic, darwin, mingw]
+    roles: {0: context, 1: signal}
+    effect: conservative
+    citation: "man 3 pthread_kill; POSIX pthread.h"
+
+  - name: pthread_sigmask
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: count, 1: source, 2: destination}
+    effect: conservative
+    citation: "man 3 pthread_sigmask; POSIX signal.h (writes the old mask when asked)"
+
+  - name: setegid
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: count}
+    writes_only_arguments: true
+    citation: "man 2 setegid; POSIX unistd.h"
+
+  - name: seteuid
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: count}
+    writes_only_arguments: true
+    citation: "man 2 seteuid; POSIX unistd.h"
+
+  - name: setgid
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: count}
+    writes_only_arguments: true
+    citation: "man 2 setgid; POSIX unistd.h"
+
+  - name: setgroups
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: length, 1: source}
+    writes_only_arguments: true
+    citation: "man 2 setgroups; Linux setgroups(2)"
+
+  - name: setregid
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: count, 1: count}
+    writes_only_arguments: true
+    citation: "man 2 setregid; POSIX unistd.h"
+
+  - name: setresgid
+    families: [glibc, musl, bionic]
+    roles: {0: count, 1: count, 2: count}
+    writes_only_arguments: true
+    citation: "man 2 setresgid; Linux setresgid(2)"
+
+  - name: setresuid
+    families: [glibc, musl, bionic]
+    roles: {0: count, 1: count, 2: count}
+    writes_only_arguments: true
+    citation: "man 2 setresuid; Linux setresuid(2)"
+
+  - name: setreuid
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: count, 1: count}
+    writes_only_arguments: true
+    citation: "man 2 setreuid; POSIX unistd.h"
+
+  - name: setuid
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: count}
+    writes_only_arguments: true
+    citation: "man 2 setuid; POSIX unistd.h"
+
+  - name: sigaddset
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: destination, 1: signal}
+    effect: conservative
+    citation: "POSIX 2008; man 3 sigaddset"
+
+  - name: sigaltstack
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: source, 1: destination}
+    effect: conservative
+    citation: "man 2 sigaltstack; POSIX signal.h (writes the old stack when asked)"
+
+  - name: sigemptyset
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: destination}
+    writes: {0: {length: {constant: 128}, bound: at-most}}
+    writes_only_arguments: true
+    citation: "POSIX 2008; man 3 sigemptyset (a sigset_t is 128 bytes on LP64 glibc, and the call fills it)"
+
+  - name: sigfillset
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: destination}
+    writes: {0: {length: {constant: 128}, bound: at-most}}
+    writes_only_arguments: true
+    citation: "POSIX 2008; man 3 sigfillset"
+
+  - name: sigismember
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: source, 1: signal}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "POSIX 2008; man 3 sigismember"
+
+  - name: usleep
+    families: [glibc, musl, bionic, darwin, mingw]
+    roles: {0: count}
+    effect: conservative
+    citation: "man 3 usleep (removed in POSIX 2008, still called); other threads run, as at nanosleep"
+
+  # -- more of the streams, strings and conversions ----------------------------
+
+  - name: arc4random_buf
+    families: [musl, darwin]
+    roles: {0: destination, 1: length}
+    writes: {0: {length: {argument: 1}, bound: exact}}
+    writes_only_arguments: true
+    citation: "man 3 arc4random_buf (BSD; musl 1.2.4 carries it)"
+
+  - name: atof
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.22.1.1; man 3 atof"
+
+  - name: bcmp
+    families: [glibc, musl, darwin]
+    roles: {0: source, 1: source, 2: length}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 3 bcmp (legacy BSD interface)"
+
+  - name: bzero
+    families: [glibc, musl, darwin]
+    roles: {0: destination, 1: length}
+    writes: {0: {length: {argument: 1}, bound: exact}}
+    writes_only_arguments: true
+    citation: "man 3 bzero (removed in POSIX 2008, still called)"
+
+  - name: div helper
+    families: [glibc, musl, bionic]
+    names: [__divdi3, __udivdi3, __floatditf, __getf2, __letf2]
+    roles: {0: count, 1: count}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "GCC libgcc libgcc2.c division and soft-float comparison helpers"
+
+  - name: getc
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: stream}
+    writes: {0: {length: unknown}}
+    returns: {kind: count}
+    citation: "C17 7.21.7.5; man 3 getc (may evaluate the stream more than once)"
+
+  - name: gets
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: destination}
+    writes: {0: {length: unknown}}
+    returns: {kind: argument}
+    citation: "C17 7.21.7.13 gets (removed in C11 Annex K boundaries; the binary still calls it); writes the standard stream, whose buffer setvbuf may have placed in program memory"
+
+  - name: getsockname
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: descriptor, 1: destination, 2: output_pointer}
+    writes: {1: {length: unknown}, 2: {length: {constant: 4}, bound: exact}}
+    writes_only_arguments: true
+    citation: "man 2 getsockname; POSIX sys/socket.h"
+
+  - name: getsockopt
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: descriptor, 1: count, 2: count, 3: destination, 4: output_pointer}
+    writes: {3: {length: unknown}, 4: {length: {constant: 4}, bound: exact}}
+    writes_only_arguments: true
+    citation: "man 2 getsockopt; POSIX sys/socket.h"
+
+  - name: getwc
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: stream}
+    writes: {0: {length: unknown}}
+    returns: {kind: count}
+    citation: "C17 7.29.3.5; man 3 getwc"
+
+  - name: ieee128 stdio aliases
+    families: [glibc]
+    names:
+      glibc: [__printfieee128, __fprintfieee128, __sprintfieee128, 
+        __snprintfieee128, __vprintfieee128, __vfprintfieee128, __vasprintfieee128, 
+        __swprintfieee128, __isoc99_scanfieee128, __isoc99_sscanfieee128, 
+        __isoc99_swscanfieee128, __isoc99_fscanfieee128, __strtoieee128, 
+        __strtoieee128_l, __wcstoieee128, __sqrtieee128]
+    effect: conservative
+    citation: "glibc 2.37 ieee128 long-double redirects (bits/long-double.h and the _ieee128 symbol aliases)"
+
+  - name: mbtowc
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: source, 2: length}
+    writes: {0: {length: {constant: 4}, bound: exact}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.22.7.2; man 3 mbtowc"
+
+  - name: memchr
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source, 1: value, 2: length}
+    returns:
+      kind: argument
+      may_null: true
+    writes_only_arguments: true
+    citation: "C17 7.24.5.1; man 3 memchr"
+
+  - name: memset_pattern16
+    families: [darwin]
+    roles: {0: destination, 1: source, 2: length}
+    writes: {0: {length: {argument: 2}, bound: at-most}}
+    writes_only_arguments: true
+    citation: "Apple string.h memset_pattern16"
+
+  - name: rand
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    returns: {kind: count}
+    effect: conservative
+    citation: "C17 7.22.2.1; man 3 rand (advances libc-internal state)"
+
+  - name: scanf
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    names: [scanf, __isoc99_scanf, __isoc23_scanf]
+    roles: {0: format, 1: variadic}
+    effect: conservative
+    citation: "C17 7.21.6.4; man 3 scanf; glibc __isoc99_scanf is the standard-replacing form of the same call"
+
+  - name: setbuf
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: stream, 1: destination}
+    effect: conservative
+    citation: "C17 7.21.5.5; man 3 setbuf (keeps the buffer pointer)"
+
+  - name: setvbuf
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: stream, 1: destination, 2: count, 3: allocation_size}
+    effect: conservative
+    citation: "C17 7.21.5.6; man 3 setvbuf (keeps the buffer pointer)"
+
+  - name: sqrtl
+    families: [glibc, musl, bionic, darwin, wasi]
+    roles: {0: count}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.12.7.5; man 3 sqrtl"
+
+  - name: sscanf
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    names: [sscanf, __isoc99_sscanf, __isoc23_sscanf]
+    roles: {0: source, 1: format, 2: variadic}
+    effect: conservative
+    citation: "C17 7.21.6.7; man 3 sscanf"
+
+  - name: strtod
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source, 1: output_pointer}
+    writes: {1: {length: {constant: 8}, bound: exact}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.22.1.3; man 3 strtod"
+
+  - name: strtod_l
+    families: [glibc, musl, darwin]
+    roles: {0: source, 1: output_pointer, 2: context}
+    writes: {1: {length: {constant: 8}, bound: exact}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 3 strtod_l (GNU and BSD xlocale extension)"
+
+  - name: strtof
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source, 1: output_pointer}
+    writes: {1: {length: {constant: 8}, bound: exact}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.22.1.3; man 3 strtof"
+
+  - name: strtof_l
+    families: [glibc, musl, darwin]
+    roles: {0: source, 1: output_pointer, 2: context}
+    writes: {1: {length: {constant: 8}, bound: exact}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 3 strtod_l (xlocale family)"
+
+  - name: strtold
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: source, 1: output_pointer}
+    writes: {1: {length: {constant: 8}, bound: exact}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.22.1.4; man 3 strtold"
+
+  - name: strtold_l
+    families: [glibc, musl, darwin]
+    roles: {0: source, 1: output_pointer, 2: context}
+    writes: {1: {length: {constant: 8}, bound: exact}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 3 strtod_l (xlocale family)"
+
+  - name: strtoll
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source, 1: output_pointer, 2: count}
+    writes: {1: {length: {constant: 8}, bound: exact}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.22.1.5; man 3 strtoll"
+
+  - name: strtoull
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source, 1: output_pointer, 2: count}
+    writes: {1: {length: {constant: 8}, bound: exact}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.22.1.7; man 3 strtoull"
+
+  - name: ungetc
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: count, 1: stream}
+    writes: {1: {length: unknown}}
+    returns: {kind: count}
+    citation: "C17 7.21.7.9; man 3 ungetc"
+
+  - name: ungetwc
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: count, 1: stream}
+    writes: {1: {length: unknown}}
+    returns: {kind: count}
+    citation: "C17 7.29.3.10; man 3 ungetwc"
+
+  - name: wprintf
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: format, 1: variadic}
+    returns: {kind: count}
+    format: {argument: 0, variadic_from: 1}
+    effect: conservative
+    citation: "C17 7.29.2.1; man 3 wprintf; a wide format is not read by the format gate"
+
+  # -- streams, descriptors and file systems -----------------------------------
+
+  - name: access
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: path, 1: options}
+    writes_only_arguments: true
+    citation: "man 2 access; POSIX unistd.h"
+
+  - name: closedir
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: freed_pointer}
+    writes: {0: {length: unknown}}
+    frees: [0]
+    writes_only_arguments: true
+    deallocation: {family: dir, positions: [0], null_ok: false}
+    citation: "man 3 closedir; POSIX dirent.h"
+
+  - name: closesocket
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: descriptor}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "Microsoft Learn, closesocket (winsock2.h)"
+
+  - name: dirfd
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: context}
+    returns: {kind: descriptor}
+    writes_only_arguments: true
+    citation: "man 3 dirfd; POSIX dirent.h"
+
+  - name: dup2
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: descriptor, 1: descriptor}
+    writes_only_arguments: true
+    citation: "man 2 dup2; POSIX unistd.h"
+
+  - name: fcntl
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: descriptor, 1: options}
+    effect: conservative
+    citation: "man 2 fcntl; POSIX fcntl.h (variable third argument)"
+
+  - name: fdopendir
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: descriptor}
+    returns:
+      kind: allocation
+      family: dir
+      may_null: true
+    writes_only_arguments: true
+    citation: "man 3 fdopendir; POSIX dirent.h"
+
+  - name: fgetc
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: stream}
+    writes: {0: {length: unknown}}
+    returns: {kind: count}
+    citation: "C17 7.21.7.1; man 3 fgetc"
+
+  - name: fgetwc
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: stream}
+    writes: {0: {length: unknown}}
+    returns: {kind: count}
+    citation: "C17 7.29.3.1; man 3 fgetwc"
+
+  - name: fopen64
+    families: [glibc, musl]
+    roles: {0: path, 1: mode}
+    returns:
+      kind: allocation
+      family: file
+      may_null: true
+    writes_only_arguments: true
+    citation: "glibc, large file support (stdio.h)"
+
+  - name: fputwc
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: count, 1: stream}
+    writes: {1: {length: unknown}}
+    returns: {kind: count}
+    citation: "C17 7.29.3.3; man 3 fputwc"
+
+  - name: freeaddrinfo
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: freed_pointer}
+    effect: conservative
+    citation: "man 3 freeaddrinfo; POSIX netdb.h"
+
+  - name: freelocale
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: freed_pointer}
+    writes: {0: {length: unknown}}
+    frees: [0]
+    writes_only_arguments: true
+    deallocation: {family: locale, positions: [0], null_ok: false}
+    citation: "POSIX 2008; man 3 freelocale"
+
+  - name: fscanf
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: stream, 1: format, 2: variadic}
+    effect: conservative
+    citation: "C17 7.21.6.2; man 3 fscanf (writes through the variadic pointer arguments, one per conversion)"
+
+  - name: fseeko
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: stream, 1: count, 2: count}
+    writes: {0: {length: unknown}}
+    returns: {kind: count}
+    citation: "man 3 fseeko; POSIX stdio.h"
+
+  - name: fstat
+    families: [glibc, musl, bionic, darwin]
+    names: [fstat, fstat$INODE64]
+    roles: {0: descriptor, 1: output_pointer}
+    writes: {1: {length: unknown}}
+    writes_only_arguments: true
+    citation: "man 2 stat; POSIX sys/stat.h (Darwin's fstat$INODE64 spelling names the same call)"
+
+  - name: fstat64
+    families: [glibc, musl]
+    roles: {0: descriptor, 1: output_pointer}
+    writes: {1: {length: unknown}}
+    writes_only_arguments: true
+    citation: "glibc, large file support (sys/stat.h)"
+
+  - name: fstatat
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: descriptor, 1: path, 2: output_pointer, 3: options}
+    writes: {2: {length: unknown}}
+    writes_only_arguments: true
+    citation: "man 2 fstatat; POSIX sys/stat.h"
+
+  - name: ftello
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: stream}
+    writes: {0: {length: unknown}}
+    returns: {kind: count}
+    citation: "man 3 ftello; POSIX stdio.h"
+
+  - name: ioctlsocket
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: descriptor, 1: count, 2: output_pointer}
+    effect: conservative
+    citation: "Microsoft Learn, ioctlsocket (winsock2.h)"
+
+  - name: lseek64
+    families: [glibc, musl, bionic]
+    roles: {0: descriptor, 1: count, 2: count}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "glibc, large file support (unistd.h lseek64)"
+
+  - name: lstat
+    families: [glibc, musl, bionic, darwin]
+    names: [lstat, lstat$INODE64]
+    roles: {0: path, 1: output_pointer}
+    writes: {1: {length: unknown}}
+    writes_only_arguments: true
+    citation: "man 2 lstat; POSIX sys/stat.h"
+
+  - name: opendir
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: path}
+    returns:
+      kind: allocation
+      family: dir
+      may_null: true
+    writes_only_arguments: true
+    citation: "man 3 opendir; POSIX dirent.h"
+
+  - name: readdir
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: context}
+    returns:
+      kind: argument
+      may_null: true
+    effect: conservative
+    citation: "man 3 readdir; POSIX dirent.h (writes the caller's DIR and a static area on some platforms)"
+
+  - name: readdir_r
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: context, 1: destination, 2: output_pointer}
+    effect: conservative
+    citation: "man 3 readdir_r (POSIX 2008, removed in POSIX 2024); advances the directory stream"
+
+  - name: select
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: count, 1: output_pointer, 2: output_pointer, 3: output_pointer, 4: output_pointer}
+    effect: conservative
+    citation: "man 2 select; POSIX sys/select.h (value-result descriptor sets)"
+
+  - name: stat64
+    families: [glibc, musl]
+    roles: {0: path, 1: output_pointer}
+    writes: {1: {length: unknown}}
+    writes_only_arguments: true
+    citation: "glibc, large file support (sys/stat.h)"
+
+  - name: statx
+    families: [glibc, musl]
+    roles: {0: descriptor, 1: path, 2: options, 3: options, 4: output_pointer}
+    writes: {4: {length: unknown}}
+    writes_only_arguments: true
+    citation: "man 2 statx; Linux statx(2)"
+
+  - name: strerror_r
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: count, 1: destination, 2: length}
+    writes: {1: {length: {argument: 2}, bound: at-most}}
+    returns: {kind: unknown}
+    writes_only_arguments: true
+    citation: "POSIX 2008 strerror_r; man 3 strerror_r (the GNU form returns char*)"
+
+  - name: strerror_s
+    families: [ucrt, msvcrt]
+    roles: {0: destination, 1: allocation_size, 2: count}
+    writes: {0: {length: {argument: 1}, bound: at-most}}
+    writes_only_arguments: true
+    citation: "Microsoft Learn, strerror_s (string.h)"
+
+  - name: tmpnam
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: destination}
+    writes: {0: {length: unknown}}
+    returns: {kind: unknown}
+    writes_only_arguments: true
+    citation: "C17 7.21.4.4; man 3 tmpnam (a NULL argument writes a static area)"
+
+  - name: writev
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: descriptor, 1: source, 2: count}
+    writes_only_arguments: true
+    citation: "man 2 writev; POSIX sys/uio.h"
+
+  # -- networking and sockets --------------------------------------------------
+
+  - name: accept
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: descriptor, 1: destination, 2: output_pointer}
+    writes: {1: {length: unknown}, 2: {length: {constant: 4}, bound: exact}}
+    returns: {kind: descriptor}
+    citation: "man 2 accept; POSIX sys/socket.h"
+
+  - name: bind
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: descriptor, 1: source, 2: length}
+    writes_only_arguments: true
+    citation: "man 2 bind; POSIX sys/socket.h"
+
+  - name: connect
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: descriptor, 1: source, 2: length}
+    writes_only_arguments: true
+    citation: "man 2 connect; POSIX sys/socket.h"
+
+  - name: getaddrinfo
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: source, 1: source, 2: source, 3: output_pointer}
+    writes: {3: {length: {constant: 8}, bound: exact}}
+    writes_only_arguments: true
+    citation: "man 3 getaddrinfo; POSIX netdb.h"
+
+  - name: getpeername
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: descriptor, 1: destination, 2: output_pointer}
+    writes: {1: {length: unknown}, 2: {length: {constant: 4}, bound: exact}}
+    writes_only_arguments: true
+    citation: "man 2 getpeername; POSIX sys/socket.h"
+
+  - name: listen
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: descriptor, 1: count}
+    writes_only_arguments: true
+    citation: "man 2 listen; POSIX sys/socket.h"
+
+  - name: sendto
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: descriptor, 1: source, 2: length, 3: options, 4: source, 5: length}
+    writes_only_arguments: true
+    citation: "man 2 sendto; POSIX sys/socket.h"
+
+  - name: setsockopt
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: descriptor, 1: count, 2: count, 3: source, 4: length}
+    writes_only_arguments: true
+    citation: "man 2 setsockopt; POSIX sys/socket.h"
+
+  - name: shutdown
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: descriptor, 1: count}
+    writes_only_arguments: true
+    citation: "man 2 shutdown; POSIX sys/socket.h"
+
+  - name: socket
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: count, 1: count, 2: count}
+    returns: {kind: descriptor}
+    writes_only_arguments: true
+    citation: "man 2 socket; POSIX sys/socket.h"
+
+  # -- memory, limits and resources --------------------------------------------
+
+  - name: aligned_free
+    families: [msvcrt, ucrt, mingw]
+    names: [_aligned_free]
+    roles: {0: freed_pointer}
+    writes: {0: {length: unknown}}
+    frees: [0]
+    writes_only_arguments: true
+    deallocation: {family: malloc, positions: [0], null_ok: true}
+    citation: "Microsoft Learn, _aligned_free (malloc.h)"
+
+  - name: aligned_malloc
+    families: [msvcrt, ucrt, mingw]
+    names: [_aligned_malloc]
+    roles: {0: allocation_size, 1: count}
+    returns:
+      kind: allocation
+      family: aligned_malloc
+      may_null: true
+      size: {argument: 0}
+    writes_only_arguments: true
+    citation: "Microsoft Learn, _aligned_malloc (malloc.h)"
+
+  - name: getauxval
+    families: [glibc, musl]
+    roles: {0: count}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 3 getauxval; Linux getauxval(3)"
+
+  - name: getrlimit
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: count, 1: output_pointer}
+    writes: {1: {length: {constant: 16}, bound: exact}}
+    writes_only_arguments: true
+    citation: "man 2 getrlimit; POSIX sys/resource.h (rlimit is two 64-bit fields on LP64)"
+
+  - name: madvise
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: destination, 1: length, 2: options}
+    effect: conservative
+    citation: "man 2 madvise; POSIX 2024 madvise; MADV_DONTNEED zeroes private anonymous pages"
+
+  - name: mlock
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: source, 1: length}
+    writes_only_arguments: true
+    citation: "man 2 mlock; POSIX sys/mman.h"
+
+  - name: mmap
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: destination, 1: allocation_size, 2: options, 3: options, 4: descriptor, 5: count}
+    returns:
+      kind: allocation
+      may_alias: true
+      family: virtual
+      may_null: true
+    effect: conservative
+    citation: "man 2 mmap; POSIX sys/mman.h (fails as MAP_FAILED, which the detectors read)"
+
+  - name: mmap64
+    families: [glibc, musl]
+    roles: {0: destination, 1: allocation_size, 2: options, 3: options, 4: descriptor, 5: count}
+    returns:
+      kind: allocation
+      may_alias: true
+      family: virtual
+      may_null: true
+    effect: conservative
+    citation: "glibc, large file support (sys/mman.h)"
+
+  - name: munmap
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: freed_pointer, 1: length}
+    effect: conservative
+    citation: "man 2 munmap; POSIX sys/mman.h"
+
+  - name: setrlimit
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: count, 1: source}
+    writes_only_arguments: true
+    citation: "man 2 setrlimit; POSIX sys/resource.h"
+
+  - name: sysconf
+    families: [glibc, musl, bionic, darwin, wasi]
+    roles: {0: count}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "POSIX 2008 sysconf; man 3 sysconf"
+
+  # -- users, environment and locale -------------------------------------------
+
+  - name: catclose
+    families: [glibc, musl, darwin]
+    roles: {0: freed_pointer}
+    writes: {0: {length: unknown}}
+    frees: [0]
+    writes_only_arguments: true
+    deallocation: {family: catalog, positions: [0], null_ok: false}
+    citation: "man 3 catclose; X/Open Portability Guide nl_types.h"
+
+  - name: catgets
+    families: [glibc, musl, darwin]
+    roles: {0: context, 1: count, 2: count, 3: source}
+    returns: {kind: argument}
+    writes_only_arguments: true
+    citation: "man 3 catgets; X/Open Portability Guide nl_types.h"
+
+  - name: catopen
+    families: [glibc, musl, darwin]
+    roles: {0: source, 1: options}
+    returns:
+      kind: resource
+    writes_only_arguments: true
+    citation: "man 3 catopen; X/Open Portability Guide nl_types.h; fails as (nl_catd)-1"
+
+  - name: environment
+    families: [glibc, musl, bionic, darwin, mingw]
+    names: [clearenv, unsetenv]
+    effect: conservative
+    citation: "man 3 clearenv and unsetenv; POSIX stdlib.h (both edit the environment)"
+
+  - name: imaxabs
+    families: [glibc, musl, bionic, darwin, wasi]
+    roles: {0: count}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.8.2.1; man 3 imaxabs"
+
+  - name: iswalpha_l
+    families: [glibc, musl, darwin]
+    roles: {0: count, 1: context}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 3 iswalpha (xlocale family wide form)"
+
+  - name: iswblank_l
+    families: [glibc, musl, darwin]
+    roles: {0: count, 1: context}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 3 iswblank (xlocale family wide form)"
+
+  - name: iswcntrl_l
+    families: [glibc, musl, darwin]
+    roles: {0: count, 1: context}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 3 iswcntrl (xlocale family wide form)"
+
+  - name: iswdigit_l
+    families: [glibc, musl, darwin]
+    roles: {0: count, 1: context}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 3 iswdigit (xlocale family wide form)"
+
+  - name: iswlower_l
+    families: [glibc, musl, darwin]
+    roles: {0: count, 1: context}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 3 iswlower (xlocale family wide form)"
+
+  - name: iswprint_l
+    families: [glibc, musl, darwin]
+    roles: {0: count, 1: context}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 3 iswprint (xlocale family wide form)"
+
+  - name: iswpunct_l
+    families: [glibc, musl, darwin]
+    roles: {0: count, 1: context}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 3 iswpunct (xlocale family wide form)"
+
+  - name: iswspace_l
+    families: [glibc, musl, darwin]
+    roles: {0: count, 1: context}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 3 iswspace (xlocale family wide form)"
+
+  - name: iswupper_l
+    families: [glibc, musl, darwin]
+    roles: {0: count, 1: context}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 3 iswupper (xlocale family wide form)"
+
+  - name: iswxdigit
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: count}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.30.2.11; man 3 iswxdigit"
+
+  - name: iswxdigit_l
+    families: [glibc, musl, darwin]
+    roles: {0: count, 1: context}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 3 iswxdigit (xlocale family wide form)"
+
+  - name: isxdigit
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: count}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.4.1.11; man 3 isxdigit"
+
+  - name: localeconv
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    returns: {kind: argument}
+    effect: conservative
+    citation: "C17 7.11.2.1; man 3 localeconv (may write the lconv structure)"
+
+  - name: newlocale
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: options, 1: source, 2: context}
+    returns:
+      kind: allocation
+      may_alias: true
+      family: locale
+      may_null: true
+    effect: conservative
+    citation: "POSIX 2008; man 3 newlocale; may modify its base argument and return it"
+
+  - name: setlocale
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    roles: {0: count, 1: source}
+    returns: {kind: argument}
+    effect: conservative
+    citation: "C17 7.11.1.1; man 3 setlocale (changes libc-internal locale state)"
+
+  - name: strcoll_l
+    families: [glibc, musl, darwin]
+    roles: {0: source, 1: source, 2: context}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 3 strcoll_l (xlocale family)"
+
+  - name: strftime_l
+    families: [glibc, musl, darwin]
+    roles: {0: destination, 1: length, 2: format, 3: context, 4: context}
+    writes: {0: {length: {argument: 1}, bound: at-most}}
+    returns: {kind: count}
+    citation: "man 3 strftime_l (xlocale family); may call tzset, which writes tzname, timezone and daylight"
+
+  - name: strxfrm_l
+    families: [glibc, musl, darwin]
+    roles: {0: destination, 1: source, 2: length, 3: context}
+    writes: {0: {length: {argument: 2}, bound: at-most}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 3 strxfrm_l (xlocale family)"
+
+  - name: tolower_l
+    families: [glibc, musl, darwin]
+    roles: {0: count, 1: context}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 3 tolower_l (xlocale family)"
+
+  - name: toupper_l
+    families: [glibc, musl, darwin]
+    roles: {0: count, 1: context}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 3 toupper_l (xlocale family)"
+
+  - name: towlower_l
+    families: [glibc, musl, darwin]
+    roles: {0: count, 1: context}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 3 towlower (xlocale family wide form)"
+
+  - name: towupper_l
+    families: [glibc, musl, darwin]
+    roles: {0: count, 1: context}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 3 towupper (xlocale family wide form)"
+
+  - name: uselocale
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: context}
+    returns: {kind: argument}
+    effect: conservative
+    citation: "POSIX 2008; man 3 uselocale (sets the thread's locale)"
+
+  - name: wcscoll_l
+    families: [glibc, musl, darwin]
+    roles: {0: source, 1: source, 2: context}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 3 strcoll_l (xlocale family, wide form)"
+
+  - name: wcsxfrm_l
+    families: [glibc, musl, darwin]
+    roles: {0: destination, 1: source, 2: length, 3: context}
+    writes: {0: {length: unknown}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "man 3 wcsxfrm_l (xlocale family)"
+
+  # -- time and clocks ---------------------------------------------------------
+
+  - name: clock_gettime
+    families: [glibc, musl, bionic, darwin]
+    names: [clock_gettime, clock_gettime$DARWIN_EXTSN]
+    roles: {0: count, 1: output_pointer}
+    writes: {1: {length: {constant: 16}, bound: exact}}
+    writes_only_arguments: true
+    citation: "man 2 clock_gettime (timespec is 16 bytes on LP64); POSIX time.h"
+
+  - name: mach_timebase_info
+    families: [darwin]
+    roles: {0: destination}
+    writes: {0: {length: {constant: 16}, bound: exact}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "Apple mach/mach_time.h mach_timebase_info (mach_timebase_info_data_t is two 32-bit fields)"
+
+  # -- BSD and Darwin kernel calls ---------------------------------------------
+
+  - name: kevent
+    families: [darwin]
+    roles: {0: descriptor, 1: source, 2: count, 3: destination, 4: count, 5: output_pointer}
+    effect: conservative
+    citation: "Apple man 2 kevent"
+
+  - name: kqueue
+    families: [darwin]
+    returns: {kind: descriptor}
+    writes_only_arguments: true
+    citation: "Apple man 2 kqueue"
+
+  - name: syscall
+    families: [glibc, musl, bionic]
+    effect: conservative
+    citation: "man 2 syscall; Linux syscall(2) (variadic and untyped)"
+
+  - name: sysctl
+    families: [darwin]
+    roles: {0: source, 1: count, 2: destination, 3: output_pointer, 4: source, 5: length}
+    effect: conservative
+    citation: "Apple sys/sysctl.h sysctl"
+
+  - name: sysctlbyname
+    families: [darwin]
+    roles: {0: source, 1: destination, 2: output_pointer, 3: source, 4: length}
+    effect: conservative
+    citation: "Apple sys/sysctl.h sysctlbyname"
+
+  - name: syslog
+    families: [glibc, musl, bionic, darwin, mingw]
+    names: [syslog, syslog$DARWIN_EXTSN, __syslogieee128]
+    roles: {0: options, 1: format, 2: variadic}
+    format: {argument: 1, variadic_from: 2}
+    effect: conservative
+    citation: "man 3 syslog; POSIX syslog.h (writes libc-internal state; Darwin's $DARWIN_EXTSN names the same call)"
+
+  - name: xpc_date_create_from_current
+    families: [darwin]
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "Apple XPC xpc.h xpc_date_create_from_current"
+
+  # -- dynamic linking, images and the Darwin runtime --------------------------
+
+  - name: _tlv_atexit
+    families: [darwin]
+    roles: {0: callback, 1: context}
+    callback_arguments: [0]
+    effect: conservative
+    citation: "Apple thread-local storage runtime _tlv_atexit (tlv implementation in libsystem)"
+
+  - name: dispatch semaphore
+    families: [darwin]
+    names: [dispatch_semaphore_create, dispatch_semaphore_signal, 
+      dispatch_semaphore_wait, dispatch_release]
+    effect: conservative
+    citation: "Apple dispatch/semaphore.h and dispatch/object.h (libdispatch)"
+
+  - name: dl_iterate_phdr
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: callback, 1: context}
+    callback_arguments: [0]
+    effect: conservative
+    citation: "man 3 dl_iterate_phdr (GNU; the callback runs with the caller's data)"
+
+  - name: dladdr
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: context, 1: destination}
+    writes: {1: {length: unknown}}
+    writes_only_arguments: true
+    citation: "man 3 dladdr (GNU and Darwin extension)"
+
+  - name: dlsym
+    families: [glibc, musl, bionic, darwin, mingw]
+    roles: {0: context, 1: source}
+    returns:
+      kind: argument
+      may_null: true
+    effect: conservative
+    citation: "man 3 dlsym; POSIX dlfcn.h; may run an IFUNC resolver in the program"
+
+  - name: dyld introspection
+    families: [darwin]
+    names: [_dyld_get_image_header, _dyld_get_image_name, 
+      _dyld_get_image_vmaddr_slide, _dyld_image_count]
+    returns: {kind: argument}
+    writes_only_arguments: true
+    citation: "Apple mach-o/dyld.h dyld introspection functions"
+
+  - name: mach_absolute_time
+    families: [darwin]
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "Apple mach/mach_time.h mach_absolute_time"
+
+  # -- pthread and synchronization ---------------------------------------------
+
+  - name: pthread attr core
+    families: [glibc, musl, bionic, darwin, mingw]
+    names: [pthread_attr_init, pthread_attr_destroy, pthread_attr_getstack, 
+      pthread_attr_getstacksize, pthread_attr_setdetachstate, 
+      pthread_attr_setstacksize]
+    effect: conservative
+    citation: "man 3 pthread_attr_init; POSIX pthread.h"
+
+  - name: pthread cond core
+    families: [glibc, musl, bionic, darwin, mingw]
+    names: [pthread_cond_init, pthread_cond_destroy, pthread_cond_signal, 
+      pthread_cond_broadcast, pthread_cond_wait, pthread_cond_timedwait, 
+      pthread_cond_timedwait_relative_np]
+    effect: conservative
+    citation: "man 3 pthread_cond_init; POSIX pthread.h (the condition variable object is written and read)"
+
+  - name: pthread darwin helpers
+    families: [darwin]
+    names: [pthread_get_stackaddr_np, pthread_get_stacksize_np, pthread_threadid_np]
+    effect: conservative
+    citation: "Apple pthread.h _np helpers"
+
+  - name: pthread key core
+    families: [glibc, musl, bionic, darwin, mingw]
+    names: [pthread_key_create, pthread_key_delete, pthread_getspecific, 
+      pthread_setspecific]
+    effect: conservative
+    citation: "man 3 pthread_key_create; POSIX pthread.h (thread-local storage)"
+
+  - name: pthread mutex core
+    families: [glibc, musl, bionic, darwin, mingw]
+    names: [pthread_mutex_init, pthread_mutex_destroy, pthread_mutex_trylock]
+    roles: {0: context}
+    effect: conservative
+    citation: "man 3 pthread_mutex_init; POSIX pthread.h (init and destroy edit the mutex object)"
+
+  - name: pthread mutexattr core
+    families: [glibc, musl, bionic, darwin, mingw]
+    names: [pthread_mutexattr_init, pthread_mutexattr_destroy, 
+      pthread_mutexattr_settype]
+    effect: conservative
+    citation: "man 3 pthread_mutexattr_init; POSIX pthread.h"
+
+  - name: pthread_detach
+    families: [glibc, musl, bionic, darwin, mingw]
+    roles: {0: context}
+    effect: conservative
+    citation: "man 3 pthread_detach; POSIX pthread.h"
+
+  - name: pthread_getattr_np
+    families: [glibc, musl]
+    roles: {0: context, 1: output_pointer}
+    effect: conservative
+    citation: "glibc pthread.h pthread_getattr_np (GNU extension)"
+
+  - name: pthread_rwlock core
+    families: [glibc, musl, bionic, darwin, mingw]
+    names: [pthread_rwlock_rdlock, pthread_rwlock_unlock, pthread_rwlock_wrlock]
+    roles: {0: context}
+    effect: conservative
+    citation: "man 3 pthread_rwlock_rdlock; POSIX pthread.h"
+
+  - name: pthread_self
+    families: [glibc, musl, bionic, darwin, mingw]
+    returns: {kind: argument}
+    writes_only_arguments: true
+    citation: "man 3 pthread_self; POSIX pthread.h"
+
+  # -- wide and multibyte strings ----------------------------------------------
+
+  - name: btowc
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: count}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.29.6.1; man 3 btowc"
+
+  - name: mbrlen
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: source, 1: length, 2: output_pointer}
+    writes: {2: {length: unknown}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.29.6.2; man 3 mbrlen"
+
+  - name: mbrtowc
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: source, 2: length, 3: output_pointer}
+    writes:
+      0: {length: {constant: 4}, bound: exact}
+      3: {length: unknown}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.29.6.3; man 3 mbrtowc"
+
+  - name: mbsnrtowcs
+    families: [glibc, musl, darwin]
+    roles: {0: destination, 1: output_pointer, 2: length, 3: count, 4: output_pointer}
+    returns: {kind: count}
+    effect: conservative
+    citation: "man 3 mbsnrtowcs (GNU and BSD extension); advances the caller's source pointer"
+
+  - name: mbsrtowcs
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: output_pointer, 2: count, 3: output_pointer}
+    returns: {kind: count}
+    effect: conservative
+    citation: "C17 7.29.6.4; man 3 mbsrtowcs; advances the caller's source pointer"
+
+  - name: swprintf
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: length, 2: format, 3: variadic}
+    returns: {kind: count}
+    format: {argument: 2, variadic_from: 3}
+    effect: conservative
+    citation: "C17 7.29.2.2; man 3 swprintf; the count is in wide characters, and msvcrt's legacy form takes no count"
+
+  - name: swscanf
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    names: [swscanf, __isoc99_swscanf, __isoc23_swscanf]
+    roles: {0: source, 1: format, 2: variadic}
+    effect: conservative
+    citation: "C17 7.29.2.3; man 3 swscanf"
+
+  - name: wcrtomb
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: count, 2: output_pointer}
+    writes:
+      0: {length: unknown}
+      2: {length: unknown}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.29.6.5; man 3 wcrtomb"
+
+  - name: wcrtomb_s
+    families: [ucrt, msvcrt]
+    roles: {0: output_pointer, 1: destination, 2: length, 3: value, 4: output_pointer}
+    effect: conservative
+    citation: "Microsoft Learn, wcrtomb_s (wchar.h); writes the converted character through its second argument"
+
+  - name: wcscpy
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: source}
+    writes: {0: {length: unknown}}
+    returns: {kind: destination}
+    writes_only_arguments: true
+    citation: "C17 7.29.4.2.2; man 3 wcscpy"
+
+  - name: wcslen
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: source}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.29.4.5.1; man 3 wcslen"
+
+  - name: wcsnrtombs
+    families: [glibc, musl, darwin]
+    roles: {0: destination, 1: output_pointer, 2: length, 3: count, 4: output_pointer}
+    returns: {kind: count}
+    effect: conservative
+    citation: "man 3 wcsnrtombs (GNU and BSD extension); advances the caller's source pointer"
+
+  - name: wcstod
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: source, 1: output_pointer}
+    writes: {1: {length: {constant: 8}, bound: exact}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.29.5.1.1; man 3 wcstod"
+
+  - name: wcstof
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: source, 1: output_pointer}
+    writes: {1: {length: {constant: 8}, bound: exact}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.29.5.1.2; man 3 wcstof"
+
+  - name: wcstol
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: source, 1: output_pointer, 2: count}
+    writes: {1: {length: {constant: 8}, bound: exact}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.29.5.2.1; man 3 wcstol"
+
+  - name: wcstold
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: source, 1: output_pointer}
+    writes: {1: {length: {constant: 8}, bound: exact}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.29.5.1.3; man 3 wcstold"
+
+  - name: wcstoll
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: source, 1: output_pointer, 2: count}
+    writes: {1: {length: {constant: 8}, bound: exact}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.29.5.2.3; man 3 wcstoll"
+
+  - name: wcstoul
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: source, 1: output_pointer, 2: count}
+    writes: {1: {length: {constant: 8}, bound: exact}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.29.5.2.2; man 3 wcstoul"
+
+  - name: wcstoull
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: source, 1: output_pointer, 2: count}
+    writes: {1: {length: {constant: 8}, bound: exact}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.29.5.2.4; man 3 wcstoull"
+
+  - name: wctob
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: count}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.29.6.6; man 3 wctob"
+
+  - name: wmemchr
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: source, 1: count, 2: count}
+    returns:
+      kind: argument
+      may_null: true
+    writes_only_arguments: true
+    citation: "C17 7.29.4.5.2; man 3 wmemchr"
+
+  - name: wmemcmp
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: source, 1: source, 2: length}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "C17 7.29.4.4; man 3 wmemcmp"
+
+  - name: wmemset
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: value, 2: length}
+    writes: {0: {length: unknown}}
+    returns: {kind: destination}
+    writes_only_arguments: true
+    citation: "C17 7.29.4.6.2; man 3 wmemset"
+
+  # -- glibc internals, FORTIFY and extensions ---------------------------------
+
+  - name: ___chkstk_darwin
+    families: [darwin]
+    roles: {0: count}
+    effect: conservative
+    citation: "Apple libsystem_c ___chkstk_darwin stack probe (compiler-rt lib/builtins)"
+
+  - name: __bzero
+    families: [glibc, musl, darwin]
+    roles: {0: destination, 1: length}
+    writes: {0: {length: {argument: 1}, bound: exact}}
+    writes_only_arguments: true
+    citation: "man 3 bzero (removed in POSIX 2008, still called)"
+
+  - name: __ctype_b_loc
+    families: [glibc]
+    returns: {kind: argument}
+    writes_only_arguments: true
+    citation: "glibc ctype.h __ctype_b_loc (the C classic-locale table pointer)"
+
+  - name: __ctype_get_mb_cur_max
+    families: [glibc, musl]
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "glibc stdlib.h __ctype_get_mb_cur_max"
+
+  - name: __ctype_tolower_loc
+    families: [glibc]
+    returns: {kind: argument}
+    writes_only_arguments: true
+    citation: "glibc ctype.h __ctype_tolower_loc"
+
+  - name: __ctype_toupper_loc
+    families: [glibc]
+    returns: {kind: argument}
+    writes_only_arguments: true
+    citation: "glibc ctype.h __ctype_toupper_loc"
+
+  - name: __cxa_allocate_exception
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: allocation_size}
+    returns:
+      kind: allocation
+      family: exception
+      may_null: false
+    writes_only_arguments: true
+    citation: "Itanium C++ ABI, <cxxabi.h> __cxa_allocate_exception"
+
+  - name: __cxa_begin_catch
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: context}
+    returns: {kind: argument}
+    effect: conservative
+    citation: "Itanium C++ ABI, <cxxabi.h> __cxa_begin_catch"
+
+  - name: __cxa_end_catch
+    families: [glibc, musl, bionic, darwin]
+    effect: conservative
+    citation: "Itanium C++ ABI, <cxxabi.h> __cxa_end_catch (may free the caught exception)"
+
+  - name: __cxa_end_cleanup
+    families: [bionic, glibc, musl]
+    never_returns: true
+    effect: conservative
+    citation: "ARM EHABI 9.2 (__cxa_end_cleanup resumes unwinding); libstdc++ libsupc++/eh_arm.cc, libc++abi cxa_exception.cpp"
+
+  - name: __cxa_free_exception
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: freed_pointer}
+    writes: {0: {length: unknown}}
+    frees: [0]
+    writes_only_arguments: true
+    deallocation: {family: exception, positions: [0], null_ok: true}
+    citation: "Itanium C++ ABI, <cxxabi.h> __cxa_free_exception"
+
+  - name: __cxa_thread_atexit_impl
+    families: [glibc, musl]
+    roles: {0: callback, 1: context, 2: context}
+    callback_arguments: [0]
+    effect: conservative
+    citation: "glibc cxa_thread_atexit_impl.c __cxa_thread_atexit_impl"
+
+  - name: __cxa_throw_bad_array_new_length
+    families: [glibc, musl, bionic, darwin]
+    never_returns: true
+    effect: conservative
+    citation: "Itanium C++ ABI, <cxxabi.h> __cxa_throw_bad_array_new_length"
+
+  - name: __errno_location
+    families: [glibc, musl]
+    returns: {kind: argument}
+    writes_only_arguments: true
+    citation: "glibc errno.h __errno_location (the thread's errno address)"
+
+  - name: __error
+    families: [darwin]
+    returns: {kind: argument}
+    writes_only_arguments: true
+    citation: "Apple errno.h __error (the thread's errno address)"
+
+  - name: __fstat64_time64
+    families: [glibc]
+    roles: {0: descriptor, 1: output_pointer}
+    writes: {1: {length: unknown}}
+    writes_only_arguments: true
+    citation: "glibc 64-bit time support, sys/stat.h __fstat64_time64"
+
+  - name: __fxstat
+    families: [glibc]
+    roles: {0: count, 1: descriptor, 2: output_pointer}
+    writes: {2: {length: unknown}}
+    writes_only_arguments: true
+    citation: "glibc fxstat.c __fxstat"
+
+  - name: __fxstat64
+    families: [glibc]
+    roles: {0: count, 1: descriptor, 2: output_pointer}
+    writes: {2: {length: unknown}}
+    writes_only_arguments: true
+    citation: "glibc fxstat.c __fxstat64"
+
+  - name: __isoc23_strtol
+    families: [glibc]
+    roles: {0: source, 1: output_pointer, 2: count}
+    writes: {1: {length: {constant: 8}, bound: exact}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "glibc stdlib.h __isoc23_strtol (the C23 standard-replacing form of strtol)"
+
+  - name: __isoc99_fscanf
+    families: [glibc]
+    roles: {0: stream, 1: format, 2: variadic}
+    effect: conservative
+    citation: "glibc stdio.h __isoc99_fscanf (the standard-replacing form of fscanf)"
+
+  - name: __libc_start_main
+    families: [glibc, musl]
+    roles: {0: callback}
+    never_returns: true
+    callback_arguments: [0]
+    effect: conservative
+    citation: "glibc csu/libc-start.c __libc_start_main (runs main and never returns from it)"
+
+  - name: __open_2
+    families: [glibc, bionic]
+    roles: {0: path, 1: options}
+    returns: {kind: descriptor}
+    writes_only_arguments: true
+    fortify: {checks: open}
+    citation: "glibc fcntl2.h __open_2 (FORTIFY_SOURCE); glibc manual, Source Fortification"
+
+  - name: __register_atfork
+    families: [glibc, bionic]
+    roles: {0: callback, 1: context, 2: callback}
+    callback_arguments: [0, 2]
+    effect: conservative
+    citation: "glibc register-atfork.c __register_atfork"
+
+  - name: __stat64_time64
+    families: [glibc]
+    roles: {0: path, 1: output_pointer}
+    writes: {1: {length: unknown}}
+    writes_only_arguments: true
+    citation: "glibc 64-bit time support, sys/stat.h __stat64_time64"
+
+  - name: __stdio_common_vfscanf
+    families: [ucrt]
+    roles: {0: options, 1: stream, 2: format, 3: locale, 4: va_list}
+    effect: conservative
+    citation: "Microsoft Learn, __stdio_common_vfscanf"
+    library: ucrtbase.dll
+
+  - name: __stdio_common_vsscanf
+    families: [ucrt]
+    roles: {0: options, 1: source, 2: length, 3: format, 4: locale, 5: va_list}
+    effect: conservative
+    citation: "Microsoft Learn, __stdio_common_vsscanf"
+    library: ucrtbase.dll
+
+  - name: __stdio_common_vswscanf
+    families: [ucrt]
+    roles: {0: options, 1: source, 2: length, 3: format, 4: locale, 5: va_list}
+    effect: conservative
+    citation: "Microsoft Learn, __stdio_common_vswscanf"
+    library: ucrtbase.dll
+
+  - name: __strchr_chk
+    families: [bionic]
+    roles: {0: source, 1: value, 2: length}
+    returns:
+      kind: argument
+      may_null: true
+    writes_only_arguments: true
+    fortify: {checks: strchr, object_size_argument: 2}
+    citation: "Android bionic string.h __strchr_chk"
+
+  - name: __strlen_chk
+    families: [bionic]
+    roles: {0: source, 1: length}
+    returns: {kind: count}
+    writes_only_arguments: true
+    fortify: {checks: strlen, object_size_argument: 1}
+    citation: "Android bionic string.h __strlen_chk"
+
+  - name: __syslog_chk
+    families: [glibc]
+    roles: {0: options, 1: options, 2: format, 3: variadic}
+    format: {argument: 2, variadic_from: 3}
+    fortify: {checks: syslog}
+    effect: conservative
+    citation: "glibc syslog2.h __syslog_chk (FORTIFY_SOURCE)"
+
+  - name: __tls_get_addr
+    families: [glibc, musl]
+    names: [__tls_get_addr, ___tls_get_addr]
+    roles: {0: context}
+    returns: {kind: argument}
+    writes_only_arguments: true
+    citation: "ELF TLS ABI, ELF/TLS specification __tls_get_addr"
+
+  - name: __toupper
+    families: [glibc, darwin]
+    roles: {0: count}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "glibc ctype.h __toupper (the table-driven form of toupper)"
+
+  - name: __vprintf_chk
+    families: [glibc]
+    roles: {0: options, 1: format, 2: va_list}
+    writes: {2: {length: unknown}}
+    returns: {kind: count}
+    format: {argument: 1}
+    fortify: {checks: vprintf}
+    citation: "glibc stdio2.h __vprintf_chk (FORTIFY_SOURCE); writes the standard stream, whose buffer setvbuf may have placed in program memory"
+
+  - name: __vsnprintfieee128
+    families: [glibc]
+    roles: {0: destination, 1: length, 2: format, 3: va_list}
+    writes: {0: {length: {argument: 1}, bound: at-most}, 3: {length: unknown}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    format: {argument: 2}
+    citation: "glibc 2.37 ieee128 long-double redirect for vsnprintf (bits/long-double.h)"
+
+  - name: __vsyslog_chk
+    families: [glibc]
+    roles: {0: options, 1: options, 2: format, 3: va_list}
+    format: {argument: 2}
+    fortify: {checks: vsyslog}
+    effect: conservative
+    citation: "glibc syslog2.h __vsyslog_chk (FORTIFY_SOURCE)"
+
+  - name: __wprintfieee128
+    families: [glibc]
+    roles: {0: format, 1: variadic}
+    returns: {kind: count}
+    format: {argument: 0, variadic_from: 1}
+    effect: conservative
+    citation: "glibc 2.37 ieee128 long-double redirect for wprintf (bits/long-double.h); a wide format is not read by the format gate"
+
+  - name: __xpg_strerror_r
+    families: [glibc]
+    roles: {0: count, 1: destination, 2: length}
+    writes: {1: {length: {argument: 2}, bound: at-most}}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "glibc string.h __xpg_strerror_r (the POSIX form under the strict feature macro)"
+
+  - name: __xstat
+    families: [glibc]
+    roles: {0: count, 1: path, 2: output_pointer}
+    writes: {2: {length: unknown}}
+    writes_only_arguments: true
+    citation: "glibc xstat.c __xstat (the old inline-wrapper form of stat, version first)"
+
+  - name: __xstat64
+    families: [glibc]
+    roles: {0: count, 1: path, 2: output_pointer}
+    writes: {2: {length: unknown}}
+    writes_only_arguments: true
+    citation: "glibc xstat.c __xstat64"
+
+  # -- more of the C++ runtimes ------------------------------------------------
+
+  - name: char_traits copy
+    families: [libstdcxx]
+    names: ["_ZNSt11char_traitsIcE4copyEPcPKcm"]
+    roles: {0: destination, 1: source, 2: length}
+    effect: conservative
+    citation: "C++17 [char.traits.specializations.char]; libstdc++ bits/char_traits.h std::char_traits<char>::copy (an inline member a binary may define and interpose itself)"
+
+  - name: C++ standard exception constructors
+    families: [libstdcxx, libcxx]
+    names: ["_ZNSt11logic_errorC2EPKc", "_ZNSt11logic_errorC1EPKc", "_ZNSt13runtime_errorC1EPKc", "_ZNSt13runtime_errorC2EPKc", "_ZNSt20bad_array_new_lengthC1Ev", "_ZNSt20bad_array_new_lengthC2Ev"]
+    effect: conservative
+    citation: "C++17 [std.exceptions], [new.badlength]; libstdc++ and libc++ <stdexcept> and <new> (both runtimes export the std:: names unversioned)"
+
+  - name: libcxx template machinery
+    families: [libcxx]
+    names:
+      libcxx: ["_ZNKSt3__16locale9use_facetERNS0_2idE", 
+        "_ZNKSt3__18ios_base6getlocEv", 
+        "_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6__initEPKcm", 
+        "_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6__initEmc", 
+        "_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEED1Ev", 
+        "_ZNSt3__113basic_istreamIcNS_11char_traitsIcEEE6sentryC1ERS3_b", 
+        "_ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEE6sentryC1ERS3_", 
+        "_ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEE6sentryD1Ev", 
+        "_ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEElsEi", 
+        "_ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEElsEm", 
+        "_ZNSt3__115__thread_structC1Ev", "_ZNSt3__115__thread_structD1Ev", 
+        "_ZNSt3__119__thread_local_dataEv", "_ZNSt3__15mutex4lockEv", 
+        "_ZNSt3__15mutex6unlockEv", "_ZNSt3__16localeD1Ev", 
+        "_ZNSt3__16thread4joinEv", "_ZNSt3__16threadD1Ev", 
+        "_ZNSt3__18ios_base33__set_badbit_and_consider_rethrowEv", 
+        "_ZNSt3__18ios_base5clearEj", "_ZNKSt6__ndk16locale9use_facetERNS0_2idE", 
+        "_ZNKSt6__ndk18ios_base6getlocEv", 
+        "_ZNSt6__ndk112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6__initEPKcj", 
+        "_ZNSt6__ndk112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6__initEPKcm", 
+        "_ZNSt6__ndk112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6__initEjc", 
+        "_ZNSt6__ndk112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6__initEmc", 
+        "_ZNSt6__ndk112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEED1Ev", 
+        "_ZNSt6__ndk113basic_istreamIcNS_11char_traitsIcEEE6sentryC1ERS3_b", 
+        "_ZNSt6__ndk113basic_ostreamIcNS_11char_traitsIcEEE6sentryC1ERS3_", 
+        "_ZNSt6__ndk113basic_ostreamIcNS_11char_traitsIcEEE6sentryD1Ev", 
+        "_ZNSt6__ndk113basic_ostreamIcNS_11char_traitsIcEEElsEi", 
+        "_ZNSt6__ndk113basic_ostreamIcNS_11char_traitsIcEEElsEj", 
+        "_ZNSt6__ndk113basic_ostreamIcNS_11char_traitsIcEEElsEm", 
+        "_ZNSt6__ndk15mutex4lockEv", "_ZNSt6__ndk15mutex6unlockEv", 
+        "_ZNSt6__ndk16localeD1Ev", "_ZNSt6__ndk16thread4joinEv", 
+        "_ZNSt6__ndk16threadD1Ev", 
+        "_ZNSt6__ndk18ios_base33__set_badbit_and_consider_rethrowEv", 
+        "_ZNSt6__ndk18ios_base5clearEj", "_ZNSt3__115__thread_structC1Ev", 
+        "_ZNSt6__ndk115__thread_structC1Ev", "_ZNSt6__ndk115__thread_structD1Ev", 
+        "_ZNSt6__ndk119__thread_local_dataEv"]
+    effect: conservative
+    citation: "LLVM libc++ <locale>, <string>, <mutex>, <ostream> and <thread> template instantiations, including the NDK's __ndk1 inline namespace"
+
+  - name: libcxx throw helpers
+    families: [libcxx]
+    names:
+      libcxx: ["_ZNSt3__120__throw_system_errorEiPKc", 
+        "_ZNSt6__ndk120__throw_system_errorEiPKc"]
+    never_returns: true
+    effect: conservative
+    citation: "LLVM libc++ <system_error> std::__1::__throw_system_error (noreturn)"
+
+  - name: libstdcxx stream machinery
+    families: [libstdcxx]
+    names: ["_ZNSo9_M_insertImEERSoT_", "_ZNSolsEi", "_ZNSolsEj", "_ZNSolsEm", 
+      "_ZSt16__ostream_insertIcSt11char_traitsIcEERSt13basic_ostreamIT_T0_ES6_PKS3_i", 
+      "_ZSt16__ostream_insertIcSt11char_traitsIcEERSt13basic_ostreamIT_T0_ES6_PKS3_l", 
+      "_ZSt17__istream_extractRSiPcl", 
+      "_ZStlsISt11char_traitsIcEERSt13basic_ostreamIcT_ES5_PKc"]
+    effect: conservative
+    citation: "GNU libstdc++ <ostream>, <istream> and <stdexcept> machinery"
+
+  - name: std thread
+    families: [libstdcxx]
+    names:
+      libstdcxx: ["_ZNSt6thread4joinEv", 
+        "_ZNSt6thread15_M_start_threadESt10unique_ptrINS_6_StateESt14default_deleteIS1_EEPFvvE", 
+        "_ZNSt6thread6_StateD2Ev", "_ZSt11__addressofISt6threadEPT_RS1_"]
+    effect: conservative
+    citation: "GNU libstdc++ <thread> std::thread and its state machinery"
+
+  - name: std throw helpers
+    families: [libstdcxx]
+    names:
+      libstdcxx: ["_ZSt17__throw_bad_allocv", "_ZSt19__throw_logic_errorPKc", 
+        "_ZSt20__throw_length_errorPKc", "_ZSt20__throw_system_errori", 
+        "_ZSt28__throw_bad_array_new_lengthv"]
+    never_returns: true
+    effect: conservative
+    citation: "GNU libstdc++ include/bits/functexcept.h std::__throw_* (noreturn)"
+
+  - name: unwind runtime
+    families: [glibc, musl, bionic, darwin]
+    names: [_Unwind_Backtrace, _Unwind_DeleteException, _Unwind_GetDataRelBase, 
+      _Unwind_GetIP, _Unwind_GetIPInfo, _Unwind_GetLanguageSpecificData, 
+      _Unwind_GetRegionStart, _Unwind_GetTextRelBase, _Unwind_RaiseException, 
+      _Unwind_SetGR, _Unwind_SetIP, _Unwind_Find_FDE]
+    effect: conservative
+    citation: "Itanium C++ ABI exception handling, unwind.h (libgcc)"
+
+  # -- the rest of WASI --------------------------------------------------------
+
+  - name: args_get
+    families: [wasi]
+    roles: {0: destination, 1: destination}
+    effect: conservative
+    citation: "WASI preview 1, args_get (writes the argument pointer array and the strings)"
+
+  - name: args_sizes_get
+    families: [wasi]
+    roles: {0: output_pointer, 1: output_pointer}
+    writes:
+      0: {length: {constant: 4}, bound: exact}
+      1: {length: {constant: 4}, bound: exact}
+    writes_only_arguments: true
+    citation: "WASI preview 1, args_sizes_get"
+
+  - name: environ_get
+    families: [wasi]
+    roles: {0: destination, 1: destination}
+    effect: conservative
+    citation: "WASI preview 1, environ_get (writes the environment pointer array and the strings)"
+
+  - name: environ_sizes_get
+    families: [wasi]
+    roles: {0: output_pointer, 1: output_pointer}
+    writes:
+      0: {length: {constant: 4}, bound: exact}
+      1: {length: {constant: 4}, bound: exact}
+    writes_only_arguments: true
+    citation: "WASI preview 1, environ_sizes_get"
+
+  - name: fd_fdstat_get
+    families: [wasi]
+    roles: {0: descriptor, 1: destination}
+    writes: {1: {length: {constant: 24}, bound: exact}}
+    writes_only_arguments: true
+    citation: "WASI preview 1, fd_fdstat_get (fdstat_t is 24 bytes)"
+
+  - name: fd_fdstat_set_flags
+    families: [wasi]
+    roles: {0: descriptor, 1: options}
+    returns: {kind: count}
+    writes_only_arguments: true
+    citation: "WASI preview 1, fd_fdstat_set_flags"
+
+  - name: fd_prestat_dir_name
+    families: [wasi]
+    roles: {0: descriptor, 1: destination, 2: length}
+    writes: {1: {length: {argument: 2}, bound: at-most}}
+    writes_only_arguments: true
+    citation: "WASI preview 1, fd_prestat_dir_name"
+
+  - name: fd_prestat_get
+    families: [wasi]
+    roles: {0: descriptor, 1: destination}
+    writes: {1: {length: {constant: 8}, bound: exact}}
+    writes_only_arguments: true
+    citation: "WASI preview 1, fd_prestat_get (prestat_t names a 8-byte record)"
+
+  - name: fd_seek
+    families: [wasi]
+    roles: {0: descriptor, 1: count, 2: count, 3: output_pointer}
+    effect: conservative
+    citation: "WASI preview 1, fd_seek"
+
+  - name: poll_oneoff
+    families: [wasi]
+    roles: {0: source, 1: destination, 2: count, 3: output_pointer}
+    effect: conservative
+    citation: "WASI preview 1, poll_oneoff"
+
+  - name: proc_raise
+    families: [wasi]
+    roles: {0: signal}
+    returns: {kind: count}
+    effect: conservative
+    citation: "WASI preview 1, proc_raise; the handler runs before the call returns"
+
+  # -- the Win32, winsock and ntdll calls --------------------------------------
+
+  - name: AcquireSRWLockExclusive
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination}
+    effect: conservative
+    citation: "Microsoft Learn, AcquireSRWLockExclusive (synchapi.h)"
+
+  - name: AcquireSRWLockShared
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination}
+    effect: conservative
+    citation: "Microsoft Learn, AcquireSRWLockShared (synchapi.h)"
+
+  - name: AddVectoredExceptionHandler
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: options, 1: handler}
+    callback_arguments: [1]
+    effect: conservative
+    citation: "Microsoft Learn, AddVectoredExceptionHandler (winnt.h)"
+
+  - name: CancelIo
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context}
+    effect: conservative
+    citation: "Microsoft Learn, CancelIo (ioapiset.h)"
+
+  - name: CloseHandle
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context}
+    effect: conservative
+    citation: "Microsoft Learn, CloseHandle (handleapi.h)"
+
+  - name: CompareStringOrdinal
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: source, 1: length, 2: source, 3: length, 4: options}
+    effect: conservative
+    citation: "Microsoft Learn, CompareStringOrdinal (stringapiset.h)"
+
+  - name: CopyFileExW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: path, 1: path, 2: callback, 3: context}
+    callback_arguments: [2]
+    effect: conservative
+    citation: "Microsoft Learn, CopyFileExW (fileapi.h)"
+
+  - name: CreateDirectoryW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: path, 1: options}
+    effect: conservative
+    citation: "Microsoft Learn, CreateDirectoryW (fileapi.h)"
+
+  - name: CreateEventA
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: source, 1: options, 2: options, 3: source}
+    effect: conservative
+    citation: "Microsoft Learn, CreateEventA (synchapi.h)"
+
+  - name: CreateEventW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: source, 1: options, 2: options, 3: source}
+    effect: conservative
+    citation: "Microsoft Learn, CreateEventW (synchapi.h)"
+
+  - name: CreateFileMappingA
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: options, 2: options, 3: count, 4: count, 5: source}
+    effect: conservative
+    citation: "Microsoft Learn, CreateFileMappingA (memoryapi.h)"
+
+  - name: CreateFileW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: path, 1: options, 2: options, 3: options, 4: options}
+    effect: conservative
+    citation: "Microsoft Learn, CreateFileW (fileapi.h)"
+
+  - name: CreateHardLinkW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: path, 1: path, 2: options}
+    effect: conservative
+    citation: "Microsoft Learn, CreateHardLinkW (fileapi.h)"
+
+  - name: CreatePipe
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: output_pointer, 1: output_pointer, 2: options, 3: count}
+    effect: conservative
+    citation: "Microsoft Learn, CreatePipe (namedpipeapi.h)"
+
+  - name: CreateProcessW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: path, 1: source, 2: options, 3: options, 4: options, 5: options, 6: source, 7: path, 8: source, 9: output_pointer}
+    effect: conservative
+    citation: "Microsoft Learn, CreateProcessW (processthreadsapi.h)"
+
+  - name: CreateSymbolicLinkW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: path, 1: path, 2: options}
+    effect: conservative
+    citation: "Microsoft Learn, CreateSymbolicLinkW (fileapi.h)"
+
+  - name: CreateThread
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: options, 1: length, 2: callback, 3: context, 4: options, 5: output_pointer}
+    callback_arguments: [2]
+    effect: conservative
+    citation: "Microsoft Learn, CreateThread (processthreadsapi.h)"
+
+  - name: CreateToolhelp32Snapshot
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: options, 1: count}
+    effect: conservative
+    citation: "Microsoft Learn, CreateToolhelp32Snapshot (tlhelp32.h)"
+
+  - name: CreateWaitableTimerExW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: options, 1: source, 2: options, 3: options}
+    effect: conservative
+    citation: "Microsoft Learn, CreateWaitableTimerExW (synchapi.h)"
+
+  - name: DeleteCriticalSection
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination}
+    effect: conservative
+    citation: "Microsoft Learn, DeleteCriticalSection (synchapi.h)"
+
+  - name: DeleteFileW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: path}
+    effect: conservative
+    citation: "Microsoft Learn, DeleteFileW (fileapi.h)"
+
+  - name: DeleteProcThreadAttributeList
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination}
+    effect: conservative
+    citation: "Microsoft Learn, DeleteProcThreadAttributeList (processthreadsapi.h)"
+
+  - name: DeviceIoControl
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: options, 2: source, 3: length, 4: destination, 5: length, 6: output_pointer, 7: output_pointer}
+    effect: conservative
+    citation: "Microsoft Learn, DeviceIoControl (ioapiset.h); writes more output arguments than the buffer, and overlapped I/O completes after the call"
+
+  - name: DuplicateHandle
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: context, 2: context, 3: output_pointer, 4: options, 5: options, 6: options}
+    effect: conservative
+    citation: "Microsoft Learn, DuplicateHandle (handleapi.h)"
+
+  - name: EnterCriticalSection
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination}
+    effect: conservative
+    citation: "Microsoft Learn, EnterCriticalSection (synchapi.h)"
+
+  - name: FindClose
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context}
+    effect: conservative
+    citation: "Microsoft Learn, FindClose (fileapi.h)"
+
+  - name: FindFirstFileExW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: path, 1: options, 2: destination, 3: options, 4: source, 5: options}
+    effect: conservative
+    citation: "Microsoft Learn, FindFirstFileExW (fileapi.h)"
+
+  - name: FindNextFileW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: destination}
+    effect: conservative
+    citation: "Microsoft Learn, FindNextFileW (fileapi.h)"
+
+  - name: FlsAlloc
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: callback}
+    callback_arguments: [0]
+    effect: conservative
+    citation: "Microsoft Learn, FlsAlloc (fibapi.h)"
+
+  - name: FlsFree
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: key}
+    effect: conservative
+    citation: "Microsoft Learn, FlsFree (fibapi.h)"
+
+  - name: FlsGetValue
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: key}
+    effect: conservative
+    citation: "Microsoft Learn, FlsGetValue (fibapi.h)"
+
+  - name: FlsSetValue
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: key, 1: value}
+    effect: conservative
+    citation: "Microsoft Learn, FlsSetValue (fibapi.h)"
+
+  - name: FlushFileBuffers
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context}
+    effect: conservative
+    citation: "Microsoft Learn, FlushFileBuffers (fileapi.h)"
+
+  - name: FormatMessageA
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: options, 1: source, 2: count, 3: options, 4: destination, 5: length, 6: va_list}
+    effect: conservative
+    citation: "Microsoft Learn, FormatMessageA (winbase.h)"
+
+  - name: FormatMessageW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: options, 1: source, 2: count, 3: options, 4: destination, 5: length, 6: va_list}
+    effect: conservative
+    citation: "Microsoft Learn, FormatMessageW (winbase.h)"
+
+  - name: FreeEnvironmentStringsW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: freed_pointer}
+    writes: {0: {length: unknown}}
+    frees: [0]
+    writes_only_arguments: true
+    deallocation: {family: envstrings, positions: [0], null_ok: false}
+    citation: "Microsoft Learn, FreeEnvironmentStringsW (processenv.h)"
+
+  - name: GetActiveProcessorCount
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: count}
+    effect: conservative
+    citation: "Microsoft Learn, GetActiveProcessorCount (winbase.h)"
+
+  - name: GetCommandLineW
+    families: [msvcrt, ucrt, mingw]
+    effect: conservative
+    citation: "Microsoft Learn, GetCommandLineW (processenv.h)"
+
+  - name: GetConsoleMode
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: output_pointer}
+    effect: conservative
+    citation: "Microsoft Learn, GetConsoleMode (consoleapi.h)"
+
+  - name: GetConsoleOutputCP
+    families: [msvcrt, ucrt, mingw]
+    effect: conservative
+    citation: "Microsoft Learn, GetConsoleOutputCP (consoleapi.h)"
+
+  - name: GetCurrentDirectoryW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: length, 1: destination}
+    effect: conservative
+    citation: "Microsoft Learn, GetCurrentDirectoryW (fileapi.h)"
+
+  - name: GetCurrentProcess
+    families: [msvcrt, ucrt, mingw]
+    effect: conservative
+    citation: "Microsoft Learn, GetCurrentProcess (processthreadsapi.h)"
+
+  - name: GetCurrentProcessId
+    families: [msvcrt, ucrt, mingw]
+    effect: conservative
+    citation: "Microsoft Learn, GetCurrentProcessId (processthreadsapi.h)"
+
+  - name: GetCurrentThread
+    families: [msvcrt, ucrt, mingw]
+    effect: conservative
+    citation: "Microsoft Learn, GetCurrentThread (processthreadsapi.h)"
+
+  - name: GetCurrentThreadId
+    families: [msvcrt, ucrt, mingw]
+    effect: conservative
+    citation: "Microsoft Learn, GetCurrentThreadId (processthreadsapi.h)"
+
+  - name: GetEnvironmentStringsW
+    families: [msvcrt, ucrt, mingw]
+    returns:
+      kind: allocation
+      family: envstrings
+      may_null: true
+    writes_only_arguments: true
+    citation: "Microsoft Learn, GetEnvironmentStringsW (processenv.h)"
+
+  - name: GetEnvironmentVariableW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: source, 1: destination, 2: length}
+    effect: conservative
+    citation: "Microsoft Learn, GetEnvironmentVariableW (processenv.h)"
+
+  - name: GetExitCodeProcess
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: output_pointer}
+    writes: {1: {length: {constant: 4}, bound: exact}}
+    citation: "Microsoft Learn, GetExitCodeProcess (processthreadsapi.h)"
+
+  - name: GetFileAttributesA
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: path}
+    effect: conservative
+    citation: "Microsoft Learn, GetFileAttributesA (fileapi.h)"
+
+  - name: GetFileAttributesW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: path}
+    effect: conservative
+    citation: "Microsoft Learn, GetFileAttributesW (fileapi.h)"
+
+  - name: GetFileInformationByHandle
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: destination}
+    effect: conservative
+    citation: "Microsoft Learn, GetFileInformationByHandle (fileapi.h)"
+
+  - name: GetFileInformationByHandleEx
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: options, 2: destination, 3: length}
+    writes: {2: {length: {argument: 3}, bound: at-most}}
+    citation: "Microsoft Learn, GetFileInformationByHandleEx (fileapi.h)"
+
+  - name: GetFileSizeEx
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: output_pointer}
+    writes: {1: {length: {constant: 8}, bound: exact}}
+    citation: "Microsoft Learn, GetFileSizeEx (fileapi.h)"
+
+  - name: GetFileType
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context}
+    effect: conservative
+    citation: "Microsoft Learn, GetFileType (fileapi.h)"
+
+  - name: GetFinalPathNameByHandleW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: destination, 2: length, 3: options}
+    effect: conservative
+    citation: "Microsoft Learn, GetFinalPathNameByHandleW (fileapi.h)"
+
+  - name: GetFullPathNameW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: source, 1: length, 2: destination, 3: output_pointer}
+    effect: conservative
+    citation: "Microsoft Learn, GetFullPathNameW (fileapi.h)"
+
+  - name: GetHostNameW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: length}
+    effect: conservative
+    citation: "Microsoft Learn, GetHostNameW (winsock2.h)"
+
+  - name: GetLastError
+    families: [msvcrt, ucrt, mingw]
+    effect: conservative
+    citation: "Microsoft Learn, GetLastError (errhandlingapi.h)"
+
+  - name: GetLogicalDrives
+    families: [msvcrt, ucrt, mingw]
+    effect: conservative
+    citation: "Microsoft Learn, GetLogicalDrives (fileapi.h)"
+
+  - name: GetModuleFileNameW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: destination, 2: length}
+    effect: conservative
+    citation: "Microsoft Learn, GetModuleFileNameW (libloaderapi.h)"
+
+  - name: GetModuleHandleA
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: source}
+    effect: conservative
+    citation: "Microsoft Learn, GetModuleHandleA (libloaderapi.h)"
+
+  - name: GetModuleHandleExW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: options, 1: source, 2: output_pointer}
+    effect: conservative
+    citation: "Microsoft Learn, GetModuleHandleExW (libloaderapi.h)"
+
+  - name: GetModuleHandleW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: source}
+    effect: conservative
+    citation: "Microsoft Learn, GetModuleHandleW (libloaderapi.h)"
+
+  - name: GetOverlappedResult
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: output_pointer, 2: output_pointer, 3: options}
+    effect: conservative
+    citation: "Microsoft Learn, GetOverlappedResult (ioapiset.h); completing an overlapped operation writes the buffers it was given"
+
+  - name: GetProcAddress
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: source}
+    effect: conservative
+    citation: "Microsoft Learn, GetProcAddress (libloaderapi.h)"
+
+  - name: GetProcessHeap
+    families: [msvcrt, ucrt, mingw]
+    effect: conservative
+    citation: "Microsoft Learn, GetProcessHeap (heapapi.h)"
+
+  - name: GetProcessId
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context}
+    effect: conservative
+    citation: "Microsoft Learn, GetProcessId (processthreadsapi.h)"
+
+  - name: GetStdHandle
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: count}
+    effect: conservative
+    citation: "Microsoft Learn, GetStdHandle (processenv.h)"
+
+  - name: GetSystemDirectoryW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: length}
+    effect: conservative
+    citation: "Microsoft Learn, GetSystemDirectoryW (sysinfoapi.h)"
+
+  - name: GetSystemInfo
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination}
+    effect: conservative
+    citation: "Microsoft Learn, GetSystemInfo (sysinfoapi.h)"
+
+  - name: GetSystemTimePreciseAsFileTime
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination}
+    writes: {0: {length: {constant: 8}, bound: exact}}
+    citation: "Microsoft Learn, GetSystemTimePreciseAsFileTime (realtimeapiset.h)"
+
+  - name: GetTempPathW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: length, 1: destination}
+    effect: conservative
+    citation: "Microsoft Learn, GetTempPathW (fileapi.h)"
+
+  - name: GetThreadId
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context}
+    effect: conservative
+    citation: "Microsoft Learn, GetThreadId (processthreadsapi.h)"
+
+  - name: GetUserProfileDirectoryW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: destination, 2: output_pointer}
+    effect: conservative
+    citation: "Microsoft Learn, GetUserProfileDirectoryW (userenv.h)"
+
+  - name: GetWindowsDirectoryW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: length}
+    effect: conservative
+    citation: "Microsoft Learn, GetWindowsDirectoryW (sysinfoapi.h)"
+
+  - name: InitOnceBeginInitialize
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: options, 2: output_pointer, 3: output_pointer}
+    effect: conservative
+    citation: "Microsoft Learn, InitOnceBeginInitialize (synchapi.h)"
+
+  - name: InitOnceComplete
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: options, 2: context}
+    effect: conservative
+    citation: "Microsoft Learn, InitOnceComplete (synchapi.h)"
+
+  - name: InitOnceExecuteOnce
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: callback, 2: context, 3: output_pointer}
+    callback_arguments: [1]
+    effect: conservative
+    citation: "Microsoft Learn, InitOnceExecuteOnce (synchapi.h)"
+
+  - name: InitializeCriticalSection
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination}
+    effect: conservative
+    citation: "Microsoft Learn, InitializeCriticalSection (synchapi.h)"
+
+  - name: InitializeProcThreadAttributeList
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: count, 2: options, 3: output_pointer}
+    effect: conservative
+    citation: "Microsoft Learn, InitializeProcThreadAttributeList (processthreadsapi.h)"
+
+  - name: IsThreadAFiber
+    families: [msvcrt, ucrt, mingw]
+    effect: conservative
+    citation: "Microsoft Learn, IsThreadAFiber (fibapi.h)"
+
+  - name: K32EnumProcessModules
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: destination, 2: length, 3: output_pointer}
+    effect: conservative
+    citation: "Microsoft Learn, K32EnumProcessModules (psapi.h); writes more output arguments than the buffer, and overlapped I/O completes after the call"
+
+  - name: LeaveCriticalSection
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination}
+    effect: conservative
+    citation: "Microsoft Learn, LeaveCriticalSection (synchapi.h)"
+
+  - name: LockFileEx
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: options, 2: count, 3: count, 4: count, 5: output_pointer}
+    effect: conservative
+    citation: "Microsoft Learn, LockFileEx (fileapi.h)"
+
+  - name: MapViewOfFile
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: options, 2: value, 3: value, 4: length}
+    returns:
+      kind: allocation
+      may_alias: true
+      family: mapping
+      may_null: true
+    citation: "Microsoft Learn, MapViewOfFile (memoryapi.h)"
+
+  - name: Module32FirstW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: destination}
+    effect: conservative
+    citation: "Microsoft Learn, Module32FirstW (tlhelp32.h)"
+
+  - name: Module32NextW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: destination}
+    effect: conservative
+    citation: "Microsoft Learn, Module32NextW (tlhelp32.h)"
+
+  - name: MoveFileExW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: path, 1: path, 2: options}
+    effect: conservative
+    citation: "Microsoft Learn, MoveFileExW (fileapi.h)"
+
+  - name: MultiByteToWideChar
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: options, 1: options, 2: source, 3: length, 4: destination, 5: length}
+    effect: conservative
+    citation: "Microsoft Learn, MultiByteToWideChar (stringapiset.h)"
+
+  - name: NtCreateFile
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: output_pointer, 1: options, 2: source, 3: output_pointer, 4: output_pointer, 5: options, 6: options, 7: options, 8: options, 9: source, 10: length}
+    effect: conservative
+    citation: "Microsoft Learn driver docs, ZwCreateFile prototype (ntifs.h)"
+
+  - name: NtCreateNamedPipeFile
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: output_pointer, 2: source, 3: output_pointer}
+    effect: conservative
+    citation: "winternl.h declarations"
+
+  - name: NtOpenFile
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: output_pointer, 1: options, 2: source, 3: output_pointer, 4: options, 5: options}
+    effect: conservative
+    citation: "Microsoft Learn driver docs, ZwOpenFile prototype (ntifs.h)"
+
+  - name: NtReadFile
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: context, 2: callback, 3: context, 4: output_pointer, 5: destination, 6: length, 7: output_pointer, 8: output_pointer}
+    callback_arguments: [2]
+    effect: conservative
+    citation: "Microsoft Learn driver docs, ZwReadFile prototype (ntifs.h)"
+
+  - name: NtSetInformationFile
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: output_pointer, 2: source, 3: length, 4: options}
+    effect: conservative
+    citation: "Microsoft Learn driver docs, ZwSetInformationFile prototype (ntifs.h)"
+
+  - name: NtWriteFile
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: context, 2: callback, 3: context, 4: output_pointer, 5: source, 6: length, 7: output_pointer, 8: output_pointer}
+    callback_arguments: [2]
+    effect: conservative
+    citation: "Microsoft Learn driver docs, ZwWriteFile prototype (ntifs.h)"
+
+  - name: ProcessPrng
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: length}
+    writes: {0: {length: {argument: 1}, bound: exact}}
+    writes_only_arguments: true
+    citation: "Windows ProcessPrng (bcryptPrimitives.dll, documented on Microsoft Learn)"
+
+  - name: QueryDosDeviceW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: source, 1: destination, 2: length}
+    effect: conservative
+    citation: "Microsoft Learn, QueryDosDeviceW (fileapi.h)"
+
+  - name: QueryPerformanceCounter
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: output_pointer}
+    writes: {0: {length: {constant: 8}, bound: exact}}
+    citation: "Microsoft Learn, QueryPerformanceCounter (profileapi.h)"
+
+  - name: QueryPerformanceFrequency
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: output_pointer}
+    writes: {0: {length: {constant: 8}, bound: exact}}
+    citation: "Microsoft Learn, QueryPerformanceFrequency (profileapi.h)"
+
+  - name: RaiseException
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: signal, 1: options, 2: count, 3: source}
+    effect: conservative
+    citation: "Microsoft Learn, RaiseException (errhandlingapi.h)"
+
+  - name: ReadConsoleW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: destination, 2: length, 3: output_pointer, 4: source}
+    effect: conservative
+    citation: "Microsoft Learn, ReadConsoleW (consoleapi.h)"
+
+  - name: ReadFile
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: destination, 2: length, 3: output_pointer, 4: output_pointer}
+    effect: conservative
+    citation: "Microsoft Learn, ReadFile (fileapi.h); writes more output arguments than the buffer, and overlapped I/O completes after the call"
+
+  - name: ReadFileEx
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: destination, 2: length, 3: output_pointer, 4: callback}
+    callback_arguments: [4]
+    effect: conservative
+    citation: "Microsoft Learn, ReadFileEx (fileapi.h)"
+
+  - name: ReleaseSRWLockExclusive
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination}
+    effect: conservative
+    citation: "Microsoft Learn, ReleaseSRWLockExclusive (synchapi.h)"
+
+  - name: ReleaseSRWLockShared
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination}
+    effect: conservative
+    citation: "Microsoft Learn, ReleaseSRWLockShared (synchapi.h)"
+
+  - name: RemoveDirectoryW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: path}
+    effect: conservative
+    citation: "Microsoft Learn, RemoveDirectoryW (fileapi.h)"
+
+  - name: RtlCaptureContext
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination}
+    effect: conservative
+    citation: "Microsoft Learn, RtlCaptureContext (winnt.h)"
+
+  - name: RtlLookupFunctionEntry
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: count, 1: output_pointer, 2: output_pointer}
+    effect: conservative
+    citation: "Microsoft Learn, RtlLookupFunctionEntry (winnt.h)"
+
+  - name: RtlNtStatusToDosError
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: options}
+    effect: conservative
+    citation: "winternl.h declarations"
+
+  - name: RtlRestoreContext
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: context}
+    effect: conservative
+    citation: "Microsoft Learn, RtlRestoreContext (winnt.h)"
+
+  - name: RtlUnwindEx
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: context, 2: source, 3: value, 4: destination, 5: context}
+    effect: conservative
+    citation: "Microsoft Learn, RtlUnwindEx (winnt.h)"
+
+  - name: RtlVirtualUnwind
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: options, 1: count, 2: count, 3: source, 4: destination, 5: output_pointer, 6: output_pointer}
+    effect: conservative
+    citation: "Microsoft Learn, RtlVirtualUnwind (winnt.h)"
+
+  - name: SetCurrentDirectoryW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: path}
+    effect: conservative
+    citation: "Microsoft Learn, SetCurrentDirectoryW (fileapi.h)"
+
+  - name: SetEnvironmentVariableW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: source, 1: source}
+    effect: conservative
+    citation: "Microsoft Learn, SetEnvironmentVariableW (processenv.h)"
+
+  - name: SetEvent
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context}
+    effect: conservative
+    citation: "Microsoft Learn, SetEvent (synchapi.h)"
+
+  - name: SetFileAttributesW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: path, 1: options}
+    effect: conservative
+    citation: "Microsoft Learn, SetFileAttributesW (fileapi.h)"
+
+  - name: SetFileInformationByHandle
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: options, 2: source, 3: length}
+    effect: conservative
+    citation: "Microsoft Learn, SetFileInformationByHandle (fileapi.h)"
+
+  - name: SetFilePointerEx
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: count, 2: output_pointer, 3: options}
+    effect: conservative
+    citation: "Microsoft Learn, SetFilePointerEx (fileapi.h)"
+
+  - name: SetFileTime
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: source, 2: source, 3: source}
+    effect: conservative
+    citation: "Microsoft Learn, SetFileTime (fileapi.h)"
+
+  - name: SetHandleInformation
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: options, 2: options}
+    effect: conservative
+    citation: "Microsoft Learn, SetHandleInformation (handleapi.h)"
+
+  - name: SetLastError
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: count}
+    effect: conservative
+    citation: "Microsoft Learn, SetLastError (errhandlingapi.h)"
+
+  - name: SetStdHandle
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: count, 1: context}
+    effect: conservative
+    citation: "Microsoft Learn, SetStdHandle (processenv.h)"
+
+  - name: SetThreadStackGuarantee
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: output_pointer}
+    effect: conservative
+    citation: "Microsoft Learn, SetThreadStackGuarantee"
+
+  - name: SetUnhandledExceptionFilter
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: handler}
+    callback_arguments: [0]
+    effect: conservative
+    citation: "Microsoft Learn, SetUnhandledExceptionFilter (errhandlingapi.h)"
+
+  - name: SetWaitableTimer
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: source, 2: count, 3: callback, 4: context, 5: options}
+    callback_arguments: [3]
+    effect: conservative
+    citation: "Microsoft Learn, SetWaitableTimer (synchapi.h)"
+
+  - name: Sleep
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: count}
+    effect: conservative
+    citation: "Microsoft Learn, Sleep (synchapi.h)"
+
+  - name: SleepConditionVariableSRW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: destination, 2: count, 3: options}
+    effect: conservative
+    citation: "Microsoft Learn, SleepConditionVariableSRW (synchapi.h)"
+
+  - name: SleepEx
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: count, 1: options}
+    effect: conservative
+    citation: "Microsoft Learn, SleepEx (synchapi.h)"
+
+  - name: SwitchToThread
+    families: [msvcrt, ucrt, mingw]
+    effect: conservative
+    citation: "Microsoft Learn, SwitchToThread (synchapi.h)"
+
+  - name: TerminateProcess
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: count}
+    effect: conservative
+    citation: "Microsoft Learn, TerminateProcess (processthreadsapi.h)"
+
+  - name: TlsAlloc
+    families: [msvcrt, ucrt, mingw]
+    effect: conservative
+    citation: "Microsoft Learn, TlsAlloc (processthreadsapi.h)"
+
+  - name: TlsFree
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: key}
+    effect: conservative
+    citation: "Microsoft Learn, TlsFree (processthreadsapi.h)"
+
+  - name: TlsGetValue
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: key}
+    effect: conservative
+    citation: "Microsoft Learn, TlsGetValue (processthreadsapi.h)"
+
+  - name: TlsSetValue
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: key, 1: value}
+    effect: conservative
+    citation: "Microsoft Learn, TlsSetValue (processthreadsapi.h)"
+
+  - name: TryAcquireSRWLockExclusive
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination}
+    effect: conservative
+    citation: "Microsoft Learn, TryAcquireSRWLockExclusive (synchapi.h)"
+
+  - name: TryEnterCriticalSection
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination}
+    effect: conservative
+    citation: "Microsoft Learn, TryEnterCriticalSection (synchapi.h)"
+
+  - name: UnlockFile
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: count, 2: count, 3: count, 4: count}
+    effect: conservative
+    citation: "Microsoft Learn, UnlockFile (fileapi.h)"
+
+  - name: UnmapViewOfFile
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: freed_pointer}
+    writes: {0: {length: unknown}}
+    frees: [0]
+    writes_only_arguments: true
+    deallocation: {family: mapping, positions: [0], null_ok: false}
+    citation: "Microsoft Learn, UnmapViewOfFile (memoryapi.h)"
+
+  - name: UpdateProcThreadAttribute
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: options, 2: options, 3: context, 4: length, 5: context, 6: output_pointer}
+    effect: conservative
+    citation: "Microsoft Learn, UpdateProcThreadAttribute (processthreadsapi.h)"
+
+  - name: VirtualProtect
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: length, 2: options, 3: output_pointer}
+    writes: {3: {length: {constant: 4}, bound: exact}}
+    citation: "Microsoft Learn, VirtualProtect (memoryapi.h)"
+
+  - name: VirtualQuery
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: source, 1: destination, 2: length}
+    writes: {1: {length: {argument: 2}, bound: at-most}}
+    citation: "Microsoft Learn, VirtualQuery (memoryapi.h)"
+
+  - name: WSADuplicateSocketW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: descriptor, 1: count, 2: destination}
+    effect: conservative
+    citation: "Microsoft Learn, WSADuplicateSocketW (winsock2.h)"
+
+  - name: WSAGetLastError
+    families: [msvcrt, ucrt, mingw]
+    effect: conservative
+    citation: "Microsoft Learn, WSAGetLastError (winsock2.h)"
+
+  - name: WSARecv
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: descriptor, 1: destination, 2: count, 3: output_pointer, 4: output_pointer, 5: output_pointer, 6: callback}
+    callback_arguments: [6]
+    effect: conservative
+    citation: "Microsoft Learn, WSARecv (winsock2.h)"
+
+  - name: WSASend
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: descriptor, 1: source, 2: count, 3: output_pointer, 4: options, 5: output_pointer, 6: callback}
+    callback_arguments: [6]
+    effect: conservative
+    citation: "Microsoft Learn, WSASend (winsock2.h)"
+
+  - name: WSASocketW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: count, 1: count, 2: count, 3: source, 4: count, 5: options}
+    effect: conservative
+    citation: "Microsoft Learn, WSASocketW (winsock2.h)"
+
+  - name: WSAStartup
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: options, 1: destination}
+    effect: conservative
+    citation: "Microsoft Learn, WSAStartup (winsock2.h)"
+
+  - name: WaitForMultipleObjects
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: count, 1: source, 2: options, 3: count}
+    effect: conservative
+    citation: "Microsoft Learn, WaitForMultipleObjects (synchapi.h)"
+
+  - name: WaitForSingleObject
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: count}
+    effect: conservative
+    citation: "Microsoft Learn, WaitForSingleObject (synchapi.h)"
+
+  - name: WaitForSingleObjectEx
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: count, 2: options}
+    effect: conservative
+    citation: "Microsoft Learn, WaitForSingleObjectEx (synchapi.h)"
+
+  - name: WaitOnAddress
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: source, 2: length, 3: count}
+    effect: conservative
+    citation: "Microsoft Learn, WaitOnAddress (synchapi.h)"
+
+  - name: WakeAllConditionVariable
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination}
+    effect: conservative
+    citation: "Microsoft Learn, WakeAllConditionVariable (synchapi.h)"
+
+  - name: WakeByAddressAll
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination}
+    effect: conservative
+    citation: "Microsoft Learn, WakeByAddressAll (synchapi.h)"
+
+  - name: WakeByAddressSingle
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination}
+    effect: conservative
+    citation: "Microsoft Learn, WakeByAddressSingle (synchapi.h)"
+
+  - name: WakeConditionVariable
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination}
+    effect: conservative
+    citation: "Microsoft Learn, WakeConditionVariable (synchapi.h)"
+
+  - name: WideCharToMultiByte
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: options, 1: options, 2: source, 3: length, 4: destination, 5: length, 6: source, 7: output_pointer}
+    returns: {kind: count}
+    effect: conservative
+    citation: "Microsoft Learn, WideCharToMultiByte (stringapiset.h); writes more output arguments than the buffer, and overlapped I/O completes after the call"
+
+  - name: WriteConsoleW
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: source, 2: length, 3: output_pointer, 4: source}
+    effect: conservative
+    citation: "Microsoft Learn, WriteConsoleW (consoleapi.h)"
+
+  - name: WriteFileEx
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: source, 2: length, 3: output_pointer, 4: callback}
+    callback_arguments: [4]
+    effect: conservative
+    citation: "Microsoft Learn, WriteFileEx (fileapi.h)"
+
+  - name: __p__commode
+    families: [msvcrt, ucrt, mingw]
+    writes_only_arguments: true
+    citation: "mingw-w64 corecrt.h declarations"
+
+  - name: __p__environ
+    families: [msvcrt, ucrt, mingw]
+    writes_only_arguments: true
+    citation: "mingw-w64 corecrt.h declarations"
+
+  - name: __p__fmode
+    families: [msvcrt, ucrt, mingw]
+    writes_only_arguments: true
+    citation: "mingw-w64 corecrt.h declarations"
+
+  - name: _beginthreadex
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: options, 1: length, 2: callback, 3: context, 4: options, 5: output_pointer}
+    callback_arguments: [2]
+    effect: conservative
+    citation: "Microsoft Learn UCRT reference, _beginthreadex (process.h)"
+
+  - name: _cexit
+    families: [msvcrt, ucrt, mingw]
+    effect: conservative
+    citation: "Microsoft Learn UCRT reference, _cexit (stdlib.h)"
+
+  - name: _close
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: descriptor}
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _close (io.h)"
+
+  - name: _configthreadlocale
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: options}
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _configthreadlocale (locale.h)"
+
+  - name: _create_locale
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: count, 1: source}
+    returns:
+      kind: allocation
+      family: locale
+      may_null: true
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _create_locale (locale.h)"
+
+  - name: _errno
+    families: [msvcrt, ucrt, mingw]
+    writes_only_arguments: true
+    citation: "mingw-w64 corecrt.h declarations"
+
+  - name: _fpreset
+    families: [msvcrt, ucrt, mingw]
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _fpreset (float.h)"
+
+  - name: _free_locale
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: freed_pointer}
+    writes: {0: {length: unknown}}
+    frees: [0]
+    writes_only_arguments: true
+    deallocation: {family: locale, positions: [0], null_ok: false}
+    citation: "Microsoft Learn UCRT reference, _free_locale (locale.h)"
+
+  - name: _fseeki64
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: stream, 1: count, 2: count}
+    writes: {0: {length: unknown}}
+    citation: "Microsoft Learn UCRT reference, _fseeki64 (stdio.h)"
+
+  - name: _fstat64i32
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: descriptor, 1: output_pointer}
+    writes: {1: {length: unknown}}
+    citation: "Microsoft Learn UCRT reference, _fstat64i32 (sys/stat.h)"
+
+  - name: _ftelli64
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: stream}
+    writes: {0: {length: unknown}}
+    citation: "Microsoft Learn UCRT reference, _ftelli64 (stdio.h)"
+
+  - name: _iswalpha_l
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: count, 1: locale}
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _iswalpha_l (ctype.h)"
+
+  - name: _iswcntrl_l
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: count, 1: locale}
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _iswcntrl_l (ctype.h)"
+
+  - name: _iswdigit_l
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: count, 1: locale}
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _iswdigit_l (ctype.h)"
+
+  - name: _iswlower_l
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: count, 1: locale}
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _iswlower_l (ctype.h)"
+
+  - name: _iswprint_l
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: count, 1: locale}
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _iswprint_l (ctype.h)"
+
+  - name: _iswpunct_l
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: count, 1: locale}
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _iswpunct_l (ctype.h)"
+
+  - name: _iswspace_l
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: count, 1: locale}
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _iswspace_l (ctype.h)"
+
+  - name: _iswupper_l
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: count, 1: locale}
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _iswupper_l (ctype.h)"
+
+  - name: _iswxdigit_l
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: count, 1: locale}
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _iswxdigit_l (ctype.h)"
+
+  - name: _mbtowc_l
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: output_pointer, 1: source, 2: length, 3: locale}
+    writes: {0: {length: {constant: 2}, bound: exact}}
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _mbtowc_l (stdlib.h)"
+
+  - name: _open
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: path, 1: options, 2: variadic}
+    returns: {kind: descriptor}
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _open (io.h)"
+
+  - name: _putenv
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: source}
+    effect: conservative
+    citation: "Microsoft Learn UCRT reference, _putenv (stdlib.h)"
+
+  - name: _read
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: descriptor, 1: destination, 2: length}
+    writes: {1: {length: {argument: 2}, bound: at-most}}
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _read (io.h)"
+
+  - name: _set_invalid_parameter_handler
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: handler}
+    callback_arguments: [0]
+    effect: conservative
+    citation: "Microsoft Learn UCRT reference, _set_invalid_parameter_handler (stdlib.h)"
+
+  - name: _set_new_mode
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: options}
+    writes_only_arguments: true
+    allocation_hook: true
+    citation: "Microsoft Learn UCRT reference, _set_new_mode (new.h)"
+
+  - name: _stat64i32
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: path, 1: output_pointer}
+    writes: {1: {length: unknown}}
+    citation: "Microsoft Learn UCRT reference, _stat64i32 (sys/stat.h)"
+
+  - name: _strcoll_l
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: source, 1: source, 2: locale}
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _strcoll_l (string.h)"
+
+  - name: _strdup
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: source}
+    returns:
+      kind: allocation
+      family: malloc
+      may_null: true
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _strdup (string.h)"
+
+  - name: _strftime_l
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: length, 2: format, 3: source, 4: locale}
+    writes: {0: {length: {argument: 1}, bound: at-most}}
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _strftime_l (time.h)"
+
+  - name: _strtod_l
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: source, 1: output_pointer, 2: locale}
+    writes: {1: {length: {constant: 8}, bound: exact}}
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _strtod_l (stdlib.h)"
+
+  - name: _strxfrm_l
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: source, 2: length, 3: locale}
+    writes: {0: {length: {argument: 2}, bound: at-most}}
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _strxfrm_l (string.h)"
+
+  - name: _tolower_l
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: count, 1: locale}
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _tolower_l (ctype.h)"
+
+  - name: _toupper_l
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: count, 1: locale}
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _toupper_l (ctype.h)"
+
+  - name: _towlower_l
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: count, 1: locale}
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _towlower_l (ctype.h)"
+
+  - name: _towupper_l
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: count, 1: locale}
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _towupper_l (ctype.h)"
+
+  - name: _wcscoll_l
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: source, 1: source, 2: locale}
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _wcscoll_l (wchar.h)"
+
+  - name: _wcsxfrm_l
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: source, 2: length, 3: locale}
+    effect: conservative
+    citation: "Microsoft Learn UCRT reference, _wcsxfrm_l (wchar.h)"
+
+  - name: _wfopen
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: path, 1: mode}
+    returns:
+      kind: allocation
+      family: file
+      may_null: true
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _wfopen (stdio.h)"
+
+  - name: _write
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: descriptor, 1: source, 2: length}
+    writes_only_arguments: true
+    citation: "Microsoft Learn UCRT reference, _write (io.h)"
+
+  # -- the UCRT and CRT startup helpers ----------------------------------------
+
+  - name: ___lc_codepage_func
+    families: [ucrt]
+    writes_only_arguments: true
+    citation: "mingw-w64 corecrt.h declarations"
+
+  - name: ___mb_cur_max_func
+    families: [ucrt]
+    writes_only_arguments: true
+    citation: "mingw-w64 corecrt.h declarations"
+
+  - name: __acrt_iob_func
+    families: [ucrt]
+    roles: {0: count}
+    writes_only_arguments: true
+    citation: "mingw-w64 stdio.h declarations"
+
+  - name: __p___argc
+    families: [ucrt]
+    writes_only_arguments: true
+    citation: "mingw-w64 corecrt.h declarations"
+
+  - name: __p___argv
+    families: [ucrt]
+    writes_only_arguments: true
+    citation: "mingw-w64 corecrt.h declarations"
+
+  - name: __pctype_func
+    families: [ucrt]
+    writes_only_arguments: true
+    citation: "mingw-w64 corecrt.h declarations"
+
+  - name: __setusermatherr
+    families: [ucrt]
+    roles: {0: callback}
+    callback_arguments: [0]
+    effect: conservative
+    citation: "mingw-w64 math.h declarations"
+
+  - name: __sys_nerr
+    families: [ucrt]
+    writes_only_arguments: true
+    citation: "mingw-w64 corecrt.h declarations"
+
+  - name: _configure_narrow_argv
+    families: [ucrt]
+    effect: conservative
+    citation: "mingw-w64 crt startup sources (crt0_c.c)"
+
+  - name: _crt_atexit
+    families: [ucrt]
+    roles: {0: callback}
+    callback_arguments: [0]
+    effect: conservative
+    citation: "mingw-w64 corecrt.h declarations"
+
+  - name: _execute_onexit_table
+    families: [ucrt]
+    roles: {0: context}
+    effect: conservative
+    citation: "mingw-w64 corecrt.h declarations"
+
+  - name: _initialize_narrow_environment
+    families: [ucrt]
+    effect: conservative
+    citation: "mingw-w64 crt startup sources (crt0_c.c)"
+
+  - name: _initialize_onexit_table
+    families: [ucrt]
+    roles: {0: context}
+    effect: conservative
+    citation: "mingw-w64 corecrt.h declarations"
+
+  - name: _initterm
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: context}
+    effect: conservative
+    citation: "Microsoft Learn UCRT reference, _initterm, _initterm_e"
+
+  - name: _initterm_e
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: context, 1: context}
+    effect: conservative
+    citation: "Microsoft Learn UCRT reference, _initterm, _initterm_e"
+
+  - name: _register_onexit_function
+    families: [ucrt]
+    roles: {0: context, 1: callback}
+    callback_arguments: [1]
+    effect: conservative
+    citation: "mingw-w64 corecrt.h declarations"
+
+  - name: _seh_filter_exe
+    families: [ucrt]
+    effect: conservative
+    citation: "mingw-w64 crt sources (exception handling glue)"
+
+  - name: _set_app_type
+    families: [ucrt]
+    roles: {0: options}
+    writes_only_arguments: true
+    citation: "mingw-w64 crt startup sources (crt0_c.c)"
+
+  # -- allocation hooks ------------------------------------------------------------
+  # A binary that imports one of these can run its own code inside a
+  # library allocation, so the provider gives none of its calls the
+  # promise that they write only their arguments.
+
+  - name: set_new_handler
+    families: [libstdcxx, libcxx, msvccxx]
+    names:
+      libstdcxx: ["_ZSt15set_new_handlerPFvvE"]
+      libcxx: ["_ZSt15set_new_handlerPFvvE"]
+      msvccxx: ["?set_new_handler@std@@YAP6AXXZP6AXXZ@Z"]
+    roles: {0: handler}
+    callback_arguments: [0]
+    allocation_hook: true
+    effect: conservative
+    citation: "C++17 [set.new.handler]; operator new calls the installed handler when an allocation fails"
+
+  - name: _set_new_handler
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: handler}
+    callback_arguments: [0]
+    allocation_hook: true
+    effect: conservative
+    citation: "Microsoft Learn, _set_new_handler (new.h); malloc calls the handler when _set_new_mode(1) is set"
+
+  - name: __malloc_hook
+    families: [glibc]
+    names: [__malloc_hook, __free_hook, __realloc_hook, __memalign_hook, __after_morecore_hook]
+    allocation_hook: true
+    effect: conservative
+    citation: "glibc malloc.h before 2.34 (the hook variables malloc, free, realloc and memalign call)"

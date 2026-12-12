@@ -591,6 +591,10 @@ class AbstractState:
             if slot_key[0] + slot_key[1] > sp_low:
                 del self.frame_slots[slot_key]
 
+    def forget_frame(self) -> None:
+        """Every frame slot goes, the spill slots and saved registers included."""
+        self.frame_slots.clear()
+
     def _drop_frame_below(self, limit: int) -> None:
         """Drop the frame slots with any byte below ``limit``."""
         for slot_key in list(self.frame_slots):
@@ -775,6 +779,7 @@ class AbstractState:
         written_arguments: frozenset[int] | None = None,
         indirect_result_register: str | None = None,
         writes_elsewhere: bool = True,
+        bounded_arguments: frozenset[int] = frozenset(),
     ) -> None:
         """A call: caller-saved registers go unknown, memory it may reach too.
 
@@ -798,6 +803,13 @@ class AbstractState:
         callee writes no memory beyond its written arguments; without
         it every global and heap slot goes, as under the conservative
         rule.
+
+        ``bounded_arguments`` names the written positions whose write
+        this call applies as a store of a known count, which the caller
+        applies itself after the clobber. The bytes such a write covers
+        are the store's slots; the rest of the object the pointer
+        reaches keeps its contents at this call, and the address still
+        escapes for the calls after it.
         """
         clear_reachable = written_arguments is None or writes_elsewhere
         # A frame address the callee may keep but does not write through
@@ -808,17 +820,18 @@ class AbstractState:
         # caller-saved registers themselves.
         for position, family in enumerate(argument_registers):
             written = written_arguments is None or position in written_arguments
+            spared = position in bounded_arguments
             ptr = self.read_pointer(family)
             if ptr is None:
-                if written:
+                if written and not spared:
                     clear_reachable = True
                 continue
             if ptr.region.kind is RegionKind.FRAME:
-                if written:
+                if written and not spared:
                     self._escape_frame(ptr)
                 else:
                     kept_frame_addresses.append(ptr)
-            elif written:
+            elif written and not spared:
                 self.mark_reachable_unknown(ptr)
         if indirect_result_register is not None:
             ptr = self.read_pointer(indirect_result_register)

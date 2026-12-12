@@ -798,6 +798,7 @@ def _apply_call(
         target=ins.target,
         name=call_name,
         import_name=ctx.import_names.get(ins.address),
+        import_library=ctx.import_libraries.get(ins.address, ""),
     )
     effect = call_effect(state, call=call, ctx=ctx, provider=ctx.summary_provider)
     return effect.returns

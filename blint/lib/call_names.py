@@ -63,17 +63,24 @@ ELF_STUB_SECTIONS = (
 _IMPORT_RELOC_SUFFIXES = ("JUMP_SLOT", "JMP_SLOT", "IPLT", "GLOB_DAT")
 
 # Library functions that never return, as the C and platform manuals
-# declare them. ``TerminateProcess`` is left out: it returns when the
-# handle names another process. A call to one ends its control-flow block with no
-# fall-through edge. The names are matched plain: Mach-O prefixes one
-# underscore to every C symbol and :func:`is_noreturn_call_name` strips
-# it before the comparison. A name ending in ``_abort`` is the no-return
-# variant the sanitizers use (the ``__ubsan_handle_*`` and bounds-check
-# forms); the recoverable forms without the suffix return and are not
-# in this set.
-NORETURN_CALLS = frozenset(
-    ["abort", "exit", "_exit", "_Exit", "_quick_exit", "quick_exit", "__stack_chk_fail", "__chk_fail", "__fortify_fail", "__assert_fail", "__assert_rtn", "__cxa_throw", "__cxa_rethrow", "_Unwind_Resume", "longjmp", "siglongjmp", "_longjmp", "ExitProcess", "__fastfail"]
-)
+# declare them, are listed in the API-summary table
+# (``blint/data/memsafe/apis.yml``) with the citation of the manual or
+# header that declares each one. ``TerminateProcess`` is left out: it
+# returns when the handle names another process. A call to one ends its
+# control-flow block with no fall-through edge. The names are matched
+# plain: Mach-O prefixes one underscore to every C symbol and
+# :func:`is_noreturn_call_name` strips it before the comparison.
+_NORETURN_CACHE: frozenset[str] | None = None
+
+
+def noreturn_calls() -> frozenset[str]:
+    """The no-return names, read from the API-summary table once."""
+    global _NORETURN_CACHE
+    if _NORETURN_CACHE is None:
+        from blint.lib.memsafe.apis import table
+
+        _NORETURN_CACHE = table().noreturn_names
+    return _NORETURN_CACHE
 
 
 def is_noreturn_call_name(name: str | None) -> bool:
@@ -94,10 +101,11 @@ def is_noreturn_call_name(name: str | None) -> bool:
         plain.startswith("__ubsan_handle_") or "__bounds" in plain
     ):
         return True
-    if plain in NORETURN_CALLS:
+    calls = noreturn_calls()
+    if plain in calls:
         return True
     if plain.startswith("_"):
-        return plain[1:] in NORETURN_CALLS
+        return plain[1:] in calls
     return False
 
 

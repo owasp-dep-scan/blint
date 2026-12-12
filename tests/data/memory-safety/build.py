@@ -108,6 +108,7 @@ EVERY_FORMAT = [
     "binary__bin05_index_bounds",
     "binary__bin06_wrappers_alloca",
     "binary__bin08_cpp_families",
+    "binary__bin14_api_summaries",
 ]
 COMMITTED: dict[str, dict[str, str | list[str]]] = {
     "linux-x86_64-gnu": {"O0": CORE, "O2": ALL},

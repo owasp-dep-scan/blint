@@ -24,6 +24,10 @@ from a file without this module knowing where it came from:
   or a heap object named by the call site for an allocation.
 - ``never_returns`` says control never comes back, and the caller's
   path ends at the call.
+- ``returns_twice`` marks ``setjmp`` and its kin. The second return
+  arrives from a ``longjmp`` made later, with whatever the frame held
+  then, so the call forgets every frame slot on top of the
+  conservative effect.
 
 - ``writes_only_arguments`` promises that the callee writes no memory
   beyond what ``writes`` names: no global, no heap object it could
@@ -42,22 +46,35 @@ apply.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Protocol, runtime_checkable
 
-from blint.lib.memsafe.state import PTR_WIDTH, AbstractState, Pointer, unknown
+from blint.lib.memsafe.state import PTR_WIDTH, AbstractState, Pointer, RegionKind, unknown
 from blint.lib.memsafe.transfer import TransferContext
-
-# The allocation families whose return value names a heap region by the
-# call site. The names are known from imports and symbols, never from
-# the analysed function's own name; the API-summary deliverable widens
-# this table.
-ALLOCATOR_NAMES = frozenset({"malloc", "calloc", "realloc", "strdup", "aligned_alloc"})
 
 # The largest write a summary's length applies as one exact store. A
 # longer one, or a length that reads as negative, is taken as unknown,
 # which is the conservative effect for that argument.
 MAX_BOUNDED_WRITE = 1 << 12
+
+_ALLOCATOR_NAMES: frozenset[str] | None = None
+
+
+def allocator_names() -> frozenset[str]:
+    """The names whose return value names a heap region by the call site.
+
+    The names come from the API-summary table, which the call name and
+    import tables feed; the rule matches local names on purpose,
+    because a statically linked allocator is a local function. A broken
+    table file raises where the first caller can see it, never quietly
+    empties the set.
+    """
+    global _ALLOCATOR_NAMES
+    if _ALLOCATOR_NAMES is None:
+        from blint.lib.memsafe.apis import table
+
+        _ALLOCATOR_NAMES = table().allocator_names
+    return _ALLOCATOR_NAMES
 
 
 @dataclass(frozen=True)
@@ -65,11 +82,14 @@ class WriteLength:
     """The length a summary's write through one argument covers.
 
     ``argument`` names the argument position that holds the length,
-    ``constant`` a fixed byte count, and neither one an unknown
-    length, which is what the conservative rule assumes.
+    ``plus`` a slack the callee adds beyond that value (``strncat``
+    appends its terminator after ``n`` bytes, so its upper bound is
+    ``n + 1``), ``constant`` a fixed byte count, and neither one an
+    unknown length, which is what the conservative rule assumes.
     """
 
     argument: int | None = None
+    plus: int = 0
     constant: int | None = None
 
     @classmethod
@@ -77,8 +97,8 @@ class WriteLength:
         return cls()
 
     @classmethod
-    def of_argument(cls, position: int) -> WriteLength:
-        return cls(argument=position)
+    def of_argument(cls, position: int, plus: int = 0) -> WriteLength:
+        return cls(argument=position, plus=plus)
 
     @classmethod
     def of_constant(cls, value: int) -> WriteLength:
@@ -96,13 +116,22 @@ class ReturnSpec:
     ``unknown`` is the conservative answer: the caller-saved clobber
     already emptied the register. ``allocation`` names a heap object by
     the call site, the way the engine names an allocator's return.
+    ``argument`` names the call's own argument the callee returns:
+    ``strcpy`` and its kin return their destination, which the effect
+    step reads out of the argument register before the clobber and
+    writes to the return register after it.
     """
 
     kind: str = "unknown"
+    argument_position: int | None = None
 
     @classmethod
     def allocation(cls) -> ReturnSpec:
         return cls(kind="allocation")
+
+    @classmethod
+    def argument(cls, position: int) -> ReturnSpec:
+        return cls(kind="argument", argument_position=position)
 
 
 @dataclass(frozen=True)
@@ -124,6 +153,7 @@ class CallSummary:
     returns: ReturnSpec = field(default_factory=ReturnSpec)
     never_returns: bool = False
     writes_only_arguments: bool = False
+    returns_twice: bool = False
 
     @property
     def narrows_memory(self) -> bool:
@@ -142,13 +172,21 @@ class CallSite:
     tables name (the stub a direct call lands on, or the slot an
     indirect call reads): an API summary keys on it, so a local
     function that happens to share a library function's name never
-    takes that function's summary.
+    takes that function's summary. ``import_library`` is the supplying
+    library those same tables record, which separates the DLL families
+    on PE. ``argument_addresses`` holds, per argument register, the
+    absolute address the caller's state proves the register holds (a
+    pointer into a data object with a constant offset), or None; a
+    provider reads a format string through it. The call-effect step
+    fills it from the state before it asks the provider.
     """
 
     address: int
     target: int | None = None
     name: str | None = None
     import_name: str | None = None
+    import_library: str = ""
+    argument_addresses: tuple[int | None, ...] = ()
 
 
 @runtime_checkable
@@ -211,7 +249,14 @@ def call_effect(
     """
     convention = ctx.convention
     registers = convention.integer_argument_registers
-    summary = provider.summary_for(call) if provider is not None else None
+    summary = None
+    if provider is not None:
+        call = replace(call, argument_addresses=_argument_addresses(state, registers))
+        summary = provider.summary_for(call)
+    # A callee that returns one of its own arguments (``strcpy`` returns
+    # its destination) is read before the clobber: the argument
+    # registers are caller-saved, and the clobber would empty them.
+    return_pointer = _returned_argument(summary, registers, state)
     if summary is None or not summary.narrows_memory or not _positions_readable(summary, len(registers)):
         state.clobber_caller_saved(
             convention.caller_saved,
@@ -220,14 +265,17 @@ def call_effect(
             indirect_result_register=convention.indirect_result_register,
         )
         if summary is not None:
-            _apply_return(state, summary, call.address, ctx)
+            if summary.returns_twice:
+                state.forget_frame()
+            _apply_return(state, summary, call.address, ctx, return_pointer)
             return CallEffect(state=state, returns=not summary.never_returns)
-        if bare_name(call.name) in ALLOCATOR_NAMES:
+        if bare_name(call.name) in allocator_names():
             state.write_register(convention.integer_return_registers[0], state.allocate(call.address))
         return CallEffect(state=state, returns=True)
     # The lengths and the pointers are read before the clobber: they
     # sit in caller-saved registers themselves.
     bounded: list[tuple[Pointer, int]] = []
+    bounded_positions: set[int] = set()
     unbounded: set[int] = set()
     for position, length in sorted(summary.writes.items()):
         count = _length_bytes(length, state, ctx)
@@ -235,7 +283,9 @@ def call_effect(
         if count is None or ptr is None:
             unbounded.add(position)
         elif count:
+            # A count of zero writes nothing, and the object stays whole.
             bounded.append((ptr, count))
+            bounded_positions.add(position)
     state.clobber_caller_saved(
         convention.caller_saved,
         registers,
@@ -246,18 +296,57 @@ def call_effect(
         # memory beyond its arguments, and its summary makes no promise.
         indirect_result_register=None if summary.writes_only_arguments else convention.indirect_result_register,
         writes_elsewhere=not summary.writes_only_arguments,
+        bounded_arguments=frozenset(bounded_positions),
     )
     for ptr, count in bounded:
         state.store_through(ptr, count, unknown(count * 8))
-    _apply_return(state, summary, call.address, ctx)
+    _apply_return(state, summary, call.address, ctx, return_pointer)
     return CallEffect(state=state, returns=not summary.never_returns)
+
+
+def _argument_addresses(state: AbstractState, registers: tuple[str, ...]) -> tuple[int | None, ...]:
+    """The absolute address each argument register provably holds.
+
+    A pointer into a data object keys on the address it was formed
+    from, so a constant offset gives the absolute address. Any other
+    value gives None.
+    """
+    addresses: list[int | None] = []
+    for family in registers:
+        ptr = state.read_pointer(family)
+        offset = ptr.offset.as_constant() if ptr is not None else None
+        if ptr is None or ptr.region.kind is not RegionKind.DATA or offset is None or not isinstance(ptr.region.key, int):
+            addresses.append(None)
+            continue
+        addresses.append(ptr.region.key + offset)
+    return tuple(addresses)
 
 
 def _positions_readable(summary: CallSummary, register_count: int) -> bool:
     """Whether every position a summary names sits in an argument register."""
     positions = [*summary.writes, *summary.frees]
     positions += [length.argument for length in summary.writes.values() if length.argument is not None]
+    if summary.returns.argument_position is not None:
+        positions.append(summary.returns.argument_position)
     return all(0 <= position < register_count for position in positions)
+
+
+def _returned_argument(
+    summary: CallSummary | None, registers: tuple[str, ...], state: AbstractState
+) -> Pointer | None:
+    """The argument a summary says the callee returns, read early.
+
+    ``strcpy`` returns its destination exactly, so the effect step
+    carries the pointer over the clobber. A position the register
+    count cannot hold leaves None, and the return register stays
+    whatever the clobber made it.
+    """
+    if summary is None or summary.returns.kind != "argument":
+        return None
+    position = summary.returns.argument_position
+    if position is None or not 0 <= position < len(registers):
+        return None
+    return state.read_pointer(registers[position])
 
 
 def _length_bytes(length: WriteLength, state: AbstractState, ctx: TransferContext) -> int | None:
@@ -273,6 +362,8 @@ def _length_bytes(length: WriteLength, state: AbstractState, ctx: TransferContex
     elif length.argument is not None:
         family = ctx.convention.integer_argument_registers[length.argument]
         count = state.read_register(family, PTR_WIDTH).as_constant()
+        if count is not None:
+            count += length.plus
     else:
         return None
     if count is None or not 0 <= count <= MAX_BOUNDED_WRITE:
@@ -280,14 +371,21 @@ def _length_bytes(length: WriteLength, state: AbstractState, ctx: TransferContex
     return count
 
 
-def _apply_return(state: AbstractState, summary: CallSummary, site: int, ctx: TransferContext) -> None:
+def _apply_return(
+    state: AbstractState,
+    summary: CallSummary,
+    site: int,
+    ctx: TransferContext,
+    return_pointer: Pointer | None = None,
+) -> None:
     """Set the return register from a summary's return spec."""
     if summary.returns.kind == "allocation":
         state.write_register(ctx.convention.integer_return_registers[0], state.allocate(site))
+    elif summary.returns.kind == "argument" and return_pointer is not None:
+        state.write_register(ctx.convention.integer_return_registers[0], return_pointer)
 
 
 __all__ = [
-    "ALLOCATOR_NAMES",
     "MAX_BOUNDED_WRITE",
     "CallEffect",
     "CallSite",
@@ -295,6 +393,7 @@ __all__ = [
     "ReturnSpec",
     "SummaryProvider",
     "WriteLength",
+    "allocator_names",
     "bare_name",
     "call_effect",
 ]
