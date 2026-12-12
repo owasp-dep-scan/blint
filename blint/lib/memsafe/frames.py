@@ -709,14 +709,16 @@ def _transfer(ins: Instruction, point: StackPoint, machine: _Machine) -> StackPo
 
 
 def _block_graph(
-    instructions: list[Instruction], segment_starts: list[int] | None
+    instructions: list[Instruction], segment_starts: list[int] | None, memory: Any = None
 ) -> tuple[list[tuple[int, int]], dict[int, list[tuple[int, str]]]]:
     """The function's blocks as index ranges and their successor edges."""
     # The driver reads the same graph the same way; it imports this
     # module, so the import waits until the graph is needed.
     from blint.lib.memsafe.driver import _parse_blocks, _parse_edges
 
-    cfg = build_function_cfg(instructions, instructions[0].address, segment_starts=segment_starts or None)
+    cfg = build_function_cfg(
+        instructions, instructions[0].address, segment_starts=segment_starts or None, memory=memory
+    )
     index_of = {ins.address: index for index, ins in enumerate(instructions)}
     addresses = [ins.address for ins in instructions]
     blocks = _parse_blocks(cfg.get("blocks", []), index_of, addresses)
@@ -728,6 +730,7 @@ def _settled_points(
     instructions: list[Instruction],
     machine: _Machine,
     segment_starts: list[int] | None,
+    memory: Any = None,
 ) -> tuple[list[StackPoint | None], list[int]]:
     """The settled state before every instruction, and its block's first index.
 
@@ -742,7 +745,7 @@ def _settled_points(
     count = len(instructions)
     points: list[StackPoint | None] = [None] * count
     block_first = list(range(count))
-    blocks, successors = _block_graph(instructions, segment_starts)
+    blocks, successors = _block_graph(instructions, segment_starts, memory)
     if not blocks:
         return points, block_first
     for first, last in blocks:
@@ -910,6 +913,7 @@ def track_prologue(
     convention: CallingConvention,
     segment_starts: list[int] | None = None,
     call_effects: dict[int, CallEffect] | None = None,
+    memory: Any = None,
 ) -> PrologueFacts:
     """The frame facts of one function, over its control-flow graph.
 
@@ -930,7 +934,8 @@ def track_prologue(
     into them; their calls do not count towards the body's offset and
     their stores are never saves. ``call_effects`` gives what the
     calls are known to do to the stack pointer where a callee may pop
-    bytes (see :class:`CallEffect`).
+    bytes (see :class:`CallEffect`). ``memory``, the binary's memory
+    view, lets the block graph resolve jump tables.
 
     Saved slots are the stores of callee-saved registers and of the
     link register that still hold their entry values on every path to
@@ -946,7 +951,7 @@ def track_prologue(
     machine = _machine(arch, convention, call_effects)
     sp = machine.sp_family
     hot_end = min(segment_starts) if segment_starts else len(instructions)
-    points, block_first = _settled_points(instructions, machine, segment_starts)
+    points, block_first = _settled_points(instructions, machine, segment_starts, memory)
     fp_conflict = False
     for index, ins in enumerate(instructions):
         before = points[index]
@@ -1814,6 +1819,7 @@ def recover_frame_layout(
     ranges: list[tuple[int, int]],
     debug_info: DebugInfo | None = None,
     cfi=None,
+    memory: Any = None,
 ) -> FrameLayout:
     """Recover one function's frame layout and objects.
 
@@ -1822,7 +1828,9 @@ def recover_frame_layout(
     graph of every instruction and the agreement check runs over the
     hot body's rows. ``debug_info``, when given, contributes the
     locals' offsets and extents; without it every object stands on the
-    saved-register bound alone. ``arch`` is the engine's name for the
+    saved-register bound alone. ``memory`` is the binary's memory view
+    the block graph reads jump tables through, the same one the engine
+    builds its own graph with. ``arch`` is the engine's name for the
     architecture (``x86_64``, ``aarch64``, ``arm32``, ``i386``).
     """
     arch = normalize_arch(arch) or arch
@@ -1831,7 +1839,9 @@ def recover_frame_layout(
     pointer_bytes = _POINTER_BYTES[arch]
     cfi = cfi if cfi is not None else read_call_frame_info(parsed_obj)
     effects = _call_effects(parsed_obj, instructions, arch, cfi) if arch == "i386" else None
-    facts = track_prologue(instructions, arch, convention, _segment_starts(instructions, ranges), effects)
+    facts = track_prologue(
+        instructions, arch, convention, _segment_starts(instructions, ranges), effects, memory=memory
+    )
     cfa_delta, cfa_source, agrees, unwind_slots, notes = _unwind_facts_for_ranges(
         cfi, ranges, arch, facts, pointer_bytes
     )

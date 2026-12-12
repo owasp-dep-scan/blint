@@ -562,7 +562,9 @@ def test_32_bit_comparison_bounds_the_low_half_of_a_wider_register() -> None:
 def test_a_walk_cut_short_by_its_budget_reports_no_observations(monkeypatch) -> None:
     """States short of the fixed point never reach the detectors.
 
-    The self loop re-enters block 0 once more than the budget allows.
+    The self loop re-enters block 0 once more than the budget allows,
+    and the analysis keeps neither observations nor settled states,
+    with the budget it hit named.
     """
     from blint.lib.memsafe import driver
 
@@ -571,7 +573,18 @@ def test_a_walk_cut_short_by_its_budget_reports_no_observations(monkeypatch) -> 
     analysis = analyze_cfg(instructions, cfg, ARM)
     assert not analysis.converged
     assert analysis.reason == "visit budget exhausted"
+    assert analysis.budget_hit == "block visits"
     assert analysis.observations == []
+    assert analysis.fixed_point is None
+
+
+def test_a_function_with_no_instructions_is_not_assessed() -> None:
+    """An empty listing records the reason and keeps no settled states."""
+    analysis = analyze_cfg([], {"blocks": [], "edges": []}, ARM)
+    assert not analysis.converged
+    assert analysis.reason == "no instructions"
+    assert analysis.observations == []
+    assert analysis.fixed_point is None
 
 
 def stitched_cold_function(cold_base):

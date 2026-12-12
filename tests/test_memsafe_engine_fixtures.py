@@ -675,3 +675,30 @@ def test_bin07_negative_control_states_are_sound():
     copy = sink_observation(result, "memcpy")
     assert_dest(copy, 0, frame(-72), result, "memcpy")
     assert_length(copy.state, "aarch64", 2, const(48), "memcpy")
+
+
+def test_a_cold_fragment_the_decoder_cannot_read_leaves_the_function_not_assessed(monkeypatch):
+    """A fragment that fails to decode would turn the jumps into it into
+    exits; the function is not assessed instead."""
+
+    from blint.lib.memsafe import engine
+    from tests.memsafe_fixture_analyses import FIXTURE_ROOT
+
+    path = FIXTURE_ROOT / "linux-x86_64-gnu" / "plain-O0" / "binary__bin13_callee_frame_write.so"
+    parsed = lief.parse(str(path))
+    symbol = next(s for s in parsed.symbols if s.name == "stops_after_direct_call")
+    real_decode = engine.decode_binary_function
+    fragment_address = symbol.value + 0x1000
+
+    def decode(parsed_obj, *, address, size, arch_target):
+        if address == fragment_address:
+            raise ValueError("unreadable fragment")
+        return real_decode(parsed_obj, address=address, size=size, arch_target=arch_target)
+
+    monkeypatch.setattr(engine, "cold_fragments", lambda *args, **kwargs: [(fragment_address, 16)])
+    monkeypatch.setattr(engine, "decode_binary_function", decode)
+    analysis = engine.analyze_function(
+        parsed, address=symbol.value, size=symbol.size, arch_target="x86_64-linux-gnu"
+    )
+    assert not analysis.converged
+    assert analysis.reason == "decode failure"

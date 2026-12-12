@@ -337,11 +337,16 @@ def _temp_snapshot():
         "none.nupkg",
     ],
 )
-def test_no_temp_entries_across_success_and_every_refusal(tmp_path, archive):
+def test_no_temp_entries_across_success_and_every_refusal(tmp_path, archive, monkeypatch):
     """The reader extracts nothing, so cleanup-on-failure holds by not
     creating anything: the delta across each parse is empty, asserted
-    against the live temp directory (ground rule 18's checklist wants the
-    delta, and this is its strongest form)."""
+    against the temp directory the reader sees. That directory is this
+    test's own, so another process writing temporary files at the same
+    time cannot change the delta."""
+    private_temp = tmp_path / "temp"
+    private_temp.mkdir()
+    monkeypatch.setenv("TMPDIR", str(private_temp))
+    monkeypatch.setattr(tempfile, "tempdir", str(private_temp))
     targets = {
         "ok.nupkg": lambda p: _write_nupkg(p, _nuspec(extra=GROUPED_DEPS)),
         "evil.nupkg": lambda p: _write_nupkg(

@@ -11,7 +11,7 @@ keeps the files consistent. CI does not run those tests; run them with
 
 | Path | Contents |
 | --- | --- |
-| `src/` | The 24 fixtures: twelve binary-shaped programs in `src/binary`, eleven C files in `src/c` and one C++ file in `src/cpp`. Each defect line carries an `@expect` marker and each correct look-alike a `@nofinding` marker. |
+| `src/` | The 25 fixtures: thirteen binary-shaped programs in `src/binary`, eleven C files in `src/c` and one C++ file in `src/cpp`. Each defect line carries an `@expect` marker and each correct look-alike a `@nofinding` marker. |
 | `bin/<toolchain>/<target>/plain-<opt>/` | The unstripped builds, with DWARF. ELF debug sections are zlib-compressed. A Mach-O build has a `.dSYM` bundle beside it. |
 | `stripped/<toolchain>/<target>/plain-<opt>/` | The same code with symbols and debug information removed. |
 | `truth/<toolchain>/<target>/plain-<opt>/` | One truth file per unstripped build. |
@@ -35,10 +35,12 @@ libraries supply the runtime. Mach-O is built with Xcode clang.
 
 | Target | Levels | Fixtures |
 | --- | --- | --- |
-| `zig/linux-x86_64-gnu` | `-O0`, `-O2` | all 24 at `-O2`, the 22 C fixtures at `-O0` |
-| `zig/linux-aarch64-gnu` | `-O0`, `-O2` | the 22 C fixtures |
-| `zig/wasm32-wasi` | `-O0`, `-O2` | all 24 |
-| `apple/macos-arm64` | `-O0`, `-O2` | all 24 at `-O2`, the six `EVERY_FORMAT` fixtures at `-O0` |
+| `zig/linux-x86_64-gnu` | `-O0`, `-O2` | all 25 at `-O2`, the 23 C fixtures at `-O0` |
+| `zig/linux-aarch64-gnu` | `-O0`, `-O2` | the 23 C fixtures |
+| `zig/linux-armhf-gnu` | `-O0`, `-O2` | the twelve C fixtures in `src/binary` |
+| `zig/linux-i386-gnu` | `-O0`, `-O2` | the twelve C fixtures in `src/binary` |
+| `zig/wasm32-wasi` | `-O0`, `-O2` | all 25 |
+| `apple/macos-arm64` | `-O0`, `-O2` | all 25 at `-O2`, the six `EVERY_FORMAT` fixtures at `-O0` |
 | `zig/windows-x86_64-gnu` | `-O2` | the six `EVERY_FORMAT` fixtures |
 
 The six `EVERY_FORMAT` fixtures are `bin01_libc_call_sizes`,
@@ -52,14 +54,12 @@ the builds below. They are not missing from the matrix: `./build.py --full
 --out DIR` builds every fixture for every target and level in `TARGETS`, and
 the full corpus, which is kept outside the repository, has them too.
 
-- i386 and ARM32 (Thumb) ELF. The ARM32 builds also embed zig's `compiler_rt`
-  with its own debug information, which makes an unstripped build several
-  hundred kilobytes larger than the same x86-64 build.
+- i386 and ARM32 (Thumb) ELF builds of the fixtures in `src/c` and `src/cpp`.
 - Windows at `-O0`, and Windows fixtures other than the six listed.
 - The two C++ fixtures on AArch64 ELF, and on x86-64 ELF at `-O0`.
 - Mach-O fixtures other than the six listed, at `-O0`.
 
-Four of the 24 fixtures do not build as DLLs, which `./build.py --full`
+Four of the 25 fixtures do not build as DLLs, which `./build.py --full`
 records under `not_built` in `manifest.json` with the compiler's message:
 `c__cwe134_format_string` includes `syslog.h` and `c__cwe590_free_stack_storage`
 includes `alloca.h`, which mingw-w64 does not have, and
@@ -156,8 +156,9 @@ The fixtures were written for this corpus and are contributed under blint's
 licence. The binaries also contain pieces of the runtimes the toolchains link.
 An ELF build of a C fixture holds the fixture code and little else. The C++
 fixtures link libc++ and libc++abi (Apache-2.0 with the LLVM exception)
-statically into the ELF builds, and zig's `compiler_rt` is linked into the
-ARM32 builds that `--full` produces. Every DLL carries the mingw-w64 C runtime
+statically into the ELF builds that zig links. The ARM32 builds are linked
+with `ld.lld` instead, which leaves zig's `compiler_rt` out and its calls
+undefined like the libc ones. Every DLL carries the mingw-w64 C runtime
 that zig links. The WebAssembly modules hold the fixture code only and leave
 libc calls as imports.
 

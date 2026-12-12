@@ -523,7 +523,7 @@ class TestNoReturnNaming:
 
     def test_fill_only_import_named_targets(self):
         from blint.lib.call_names import ImportName
-        from blint.lib.disassembler import _fill_noreturn_calls
+        from blint.lib.disassembler import fill_noreturn_calls
 
         lookup = {
             0x2000: ImportName(name="printf"),
@@ -534,7 +534,7 @@ class TestNoReturnNaming:
             _record(0x1005, 5, InstructionKind.CALL, target=0x2100),
             _record(0x100A, 5, InstructionKind.INDIRECT_CALL),
         ]
-        _fill_noreturn_calls(records, lookup, thumb=False)
+        fill_noreturn_calls(records, lookup, thumb=False)
         assert records[0].noreturn is None
         assert records[1].noreturn is True
         assert records[2].noreturn is None
@@ -544,12 +544,12 @@ class TestNoReturnNaming:
         # call qword ptr [rip + slot] (the -fno-plt and PE IAT form) reads
         # its target from the slot the import tables name.
         from blint.lib.call_names import ImportName
-        from blint.lib.disassembler import _fill_noreturn_calls
+        from blint.lib.disassembler import fill_noreturn_calls
 
         code = b"\xff\x15" + struct.pack("<i", 0x3000 - 0x1006) + b"\xc3"
         records = decode_function_bytes(code, address=0x1000,
                                         arch_target="x86_64-unknown-linux-gnu")
-        _fill_noreturn_calls(records, {0x3000: ImportName(name="ExitProcess")}, thumb=False)
+        fill_noreturn_calls(records, {0x3000: ImportName(name="ExitProcess")}, thumb=False)
         assert records[0].kind == InstructionKind.INDIRECT_CALL
         assert records[0].noreturn is True
         cfg = build_function_cfg(records, 0x1000)
