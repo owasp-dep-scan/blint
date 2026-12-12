@@ -1,18 +1,26 @@
 #!/usr/bin/env python3
-"""Print the abstract state the memory-safety engine records at each call.
+"""Print the frame layout and the abstract state the engine records at each call.
 
 This is the debug entry point for one function of one binary: the
-engine's only non-test caller, and it writes to stdout. For every
-call the fixed point settles on, the script prints the resolved
-call name, how each integer argument register reads (a pointer into
-a named region or a value), and the frame slots the state still
-holds.
+engine's only non-test caller, and it writes to stdout. The script
+prints the recovered frame layout first: the frame size, the
+saved-register area, the return address slot, the frame pointer, the
+canonical frame address and whether the two frame sources agree on
+it, and one line per frame object with the source of its extent. For
+every call the fixed point settles on, it prints the resolved call
+name, how each integer argument register reads (a pointer into a
+named region or a value), and the frame slots the state still holds.
+
+On an architecture whose transfer functions the engine does not model
+(arm32 and i386 today) the fixed point cannot run, so the script
+recovers and prints the layout alone.
 
 Example:
 
     python tests/scripts/memsafe_debug_state.py \\
         --binary tests/data/memory-safety/bin/zig/linux-x86_64-gnu/plain-O0/binary__bin01_libc_call_sizes.so \\
-        --function bad_memcpy_large_const
+        --function bad_memcpy_large_const \\
+        --arch x86_64
 """
 
 import argparse
@@ -24,22 +32,32 @@ sys.path.insert(0, str(REPO_ROOT))
 
 import lief
 
+from blint.lib.abi import extract_evidence, resolve_convention
 from blint.lib.binary import parse
+from blint.lib.debuginfo.reader import read_debug_info
+from blint.lib.memsafe.cfa import read_call_frame_info
 from blint.lib.memsafe.engine import (
     analyze_function,
     call_names_for_binary,
     call_names_from_record,
+    format_of,
 )
+from blint.lib.memsafe.frames import recover_frame_layout
+from blint.lib.memsafe.isa.structured import decode_binary_function
 from blint.lib.memsafe.state import Pointer
 
 ARCH_TARGETS = {
     "x86_64": "x86_64-linux-gnu",
     "aarch64": "aarch64-linux-gnu",
+    "arm32": "arm-linux-gnueabihf",
+    "i386": "i386-linux-gnu",
 }
 
 ARGUMENT_REGISTERS = {
     "x86_64": ("rdi", "rsi", "rdx", "rcx", "r8", "r9"),
     "aarch64": ("x0", "x1", "x2", "x3", "x4", "x5"),
+    "arm32": ("r0", "r1", "r2", "r3"),
+    "i386": (),
 }
 
 
@@ -81,6 +99,12 @@ def main() -> int:
     records = {}
     for record in meta.get("disassembled_functions", {}).values():
         records[record.get("name")] = record
+    call_names = {
+        **call_names_for_binary(meta, parsed),
+        **call_names_from_record(records.get(args.function, {})),
+    }
+    debug_info = read_debug_info(args.binary, lief_obj=parsed)
+    cfi = read_call_frame_info(parsed)
 
     result = analyze_function(
         parsed,
@@ -88,14 +112,34 @@ def main() -> int:
         size=symbol.size,
         arch_target=ARCH_TARGETS[args.arch],
         name=args.function,
-        call_names={
-            **call_names_for_binary(meta, parsed),
-            **call_names_from_record(records.get(args.function, {})),
-        },
+        call_names=call_names,
+        debug_info=debug_info,
+        cfi=cfi,
     )
+    print(f"{args.function} at {symbol.value:#x} ({args.arch})")
+    if result.frame is None:
+        # The transfer engine does not model this architecture, so the
+        # analysis stopped at its reason. The layout does not need it.
+        convention, _ = resolve_convention(
+            format_of(parsed), ARCH_TARGETS[args.arch], extract_evidence(parsed)
+        )
+        layout = recover_frame_layout(
+            parsed,
+            decode_binary_function(
+                parsed, address=symbol.value, size=symbol.size, arch_target=ARCH_TARGETS[args.arch]
+            ),
+            arch=args.arch,
+            convention=convention,
+            ranges=[(symbol.value, symbol.value + symbol.size)],
+            debug_info=debug_info,
+            cfi=cfi,
+        )
+        print(f"frame layout: {layout.desc()}")
+        print(f"fixed point: not run ({result.reason!r}; the engine models x86_64 and aarch64)")
+        return 0
+    print(f"frame layout: {result.frame.desc()}")
     print(
-        f"{args.function} at {symbol.value:#x} ({args.arch}): "
-        f"converged={result.converged} reason={result.reason!r} "
+        f"fixed point: converged={result.converged} reason={result.reason!r} "
         f"visits={result.visits} steps={result.steps}"
     )
     if result.unmodelled:

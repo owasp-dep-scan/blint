@@ -35,6 +35,8 @@ pytestmark = pytest.mark.needs_disassembler
 import lief
 
 from blint.lib.binary import parse
+from blint.lib.debuginfo.reader import read_debug_info
+from blint.lib.memsafe.cfa import read_call_frame_info
 from blint.lib.memsafe.domain import Value, constant
 from blint.lib.memsafe.engine import (
     analyze_function,
@@ -50,11 +52,17 @@ BUILDS = {
     "x86_64-O2": ("zig/linux-x86_64-gnu", "plain-O2", "x86_64-linux-gnu"),
     "aarch64-O0": ("zig/linux-aarch64-gnu", "plain-O0", "aarch64-linux-gnu"),
     "aarch64-O2": ("zig/linux-aarch64-gnu", "plain-O2", "aarch64-linux-gnu"),
+    "arm32-O0": ("zig/linux-armhf-gnu", "plain-O0", "arm-linux-gnueabihf"),
+    "arm32-O2": ("zig/linux-armhf-gnu", "plain-O2", "arm-linux-gnueabihf"),
+    "i386-O0": ("zig/linux-i386-gnu", "plain-O0", "i386-linux-gnu"),
+    "i386-O2": ("zig/linux-i386-gnu", "plain-O2", "i386-linux-gnu"),
 }
 
 ARGUMENT_REGISTERS = {
     "x86_64": ("rdi", "rsi", "rdx", "rcx", "r8", "r9"),
     "aarch64": ("x0", "x1", "x2", "x3", "x4", "x5"),
+    "arm32": ("r0", "r1", "r2", "r3"),
+    "i386": (),
 }
 
 # The argument that receives, and the argument that bounds, per sink.
@@ -194,9 +202,11 @@ ROWS = (
     }),
     ("binary__bin01_libc_call_sizes", 140, "strncat", "good_strncat_remaining", {
         # strlen(buf) escapes buf, and the copies of &buf and in that
-        # the build keeps at rbp-0x40 and rbp-0x38, below buf with no
-        # spill slot between, fall in buf's object; the reload of &buf
-        # after the call is unknown.
+        # the build keeps at rbp-0x40 and rbp-0x38 sit below buf with no
+        # spill slot between. The frame names buf at entry -56 but no
+        # second source verifies its extent, so nothing places its low
+        # end above those copies: the escape reaches them, and the
+        # reload of &buf after the call is unknown.
         "x86_64-O0": Present(unknown_dest(), unknown()),
         "x86_64-O2": Present(frame(-56), unknown()),
         # The same at sp+8 and sp, below buf at sp+0x10.
@@ -368,23 +378,30 @@ ROWS = (
 
 @cache
 def load(fixture, build):
-    """The parsed binary, its symbols and the metadata records of one build."""
+    """The parsed binary, its debug information and the metadata records of one build."""
     target, opt, _ = BUILDS[build]
     path = f"{FIXTURE_DIR}/bin/{target}/{opt}/{fixture}.so"
     parsed = lief.parse(path)
     if parsed is None:
         pytest.fail(f"{path} did not parse")
     meta = parse(path, True)
+    debug_info = read_debug_info(path, lief_obj=parsed)
     symbols = {s.name: s for s in parsed.symbols if s.size > 0}
     records = {}
     for record in meta.get("disassembled_functions", {}).values():
         records[record.get("name")] = record
-    return parsed, symbols, records, call_names_for_binary(meta, parsed)
+    return parsed, symbols, records, call_names_for_binary(meta, parsed), debug_info
+
+
+@cache
+def call_frame_info(fixture, build):
+    """The call-frame information of one build, read once for all its functions."""
+    return read_call_frame_info(load(fixture, build)[0])
 
 
 def analysis(fixture, build, function):
     """The engine's result for one function of one build."""
-    parsed, symbols, records, binary_names = load(fixture, build)
+    parsed, symbols, records, binary_names, debug_info = load(fixture, build)
     symbol = symbols.get(function)
     if symbol is None:
         pytest.skip(f"{function} is not in this build")
@@ -395,6 +412,8 @@ def analysis(fixture, build, function):
         arch_target=BUILDS[build][2],
         call_names={**binary_names, **call_names_from_record(records.get(function, {}))},
         name=function,
+        debug_info=debug_info,
+        cfi=call_frame_info(fixture, build),
     )
 
 
@@ -529,10 +548,14 @@ BIN07_FUNCTIONS = (
 )
 
 
-@pytest.mark.parametrize("build", sorted(BUILDS))
+MODELLED_BUILDS = sorted(build for build in BUILDS if build.split("-")[0] in ("x86_64", "aarch64"))
+UNMODELLED_BUILDS = sorted(set(BUILDS) - set(MODELLED_BUILDS))
+
+
+@pytest.mark.parametrize("build", MODELLED_BUILDS)
 @pytest.mark.parametrize("function", BIN07_FUNCTIONS)
 def test_bin07_negative_control_finishes(function, build):
-    """Every bin07 function reaches a fixed point in every build.
+    """Every bin07 function reaches a fixed point in every modelled build.
 
     This fixture collects the shapes an optimiser turns into
     instructions a value analysis misreads: inlined copies and
@@ -543,6 +566,22 @@ def test_bin07_negative_control_finishes(function, build):
     """
     result = analysis("binary__bin07_compiler_idioms", build, function)
     assert result.converged, f"{function} {build}: {result.reason}"
+
+
+@pytest.mark.parametrize("build", UNMODELLED_BUILDS)
+def test_bin07_unmodelled_builds_are_not_assessed(build):
+    """The arm32 and i386 builds are reported as not assessed, with the reason.
+
+    The transfer functions for their call conventions are not modelled
+    yet, so the engine must decline every bin07 function rather than
+    borrow another architecture's model. Their frame layouts are
+    asserted in the frame tests instead.
+    """
+    for function in BIN07_FUNCTIONS:
+        result = analysis("binary__bin07_compiler_idioms", build, function)
+        assert not result.converged, f"{function} {build}"
+        assert result.reason == "unknown architecture", f"{function} {build}: {result.reason}"
+        assert not result.observations, f"{function} {build}"
 
 
 def test_bin07_negative_control_states_are_sound():

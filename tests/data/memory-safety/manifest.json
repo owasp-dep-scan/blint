@@ -545,6 +545,182 @@
    "sha256": "9d3bb2b1d2336b7a2058ed83f7fb5d136b29199bd0fce2b2ecc8e4540926487d",
    "size": 6416
   },
+  "bin/zig/linux-armhf-gnu/plain-O0/binary__bin01_libc_call_sizes.so": {
+   "sha256": "d6b9184a619ad1e96b5c1414418576e6cffc4844e43cd427c1a136d54661131c",
+   "size": 9512
+  },
+  "bin/zig/linux-armhf-gnu/plain-O0/binary__bin02_format_strings.so": {
+   "sha256": "746e9a97b5f17c0ddebb3f652063300f967e6864dc22aa405939736dbb96a268",
+   "size": 6872
+  },
+  "bin/zig/linux-armhf-gnu/plain-O0/binary__bin03_integer_sizes.so": {
+   "sha256": "4d69fc0ab7025da4807d2c50100f1953d738ad0a7ca6617b19fd7064731667c0",
+   "size": 5752
+  },
+  "bin/zig/linux-armhf-gnu/plain-O0/binary__bin04_heap_state.so": {
+   "sha256": "8cbdf813b5df0f0cbd226c6b58ccc36b376a635e195be23cad8d4a8460b040f5",
+   "size": 6628
+  },
+  "bin/zig/linux-armhf-gnu/plain-O0/binary__bin05_index_bounds.so": {
+   "sha256": "f62c6108eb3d6a3fcc2833ef03b30125b1fff1996579084d1812ec5d136dadbf",
+   "size": 5336
+  },
+  "bin/zig/linux-armhf-gnu/plain-O0/binary__bin06_wrappers_alloca.so": {
+   "sha256": "65ce2944899b98bbb6241f29496e1a16eeb0ac3e5e929bba2e0d47cbc41b24fa",
+   "size": 5048
+  },
+  "bin/zig/linux-armhf-gnu/plain-O0/binary__bin07_compiler_idioms.so": {
+   "sha256": "e3601d83ede9535f45abc0e8a711612b55da42f994e2b07df24b52eeef82aa97",
+   "size": 5936
+  },
+  "bin/zig/linux-armhf-gnu/plain-O0/binary__bin09_sizes_and_termination.so": {
+   "sha256": "bd45389090ffa4d58eb52ba9a4d1c9ff5ad392f46b216d70ba957fdf259b8d2f",
+   "size": 7056
+  },
+  "bin/zig/linux-armhf-gnu/plain-O0/binary__bin10_returns_and_lifetimes.so": {
+   "sha256": "520142efc34c573b81debe737b0ab7db8f400293d4033a0f57ea168e298a2440",
+   "size": 7868
+  },
+  "bin/zig/linux-armhf-gnu/plain-O0/binary__bin11_descriptors_and_pointers.so": {
+   "sha256": "4452908bfae1f7231378745ceab9b4c372175babcf5faade3a00e3bf548e29b5",
+   "size": 6036
+  },
+  "bin/zig/linux-armhf-gnu/plain-O0/binary__bin12_contracts_and_input.so": {
+   "sha256": "ad0d80984442c10b01202ebbaf8fdeca8974ec4cadc7f987624d96db13874005",
+   "size": 11300
+  },
+  "bin/zig/linux-armhf-gnu/plain-O2/binary__bin01_libc_call_sizes.so": {
+   "sha256": "9e09460daec0ab5825e6f8ce1b9517722f659e4135ad09ad85b9b3f65abb440c",
+   "size": 10208
+  },
+  "bin/zig/linux-armhf-gnu/plain-O2/binary__bin02_format_strings.so": {
+   "sha256": "51b0d9fbb7e48198dba5e1bd8fbdef9a2f0f5ec93e97418dfeef88bbae693b78",
+   "size": 7008
+  },
+  "bin/zig/linux-armhf-gnu/plain-O2/binary__bin03_integer_sizes.so": {
+   "sha256": "fd6350149f3d5678beca303afcca1cd1a179f2733002a1d933ff7e47c642a8d9",
+   "size": 5880
+  },
+  "bin/zig/linux-armhf-gnu/plain-O2/binary__bin04_heap_state.so": {
+   "sha256": "ec915074f8c14b2a6b01f2b73def76acdd9e04d1c734b4bd51bda8603f30bcf0",
+   "size": 6408
+  },
+  "bin/zig/linux-armhf-gnu/plain-O2/binary__bin05_index_bounds.so": {
+   "sha256": "3e360cbc2c92faa3354e0e8ce809f69d83fbfcd8810cac9d29a9bc742e588a0a",
+   "size": 5464
+  },
+  "bin/zig/linux-armhf-gnu/plain-O2/binary__bin06_wrappers_alloca.so": {
+   "sha256": "25d5313e00d2b2904aba1a7e1f3acdcf7c01eaa219c1b5c7afb55e8e19ad8a0d",
+   "size": 5036
+  },
+  "bin/zig/linux-armhf-gnu/plain-O2/binary__bin07_compiler_idioms.so": {
+   "sha256": "272efa1ae90cad19dff370a515d6f64c9bbe70252676473b92ad7d9bc10b6746",
+   "size": 6024
+  },
+  "bin/zig/linux-armhf-gnu/plain-O2/binary__bin09_sizes_and_termination.so": {
+   "sha256": "f799d045ab4b36a974017602d4b0c611afad51b1d96f79ff6182c3e4ed396c23",
+   "size": 7464
+  },
+  "bin/zig/linux-armhf-gnu/plain-O2/binary__bin10_returns_and_lifetimes.so": {
+   "sha256": "ad4605860257f60dcafe78645202d607f09d32b0f85c8f0011056a13c236e729",
+   "size": 8060
+  },
+  "bin/zig/linux-armhf-gnu/plain-O2/binary__bin11_descriptors_and_pointers.so": {
+   "sha256": "3552c5b584d95fb55af0400393d2af4072cf58b9b33734ee0ea5b439a1849825",
+   "size": 6320
+  },
+  "bin/zig/linux-armhf-gnu/plain-O2/binary__bin12_contracts_and_input.so": {
+   "sha256": "8731d1a78b6680d61ba9b67fd2a76e35b9920d8aaf973ff5c065abf8f0a12881",
+   "size": 11372
+  },
+  "bin/zig/linux-i386-gnu/plain-O0/binary__bin01_libc_call_sizes.so": {
+   "sha256": "ac3b6466225b396cb8d853a634837227e0f9edaba7863eeb95ed1e272e985c85",
+   "size": 9868
+  },
+  "bin/zig/linux-i386-gnu/plain-O0/binary__bin02_format_strings.so": {
+   "sha256": "bd2606cacc6e1e7d0c1b22f7fd108d81be7e9cc43e6f12ea9edb53cf89f180b5",
+   "size": 6616
+  },
+  "bin/zig/linux-i386-gnu/plain-O0/binary__bin03_integer_sizes.so": {
+   "sha256": "75d0fe80e2bee21b7c82e136a3ec2fd010601a30d06ac48a167579ca09a5b682",
+   "size": 6036
+  },
+  "bin/zig/linux-i386-gnu/plain-O0/binary__bin04_heap_state.so": {
+   "sha256": "c42e47386a946ebf18da95730725a82272cd8885c5cbdb9615709c40c45c5c0b",
+   "size": 7076
+  },
+  "bin/zig/linux-i386-gnu/plain-O0/binary__bin05_index_bounds.so": {
+   "sha256": "12a70516cd0a4505a1fcafef3516a77f2ec784ec33356f4f563079876062367b",
+   "size": 5116
+  },
+  "bin/zig/linux-i386-gnu/plain-O0/binary__bin06_wrappers_alloca.so": {
+   "sha256": "42e30d4b584ddcb30dc0d1bfc0f7be9b60905daa9a2a7e6ec61ab4f703fd07a5",
+   "size": 5084
+  },
+  "bin/zig/linux-i386-gnu/plain-O0/binary__bin07_compiler_idioms.so": {
+   "sha256": "1c7b431ab7f72585d668915fb692b1a4b7f418b0a79c9cb5ac12a36e76d3574e",
+   "size": 5964
+  },
+  "bin/zig/linux-i386-gnu/plain-O0/binary__bin09_sizes_and_termination.so": {
+   "sha256": "8d0be0cf0a6729a387f5ab5ff4ccd5d3bbce2396433ba419cf4fb7b1de6bb543",
+   "size": 7400
+  },
+  "bin/zig/linux-i386-gnu/plain-O0/binary__bin10_returns_and_lifetimes.so": {
+   "sha256": "ada07f447671989d75d3ec64107bab6fb0fe3127e5e40f3ba47dc7b9a266e508",
+   "size": 7892
+  },
+  "bin/zig/linux-i386-gnu/plain-O0/binary__bin11_descriptors_and_pointers.so": {
+   "sha256": "bdffbe50dd939d6f8892caccbc537586bde53ac01274174b619d8d765877f725",
+   "size": 6104
+  },
+  "bin/zig/linux-i386-gnu/plain-O0/binary__bin12_contracts_and_input.so": {
+   "sha256": "f9038af66ccff9dc074070b55578ad0208f510b788ccd3ed15495b732e11b5bb",
+   "size": 11312
+  },
+  "bin/zig/linux-i386-gnu/plain-O2/binary__bin01_libc_call_sizes.so": {
+   "sha256": "39901e905ca03317888f1d449442032d8253088ece1f014352218b7c1eec57d4",
+   "size": 10000
+  },
+  "bin/zig/linux-i386-gnu/plain-O2/binary__bin02_format_strings.so": {
+   "sha256": "01e98818daea9357062ffe5fef1bf5e91c51d4231627a9fc3304759093dc1520",
+   "size": 6796
+  },
+  "bin/zig/linux-i386-gnu/plain-O2/binary__bin03_integer_sizes.so": {
+   "sha256": "7947072439425d83dbed356e663386c1efad24c8ba643293a7446dc0518c4e3f",
+   "size": 5736
+  },
+  "bin/zig/linux-i386-gnu/plain-O2/binary__bin04_heap_state.so": {
+   "sha256": "ecdd6c637dce4e13fe085fed4423921a950c4459b1b319bc9ff74d2466f01279",
+   "size": 6404
+  },
+  "bin/zig/linux-i386-gnu/plain-O2/binary__bin05_index_bounds.so": {
+   "sha256": "37caaec66f3992fa37aa6f7afba7cbf0b0f143eaa0a30653bbfa3dd6fc4bcf59",
+   "size": 5016
+  },
+  "bin/zig/linux-i386-gnu/plain-O2/binary__bin06_wrappers_alloca.so": {
+   "sha256": "509f6d52fb82e17ba25afd572aeea5c492ebb5a5c4bd519c95fe60872723ec21",
+   "size": 4828
+  },
+  "bin/zig/linux-i386-gnu/plain-O2/binary__bin07_compiler_idioms.so": {
+   "sha256": "eccc153bdb0d014b96d02127c98ea838973b15193f86a7ccb993e617098370fd",
+   "size": 5920
+  },
+  "bin/zig/linux-i386-gnu/plain-O2/binary__bin09_sizes_and_termination.so": {
+   "sha256": "a268cbe6b56615d95c2d64d1fb572fbfe9e91b8ce813464b133e0912745bbe30",
+   "size": 7416
+  },
+  "bin/zig/linux-i386-gnu/plain-O2/binary__bin10_returns_and_lifetimes.so": {
+   "sha256": "06855e927d3625f833a6e9aeeccf28fc48f1eb121d4629395d479ef909bcddad",
+   "size": 7492
+  },
+  "bin/zig/linux-i386-gnu/plain-O2/binary__bin11_descriptors_and_pointers.so": {
+   "sha256": "f4a05099ed72e8110069dbc6d64622a724a0a22285cea7be044a3ad96b13ea48",
+   "size": 6144
+  },
+  "bin/zig/linux-i386-gnu/plain-O2/binary__bin12_contracts_and_input.so": {
+   "sha256": "951980724d70b4c088eaa0b73745b27d1305ec67162c65bb3979668c1f413783",
+   "size": 10820
+  },
   "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin01_libc_call_sizes.so": {
    "sha256": "8e4d5568b23ddbad76f391e324b9778184cba5578af8e3b181e75bfcf074f92c",
    "size": 11128
@@ -1240,6 +1416,182 @@
   "stripped/zig/linux-aarch64-gnu/plain-O2/c__cwe761_header_prefixed_allocator.so": {
    "sha256": "b9ea7578cca434f246f74be354abd08284f86c9968083ec857396919f94b68a3",
    "size": 3624
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin01_libc_call_sizes.so": {
+   "sha256": "8dc033f8b31fc37d1e65bc8c068c46bf60b08cd51a3311a38ccd453d6ed029f0",
+   "size": 4808
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin02_format_strings.so": {
+   "sha256": "041526d8df8e3ab71831be8c16278369b60aadfbd149b67f160c4a070c31744c",
+   "size": 3304
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin03_integer_sizes.so": {
+   "sha256": "82587ee8700c15550f54b18160c9ef1efcfd2080bac05a5aa263bf6fee956ec8",
+   "size": 3200
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin04_heap_state.so": {
+   "sha256": "52bd4dc63598b2d43fc73b6b76841361bcc342b7859b22a9956683b93831549d",
+   "size": 3760
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin05_index_bounds.so": {
+   "sha256": "c2f728b21163b9ef35722a15a2cb9d66354ea76d166f5d4ab7eff8411f3a3eeb",
+   "size": 2828
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin06_wrappers_alloca.so": {
+   "sha256": "a6ab595a6fbf2abf0cbc49136c8bc068644e74e02741ab4ab6b9ae794578036c",
+   "size": 2740
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin07_compiler_idioms.so": {
+   "sha256": "3f6c46289a07a5b7f5568ed75263a0638c29835dd9ba87ea6058ae32afbc715b",
+   "size": 3104
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin09_sizes_and_termination.so": {
+   "sha256": "a850d9cc528b98058779fda892bdf4fae7f8132e5cb1bb6b9133f25ad134460f",
+   "size": 3760
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin10_returns_and_lifetimes.so": {
+   "sha256": "2c6c5cf6e0d0dc76e81d4aff66367afcbcf531109e648bda86cc6e18a2a12b0f",
+   "size": 4216
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin11_descriptors_and_pointers.so": {
+   "sha256": "09d4556246be81b2a2b334d8d6fbf8b74c929a23404ab980dbadb9d13c4cbfb3",
+   "size": 3180
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin12_contracts_and_input.so": {
+   "sha256": "fdeef651711a279953087e7f40610e994f4772d259a07f5ae972cf0c092988a4",
+   "size": 5700
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin01_libc_call_sizes.so": {
+   "sha256": "8a5e655031906d33c0c2f6f6a6ae0d01419d6e004f125e2631c3ed07cd72196c",
+   "size": 4716
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin02_format_strings.so": {
+   "sha256": "bd570c542d135375ac6e3603e825ed81ef7513fbdbf41e2bf31eff5a7cd661c9",
+   "size": 3080
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin03_integer_sizes.so": {
+   "sha256": "2add1e1ce29d30580d0f055fdde1e1480d9dc4ff746f6516f82dc129aea0cfd3",
+   "size": 2804
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin04_heap_state.so": {
+   "sha256": "d56dbe37d4c9900cc7a94a8a656dbf9c48506b0ad99ee89ac4c6b1667b8b3e99",
+   "size": 3024
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin05_index_bounds.so": {
+   "sha256": "a990db9f399aebbcd831db592f64cf611ebb83b07709a8f3130927240472873e",
+   "size": 2572
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin06_wrappers_alloca.so": {
+   "sha256": "68e66a44c2f141d5be95855b0651e91a4466cd7692b501178f095e6f38eab37d",
+   "size": 2532
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin07_compiler_idioms.so": {
+   "sha256": "5ff6c5711cc058c1eb0834340bcf81348d9bbac52a17907ebdb5eb26ded48770",
+   "size": 2816
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin09_sizes_and_termination.so": {
+   "sha256": "a7859f903ff78fb85cf8fbce8eee834e17d2918cbfc6150ab1e46445ce39762a",
+   "size": 3556
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin10_returns_and_lifetimes.so": {
+   "sha256": "775c915a0680f794116ed7c1c395e6e45241ec653278190ae38e15a55e205374",
+   "size": 3652
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin11_descriptors_and_pointers.so": {
+   "sha256": "533d82551275ba36de433c5425f3e5a56706508dfaa4bb8e00172b2740df776c",
+   "size": 2848
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin12_contracts_and_input.so": {
+   "sha256": "34635d364c07c8d1ca80140ecad168aec68c2feb49091eaf30608beaebe2eb49",
+   "size": 4912
+  },
+  "stripped/zig/linux-i386-gnu/plain-O0/binary__bin01_libc_call_sizes.so": {
+   "sha256": "7144bab63ec3410d7372c87151ed01b05b4b85bff25abb012a3ec3303e5a2ab6",
+   "size": 6100
+  },
+  "stripped/zig/linux-i386-gnu/plain-O0/binary__bin02_format_strings.so": {
+   "sha256": "3a083784fe9a9e0b39b87dcbc130d1fcbfc279f1c171f795dbcbb3cec08c124e",
+   "size": 3740
+  },
+  "stripped/zig/linux-i386-gnu/plain-O0/binary__bin03_integer_sizes.so": {
+   "sha256": "16c0eed2829c6bdf11a5c700074f57910bd994d10aa3c8ccf8b878646f4c85ff",
+   "size": 3724
+  },
+  "stripped/zig/linux-i386-gnu/plain-O0/binary__bin04_heap_state.so": {
+   "sha256": "843f9a6d7b8db381c397c8fff71dd25711515bf72315958f555367e1bb4dbb59",
+   "size": 4524
+  },
+  "stripped/zig/linux-i386-gnu/plain-O0/binary__bin05_index_bounds.so": {
+   "sha256": "fdaf4881507970cb6c6ccb5f5e7ebfc801e4461b187e5c18fba7b3f7eb98d58d",
+   "size": 3060
+  },
+  "stripped/zig/linux-i386-gnu/plain-O0/binary__bin06_wrappers_alloca.so": {
+   "sha256": "72ef42eee18014a532ee571bde7311d0a3afc91bf80b3548783874ce2d0c78fa",
+   "size": 3116
+  },
+  "stripped/zig/linux-i386-gnu/plain-O0/binary__bin07_compiler_idioms.so": {
+   "sha256": "cbb2426a773ed30752b24de9655625ffd9fe515e7dfd42cc84c396a0fb1016ec",
+   "size": 3576
+  },
+  "stripped/zig/linux-i386-gnu/plain-O0/binary__bin09_sizes_and_termination.so": {
+   "sha256": "6e45c7919dc731e1aeac5087628631edea35c39727b2de2802008d984d24457a",
+   "size": 4604
+  },
+  "stripped/zig/linux-i386-gnu/plain-O0/binary__bin10_returns_and_lifetimes.so": {
+   "sha256": "804878580e5ce1c1b457e404ffa01bbb8b24e7b8bdbc90ea73f5c93e4d95cda6",
+   "size": 4864
+  },
+  "stripped/zig/linux-i386-gnu/plain-O0/binary__bin11_descriptors_and_pointers.so": {
+   "sha256": "7d6c5bbc4047f934d36978995c42b0f9db0497a9d039dc7d55c5d10ce4a8b81b",
+   "size": 3624
+  },
+  "stripped/zig/linux-i386-gnu/plain-O0/binary__bin12_contracts_and_input.so": {
+   "sha256": "4f36ae42672847ff9597eea318df02b2d82921036bbf6c7c197cf88d4070a63c",
+   "size": 6880
+  },
+  "stripped/zig/linux-i386-gnu/plain-O2/binary__bin01_libc_call_sizes.so": {
+   "sha256": "bf2ba0ff402c0bb58629349c881011bc0f057f6c2fe8bf324ae80594eddbc8a1",
+   "size": 5844
+  },
+  "stripped/zig/linux-i386-gnu/plain-O2/binary__bin02_format_strings.so": {
+   "sha256": "40d4a531c20510f6f2a5351392816900952238dd79f5be6bacdba2287d92814d",
+   "size": 3580
+  },
+  "stripped/zig/linux-i386-gnu/plain-O2/binary__bin03_integer_sizes.so": {
+   "sha256": "725a637af40183fb31b242d4e45628aad300ace95d9484ebb17cdac0f45a5c6e",
+   "size": 3292
+  },
+  "stripped/zig/linux-i386-gnu/plain-O2/binary__bin04_heap_state.so": {
+   "sha256": "70d766f93e04f5933d657f1ea88c27c64b571faecdf7473680a24eef6e5a0070",
+   "size": 3640
+  },
+  "stripped/zig/linux-i386-gnu/plain-O2/binary__bin05_index_bounds.so": {
+   "sha256": "02695a597d570434c42d4cede6dc42a54fe80070f1bdd65719e5b07ab426b49e",
+   "size": 2900
+  },
+  "stripped/zig/linux-i386-gnu/plain-O2/binary__bin06_wrappers_alloca.so": {
+   "sha256": "412f7e32155828775096aba6a7111739f06941770378fae4b6464fbb9f1b984d",
+   "size": 2876
+  },
+  "stripped/zig/linux-i386-gnu/plain-O2/binary__bin07_compiler_idioms.so": {
+   "sha256": "0cf948c72cdd8894fe92adb27af9d0946708af70b4a4c4802b0ac4b813cf5a32",
+   "size": 3380
+  },
+  "stripped/zig/linux-i386-gnu/plain-O2/binary__bin09_sizes_and_termination.so": {
+   "sha256": "0dbf73fc5646091696792a3b669b60e7154a4be3020434844b3c9db8fe87f916",
+   "size": 4316
+  },
+  "stripped/zig/linux-i386-gnu/plain-O2/binary__bin10_returns_and_lifetimes.so": {
+   "sha256": "b4042ef82decbbba45506f9e714df8b98b45d2e41fd5efaedb3e174b1461cd04",
+   "size": 4204
+  },
+  "stripped/zig/linux-i386-gnu/plain-O2/binary__bin11_descriptors_and_pointers.so": {
+   "sha256": "b881421e6d9ff942d915349e1c0e69295fc6ed313a397818f1426faf956d6be6",
+   "size": 3400
+  },
+  "stripped/zig/linux-i386-gnu/plain-O2/binary__bin12_contracts_and_input.so": {
+   "sha256": "b04f8884817be44cc4d83eea1033b84378ba485ac9409353a123b8ee9a16c354",
+   "size": 5960
   },
   "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin01_libc_call_sizes.so": {
    "sha256": "d60bc4a63a183226911f6033e881e6b1ecfa6b818e6597c1a4d7fe579631a4f2",

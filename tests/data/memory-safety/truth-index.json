@@ -666,6 +666,402 @@
   "negatives_total": 7
  },
  {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O0/binary__bin01_libc_call_sizes.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin01_libc_call_sizes.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O0/binary__bin01_libc_call_sizes.json",
+  "expected_present": 12,
+  "expected_total": 12,
+  "negatives_present": 8,
+  "negatives_total": 8
+ },
+ {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O0/binary__bin02_format_strings.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin02_format_strings.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O0/binary__bin02_format_strings.json",
+  "expected_present": 5,
+  "expected_total": 5,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O0/binary__bin03_integer_sizes.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin03_integer_sizes.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O0/binary__bin03_integer_sizes.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O0/binary__bin04_heap_state.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin04_heap_state.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O0/binary__bin04_heap_state.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O0/binary__bin05_index_bounds.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin05_index_bounds.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O0/binary__bin05_index_bounds.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O0/binary__bin06_wrappers_alloca.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin06_wrappers_alloca.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O0/binary__bin06_wrappers_alloca.json",
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O0/binary__bin07_compiler_idioms.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin07_compiler_idioms.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O0/binary__bin07_compiler_idioms.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 7,
+  "negatives_total": 7
+ },
+ {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O0/binary__bin09_sizes_and_termination.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin09_sizes_and_termination.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O0/binary__bin09_sizes_and_termination.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O0/binary__bin10_returns_and_lifetimes.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin10_returns_and_lifetimes.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O0/binary__bin10_returns_and_lifetimes.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O0/binary__bin11_descriptors_and_pointers.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin11_descriptors_and_pointers.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O0/binary__bin11_descriptors_and_pointers.json",
+  "expected_present": 5,
+  "expected_total": 5,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O0/binary__bin12_contracts_and_input.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin12_contracts_and_input.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O0/binary__bin12_contracts_and_input.json",
+  "expected_present": 11,
+  "expected_total": 11,
+  "negatives_present": 10,
+  "negatives_total": 10
+ },
+ {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O2/binary__bin01_libc_call_sizes.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin01_libc_call_sizes.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O2/binary__bin01_libc_call_sizes.json",
+  "expected_present": 12,
+  "expected_total": 12,
+  "negatives_present": 7,
+  "negatives_total": 8
+ },
+ {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O2/binary__bin02_format_strings.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin02_format_strings.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O2/binary__bin02_format_strings.json",
+  "expected_present": 5,
+  "expected_total": 5,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O2/binary__bin03_integer_sizes.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin03_integer_sizes.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O2/binary__bin03_integer_sizes.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O2/binary__bin04_heap_state.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin04_heap_state.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O2/binary__bin04_heap_state.json",
+  "expected_present": 3,
+  "expected_total": 6,
+  "negatives_present": 3,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O2/binary__bin05_index_bounds.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin05_index_bounds.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O2/binary__bin05_index_bounds.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O2/binary__bin06_wrappers_alloca.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin06_wrappers_alloca.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O2/binary__bin06_wrappers_alloca.json",
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O2/binary__bin07_compiler_idioms.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin07_compiler_idioms.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O2/binary__bin07_compiler_idioms.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 6,
+  "negatives_total": 7
+ },
+ {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O2/binary__bin09_sizes_and_termination.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin09_sizes_and_termination.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O2/binary__bin09_sizes_and_termination.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O2/binary__bin10_returns_and_lifetimes.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin10_returns_and_lifetimes.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O2/binary__bin10_returns_and_lifetimes.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O2/binary__bin11_descriptors_and_pointers.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin11_descriptors_and_pointers.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O2/binary__bin11_descriptors_and_pointers.json",
+  "expected_present": 4,
+  "expected_total": 5,
+  "negatives_present": 3,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O2/binary__bin12_contracts_and_input.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin12_contracts_and_input.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O2/binary__bin12_contracts_and_input.json",
+  "expected_present": 9,
+  "expected_total": 11,
+  "negatives_present": 8,
+  "negatives_total": 10
+ },
+ {
+  "binary": "bin/zig/linux-i386-gnu/plain-O0/binary__bin01_libc_call_sizes.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O0/binary__bin01_libc_call_sizes.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O0/binary__bin01_libc_call_sizes.json",
+  "expected_present": 12,
+  "expected_total": 12,
+  "negatives_present": 8,
+  "negatives_total": 8
+ },
+ {
+  "binary": "bin/zig/linux-i386-gnu/plain-O0/binary__bin02_format_strings.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O0/binary__bin02_format_strings.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O0/binary__bin02_format_strings.json",
+  "expected_present": 5,
+  "expected_total": 5,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-i386-gnu/plain-O0/binary__bin03_integer_sizes.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O0/binary__bin03_integer_sizes.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O0/binary__bin03_integer_sizes.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/linux-i386-gnu/plain-O0/binary__bin04_heap_state.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O0/binary__bin04_heap_state.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O0/binary__bin04_heap_state.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/linux-i386-gnu/plain-O0/binary__bin05_index_bounds.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O0/binary__bin05_index_bounds.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O0/binary__bin05_index_bounds.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/zig/linux-i386-gnu/plain-O0/binary__bin06_wrappers_alloca.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O0/binary__bin06_wrappers_alloca.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O0/binary__bin06_wrappers_alloca.json",
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/zig/linux-i386-gnu/plain-O0/binary__bin07_compiler_idioms.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O0/binary__bin07_compiler_idioms.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O0/binary__bin07_compiler_idioms.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 7,
+  "negatives_total": 7
+ },
+ {
+  "binary": "bin/zig/linux-i386-gnu/plain-O0/binary__bin09_sizes_and_termination.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O0/binary__bin09_sizes_and_termination.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O0/binary__bin09_sizes_and_termination.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/linux-i386-gnu/plain-O0/binary__bin10_returns_and_lifetimes.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O0/binary__bin10_returns_and_lifetimes.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O0/binary__bin10_returns_and_lifetimes.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-i386-gnu/plain-O0/binary__bin11_descriptors_and_pointers.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O0/binary__bin11_descriptors_and_pointers.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O0/binary__bin11_descriptors_and_pointers.json",
+  "expected_present": 5,
+  "expected_total": 5,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-i386-gnu/plain-O0/binary__bin12_contracts_and_input.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O0/binary__bin12_contracts_and_input.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O0/binary__bin12_contracts_and_input.json",
+  "expected_present": 11,
+  "expected_total": 11,
+  "negatives_present": 10,
+  "negatives_total": 10
+ },
+ {
+  "binary": "bin/zig/linux-i386-gnu/plain-O2/binary__bin01_libc_call_sizes.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O2/binary__bin01_libc_call_sizes.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O2/binary__bin01_libc_call_sizes.json",
+  "expected_present": 12,
+  "expected_total": 12,
+  "negatives_present": 7,
+  "negatives_total": 8
+ },
+ {
+  "binary": "bin/zig/linux-i386-gnu/plain-O2/binary__bin02_format_strings.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O2/binary__bin02_format_strings.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O2/binary__bin02_format_strings.json",
+  "expected_present": 5,
+  "expected_total": 5,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-i386-gnu/plain-O2/binary__bin03_integer_sizes.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O2/binary__bin03_integer_sizes.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O2/binary__bin03_integer_sizes.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/linux-i386-gnu/plain-O2/binary__bin04_heap_state.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O2/binary__bin04_heap_state.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O2/binary__bin04_heap_state.json",
+  "expected_present": 3,
+  "expected_total": 6,
+  "negatives_present": 3,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/linux-i386-gnu/plain-O2/binary__bin05_index_bounds.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O2/binary__bin05_index_bounds.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O2/binary__bin05_index_bounds.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/zig/linux-i386-gnu/plain-O2/binary__bin06_wrappers_alloca.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O2/binary__bin06_wrappers_alloca.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O2/binary__bin06_wrappers_alloca.json",
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/zig/linux-i386-gnu/plain-O2/binary__bin07_compiler_idioms.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O2/binary__bin07_compiler_idioms.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O2/binary__bin07_compiler_idioms.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 6,
+  "negatives_total": 7
+ },
+ {
+  "binary": "bin/zig/linux-i386-gnu/plain-O2/binary__bin09_sizes_and_termination.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O2/binary__bin09_sizes_and_termination.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O2/binary__bin09_sizes_and_termination.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 6,
+  "negatives_total": 6
+ },
+ {
+  "binary": "bin/zig/linux-i386-gnu/plain-O2/binary__bin10_returns_and_lifetimes.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O2/binary__bin10_returns_and_lifetimes.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O2/binary__bin10_returns_and_lifetimes.json",
+  "expected_present": 6,
+  "expected_total": 6,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-i386-gnu/plain-O2/binary__bin11_descriptors_and_pointers.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O2/binary__bin11_descriptors_and_pointers.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O2/binary__bin11_descriptors_and_pointers.json",
+  "expected_present": 4,
+  "expected_total": 5,
+  "negatives_present": 3,
+  "negatives_total": 5
+ },
+ {
+  "binary": "bin/zig/linux-i386-gnu/plain-O2/binary__bin12_contracts_and_input.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O2/binary__bin12_contracts_and_input.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O2/binary__bin12_contracts_and_input.json",
+  "expected_present": 9,
+  "expected_total": 11,
+  "negatives_present": 8,
+  "negatives_total": 10
+ },
+ {
   "binary": "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin01_libc_call_sizes.so",
   "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin01_libc_call_sizes.so",
   "truth": "truth/zig/linux-x86_64-gnu/plain-O0/binary__bin01_libc_call_sizes.json",
