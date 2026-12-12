@@ -1,0 +1,60 @@
+blint/lib/memsafe/state.py
+  s_4103536ba0bfe0::t_6f25c0019dcec0 594-597,782,806-812,823,826,830,834
+.github/workflows/pytests.yml
+  s_4103536ba0bfe0::t_e0c935469b0966 124-128
+tests/scripts/memsafe_apis_prototypes.py
+  s_4103536ba0bfe0::t_508cf8c2644e91 1-185
+blint/lib/call_names.py
+  s_4103536ba0bfe0::t_3af95a3a61ccb0 66-83,104-105,108
+tests/test_memsafe_replay.py
+  s_4103536ba0bfe0::t_4c1ae47daefd99 345-349,352
+blint/lib/memsafe/transfer.py
+  s_4103536ba0bfe0::t_231cbc9242010f 134-136
+tests/data/memory-safety/src/binary/bin14_api_summaries.c
+  s_4103536ba0bfe0::t_15f44af7cae7a0 1-330
+blint/data/memsafe/apis.yml
+  s_4103536ba0bfe0::t_063b62572ab2b6 1-5127
+tests/test_memsafe_api_summaries.py
+  s_4103536ba0bfe0::t_3f72b140e47ac5 1-767
+docs/MEMORY_SAFETY.md
+  s_4103536ba0bfe0::t_65be21544eedb1 365-399
+tests/data/memory-safety/build.py
+  s_4103536ba0bfe0::t_2124a8c840cf10 111
+blint/lib/memsafe/apis.py
+  s_4103536ba0bfe0::t_c043f9cd3364ef 1-1050,1052-1156
+  s_4103536ba0bfe0::t_c061a08adf9ffc 1051
+tests/data/memory-safety/apis-prototypes.json
+  s_4103536ba0bfe0::t_1055c1706d1b6a 1-11306
+tests/test_memsafe_api_prototypes.py
+  s_4103536ba0bfe0::t_18ba6ad4aac8da 1-144
+tests/test_pointer_materialisation.py
+  s_4103536ba0bfe0::t_088e184376880a 346-355,360-363,369-373
+tests/data/memory-safety/manifest.json
+  s_4103536ba0bfe0::t_5530c35ac5522c 84-95,252-263,456-459,552-555,648-651,700-703,752-755,804-807,856-859,956-959,1060-1063,1164-1167,1240-1243,1268-1271,1324-1327,1424-1427,1520-1523,1616-1619,1668-1671,1720-1723,1772-1775,1824-1827,1924-1927,2028-2031,2132-2135,2207-2210
+blint/data/memsafe/__init__.py
+  s_4103536ba0bfe0::t_fc987b9486fce6 1
+blint/lib/memsafe/driver.py
+  s_4103536ba0bfe0::t_5a55137ae7da50 801
+blint/lib/memsafe/effects.py
+  s_4103536ba0bfe0::t_415b83d4847c62 27-30,49,52,60-78,85-88,92,100-101,119-122,126,132-135,156,175-181,188-189,252-259,268-270,272,278,286,288,299,303,307-324,329-330,334-351,365-366,374-380,384-385,396
+tests/data/memory-safety/truth-index.json
+  s_4103536ba0bfe0::t_7d9a99dc260100 56-64,182-190,407-415,623-631,839-847,956-964,1073-1081,1190-1198,1307-1315,1532-1540,1766-1774,2000-2008,2170-2178
+blint/lib/memsafe/engine.py
+  s_4103536ba0bfe0::t_1aa0ced2141e2b 29,199-201,269,280,295-299,302
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "00ac15ba830b92249cf4dad4d30348ac618fca99",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}
