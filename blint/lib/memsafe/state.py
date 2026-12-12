@@ -24,10 +24,14 @@ that reaches the current stack pointer or above, and the frame below
 it too once an address below the stack pointer has escaped.
 
 A frame object whose address escapes, to a callee or through memory
-the engine does not follow, may change at every later call. Objects
-are bounded by the spill slots of the parameters, which the transfer
-functions record as the entry block stores them, so a callee given a
-buffer reaches the buffer and not the parameters spilled beside it.
+the engine does not follow, may change at every later call. The object
+it points into is the recovered frame object of the function's layout,
+whose extent stands when two independent sources agree and whose
+fallback bound is the distance to the saved-register area. Where the
+function has no recovered object, the object runs between the spill
+slots of the parameters, which the transfer functions record as the
+entry block stores them, so a callee given a buffer reaches the buffer
+and not the parameters spilled beside it.
 
 Data slots are keyed by absolute address, so a global reached through
 a RIP-relative operand, an absolute operand, an ``adrp`` page plus an
@@ -38,7 +42,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Union
+from typing import TYPE_CHECKING, Union
 
 from blint.lib.memsafe.domain import (
     Comparison,
@@ -53,6 +57,9 @@ from blint.lib.memsafe.domain import (
 from blint.lib.memsafe.domain import (
     widen as domain_widen,
 )
+
+if TYPE_CHECKING:
+    from blint.lib.memsafe.frames import FrameLayout
 
 PTR_WIDTH = 64
 
@@ -203,6 +210,7 @@ class AbstractState:
         "data_slots",
         "escaped_frame",
         "flags",
+        "frame",
         "frame_slots",
         "heap_slots",
         "low_views",
@@ -212,7 +220,11 @@ class AbstractState:
         "summary_sites",
     )
 
-    def __init__(self) -> None:
+    def __init__(self, frame: FrameLayout | None = None) -> None:
+        # The function's recovered layout: shared by every state of the
+        # one analysis and never joined or compared, so it sits outside
+        # the lattice below.
+        self.frame = frame
         self.registers: dict[str, StateValue] = {}
         # A narrower reading of a family's low bits that the full cell
         # cannot express: a 32-bit comparison bounds ``edx`` while
@@ -242,6 +254,7 @@ class AbstractState:
 
     def copy(self) -> AbstractState:
         clone = AbstractState.__new__(AbstractState)
+        clone.frame = self.frame
         clone.registers = dict(self.registers)
         clone.low_views = dict(self.low_views)
         clone.frame_slots = dict(self.frame_slots)
@@ -257,6 +270,8 @@ class AbstractState:
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, AbstractState):
             return NotImplemented
+        # ``frame`` is the one function's layout, identical across the
+        # states that share it, and takes no part in the comparison.
         return (
             self.registers == other.registers
             and self.low_views == other.low_views
@@ -278,7 +293,7 @@ class AbstractState:
 
     def joined_with(self, other: AbstractState) -> AbstractState:
         """The state that over-approximates both inputs."""
-        out = AbstractState()
+        out = AbstractState(frame=self.frame)
         for family in set(self.registers) | set(other.registers):
             joined = join_values(self.registers.get(family), other.registers.get(family))
             if joined is not None:
@@ -301,7 +316,7 @@ class AbstractState:
 
     def widened_with(self, other: AbstractState) -> AbstractState:
         """The widening of two states at a loop head."""
-        out = AbstractState()
+        out = AbstractState(frame=self.frame)
         for family in set(self.registers) | set(other.registers):
             widened = widen_values(self.registers.get(family), other.registers.get(family))
             if widened is not None:
@@ -622,11 +637,50 @@ class AbstractState:
     def _object_range(self, start: int) -> tuple[int | None, int | None]:
         """The frame bytes an address at ``start`` may reach, as ``[low, high)``.
 
-        The object runs from the end of the nearest spill slot below
-        the address to the nearest spill slot above it, clamped to the
-        live frame below the entry stack pointer. An address inside a
-        spill slot reaches that slot too. None is an open end.
+        The spill-slot rule is the floor: the object runs from the end
+        of the nearest spill slot below the address to the nearest spill
+        slot above it, clamped to the live frame below the entry stack
+        pointer, and an address inside a spill slot reaches that slot
+        too. A recovered frame layout only ever narrows that range where
+        a verified extent proves the object smaller.
+
+        An address strictly inside an object with a verified extent
+        reaches that object and nothing else, below the address as well
+        as above it (an array element, a structure member). An address
+        at a verified object's start may also be the one-past-the-end
+        pointer of whatever ends there, so it reaches down to the start
+        of the verified object below it, or by the spill-slot rule when
+        none is verified, and up to the end of its own object.
+
+        Without a verified extent the high end is the spill-slot rule's
+        or the end of the object the layout gives the address (its
+        distance to the saved registers), whichever is higher; an
+        object whose bound is not assessed leaves both ends open. None
+        is an open end.
         """
+        low, high = self._spill_range(start)
+        layout = self.frame
+        if layout is None:
+            return low, high
+        verified = layout.verified_object_containing(start)
+        if verified is not None:
+            end = verified.start + verified.extent
+            if start < 0:
+                end = min(end, 0)
+            if start > verified.start:
+                return verified.start, end
+            below = layout.verified_object_containing(start - 1)
+            return (below.start if below is not None else low), end
+        enclosing = layout.object_containing(start)
+        if enclosing is None:
+            return low, high
+        if enclosing.bound is None:
+            return None, None
+        end = enclosing.start + enclosing.bound
+        return low, (None if high is None else max(high, end))
+
+    def _spill_range(self, start: int) -> tuple[int | None, int | None]:
+        """The spill-slot rule's ``[low, high)`` for an address at ``start``."""
         low: int | None = None
         high: int | None = None
         for offset, width in self.spill_slots:

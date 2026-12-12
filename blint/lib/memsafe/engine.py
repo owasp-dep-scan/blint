@@ -21,6 +21,7 @@ from blint.lib.abi import (
 from blint.lib.cfg import build_function_cfg
 from blint.lib.disassembler import build_addr_to_name_map
 from blint.lib.memsafe.driver import FunctionAnalysis, analyze_cfg
+from blint.lib.memsafe.frames import FRAME_ARCHITECTURES, recover_frame_layout
 from blint.lib.memsafe.isa.decode import normalize_arch
 from blint.lib.memsafe.isa.model import InstructionKind
 from blint.lib.memsafe.isa.structured import decode_binary_function
@@ -155,6 +156,8 @@ def analyze_function(
     arch_target: str,
     call_names: Mapping[int, str] | None = None,
     name: str | None = None,
+    debug_info: Any | None = None,
+    cfi: Any | None = None,
 ) -> FunctionAnalysis:
     """Analyse one function and return the states at its calls.
 
@@ -168,6 +171,14 @@ def analyze_function(
     a jump into a fragment, and a jump from it back into the hot body,
     are ordinary edges. A jump from a fragment to anywhere else is a
     tail call.
+
+    The frame layout is recovered before the fixed point runs and rides
+    on the analysis; ``debug_info``, when given, contributes the
+    locals' offsets and extents to it. ``cfi`` is the binary's
+    :class:`~blint.lib.memsafe.cfa.CallFrameInfo`: a caller analysing
+    several functions of one binary builds it once with
+    ``read_call_frame_info`` and passes it to each, and without it the
+    sections are read for this function alone.
     """
     arch = architecture_of(arch_target)
     if arch is None:
@@ -193,10 +204,11 @@ def analyze_function(
         size=size,
         arch_target=arch_target,
     )
-    ctx = TransferContext(arch=arch, convention=convention)
+    function_name = name or function_name_at(parsed_obj, address) or ""
     segment_starts: list[int] = []
+    ranges = [(address, address + size)]
     for fragment_address, fragment_size in cold_fragments(
-        parsed_obj, name or function_name_at(parsed_obj, address) or "", address=address, size=size
+        parsed_obj, function_name, address=address, size=size
     ):
         fragment = decode_binary_function(
             parsed_obj,
@@ -207,9 +219,24 @@ def analyze_function(
         if not fragment:
             continue
         segment_starts.append(len(instructions))
+        ranges.append((fragment_address, fragment_address + fragment_size))
         instructions = [*instructions, *fragment]
+    layout = None
+    if arch in FRAME_ARCHITECTURES:
+        layout = recover_frame_layout(
+            parsed_obj,
+            instructions,
+            arch=arch,
+            convention=convention,
+            ranges=ranges,
+            debug_info=debug_info,
+            cfi=cfi,
+        )
+    ctx = TransferContext(arch=arch, convention=convention, frame=layout)
     cfg = build_function_cfg(instructions, address, segment_starts=segment_starts or None)
-    return analyze_cfg(instructions, cfg, ctx, call_names)
+    analysis = analyze_cfg(instructions, cfg, ctx, call_names)
+    analysis.frame = layout
+    return analysis
 
 
 def analyze_call_instructions(

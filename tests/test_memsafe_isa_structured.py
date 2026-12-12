@@ -394,3 +394,26 @@ def test_mte_tag_store_writeback(source, raw_hex, operands, writeback, offset, d
     assert mem.writeback.name == writeback
     assert mem.writeback_offset == offset
     assert mem.displacement == disp
+
+
+@pytest.mark.parametrize(
+    "arch_target, raw_hex, width, offset",
+    [
+        ("x86_64-unknown-linux-gnu", "0fa0", 8, -8),  # push fs
+        ("x86_64-unknown-linux-gnu", "0fa8", 8, -8),  # push gs
+        ("x86_64-unknown-linux-gnu", "0fa1", 8, 8),  # pop fs
+        ("x86_64-unknown-linux-gnu", "660fa0", 2, -2),  # push fs with the operand-size prefix
+        ("i386-unknown-linux-gnu", "0fa0", 4, -4),
+        ("i386-unknown-linux-gnu", "0fa9", 4, 4),  # pop gs
+        ("i386-unknown-linux-gnu", "660fa8", 2, -2),
+    ],
+)
+def test_structured_segment_push_and_pop_move_by_the_operand_size(arch_target, raw_hex, width, offset) -> None:
+    # Without a prefix the segment push and pop move the stack pointer
+    # by the stack width; the 0x66 prefix makes it a 16-bit operation,
+    # which moves it by 2. The assembler writes "push fs" with the
+    # prefix, so a 2-byte step from assembled text is the right answer.
+    ins = decode_function_bytes(
+        bytes.fromhex(raw_hex), address=0x1000, arch_target=arch_target, source="structured"
+    )[0]
+    assert [(m.width, m.writeback_offset) for m in ins.memory] == [(width, offset)]

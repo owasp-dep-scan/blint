@@ -70,8 +70,13 @@ TARGETS = [
      "format": "elf", "arch": "x86_64", "ext": ".so", "link": "shared"},
     {"toolchain": "zig", "name": "linux-aarch64-gnu", "args": ["-target", "aarch64-linux-gnu"],
      "format": "elf", "arch": "aarch64", "ext": ".so", "link": "shared"},
-    {"toolchain": "zig", "name": "linux-armhf-gnu", "args": ["-target", "arm-linux-gnueabihf", "-mthumb"],
-     "format": "elf", "arch": "arm", "ext": ".so", "link": "shared"},
+    # zig's own link step puts compiler_rt into every 32-bit ARM shared
+    # object (about 900 functions and 500 KB each), so these are compiled
+    # first and linked with lld, which leaves the runtime calls undefined
+    # like the libc ones.
+    {"toolchain": "zig", "name": "linux-armhf-gnu", "args": ["-target", "arm-linux-gnueabihf", "-mthumb", "-fPIC"],
+     "format": "elf", "arch": "arm", "ext": ".so", "link": "shared",
+     "link_cmd": ["zig", "ld.lld", "-shared"]},
     {"toolchain": "zig", "name": "linux-i386-gnu", "args": ["-target", "x86-linux-gnu"],
      "format": "elf", "arch": "i386", "ext": ".so", "link": "shared"},
     {"toolchain": "zig", "name": "windows-x86_64-gnu", "args": ["-target", "x86_64-windows-gnu", "-gdwarf-4"],
@@ -87,6 +92,7 @@ TARGETS = [
 
 CORE = "core"  # every fixture except the C++ ones
 ALL = "all"
+BINARY = "binary"  # only the src/binary fixtures except the C++ one
 
 # What is committed: per target and optimisation level, the fixtures built.
 # The C++ fixtures link libc++ statically on ELF and carry the mingw runtime
@@ -106,6 +112,8 @@ EVERY_FORMAT = [
 COMMITTED: dict[str, dict[str, str | list[str]]] = {
     "linux-x86_64-gnu": {"O0": CORE, "O2": ALL},
     "linux-aarch64-gnu": {"O0": CORE, "O2": CORE},
+    "linux-armhf-gnu": {"O0": BINARY, "O2": BINARY},
+    "linux-i386-gnu": {"O0": BINARY, "O2": BINARY},
     "wasm32-wasi": {"O0": ALL, "O2": ALL},
     "macos-arm64": {"O0": EVERY_FORMAT, "O2": ALL},
     "windows-x86_64-gnu": {"O2": EVERY_FORMAT},
@@ -118,6 +126,8 @@ def committed(target: str, opt: str, fixture: str) -> bool:
         return False
     if isinstance(rule, list):
         return fixture in rule
+    if rule == BINARY:
+        return fixture.startswith("binary__") and "cpp_families" not in fixture
     return rule == ALL or not fixture.startswith("cpp__") and "cpp_families" not in fixture
 
 

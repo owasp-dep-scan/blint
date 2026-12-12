@@ -107,17 +107,32 @@ class LocalVariable:
     decl_file: str | None = None
     decl_line: int | None = None
     function: str | None = None
+    # Every location the variable's location list names, in list order;
+    # ``frame`` is the first of them. A single expression gives one.
+    locations: list[FrameLocation] = field(default_factory=list)
+    # The address ranges of the concrete subprogram the variable is
+    # nested in, which tell two functions of one name apart.
+    function_ranges: list[tuple[int, int]] = field(default_factory=list)
 
 
 @dataclass
 class Subprogram:
-    """A concrete subprogram instance with the addresses it occupies."""
+    """A concrete subprogram instance with the addresses it occupies.
+
+    frame_base is the DW_AT_frame_base expression, decoded with the same
+    rules as a variable location; a consumer turns a variable's fbreg
+    offset into a concrete location through it. dwarf_version is the
+    version of the compile unit the subprogram was read from, which
+    fixes the DWARF register numbering of its locations on x86-64.
+    """
 
     name: str | None
     linkage_name: str | None
     low: int | None = None
     high: int | None = None
     ranges: list[tuple[int, int]] = field(default_factory=list)
+    frame_base: FrameLocation | None = None
+    dwarf_version: int = 0
 
 
 @dataclass

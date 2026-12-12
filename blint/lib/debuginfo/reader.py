@@ -26,11 +26,13 @@ with no debug information yields an empty result without a warning.
 
 from __future__ import annotations
 
+import copy
 import io
 import os
 import posixpath
 import struct
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any
 
 import lief
@@ -320,6 +322,7 @@ def _read_compile_unit(dwarfinfo: DWARFInfo, cu: Any, state: _WalkState, units_o
         state.record_error(".debug_loc", e)
         location_lists = None
     expr_parser = DWARFExprParser(cu.structs)
+    subprogram_ranges: dict[int, list[tuple[int, int]]] = {}
 
     try:
         for die in cu.iter_DIEs():
@@ -329,7 +332,7 @@ def _read_compile_unit(dwarfinfo: DWARFInfo, cu: Any, state: _WalkState, units_o
                 continue
             tag = die.tag
             if tag == "DW_TAG_subprogram":
-                for sub in _read_subprogram(die, range_lists):
+                for sub in _read_subprogram(die, range_lists, expr_parser, cu_unit.dwarf_version):
                     info.functions.append(sub)
             elif tag == "DW_TAG_inlined_subroutine":
                 for call in _read_inlined(die, range_lists, files, cu_unit):
@@ -340,6 +343,7 @@ def _read_compile_unit(dwarfinfo: DWARFInfo, cu: Any, state: _WalkState, units_o
                     parent = _enclosing_subprogram(die)
                     if parent is not None:
                         var.function = _die_linkage_or_name(parent)[0]
+                        var.function_ranges = _subprogram_ranges(parent, range_lists, subprogram_ranges)
                     info.variables.append(var)
     except _BudgetStop:
         raise
@@ -541,13 +545,17 @@ def _absolute_ranges(entries: list[Any], cu: Any) -> list[tuple[int, int]]:
     return out
 
 
-def _read_subprogram(die: Any, range_lists: Any) -> list[Subprogram]:
+def _read_subprogram(
+    die: Any, range_lists: Any, expr_parser: DWARFExprParser, dwarf_version: int
+) -> list[Subprogram]:
     """One record per range of a concrete subprogram.
 
     Declarations without addresses produce nothing. A subprogram with
     several ranges (a cold fragment the linker moved away) produces one
     record per range, which is what the truth files list and what an
-    address lookup needs.
+    address lookup needs. The frame base is recorded with the ranges so
+    a consumer can resolve the fbreg locations of the subprogram's own
+    variables.
     """
     try:
         ranges, _low, _high = _die_ranges(die, range_lists)
@@ -557,9 +565,30 @@ def _read_subprogram(die: Any, range_lists: Any) -> list[Subprogram]:
     if not ranges:
         return []
     name, linkage = _die_linkage_or_name(die)
+    frame_base_attr = die.attributes.get("DW_AT_frame_base")
+    frame_base = _frame_base_expression(frame_base_attr, expr_parser) if frame_base_attr is not None else None
     return [
-        Subprogram(name=name, linkage_name=linkage, low=lo, high=hi, ranges=[(lo, hi)]) for lo, hi in ranges
+        Subprogram(
+            name=name,
+            linkage_name=linkage,
+            low=lo,
+            high=hi,
+            ranges=[(lo, hi)],
+            frame_base=copy.deepcopy(frame_base),
+            dwarf_version=dwarf_version,
+        )
+        for lo, hi in ranges
     ]
+
+
+def _frame_base_expression(location_attr: Any, expr_parser: DWARFExprParser) -> FrameLocation | None:
+    """The DW_AT_frame_base expression, decoded with the variable rules.
+
+    A frame base the reader declines keeps its opcode names under kind
+    "not_decoded"; it is never guessed into a concrete register.
+    """
+    frame_attr = SimpleNamespace(form=location_attr.form, value=location_attr.value)
+    return _frame_location(None, frame_attr, None, expr_parser)
 
 
 def _read_inlined(die: Any, range_lists: Any, files: dict[int, str], cu_unit: CompileUnit) -> list[InlinedCall]:
@@ -589,6 +618,19 @@ def _read_inlined(die: Any, range_lists: Any, files: dict[int, str], cu_unit: Co
     ]
 
 
+def _subprogram_ranges(
+    die: Any, range_lists: Any, cache: dict[int, list[tuple[int, int]]]
+) -> list[tuple[int, int]]:
+    """The address ranges of one subprogram DIE, read once per DIE."""
+    if die.offset not in cache:
+        try:
+            cache[die.offset] = _die_ranges(die, range_lists)[0]
+        except _DWARF_ERRORS as e:
+            LOG.debug(f"Subprogram ranges not read: {e}")
+            cache[die.offset] = []
+    return cache[die.offset]
+
+
 def _enclosing_subprogram(die: Any) -> Any | None:
     """The nearest subprogram above a variable DIE, parents bounded."""
     parent = die.get_parent()
@@ -611,28 +653,105 @@ def _read_variable(
     because the type extent stands on its own.
     """
     name, _linkage = _die_linkage_or_name(die)
+    declared = _die_holding(die, "DW_AT_decl_line") or die
     var = LocalVariable(
         name=name,
         kind="parameter" if die.tag == "DW_TAG_formal_parameter" else "variable",
-        decl_line=_attr_int(die, "DW_AT_decl_line"),
+        decl_line=_attr_int(declared, "DW_AT_decl_line"),
     )
-    decl_file_index = _attr_int(die, "DW_AT_decl_file")
+    # The declaration's file index counts in the unit the declaring DIE
+    # belongs to; an origin in another unit names a file this unit's
+    # table does not hold, so only a declaration in the same unit is
+    # read through the table.
+    decl_file_index = _attr_int(declared, "DW_AT_decl_file") if declared.cu is die.cu else None
     if decl_file_index is not None:
         var.decl_file = files.get(decl_file_index, str(decl_file_index))
     location_attr = die.attributes.get("DW_AT_location")
     if location_attr is not None:
-        var.frame = _frame_location(die, location_attr, location_lists, expr_parser)
-    type_attr = die.attributes.get("DW_AT_type")
-    if type_attr is not None:
+        var.locations = _frame_locations(die, location_attr, location_lists, expr_parser)
+        var.frame = var.locations[0] if var.locations else None
+    typed = _die_holding(die, "DW_AT_type")
+    if typed is not None:
         try:
-            var.type = _type_extent(die.get_DIE_from_attribute("DW_AT_type"), 0)
+            var.type = _type_extent(typed.get_DIE_from_attribute("DW_AT_type"), 0)
         except _DWARF_ERRORS:
             pass
     return var
 
 
+def _die_holding(die: Any, name: str, _depth: int = 0) -> Any | None:
+    """The DIE that carries one attribute: the DIE itself or an origin.
+
+    A concrete variable of an inlined subroutine, or the definition of
+    a declared one, often carries only its location; its type and its
+    declaration live on the abstract instance or the declaration it
+    points at. The chain is walked with a depth bound.
+    """
+    if _depth > 8:
+        return None
+    if name in die.attributes:
+        return die
+    for ref in ("DW_AT_abstract_origin", "DW_AT_specification"):
+        if ref in die.attributes:
+            try:
+                origin = die.get_DIE_from_attribute(ref)
+            except _DWARF_ERRORS:
+                continue
+            found = _die_holding(origin, name, _depth + 1)
+            if found is not None:
+                return found
+    return None
+
+
 def _frame_location(die: Any, location_attr: Any, location_lists: Any, expr_parser: DWARFExprParser) -> FrameLocation | None:
-    """Decode a location expression when it is a simple frame offset.
+    """The first location a location attribute names, decoded.
+
+    The first entry of a location list describes where the variable
+    lives at the start of its range; :func:`_frame_locations` gives
+    every entry.
+    """
+    found = _frame_locations(die, location_attr, location_lists, expr_parser)
+    return found[0] if found else None
+
+
+def _frame_locations(
+    die: Any, location_attr: Any, location_lists: Any, expr_parser: DWARFExprParser
+) -> list[FrameLocation]:
+    """Every location a location attribute names, decoded, in list order.
+
+    A single expression names one location. A location list names one
+    per entry, since the optimiser may move a variable between the
+    frame and registers, or between frame slots, over its lifetime; an
+    entry that carries no expression (a base-address entry) is skipped.
+    """
+    form = location_attr.form
+    if form in ("DW_FORM_exprloc", "DW_FORM_block", "DW_FORM_block1", "DW_FORM_block2", "DW_FORM_block4"):
+        try:
+            ops = expr_parser.parse_expr(bytes(location_attr.value))
+        except _DWARF_ERRORS:
+            return [FrameLocation(kind="not_decoded", opcodes=["unparseable"])]
+        decoded = _decode_location(ops)
+        return [decoded] if decoded is not None else []
+    if location_lists is None or form not in ("DW_FORM_sec_offset", "DW_FORM_data4", "DW_FORM_data8", "DW_FORM_loclistx"):
+        return []
+    found: list[FrameLocation] = []
+    try:
+        offset = int(location_attr.value)
+        entries = location_lists.get_location_list_at_offset(offset, die)
+        for entry in entries:
+            if not hasattr(entry, "loc_expr"):
+                continue
+            decoded = _decode_location(expr_parser.parse_expr(bytes(entry.loc_expr)))
+            if decoded is not None:
+                found.append(decoded)
+    except _DWARF_ERRORS:
+        # The entries read before the error still place the variable.
+        return [*found, FrameLocation(kind="not_decoded", opcodes=["loclist_unreadable"])]
+    return found
+
+
+def _decode_location(ops: list[Any]) -> FrameLocation | None:
+    """Decode one location expression when it is a simple frame offset.
 
     Recognised are a single frame-base offset (DW_OP_fbreg), the call
     frame address plus a constant (how compilers describe arguments), a
@@ -640,25 +759,6 @@ def _frame_location(die: Any, location_attr: Any, location_lists: Any, expr_pars
     opcode names under kind "not_decoded": the expression is recorded, not
     guessed at.
     """
-    form = location_attr.form
-    ops = []
-    if form in ("DW_FORM_exprloc", "DW_FORM_block", "DW_FORM_block1", "DW_FORM_block2", "DW_FORM_block4"):
-        try:
-            ops = expr_parser.parse_expr(bytes(location_attr.value))
-        except _DWARF_ERRORS:
-            return FrameLocation(kind="not_decoded", opcodes=["unparseable"])
-    elif location_lists is not None and form in ("DW_FORM_sec_offset", "DW_FORM_data4", "DW_FORM_data8", "DW_FORM_loclistx"):
-        try:
-            offset = int(location_attr.value)
-            entries = location_lists.get_location_list_at_offset(offset, die)
-            # The first entry describes where the variable lives at the
-            # start of its range, which is what a frame layout needs. A
-            # base-address entry carries no expression and is skipped.
-            first_expr = next((e.loc_expr for e in entries if hasattr(e, "loc_expr")), None)
-            if first_expr is not None:
-                ops = expr_parser.parse_expr(bytes(first_expr))
-        except _DWARF_ERRORS:
-            return FrameLocation(kind="not_decoded", opcodes=["loclist_unreadable"])
     if not ops:
         return None
     opcodes = [op.op_name for op in ops]
@@ -680,6 +780,8 @@ def _frame_location(die: Any, location_attr: Any, location_lists: Any, expr_pars
             suffix = op.op_name[len("DW_OP_reg"):]
             if suffix.isdigit():
                 return FrameLocation("register", register=int(suffix), opcodes=opcodes)
+        if op.op_name == "DW_OP_call_frame_cfa":
+            return FrameLocation("cfa", offset=0, opcodes=opcodes)
     if len(ops) == 2 and ops[0].op_name == "DW_OP_call_frame_cfa" and ops[1].op_name == "DW_OP_plus_uconst" and ops[1].args:
         return FrameLocation("cfa", offset=int(ops[1].args[0]), opcodes=opcodes)
     if (

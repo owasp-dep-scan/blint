@@ -39,6 +39,7 @@ from dataclasses import dataclass, field
 
 from blint.lib.abi import CallingConvention
 from blint.lib.memsafe import domain
+from blint.lib.memsafe.frames import FrameLayout
 from blint.lib.memsafe.isa.model import (
     Instruction,
     InstructionKind,
@@ -116,6 +117,9 @@ class TransferContext:
     # Set by the driver while it walks the entry block, where a store
     # of an untouched argument register records a spill slot.
     in_entry_block: bool = False
+    # The function's recovered frame layout, shared by every state of
+    # the analysis; the escape rules read its objects.
+    frame: FrameLayout | None = None
 
     @property
     def sp_family(self) -> str:
@@ -139,7 +143,7 @@ def parameter_value(position: int) -> domain.Value:
 
 def entry_state(ctx: TransferContext) -> AbstractState:
     """The state at function entry: one unknown per integer parameter."""
-    state = AbstractState()
+    state = AbstractState(frame=ctx.frame)
     for position, family in enumerate(ctx.convention.integer_argument_registers):
         value = parameter_value(position)
         state.write_register(family, value)

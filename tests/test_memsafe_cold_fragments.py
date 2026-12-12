@@ -21,6 +21,7 @@ pytestmark = pytest.mark.needs_disassembler
 import lief
 
 from blint.lib.binary import parse
+from blint.lib.memsafe.cfa import read_call_frame_info
 from blint.lib.memsafe.engine import (
     analyze_function,
     call_names_for_binary,
@@ -44,11 +45,11 @@ def load(arch):
     parsed = lief.parse(path)
     assert parsed is not None
     symbols = {s.name: s for s in parsed.symbols if s.size > 0}
-    return parsed, symbols, call_names_for_binary(parse(path, True), parsed)
+    return parsed, symbols, call_names_for_binary(parse(path, True), parsed), read_call_frame_info(parsed)
 
 
 def run(arch, function, *, name):
-    parsed, symbols, names = load(arch)
+    parsed, symbols, names, cfi = load(arch)
     symbol = symbols[function]
     return analyze_function(
         parsed,
@@ -57,6 +58,7 @@ def run(arch, function, *, name):
         arch_target=BUILDS[arch][0],
         call_names=names,
         name=name,
+        cfi=cfi,
     )
 
 
@@ -112,7 +114,7 @@ def test_a_name_with_no_fragments_leaves_the_jump_into_the_fragment_a_tail_call(
 @pytest.mark.parametrize("arch", sorted(BUILDS))
 def test_a_constprop_clone_is_not_stitched(arch) -> None:
     """``helper.constprop.0`` stays a call target and is not a fragment of anything."""
-    parsed, symbols, _names = load(arch)
+    parsed, symbols, _names, _cfi = load(arch)
     helper = symbols["helper.constprop.0"]
     for name in ("helper", "helper.constprop.0", "process_with_helper"):
         caller = symbols.get(name, helper)
@@ -150,3 +152,37 @@ def test_a_constprop_clone_is_not_stitched(arch) -> None:
 def test_only_cold_symbol_names_name_a_fragment(symbol, base) -> None:
     """``.cold`` and ``.cold.N`` are fragments; clone suffixes are not."""
     assert fragment_base_name(symbol) == base
+
+
+# arch -> (the fragment's offset, the frame size the hot body sets up)
+COLD_OFFSETS = {"x86_64": -8, "aarch64": -32}
+
+
+@pytest.mark.parametrize("arch", sorted(BUILDS))
+def test_the_cold_fragment_runs_at_the_offset_of_the_jump_into_it(arch) -> None:
+    # The fragment's own bytes never adjust the stack pointer; it runs
+    # with the frame the hot body set up before jumping in, which is
+    # what the unwind table states for every fragment address. Its call
+    # to report_failure does not decide the body's offset.
+    from blint.lib.abi import extract_evidence, resolve_convention
+    from blint.lib.memsafe.engine import format_of
+    from blint.lib.memsafe.frames import _segment_starts, track_prologue
+    from blint.lib.memsafe.isa.structured import decode_binary_function
+
+    parsed, symbols, _names, cfi = load(arch)
+    target = BUILDS[arch][0]
+    hot = symbols["process"]
+    convention, _ = resolve_convention(format_of(parsed), target, extract_evidence(parsed))
+    instructions = decode_binary_function(parsed, address=hot.value, size=hot.size, arch_target=target)
+    ranges = [(hot.value, hot.value + hot.size)]
+    for start, size in cold_fragments(parsed, "process", address=hot.value, size=hot.size):
+        instructions += decode_binary_function(parsed, address=start, size=size, arch_target=target)
+        ranges.append((start, start + size))
+    facts = track_prologue(instructions, arch, convention, _segment_starts(instructions, ranges))
+    fragment = [ins for ins in instructions if not hot.value <= ins.address < hot.value + hot.size]
+    assert fragment
+    assert {facts.sp_deltas[ins.address] for ins in fragment} == {COLD_OFFSETS[arch]}
+    for ins in fragment:
+        row = cfi.row_at(cfi.fde_covering(ins.address), ins.address)
+        assert row.cfa.offset == -COLD_OFFSETS[arch] + (8 if arch == "x86_64" else 0)
+    assert facts.body_sp_delta == COLD_OFFSETS[arch]

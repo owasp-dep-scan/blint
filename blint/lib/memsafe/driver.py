@@ -28,8 +28,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from blint.lib.memsafe import domain
+from blint.lib.memsafe.frames import FrameLayout
 from blint.lib.memsafe.isa.model import Instruction, InstructionKind, MemoryDirection
 from blint.lib.memsafe.state import (
+    PTR_WIDTH,
     AbstractState,
     CompareFacts,
     Pointer,
@@ -88,6 +90,9 @@ class FunctionAnalysis:
     steps: int = 0
     blocks: int = 0
     reason: str | None = None
+    # The function's recovered frame layout, for the tests, the debug
+    # script and the detectors.
+    frame: FrameLayout | None = None
     # Bookkeeping of the driver itself: the call sites already
     # recorded, so a block the fixed point walks twice replaces the
     # site's observation instead of adding one, and the instructions
@@ -231,6 +236,7 @@ def analyze_cfg(
 ) -> FunctionAnalysis:
     """Run the driver over one function's CFG."""
     analysis = FunctionAnalysis(arch=ctx.arch, convention=ctx.convention.name)
+    analysis.frame = ctx.frame
     if not instructions:
         analysis.reason = "no instructions"
         analysis.converged = False
@@ -294,6 +300,8 @@ def analyze_cfg(
         # A walk cut short by a budget leaves states short of the fixed
         # point, which no detector may read.
         analysis.observations.clear()
+    elif ctx.frame is not None and ctx.frame.alloca_sites:
+        _settle_alloca_extents(ctx.frame, blocks, instructions, in_states, index_of, ctx, call_names)
     return analysis
 
 
@@ -498,6 +506,50 @@ def _walk_block(
         earlier = exit_states.get(successor)
         exit_states[successor] = edge_state if earlier is None else earlier.joined_with(edge_state)
     return exit_states, False
+
+
+def _settle_alloca_extents(
+    frame: FrameLayout,
+    blocks: list[tuple[int, int]],
+    instructions: list[Instruction],
+    in_states: Mapping[int, AbstractState],
+    index_of: Mapping[int, int],
+    ctx: TransferContext,
+    call_names: Mapping[int, str] | None,
+) -> None:
+    """The size of each dynamic stack adjustment, from the settled states.
+
+    The layout names the register that holds each allocation's size and
+    the instruction before which it holds it. The block holding that
+    instruction is replayed from its settled entry state, so the size is
+    the fixed point's and never an earlier visit's. A size the state
+    cannot name, or one in a block no path reached, stays unknown rather
+    than guessed.
+    """
+    frame.alloca_extents.clear()
+    for site in frame.alloca_sites:
+        site.extent = None
+        if site.size_register is None or site.size_address is None:
+            continue
+        index = index_of.get(site.size_address)
+        if index is None:
+            continue
+        block = next((number for number, (first, last) in enumerate(blocks) if first <= index <= last), None)
+        if block is None or block not in in_states:
+            continue
+        state = in_states[block].copy()
+        for position in range(blocks[block][0], index):
+            ins = instructions[position]
+            if ins.kind is InstructionKind.CALL and ins.target is not None and ins.target == ins.address + ins.size:
+                step_conservatively(state, ins, ctx)
+            elif ins.kind in (InstructionKind.CALL, InstructionKind.INDIRECT_CALL):
+                _apply_call(state, ins, ctx, _resolve_call_name(ins, call_names))
+            else:
+                step(state, ins, ctx)
+        value = state.read_register(site.size_register, PTR_WIDTH)
+        if value is not None and not value.is_unknown:
+            site.extent = value
+            frame.alloca_extents[site.address] = value
 
 
 def _observe(
