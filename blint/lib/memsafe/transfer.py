@@ -36,6 +36,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from blint.lib.abi import CallingConvention
 from blint.lib.memsafe import domain
@@ -60,6 +61,9 @@ from blint.lib.memsafe.state import (
     _canonical_offset,
     _overlaps,
 )
+
+if TYPE_CHECKING:
+    from blint.lib.memsafe.effects import SummaryProvider
 
 X86_SP = "rsp"
 AARCH64_SP = "sp"
@@ -120,6 +124,13 @@ class TransferContext:
     # The function's recovered frame layout, shared by every state of
     # the analysis; the escape rules read its objects.
     frame: FrameLayout | None = None
+    # Where a call's summary comes from, when a summary layer is in
+    # use. None, the engine's own default, gives every call the
+    # conservative effect.
+    summary_provider: SummaryProvider | None = None
+    # The import each call lands on, by call address, from the binary's
+    # own import tables; what a summary provider keys an API summary on.
+    import_names: dict[int, str] = field(default_factory=dict)
 
     @property
     def sp_family(self) -> str:

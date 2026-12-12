@@ -267,6 +267,20 @@ class AbstractState:
         clone.spill_slots = self.spill_slots
         return clone
 
+    def assign(self, other: AbstractState) -> None:
+        """Take another state's contents in place."""
+        self.frame = other.frame
+        self.registers = dict(other.registers)
+        self.low_views = dict(other.low_views)
+        self.frame_slots = dict(other.frame_slots)
+        self.data_slots = dict(other.data_slots)
+        self.heap_slots = dict(other.heap_slots)
+        self.sp_frame_offset = other.sp_frame_offset
+        self.flags = other.flags
+        self.escaped_frame = other.escaped_frame
+        self.summary_sites = other.summary_sites
+        self.spill_slots = other.spill_slots
+
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, AbstractState):
             return NotImplemented
@@ -703,14 +717,38 @@ class AbstractState:
     def _forget_escaped_frame(self) -> None:
         """Drop what a callee may have written through escaped frame addresses.
 
-        Escape is transitive: a frame pointer held in a slot the callee
-        may read escapes too, until the set stops growing. An address at
-        an unknown offset reaches the whole live frame.
+        An address at an unknown offset reaches the whole live frame.
+        """
+        reached = self._close_escape()
+        if reached is None:
+            self._drop_frame_at_or_above_sp()
+            return
+        for key in reached:
+            del self.frame_slots[key]
+
+    def _escape_held_by(self, ptr: Pointer) -> None:
+        """Escape the frame addresses held in the object one frame address reaches."""
+        offset = ptr.offset.as_constant()
+        if offset is None:
+            self.escaped_frame = self.escaped_frame | {None}
+            return
+        low, high = self._object_range(_canonical_offset(offset))
+        for (start, width), cell in list(self.frame_slots.items()):
+            if (low is None or start + width > low) and (high is None or start < high):
+                if isinstance(cell, Pointer) and cell.region.kind is RegionKind.FRAME:
+                    self._escape_frame(cell)
+
+    def _close_escape(self) -> list[tuple[int, int]] | None:
+        """Grow the escaped set over the frame pointers the escaped objects hold.
+
+        Escape is transitive: a frame pointer held in a slot a callee
+        may read escapes too, until the set stops growing. Returns the
+        slots the escaped addresses reach, or None once an address at
+        an unknown offset escaped, which reaches the whole live frame.
         """
         while True:
             if None in self.escaped_frame:
-                self._drop_frame_at_or_above_sp()
-                return
+                return None
             ranges = [self._object_range(start) for start in self.escaped_frame]
             reached = [
                 key
@@ -726,9 +764,7 @@ class AbstractState:
                 if isinstance(cell, Pointer) and cell.region.kind is RegionKind.FRAME:
                     self._escape_frame(cell)
             if self.escaped_frame == before:
-                for key in reached:
-                    del self.frame_slots[key]
-                return
+                return reached
 
     def clobber_caller_saved(
         self,
@@ -736,24 +772,61 @@ class AbstractState:
         argument_registers: tuple[str, ...],
         width: int = PTR_WIDTH,
         home_area_bytes: int = 0,
+        written_arguments: frozenset[int] | None = None,
+        indirect_result_register: str | None = None,
+        writes_elsewhere: bool = True,
     ) -> None:
         """A call: caller-saved registers go unknown, memory it may reach too.
 
         What a pointer argument reaches is marked unknown by the same
         aliasing rules a store through that pointer follows, which is
-        the callee's write through it that the caller cannot see. A
-        frame pointer in the outgoing stack-argument area is an argument
-        too. The callee owns the convention's home area at the stack
-        pointer, and the return address and the callee's own frame
-        overwrite everything below it.
+        the callee's write through it that the caller cannot see. The
+        convention's indirect result register (AAPCS64 x8) is a pointer
+        argument too, and so is a frame pointer in the outgoing
+        stack-argument area. The callee owns the convention's home area
+        at the stack pointer, and the return address and the callee's
+        own frame overwrite everything below it.
+
+        ``written_arguments`` narrows the writes to the argument
+        positions a summary says are written through with an unknown
+        length; None, the default, writes through every pointer
+        argument, which is the conservative rule. Every frame address
+        handed over still escapes, written or not, because the callee
+        may keep it. A written argument that holds no pointer the state
+        can name may point at any global or heap object, so those go.
+        ``writes_elsewhere`` False is a summary's promise that the
+        callee writes no memory beyond its written arguments; without
+        it every global and heap slot goes, as under the conservative
+        rule.
         """
+        clear_reachable = written_arguments is None or writes_elsewhere
+        # A frame address the callee may keep but does not write through
+        # at this call escapes after this call's forgetting, so the object
+        # keeps its contents now and is forgotten at the calls after it.
+        kept_frame_addresses: list[Pointer] = []
         # The arguments are read before the clobber: they are
         # caller-saved registers themselves.
-        for family in argument_registers:
+        for position, family in enumerate(argument_registers):
+            written = written_arguments is None or position in written_arguments
             ptr = self.read_pointer(family)
             if ptr is None:
+                if written:
+                    clear_reachable = True
                 continue
             if ptr.region.kind is RegionKind.FRAME:
+                if written:
+                    self._escape_frame(ptr)
+                else:
+                    kept_frame_addresses.append(ptr)
+            elif written:
+                self.mark_reachable_unknown(ptr)
+        if indirect_result_register is not None:
+            ptr = self.read_pointer(indirect_result_register)
+            if ptr is None:
+                # The callee may write a returned structure through any
+                # address the register holds, a global or heap one too.
+                clear_reachable = True
+            elif ptr.region.kind is RegionKind.FRAME:
                 self._escape_frame(ptr)
             else:
                 self.mark_reachable_unknown(ptr)
@@ -770,10 +843,26 @@ class AbstractState:
         # The callee may write any global and any heap object whose
         # address it can reach, and the caller cannot tell which, so
         # those slots go, and so do the frame objects whose address
-        # escaped at this call or before it.
-        self.data_slots.clear()
-        self.heap_slots.clear()
+        # escaped at this call or before it. Only a summary that names
+        # every write the callee makes, each through a pointer the
+        # state can name, keeps the globals and the heap; the frame
+        # objects whose address escaped earlier still go, because the
+        # callee may hold one of those.
+        if writes_elsewhere:
+            # The callee may write memory beyond the bytes it writes
+            # through a kept object, and the frame addresses that object
+            # holds lead it there: those objects go at this call.
+            for ptr in kept_frame_addresses:
+                self._escape_held_by(ptr)
+        if clear_reachable:
+            self.data_slots.clear()
+            self.heap_slots.clear()
         self._forget_escaped_frame()
+        for ptr in kept_frame_addresses:
+            self._escape_frame(ptr)
+        # The callee may read a kept object and keep the frame addresses
+        # it holds, so those escape with it, for the calls after this one.
+        self._close_escape()
         if sp is None:
             self.frame_slots.clear()
         else:

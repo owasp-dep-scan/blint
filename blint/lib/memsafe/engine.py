@@ -18,9 +18,16 @@ from blint.lib.abi import (
     extract_evidence,
     resolve_convention,
 )
+from blint.lib.call_names import call_name_lookup
 from blint.lib.cfg import build_function_cfg
-from blint.lib.disassembler import build_addr_to_name_map
+from blint.lib.disassembler import (
+    build_addr_to_name_map,
+    cfg_memory_view,
+    fill_noreturn_calls,
+    import_name_of_call,
+)
 from blint.lib.memsafe.driver import FunctionAnalysis, analyze_cfg
+from blint.lib.memsafe.effects import SummaryProvider
 from blint.lib.memsafe.frames import FRAME_ARCHITECTURES, recover_frame_layout
 from blint.lib.memsafe.isa.decode import normalize_arch
 from blint.lib.memsafe.isa.model import InstructionKind
@@ -158,6 +165,9 @@ def analyze_function(
     name: str | None = None,
     debug_info: Any | None = None,
     cfi: Any | None = None,
+    import_lookup: Mapping[int, Any] | None = None,
+    summary_provider: SummaryProvider | None = None,
+    memory: Any | None = None,
 ) -> FunctionAnalysis:
     """Analyse one function and return the states at its calls.
 
@@ -178,7 +188,18 @@ def analyze_function(
     :class:`~blint.lib.memsafe.cfa.CallFrameInfo`: a caller analysing
     several functions of one binary builds it once with
     ``read_call_frame_info`` and passes it to each, and without it the
-    sections are read for this function alone.
+    sections are read for this function alone. ``import_lookup`` is
+    built the same way from the binary's own import tables, and marks
+    the calls that land on a no-return import so the driver ends the
+    path at them; a caller analysing several functions builds it once
+    with ``call_name_lookup`` and passes it to each.
+
+    ``summary_provider`` hands the call-effect step a summary per
+    callee. Without one every call takes the conservative effect.
+
+    ``memory`` is the binary's memory view the block graph reads jump
+    tables through (``cfg_memory_view``); a caller analysing several
+    functions builds it once, and without it one is built here.
     """
     arch = architecture_of(arch_target)
     if arch is None:
@@ -198,29 +219,61 @@ def analyze_function(
             converged=False,
             reason=reason or "abi_not_modelled",
         )
-    instructions = decode_binary_function(
-        parsed_obj,
-        address=address,
-        size=size,
-        arch_target=arch_target,
-    )
+    lookup = dict(import_lookup) if import_lookup else call_name_lookup(parsed_obj)
+    try:
+        instructions = decode_binary_function(
+            parsed_obj,
+            address=address,
+            size=size,
+            arch_target=arch_target,
+        )
+    except Exception:
+        return FunctionAnalysis(
+            arch=arch,
+            convention=convention.name,
+            converged=False,
+            reason="decode failure",
+        )
     function_name = name or function_name_at(parsed_obj, address) or ""
     segment_starts: list[int] = []
     ranges = [(address, address + size)]
     for fragment_address, fragment_size in cold_fragments(
         parsed_obj, function_name, address=address, size=size
     ):
-        fragment = decode_binary_function(
-            parsed_obj,
-            address=fragment_address,
-            size=fragment_size,
-            arch_target=arch_target,
-        )
+        try:
+            fragment = decode_binary_function(
+                parsed_obj,
+                address=fragment_address,
+                size=fragment_size,
+                arch_target=arch_target,
+            )
+        except Exception:
+            # A fragment the decoder cannot read would turn the jumps
+            # into it into exits, and its flow back into the body would
+            # be lost: the function is not assessed.
+            return FunctionAnalysis(
+                arch=arch,
+                convention=convention.name,
+                converged=False,
+                reason="decode failure",
+            )
         if not fragment:
             continue
         segment_starts.append(len(instructions))
         ranges.append((fragment_address, fragment_address + fragment_size))
         instructions = [*instructions, *fragment]
+    import_names: dict[int, str] = {}
+    if lookup:
+        # The body's and the fragments' calls alike: a call that lands
+        # on, or reads its target from, an address the import tables
+        # name as no-return ends its path, and a summary provider sees
+        # the import a call lands on by that name alone.
+        fill_noreturn_calls(instructions, lookup, thumb=False)
+        for ins in instructions:
+            import_name = import_name_of_call(ins, lookup, thumb=False)
+            if import_name is not None:
+                import_names[ins.address] = import_name.name
+    memory = memory if memory is not None else cfg_memory_view(parsed_obj)
     layout = None
     if arch in FRAME_ARCHITECTURES:
         layout = recover_frame_layout(
@@ -231,9 +284,12 @@ def analyze_function(
             ranges=ranges,
             debug_info=debug_info,
             cfi=cfi,
+            memory=memory,
         )
     ctx = TransferContext(arch=arch, convention=convention, frame=layout)
-    cfg = build_function_cfg(instructions, address, segment_starts=segment_starts or None)
+    ctx.summary_provider = summary_provider
+    ctx.import_names = import_names
+    cfg = build_function_cfg(instructions, address, segment_starts=segment_starts or None, memory=memory)
     analysis = analyze_cfg(instructions, cfg, ctx, call_names)
     analysis.frame = layout
     return analysis

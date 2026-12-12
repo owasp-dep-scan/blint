@@ -44,6 +44,7 @@ from blint.lib.memsafe.engine import (
 )
 from blint.lib.memsafe.frames import recover_frame_layout
 from blint.lib.memsafe.isa.structured import decode_binary_function
+from blint.lib.memsafe.replay import replay_path, state_after, state_before
 from blint.lib.memsafe.state import Pointer
 
 ARCH_TARGETS = {
@@ -74,6 +75,58 @@ def describe(value):
     return f"{value.desc()} (from parameter {value.param_source})"
 
 
+def print_state(state, prefix=""):
+    """One abstract state as lines of cells."""
+    sp = describe(state.sp_frame_offset)
+    print(f"{prefix}sp={sp}")
+    for family, content in sorted(state.registers.items()):
+        print(f"{prefix}  {family}={describe(content)}")
+    slots = sorted(state.frame_slots.items())
+    if slots:
+        rendered = ", ".join(
+            f"[frame {offset:#x} x{width}]={describe(content)}" for (offset, width), content in slots
+        )
+        print(f"{prefix}  frame slots: {rendered}")
+
+
+def print_replay(result, args, call_names):
+    """The replayed states of one function, per instruction or per path."""
+    if result.fixed_point is None:
+        print(f"replay: none (the function was not assessed: {result.reason!r})")
+        return
+    fx = result.fixed_point
+    if args.states:
+        for ins in fx.instructions:
+            before = state_before(fx, ins.address, call_names)
+            after = state_after(fx, ins.address, call_names)
+            print(f"\n{ins.address:#x} {ins.mnemonic} {ins.operand_text}")
+            if before is not None:
+                print_state(before, "  before: ")
+            else:
+                print("  before: unreachable")
+            if after is not None:
+                print_state(after, "  after:  ")
+            else:
+                print("  after:  none (the path ends here)")
+    if args.path:
+        path = replay_path(fx, call_names=call_names)
+        print("\npath replay:")
+        for address, state in path.steps:
+            ins = fx.instructions[fx.index_of[address]]
+            print(f"\n{ins.address:#x} {ins.mnemonic} {ins.operand_text}")
+            print_state(state, "  ")
+        directions = ", ".join(
+            f"{d.address:#x}={'taken' if d.taken else 'fallthrough'}"
+            if d.target is None
+            else f"{d.address:#x}->{d.target:#x}"
+            for d in path.decisions
+        )
+        print(f"\n  decisions: {directions or 'none'}")
+        print(f"  complete: {path.complete} end: {path.end_reason!r}")
+        for dropped in path.dropped:
+            print(f"  dropped: {dropped}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", required=True, help="path to the ELF to analyse")
@@ -83,6 +136,17 @@ def main() -> int:
         required=True,
         choices=sorted(ARCH_TARGETS),
         help="architecture the binary was built for",
+    )
+    parser.add_argument(
+        "--states",
+        action="store_true",
+        help="print the replayed state before and after every instruction",
+    )
+    parser.add_argument(
+        "--path",
+        action="store_true",
+        help="print one path replay from the function's entry, with the "
+        "branch decisions the values decide, and what it dropped",
     )
     args = parser.parse_args()
 
@@ -145,6 +209,10 @@ def main() -> int:
     if result.unmodelled:
         counts = ", ".join(f"{name} x{count}" for name, count in sorted(result.unmodelled.items()))
         print(f"unmodelled instructions (writes unknown, stores through): {counts}")
+    if args.states or args.path:
+        print_replay(result, args, call_names)
+    if args.states or args.path:
+        return 0
     registers = ARGUMENT_REGISTERS[args.arch]
     for observation in result.observations:
         name = observation.call_name or "indirect call"

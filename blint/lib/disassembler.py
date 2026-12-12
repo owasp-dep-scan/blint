@@ -3791,6 +3791,11 @@ class _CfgMemoryView:
         return any(start <= address and end <= stop for start, stop in self._read_only)
 
 
+
+def cfg_memory_view(parsed_obj) -> _CfgMemoryView:
+    """The memory view the CFG builder reads one binary's jump tables through."""
+    return _CfgMemoryView(parsed_obj)
+
 def _operand_model_records(
     truncated_instr_list: list,
     *,
@@ -3877,45 +3882,57 @@ def _operand_model_records(
     return records
 
 
-def _fill_noreturn_calls(
+def import_name_of_call(record, import_name_lookup: dict, thumb: bool):
+    """The import a call lands on, or None when the import tables name none.
+
+    Only an address the binary's own import tables name counts: the stub
+    a direct call lands on, or the slot (GOT, IAT) an indirect call reads
+    its target from. A local function whose name resembles a library
+    function is never named here.
+    """
+    from blint.lib.call_names import lookup_address
+    from blint.lib.memsafe.isa.model import InstructionKind, MemoryDirection
+
+    if not record.parsed:
+        return None
+    address = None
+    if record.kind == InstructionKind.CALL:
+        address = record.target
+    elif record.kind == InstructionKind.INDIRECT_CALL:
+        # The slot read; an x86 call also lists the return-address push.
+        reads = [
+            access
+            for access in record.memory
+            if access.direction == MemoryDirection.READ and access.index is None
+        ]
+        if len(reads) == 1:
+            access = reads[0]
+            if access.pc_relative_address is not None:
+                address = access.pc_relative_address
+            elif access.base is None:
+                address = access.displacement
+    if address is None:
+        return None
+    return lookup_address(import_name_lookup, address, thumb=thumb)
+
+
+def fill_noreturn_calls(
     model_records: list, import_name_lookup: dict, thumb: bool
 ) -> None:
     """Mark the calls the import tables name as no-return.
 
-    Only an address the binary's own import tables name counts: the stub
-    a direct call lands on, or the slot (GOT, IAT) an indirect call reads
-    its target from. A local function whose name resembles a no-return
-    library function is never evidence. The model's ``noreturn`` field is
-    reserved for this, and the block graph drops the fall-through edge of
-    an unconditional call marked here.
+    Only a call :func:`import_name_of_call` names counts, so a local
+    function whose name resembles a no-return library function is never
+    evidence. The model's ``noreturn`` field is reserved for this, and
+    the block graph drops the fall-through edge of an unconditional call
+    marked here.
     """
     from dataclasses import replace
 
-    from blint.lib.call_names import is_noreturn_call_name, lookup_address
-    from blint.lib.memsafe.isa.model import InstructionKind, MemoryDirection
+    from blint.lib.call_names import is_noreturn_call_name
 
     for index, record in enumerate(model_records):
-        if not record.parsed:
-            continue
-        address = None
-        if record.kind == InstructionKind.CALL:
-            address = record.target
-        elif record.kind == InstructionKind.INDIRECT_CALL:
-            # The slot read; an x86 call also lists the return-address push.
-            reads = [
-                access
-                for access in record.memory
-                if access.direction == MemoryDirection.READ and access.index is None
-            ]
-            if len(reads) == 1:
-                access = reads[0]
-                if access.pc_relative_address is not None:
-                    address = access.pc_relative_address
-                elif access.base is None:
-                    address = access.displacement
-        if address is None:
-            continue
-        import_name = lookup_address(import_name_lookup, address, thumb=thumb)
+        import_name = import_name_of_call(record, import_name_lookup, thumb)
         if import_name is None or not is_noreturn_call_name(import_name.name):
             continue
         model_records[index] = replace(record, noreturn=True)
@@ -4629,7 +4646,7 @@ def disassemble_functions(
                         default_mode=used_arm32_mode,
                     )
                     if model_records and import_name_lookup:
-                        _fill_noreturn_calls(model_records, import_name_lookup, is_arm32)
+                        fill_noreturn_calls(model_records, import_name_lookup, is_arm32)
                 except Exception as exc:
                     LOG.debug(f"Operand-model records failed for '{func_name}': {exc}")
                     model_records = []

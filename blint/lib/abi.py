@@ -122,6 +122,10 @@ class CallingConvention:
     variadic_argument_registers: tuple[str, ...] | None = None
     # The callee pops the argument bytes on return (i386 __stdcall).
     callee_pops_arguments: bool = False
+    # The register that carries the caller's address for a returned
+    # structure too large for the return registers (AAPCS64 x8). It is
+    # a pointer argument the integer argument registers do not list.
+    indirect_result_register: str | None = None
     notes: tuple[str, ...] = ()
 
     def argument_position_is_stack(self, position: int) -> bool:
@@ -369,6 +373,7 @@ AAPCS64 = CallingConvention(
     frame_pointer="x29",
     link_register="x30",
     stack_alignment=16,
+    indirect_result_register="x8",
     variadic=VariadicRule.AS_NAMED,
     notes=("x18 is the platform register: reserved on Apple, caller-saved elsewhere.",),
 )
@@ -390,6 +395,7 @@ APPLE_ARM64 = CallingConvention(
     frame_pointer="x29",
     link_register="x30",
     stack_alignment=16,
+    indirect_result_register="x8",
     variadic=VariadicRule.STACK,
     notes=(
         "Evidence: a Mach-O arm64 slice or an *-apple-* triple.",

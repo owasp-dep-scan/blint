@@ -28,6 +28,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from blint.lib.memsafe import domain
+from blint.lib.memsafe.effects import CallSite, call_effect
 from blint.lib.memsafe.frames import FrameLayout
 from blint.lib.memsafe.isa.model import Instruction, InstructionKind, MemoryDirection
 from blint.lib.memsafe.state import (
@@ -46,11 +47,6 @@ from blint.lib.memsafe.transfer import (
     step_conservatively,
     zero_test_facts,
 )
-
-# The allocation families this driver names heap regions by. The calls
-# are known from imports and symbols, never from the analysed
-# function's own name; the API-summary deliverable widens this table.
-ALLOCATOR_NAMES = frozenset({"malloc", "calloc", "realloc", "strdup", "aligned_alloc"})
 
 # Widening starts after a block has been entered this many times, and
 # a block stops being entered after this many more.
@@ -78,8 +74,66 @@ class CallObservation:
 
 
 @dataclass
+class FixedPoint:
+    """The settled states of one converged analysis, for replay.
+
+    ``entry_states`` maps each block to the state its walk starts
+    from, the join of its predecessors' settled edge exits, widened at
+    the loop heads. ``edge_states`` maps each block to its successors'
+    exit states, the branch narrowing included, exactly as the fixed
+    point left them. The maps are the fixed point's own output, and
+    the replay entry points read them without running the worklist
+    again; a state handed out is a copy, so no reader can move the
+    settled result.
+    """
+
+    blocks: tuple[tuple[int, int], ...]
+    successors: Mapping[int, tuple[tuple[int, str], ...]]
+    predecessors: Mapping[int, tuple[int, ...]]
+    entry_states: Mapping[int, AbstractState]
+    edge_states: Mapping[int, Mapping[int, AbstractState]]
+    loop_heads: frozenset[int]
+    instructions: list[Instruction]
+    index_of: Mapping[int, int]
+    # The context the fixed point ran under: replay steps the same
+    # transfer functions with the same convention, frame layout and
+    # parameter facts, or the states would not reproduce.
+    ctx: TransferContext
+    # The callee names the fixed point resolved its calls with; replay
+    # names the same callees, so an allocation names the same heap
+    # object and a summary applies to the same calls.
+    call_names: Mapping[int, str] | None = None
+
+    def block_of(self, address: int) -> int | None:
+        """The block whose instruction range holds ``address``."""
+        index = self.index_of.get(address)
+        if index is None:
+            return None
+        return next(
+            (number for number, (first, last) in enumerate(self.blocks) if first <= index <= last),
+            None,
+        )
+
+    def block_entry_state(self, block: int) -> AbstractState | None:
+        """A copy of the state one block's walk starts from."""
+        state = self.entry_states.get(block)
+        return state.copy() if state is not None else None
+
+    def edge_exit_state(self, src: int, dst: int) -> AbstractState | None:
+        """A copy of the settled exit state on the edge ``src`` to ``dst``."""
+        state = self.edge_states.get(src, {}).get(dst)
+        return state.copy() if state is not None else None
+
+
+@dataclass
 class FunctionAnalysis:
-    """The driver's output for one function."""
+    """The driver's output for one function.
+
+    ``converged`` is False whenever ``reason`` names why: an unknown
+    architecture, no instructions, a decode failure, or a budget. A
+    function that hit a budget keeps no observations, so nothing
+    downstream can mistake a partial state for a settled one.
+    """
 
     arch: str
     convention: str
@@ -90,9 +144,15 @@ class FunctionAnalysis:
     steps: int = 0
     blocks: int = 0
     reason: str | None = None
+    # The budget the walk hit, "block visits" or "instruction steps",
+    # when the function was not assessed because of one.
+    budget_hit: str | None = None
     # The function's recovered frame layout, for the tests, the debug
     # script and the detectors.
     frame: FrameLayout | None = None
+    # The settled states of a converged analysis, for replay. None
+    # when the function was not assessed: a budget leaves no states.
+    fixed_point: FixedPoint | None = None
     # Bookkeeping of the driver itself: the call sites already
     # recorded, so a block the fixed point walks twice replaces the
     # site's observation instead of adding one, and the instructions
@@ -206,8 +266,11 @@ def _narrow_for_branch(
     if facts.kind == "test":
         if not facts.same_operands or op not in ("==", "!="):
             return taken_state, fall_state
-        taken_state.narrow_on_branch(facts, "==", False, True)
-        fall_state.narrow_on_branch(facts, "==", False, False)
+        # A test of a register against itself compares it with zero,
+        # and the branch's own condition says which edge holds the
+        # zero: je takes the zero edge, jne the one without it.
+        taken_state.narrow_on_branch(facts, "==", False, op == "==")
+        fall_state.narrow_on_branch(facts, "==", False, op != "==")
         return taken_state, fall_state
     if facts.operation == COMPARE_ADD:
         # An add's flags describe the sum, not a relation between the
@@ -219,13 +282,44 @@ def _narrow_for_branch(
     return taken_state, fall_state
 
 
-def _bare_name(name: str | None) -> str | None:
-    """A call target's plain name, without spelling decorations."""
-    if not name:
+def decide_branch(state: AbstractState, ins: Instruction, ctx: TransferContext) -> bool | None:
+    """Which way a conditional branch goes, when the state decides it.
+
+    True for the taken edge and False for the fall-through when every
+    combination the compared values allow agrees; None when the values
+    do not decide it. The comparison that decides here is the one the
+    branch narrowing applies, the branch's own operator included, so a
+    decided branch and its narrowed edges can never disagree.
+    """
+    condition = _condition_of_branch(ins)
+    if condition is None:
         return None
-    bare = name.rsplit("::", 1)[-1].split("@", 1)[0]
-    bare = bare.removeprefix("__imp_").removeprefix("_")
-    return bare
+    op, signed = condition
+    if ins.mnemonic in ("cbz", "cbnz"):
+        facts = zero_test_facts(state, ins, ctx)
+    else:
+        facts = _facts_usable(state.flags, state)
+        if facts is not None and facts.kind == "test":
+            if not facts.same_operands:
+                return None
+        elif facts is not None and (
+            facts.operation == COMPARE_ADD
+            or (facts.operation == COMPARE_AND and facts.kind == "cmp")
+        ):
+            return None
+    if facts is None:
+        return None
+    if facts.kind == "test":
+        # ``test r, r`` and ``tst r, r`` set the zero and sign flags for
+        # the register and clear the carry and overflow flags. A signed
+        # condition and an equality then read as a comparison with zero,
+        # and so does an unsigned one on x86, whose carry means "below".
+        # AArch64's carry means "not below", so with it clear hi and hs
+        # are never taken and lo and ls always are.
+        if not signed and op not in ("==", "!=") and ctx.arch == "aarch64":
+            return op in ("<", "<=")
+        return domain.compare(facts.left, op, domain.constant(0, facts.left.width), signed=signed)
+    return domain.compare(facts.left, op, facts.right, signed=signed)
 
 
 def analyze_cfg(
@@ -264,12 +358,14 @@ def analyze_cfg(
         work.remove(block)
         if analysis.steps > MAX_STEPS:
             analysis.reason = "instruction budget exhausted"
+            analysis.budget_hit = "instruction steps"
             analysis.converged = False
             break
         visits[block] += 1
         analysis.visits += 1
         if visits[block] > MAX_BLOCK_VISITS:
             analysis.reason = "visit budget exhausted"
+            analysis.budget_hit = "block visits"
             analysis.converged = False
             continue
         in_state = _block_in_state(block, predecessors, out_states, in_states.get(block))
@@ -296,12 +392,33 @@ def analyze_cfg(
                     if successor not in work:
                         work.append(successor)
     analysis.blocks = len(blocks)
+    if analysis.converged:
+        unresolved = _unresolved_indirect_jump(blocks, instructions, successors, in_states, call_names)
+        if unresolved is not None:
+            # The jump may land on the blocks no path reached, a table
+            # the CFG could not read: their states, and every join they
+            # would feed, are missing, so no state here may be read.
+            analysis.converged = False
+            analysis.reason = f"unresolved indirect jump at {unresolved:#x}"
     if not analysis.converged:
         # A walk cut short by a budget leaves states short of the fixed
         # point, which no detector may read.
         analysis.observations.clear()
-    elif ctx.frame is not None and ctx.frame.alloca_sites:
-        _settle_alloca_extents(ctx.frame, blocks, instructions, in_states, index_of, ctx, call_names)
+    else:
+        analysis.fixed_point = FixedPoint(
+            blocks=tuple(blocks),
+            successors={block: tuple(edges) for block, edges in successors.items()},
+            predecessors={block: tuple(edges) for block, edges in predecessors.items()},
+            entry_states=dict(in_states),
+            edge_states={block: dict(edges) for block, edges in out_states.items()},
+            loop_heads=frozenset(loop_heads),
+            instructions=instructions,
+            index_of=dict(index_of),
+            ctx=ctx,
+            call_names=dict(call_names) if call_names is not None else None,
+        )
+        if ctx.frame is not None and ctx.frame.alloca_sites:
+            _settle_alloca_extents(ctx.frame, analysis.fixed_point)
     return analysis
 
 
@@ -427,6 +544,49 @@ def _block_in_state(
     return joined
 
 
+def _unresolved_indirect_jump(
+    blocks: list[tuple[int, int]],
+    instructions: list[Instruction],
+    successors: Mapping[int, list[tuple[int, str]]],
+    reached: Mapping[int, AbstractState],
+    call_names: Mapping[int, str] | None,
+) -> int | None:
+    """An indirect jump that may land inside the function, when there is one.
+
+    The walk ends a path at an indirect jump with no resolved targets
+    and no named slot, as a tail call. That holds only when the jump
+    leaves the function. Where some block of the function is reached by
+    no path, the jump may be a table the CFG could not read whose
+    targets are those blocks, and the address of the first such jump
+    on a reached block is returned. Alignment padding between functions
+    is no jump target and does not count.
+    """
+    unreached = [
+        block for block in range(len(blocks)) if block not in reached and not _is_padding(instructions, blocks[block])
+    ]
+    if not unreached:
+        return None
+    for block in sorted(reached):
+        ins = instructions[blocks[block][1]]
+        if (
+            ins.kind is InstructionKind.INDIRECT_JUMP
+            and not successors.get(block)
+            and _resolve_call_name(ins, call_names) is None
+        ):
+            return ins.address
+    return None
+
+
+def _is_padding(instructions: list[Instruction], block: tuple[int, int]) -> bool:
+    """Whether a block holds nothing but alignment padding (nop, int3, ud2)."""
+    first, last = block
+    return all(
+        instructions[index].mnemonic.startswith("nop")
+        or instructions[index].mnemonic in ("int3", "ud2", "udf", "brk")
+        for index in range(first, last + 1)
+    )
+
+
 def _edge_states_differ(previous: Mapping[int, AbstractState], current: Mapping[int, AbstractState]) -> bool:
     if set(previous) != set(current):
         return True
@@ -472,10 +632,13 @@ def _walk_block(
                 # A jump out of the function hands its arguments to the
                 # callee as a call would, and the callee returns to this
                 # function's caller: the path ends here. An indirect jump
-                # with no table behind it is such a jump too.
+                # with no table behind it is such a jump too, and a tail
+                # jump to a no-return function with it.
                 ended = True
                 break
-            _apply_call(state, ins, ctx, call_name)
+            if not step_call(state, ins, ctx, call_name):
+                ended = True
+                break
             continue
         outcome = step(state, ins, ctx)
         if outcome.unmodelled and ins.address not in analysis.counted_addresses:
@@ -508,44 +671,26 @@ def _walk_block(
     return exit_states, False
 
 
-def _settle_alloca_extents(
-    frame: FrameLayout,
-    blocks: list[tuple[int, int]],
-    instructions: list[Instruction],
-    in_states: Mapping[int, AbstractState],
-    index_of: Mapping[int, int],
-    ctx: TransferContext,
-    call_names: Mapping[int, str] | None,
-) -> None:
+def _settle_alloca_extents(frame, fx: FixedPoint) -> None:
     """The size of each dynamic stack adjustment, from the settled states.
 
     The layout names the register that holds each allocation's size and
-    the instruction before which it holds it. The block holding that
-    instruction is replayed from its settled entry state, so the size is
-    the fixed point's and never an earlier visit's. A size the state
-    cannot name, or one in a block no path reached, stays unknown rather
-    than guessed.
+    the instruction before which it holds it. The state there is the
+    replay of the settled fixed point, so the size is the fixed point's
+    and never an earlier visit's. A size the state cannot name, or one
+    at a point no path reaches, stays unknown rather than guessed.
     """
+    # The replay module builds on this one, so it is imported here.
+    from blint.lib.memsafe.replay import state_before
+
     frame.alloca_extents.clear()
     for site in frame.alloca_sites:
         site.extent = None
         if site.size_register is None or site.size_address is None:
             continue
-        index = index_of.get(site.size_address)
-        if index is None:
+        state = state_before(fx, site.size_address)
+        if state is None:
             continue
-        block = next((number for number, (first, last) in enumerate(blocks) if first <= index <= last), None)
-        if block is None or block not in in_states:
-            continue
-        state = in_states[block].copy()
-        for position in range(blocks[block][0], index):
-            ins = instructions[position]
-            if ins.kind is InstructionKind.CALL and ins.target is not None and ins.target == ins.address + ins.size:
-                step_conservatively(state, ins, ctx)
-            elif ins.kind in (InstructionKind.CALL, InstructionKind.INDIRECT_CALL):
-                _apply_call(state, ins, ctx, _resolve_call_name(ins, call_names))
-            else:
-                step(state, ins, ctx)
         value = state.read_register(site.size_register, PTR_WIDTH)
         if value is not None and not value.is_unknown:
             site.extent = value
@@ -607,22 +752,52 @@ def _resolve_call_name(ins: Instruction, call_names: Mapping[int, str] | None) -
     return None
 
 
+def step_call(
+    state: AbstractState,
+    ins: Instruction,
+    ctx: TransferContext,
+    call_name: str | None,
+) -> bool:
+    """Apply one call instruction to the state; False when the path ends there.
+
+    A call the binary's import tables name as no-return, or one a
+    summary says does not return, ends the path: no state flows past
+    it, and a merge after it never joins a state from it. The call
+    effect is not applied then, because nothing reads the state after
+    it. A conditional call may or may not run, so the state after it
+    is the join of the called and the skipped state, and the path goes
+    on whether or not the call returns.
+    """
+    if not ins.conditional:
+        return not ins.noreturn and _apply_call(state, ins, ctx, call_name)
+    called = state.copy()
+    if not ins.noreturn and _apply_call(called, ins, ctx, call_name):
+        state.assign(called.joined_with(state))
+    return True
+
+
 def _apply_call(
     state: AbstractState,
     ins: Instruction,
     ctx: TransferContext,
     call_name: str | None,
-) -> None:
+) -> bool:
     """The caller's view of a call: clobbers, pointer targets, return value.
 
-    The observation above recorded the state before any of this. At a
-    call the engine recognises as an allocation, the return value
-    names a heap object by this call site instead of going unknown.
+    The observation above recorded the state before any of this. The
+    call-effect step applies the ABI clobber and what the callee may
+    reach, from a summary when the context carries a provider and by
+    the conservative rule otherwise. At a call the engine recognises
+    as an allocation, the return value names a heap object by this
+    call site instead of going unknown. The result says whether the
+    call comes back, which is the driver's reason to end the path when
+    a summary says it does not.
     """
-    state.clobber_caller_saved(
-        ctx.convention.caller_saved,
-        ctx.convention.integer_argument_registers,
-        home_area_bytes=ctx.convention.stack.home_area_bytes,
+    call = CallSite(
+        address=ins.address,
+        target=ins.target,
+        name=call_name,
+        import_name=ctx.import_names.get(ins.address),
     )
-    if _bare_name(call_name) in ALLOCATOR_NAMES:
-        state.write_register(ctx.convention.integer_return_registers[0], state.allocate(ins.address))
+    effect = call_effect(state, call=call, ctx=ctx, provider=ctx.summary_provider)
+    return effect.returns

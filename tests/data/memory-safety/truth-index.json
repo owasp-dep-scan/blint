@@ -162,6 +162,15 @@
   "negatives_total": 10
  },
  {
+  "binary": "bin/apple/macos-arm64/plain-O2/binary__bin13_callee_frame_write.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/binary__bin13_callee_frame_write.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/binary__bin13_callee_frame_write.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
   "binary": "bin/apple/macos-arm64/plain-O2/c__cwe122_heap_buffer_overflow.dylib",
   "stripped": "stripped/apple/macos-arm64/plain-O2/c__cwe122_heap_buffer_overflow.dylib",
   "truth": "truth/apple/macos-arm64/plain-O2/c__cwe122_heap_buffer_overflow.json",
@@ -369,6 +378,15 @@
   "negatives_total": 10
  },
  {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin13_callee_frame_write.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin13_callee_frame_write.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O0/binary__bin13_callee_frame_write.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
   "binary": "bin/zig/linux-aarch64-gnu/plain-O0/c__cwe122_heap_buffer_overflow.so",
   "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/c__cwe122_heap_buffer_overflow.so",
   "truth": "truth/zig/linux-aarch64-gnu/plain-O0/c__cwe122_heap_buffer_overflow.json",
@@ -565,6 +583,15 @@
   "expected_total": 11,
   "negatives_present": 8,
   "negatives_total": 10
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin13_callee_frame_write.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin13_callee_frame_write.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O2/binary__bin13_callee_frame_write.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 5,
+  "negatives_total": 5
  },
  {
   "binary": "bin/zig/linux-aarch64-gnu/plain-O2/c__cwe122_heap_buffer_overflow.so",
@@ -765,6 +792,15 @@
   "negatives_total": 10
  },
  {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O0/binary__bin13_callee_frame_write.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin13_callee_frame_write.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O0/binary__bin13_callee_frame_write.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
   "binary": "bin/zig/linux-armhf-gnu/plain-O2/binary__bin01_libc_call_sizes.so",
   "stripped": "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin01_libc_call_sizes.so",
   "truth": "truth/zig/linux-armhf-gnu/plain-O2/binary__bin01_libc_call_sizes.json",
@@ -862,6 +898,15 @@
   "expected_total": 11,
   "negatives_present": 8,
   "negatives_total": 10
+ },
+ {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O2/binary__bin13_callee_frame_write.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin13_callee_frame_write.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O2/binary__bin13_callee_frame_write.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 5,
+  "negatives_total": 5
  },
  {
   "binary": "bin/zig/linux-i386-gnu/plain-O0/binary__bin01_libc_call_sizes.so",
@@ -963,6 +1008,15 @@
   "negatives_total": 10
  },
  {
+  "binary": "bin/zig/linux-i386-gnu/plain-O0/binary__bin13_callee_frame_write.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O0/binary__bin13_callee_frame_write.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O0/binary__bin13_callee_frame_write.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
   "binary": "bin/zig/linux-i386-gnu/plain-O2/binary__bin01_libc_call_sizes.so",
   "stripped": "stripped/zig/linux-i386-gnu/plain-O2/binary__bin01_libc_call_sizes.so",
   "truth": "truth/zig/linux-i386-gnu/plain-O2/binary__bin01_libc_call_sizes.json",
@@ -1062,6 +1116,15 @@
   "negatives_total": 10
  },
  {
+  "binary": "bin/zig/linux-i386-gnu/plain-O2/binary__bin13_callee_frame_write.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O2/binary__bin13_callee_frame_write.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O2/binary__bin13_callee_frame_write.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
   "binary": "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin01_libc_call_sizes.so",
   "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin01_libc_call_sizes.so",
   "truth": "truth/zig/linux-x86_64-gnu/plain-O0/binary__bin01_libc_call_sizes.json",
@@ -1159,6 +1222,15 @@
   "expected_total": 11,
   "negatives_present": 10,
   "negatives_total": 10
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin13_callee_frame_write.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin13_callee_frame_write.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O0/binary__bin13_callee_frame_write.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 5,
+  "negatives_total": 5
  },
  {
   "binary": "bin/zig/linux-x86_64-gnu/plain-O0/c__cwe122_heap_buffer_overflow.so",
@@ -1366,6 +1438,15 @@
   "expected_total": 11,
   "negatives_present": 8,
   "negatives_total": 10
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin13_callee_frame_write.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin13_callee_frame_write.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/binary__bin13_callee_frame_write.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 5,
+  "negatives_total": 5
  },
  {
   "binary": "bin/zig/linux-x86_64-gnu/plain-O2/c__cwe122_heap_buffer_overflow.so",
@@ -1584,6 +1665,15 @@
   "negatives_total": 10
  },
  {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/binary__bin13_callee_frame_write.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/binary__bin13_callee_frame_write.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/binary__bin13_callee_frame_write.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 5,
+  "negatives_total": 5
+ },
+ {
   "binary": "bin/zig/wasm32-wasi/plain-O0/c__cwe122_heap_buffer_overflow.wasm",
   "stripped": "stripped/zig/wasm32-wasi/plain-O0/c__cwe122_heap_buffer_overflow.wasm",
   "truth": "truth/zig/wasm32-wasi/plain-O0/c__cwe122_heap_buffer_overflow.json",
@@ -1798,6 +1888,15 @@
   "expected_total": 11,
   "negatives_present": 6,
   "negatives_total": 10
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/binary__bin13_callee_frame_write.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/binary__bin13_callee_frame_write.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/binary__bin13_callee_frame_write.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 5,
+  "negatives_total": 5
  },
  {
   "binary": "bin/zig/wasm32-wasi/plain-O2/c__cwe122_heap_buffer_overflow.wasm",

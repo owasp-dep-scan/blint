@@ -30,7 +30,7 @@ unknown.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from enum import Enum
 from math import gcd
 from typing import Literal
@@ -71,7 +71,7 @@ class Value:
     signed_bounds: bool = False
     from_param: bool = False
     from_input: bool = False
-    param_source: int | None = field(default=None, compare=False)
+    param_source: int | None = None
 
     def __post_init__(self) -> None:
         if self.kind is ValueKind.SET:
