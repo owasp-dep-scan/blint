@@ -1,0 +1,87 @@
+blint/lib/debuginfo/model.py
+  s_899c1a798c3de4::t_e532548ca8769e 110-115,120-127,134-135
+blint/lib/debuginfo/reader.py
+  s_899c1a798c3de4::t_e5ef4dd835a955 29,35,325,335,346,548-550,556-558,568-569,571-580,584-593,621-633,656,660,662-666,671-674,676,682-705,707,709-725,732-761,783-784
+blint/lib/memsafe/cfa.py
+  s_899c1a798c3de4::t_7ec970a60b07e6 1-1158
+blint/lib/memsafe/driver.py
+  s_899c1a798c3de4::t_47fd777580c303 31,34,93-95,239,303-304,511-554
+blint/lib/memsafe/engine.py
+  s_899c1a798c3de4::t_44e825efa48f7d 24,159-160,174-181,207,209,211,222,224-235,237-239
+blint/lib/memsafe/frames.py
+  s_899c1a798c3de4::t_d04abd185cd010 1-1980
+blint/lib/memsafe/state.py
+  s_899c1a798c3de4::t_a6e36a722c0537 27-34,45,61-63,213,223-227,257,273-274,296,319,640-659,661-683
+blint/lib/memsafe/transfer.py
+  s_899c1a798c3de4::t_5d5135876f9248 42,120-122,146
+tests/data/memory-safety-frames/build.sh
+  s_899c1a798c3de4::t_8aff3496e5483b 1-29
+tests/data/memory-safety-frames/src/alloca.c
+  s_899c1a798c3de4::t_dfef0b30a0acf1 1-18
+tests/data/memory-safety-frames/src/bodystore.c
+  s_899c1a798c3de4::t_ab7ef3b144c28a 1-18
+tests/data/memory-safety-frames/src/dataalias.c
+  s_899c1a798c3de4::t_c8f41ff82b6d6c 1-8
+tests/data/memory-safety-frames/src/endptr.c
+  s_899c1a798c3de4::t_c5d2ca96836815 1-13
+tests/data/memory-safety-frames/src/escape.c
+  s_899c1a798c3de4::t_9af45e4c748b0b 1-14
+tests/data/memory-safety-frames/src/escsaved.c
+  s_899c1a798c3de4::t_6902768340d3f3 1-11
+tests/data/memory-safety-frames/src/halfread.c
+  s_899c1a798c3de4::t_83b399dfe002ee 1-9
+tests/data/memory-safety-frames/src/inline.c
+  s_899c1a798c3de4::t_cafeb2a0f2490f 1-21
+tests/data/memory-safety-frames/src/libcall.c
+  s_899c1a798c3de4::t_3407c51ac8f878 1-31
+tests/data/memory-safety-frames/src/samename1.c
+  s_899c1a798c3de4::t_da8e6fda03a7d3 1-4
+tests/data/memory-safety-frames/src/samename2.c
+  s_899c1a798c3de4::t_7b9a009cb6ff9e 1-4
+tests/data/memory-safety-frames/src/shrinkwrap.s
+  s_899c1a798c3de4::t_8ed0989e68d94a 1-39
+tests/data/memory-safety-frames/src/sret.c
+  s_899c1a798c3de4::t_24e7939827a8c7 1-27
+tests/data/memory-safety-frames/src/tls.c
+  s_899c1a798c3de4::t_b6b332f0684d9b 1-8
+tests/data/memory-safety/build.py
+  s_899c1a798c3de4::t_d23ec8be2e9f2e 73-79,95,115-116,129-130
+tests/data/memory-safety/manifest.json
+  s_899c1a798c3de4::t_8d39fbad1f8ea8 548-723,1420-1595
+tests/data/memory-safety/truth-index.json
+  s_899c1a798c3de4::t_462c30544baea6 668-1063
+tests/memsafe_frame_truth.py
+  s_899c1a798c3de4::t_4754be79c2488c 1-313
+tests/scripts/memsafe_debug_state.py
+  s_899c1a798c3de4::t_afc22c7f3b0973 2,5-16,22-23,35,37-38,43,45-46,52-53,59-60,102-107,115-117,119-140,142
+tests/test_memsafe_cfa.py
+  s_899c1a798c3de4::t_210204c0e95838 1-1020
+tests/test_memsafe_cold_fragments.py
+  s_899c1a798c3de4::t_d1fc1b3803cd08 24,48,52,61,117,155-188
+tests/test_memsafe_engine_fixtures.py
+  s_899c1a798c3de4::t_9228b9bc4ebfee 38-39,55-58,64-65,205-209,381,388,393-399,404,415-416,551-555,558,571-586
+tests/test_memsafe_frame_fixtures.py
+  s_899c1a798c3de4::t_bbcbad3aab9131 1-274
+tests/test_memsafe_frame_objects.py
+  s_899c1a798c3de4::t_7319c1e01a7e7c 1-672
+tests/test_memsafe_frames.py
+  s_899c1a798c3de4::t_bd89818df78b44 1-848
+tests/test_memsafe_isa_structured.py
+  s_899c1a798c3de4::t_3d560d52359372 397-419
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5fbde1c46e49758435f98bfe185412c23b25f6e0",
+  "prompts": {},
+  "sessions": {
+    "s_899c1a798c3de4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_0d3ed768-4991-4112-97cf-0dc6978bf9e5",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
