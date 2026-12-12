@@ -1,0 +1,33 @@
+tests/data/memory-safety-frames/build.sh
+  s_4103536ba0bfe0::t_c039719e2f347e 4-6,13,20-29
+tests/data/memory-safety-frames/src/bodystore.c
+  s_4103536ba0bfe0::t_c83af19388d34b 1-18
+tests/data/memory-safety-frames/src/endptr.c
+  s_4103536ba0bfe0::t_73f2448cbf8f24 1-13
+tests/data/memory-safety-frames/src/escsaved.c
+  s_4103536ba0bfe0::t_4059f33a186ecc 1-11
+tests/data/memory-safety-frames/src/inline.c
+  s_4103536ba0bfe0::t_a01aeeff9f4f90 1-21
+tests/data/memory-safety-frames/src/shrinkwrap.s
+  s_4103536ba0bfe0::t_dcda03a1ca78b4 1-39
+tests/data/memory-safety-frames/src/sret.c
+  s_4103536ba0bfe0::t_ca64a528794896 1-27
+tests/data/memory-safety-frames/src/tls.c
+  s_4103536ba0bfe0::t_dce0373f021903 1-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "be155fb0bc5d75441ffe387df46baa914b8995bd",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
