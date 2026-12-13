@@ -1,0 +1,21 @@
+tests/test_memsafe_engine_fixtures.py
+  s_8e60ddc656134c::t_aa94dfcf002b59 45
+  s_8e60ddc656134c::t_cb6a65f15fe1bb 401-405,408,414-420
+  s_8e60ddc656134c::t_be5195effee2d9 421-422
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "821d20e0b5723d15ebae4b7ac538f59ccbc4565e",
+  "prompts": {},
+  "sessions": {
+    "s_8e60ddc656134c": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_c1ab0dad-8a59-43c6-9dbd-1c2a3e938070",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
