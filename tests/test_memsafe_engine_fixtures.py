@@ -39,11 +39,10 @@ from blint.lib.debuginfo.reader import read_debug_info
 from blint.lib.memsafe.cfa import read_call_frame_info
 from blint.lib.memsafe.domain import Value, constant
 from blint.lib.memsafe.engine import (
-    analyze_function,
     call_names_for_binary,
-    call_names_from_record,
 )
 from blint.lib.memsafe.state import Pointer, Region, RegionKind
+from blint.lib.memsafe.summaries import analyze_binary
 
 FIXTURE_DIR = "tests/data/memory-safety"
 
@@ -399,22 +398,26 @@ def call_frame_info(fixture, build):
     return read_call_frame_info(load(fixture, build)[0])
 
 
-def analysis(fixture, build, function):
-    """The engine's result for one function of one build."""
-    parsed, symbols, records, binary_names, debug_info = load(fixture, build)
-    symbol = symbols.get(function)
-    if symbol is None:
-        pytest.skip(f"{function} is not in this build")
-    return analyze_function(
+@cache
+def whole_binary(fixture, build):
+    """The bottom-up pass over one fixture build, summaries included."""
+    parsed, _symbols, _records, binary_names, debug_info = load(fixture, build)
+    return analyze_binary(
         parsed,
-        address=symbol.value,
-        size=symbol.size,
         arch_target=BUILDS[build][2],
-        call_names={**binary_names, **call_names_from_record(records.get(function, {}))},
-        name=function,
+        call_names=binary_names,
         debug_info=debug_info,
         cfi=call_frame_info(fixture, build),
     )
+
+
+def analysis(fixture, build, function):
+    """The engine's result for one function of one build."""
+    _parsed, symbols, _records, _names, _debug = load(fixture, build)
+    symbol = symbols.get(function)
+    if symbol is None:
+        pytest.skip(f"{function} is not in this build")
+    return whole_binary(fixture, build).analyses[symbol.value]
 
 
 def call_matches(name, sink):

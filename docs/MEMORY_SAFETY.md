@@ -397,6 +397,91 @@ checks every entry against the header prototypes that zig ships (parameter
 count, variadic mark, and which parameters are pointers), from a snapshot that
 `tests/scripts/memsafe_apis_prototypes.py` regenerates.
 
+## Function summaries
+
+The binary's own functions hide the library calls behind them: a wrapper
+around `memcpy` writes through its destination parameter, and a wrapper
+around `free` frees its argument. `blint/lib/memsafe/summaries.py`
+computes what each of the binary's own functions does to its caller's
+state, bottom-up over the call graph. The graph's edges are the calls
+bound to local definitions (see below). Tarjan's algorithm splits it into
+strongly connected components, callees before callers. A function that
+does not call itself is analysed once; a component whose members call
+each other starts from no summary, which is the conservative rule, and
+is iterated until its summaries stop changing or a bound of five rounds
+is hit, in which case no member keeps a summary. Each summary is keyed by
+the function's entry address, never by its name, and is computed only
+from the function's code and the summaries of its callees, so a stripped
+binary gets the same summaries as its unstripped twin.
+
+A summary records, per parameter position, the writes the function makes
+through that argument: the length (another parameter with any slack, a
+fixed byte count, or unknown), whether the length is exact or only an
+upper bound, and the byte offset inside the object where the write
+starts. A write made on some paths only, including one a conditional
+tail jump makes on its taken edge, is never exact. The summary also
+records which parameters the function frees on every path and which on
+some path only. A test of the full pointer against zero counts toward an
+every-path free, because on the zero edge there is no object to free; a
+flag, a reference count or a test of the pointer's low 32 bits does not.
+It records what the function returns (a fresh allocation of a named
+family that may be NULL, or one of its own arguments unchanged), the
+parameter it passes on as a format and where its variadic arguments
+start, whether it never returns, whether it returns twice, and whether it
+writes only through its arguments.
+
+Some functions may write memory the summary cannot name, and their
+summary says so with `writes_anywhere`: a store through a pointer the
+state cannot place (one loaded from memory, or one a condition selects),
+a call whose memory effect is the conservative rule (no summary, a format
+the gate cannot check, an argument passed on the stack), an instruction
+that may write memory its operands do not list (a system call, or one the
+decoder could not read, such as a masked store), two different
+parameters passed on as formats, or a path that runs off the end of the
+function into code that is not its own. Such a write may reach any object
+the caller holds, including an argument the summary does not name, so
+the call takes the conservative memory effect, and only the return,
+no-return, free and format facts stand. A function whose paths run off
+its end is never read as never returning. A store into a global or a
+heap object only takes away the writes-only promise: the call then
+forgets every global and heap slot.
+
+The pass hands out a summary only for a function that was fully
+analysed: converged and no reason recorded. `analyze_binary` analyses a
+whole binary and returns every function's analysis, the summaries, and
+the reason each function without one was withheld; `analyze_function`
+keeps its signature and takes the chained provider, which answers a call
+bound to a summarised local function from the summary and every other
+call from the API-summary table. A call is bound to the local definition
+when it targets the definition directly, or, on ELF, when the PLT stub
+or GOT slot it reaches names a locally defined symbol the load-time
+lookup cannot replace: a LOCAL binding, PROTECTED or HIDDEN visibility,
+DT_SYMBOLIC or DF_SYMBOLIC, or an executable (ET_EXEC, or ET_DYN marked
+DF_1_PIE; an interpreter alone does not make a library an executable).
+An exported default-visibility symbol reached through its PLT stub can
+be replaced at load time, so that call keeps the conservative effect, and
+so does a library call to a name the binary defines itself. On Mach-O and
+PE only a direct call to the definition binds.
+
+A function that passes its own parameter on as a format is summarised
+with the callee's full effect, and the format gate moves to its callers:
+a caller whose format argument is a proved constant with no storing
+conversion takes the summary, and any other caller takes the
+conservative memory effect. The gate checks a pointer to the start of
+the parameter's string only.
+
+At a call that takes a summary, the caller keeps what the summary proves
+untouched: the spilled copies of arguments the callee never writes
+survive, a bounded write lands as one slot of the written length instead
+of forgetting the object, and a callee that returns one of its arguments
+hands that pointer back. A callee that returns twice gives its callers a
+returns-twice-only summary, and they forget their tracked frame at the
+call, the way `setjmp` itself is handled. The summary shapes are pinned
+in `tests/test_memsafe_function_summaries.py`, the facts a summary must
+not claim in `tests/test_memsafe_summary_soundness.py`, and the engine
+fixture rows in `tests/test_memsafe_engine_fixtures.py` run through
+`analyze_binary`.
+
 ## SARIF
 
 `--sarif` writes `blint.sarif`, one SARIF 2.1.0 log for the whole run. It is

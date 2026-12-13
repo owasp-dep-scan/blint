@@ -41,7 +41,7 @@ from typing import Any
 
 import yaml
 
-from blint.lib.memsafe.effects import CallSite, CallSummary, ReturnSpec, WriteLength
+from blint.lib.memsafe.effects import CallSite, CallSummary, FormatPass, ReturnSpec, WriteLength
 
 # The platform families an entry may name. The C families come from the
 # binary itself: the ELF interpreter and needed libraries, the Mach-O
@@ -1017,6 +1017,37 @@ def _imported_and_defined_names(parsed_obj: Any) -> tuple[set[str], set[str]]:
     return imported, defined
 
 
+def _format_pass(entry: ApiEntry) -> FormatPass:
+    """The format fact one entry carries, with its va_list position."""
+    va_list = next((index for index, role in sorted(entry.roles.items()) if role == "va_list"), None)
+    return FormatPass(
+        argument=entry.format.argument,
+        variadic_from=entry.format.variadic_from,
+        va_list_argument=va_list,
+    )
+
+
+def format_argument_is_constant(argument: int, call: CallSite, reader: MemoryReader) -> bool:
+    """Whether one call's format argument is a constant string that writes nothing.
+
+    The caller's state must prove the format register points into a
+    data object at a constant offset; the string there must sit in
+    read-only memory, be a narrow string, and use only conversions
+    that store nothing. The gate reads the argument by position, which
+    is how an entry's format spec and a function summary's format fact
+    both reach it.
+    """
+    if not 0 <= argument < len(call.argument_addresses):
+        return False
+    address = call.argument_addresses[argument]
+    if address is None:
+        return False
+    raw = reader.string_at(address)
+    if raw is None:
+        return False
+    return not format_writes_memory(raw)
+
+
 class ApiSummaryProvider:
     """The provider the engine runs with by default.
 
@@ -1024,6 +1055,12 @@ class ApiSummaryProvider:
     and the platform families of the binary the call sits in. A call
     the import tables do not name, and an entry marked conservative,
     get None, which is the conservative rule whole.
+
+    A call the binary's own tables bind to a function the binary defines
+    (an exported local function reached through its PLT stub, whose slot
+    relocation names a defined symbol) names that function, not the
+    library's, so its entry never answers: the program's own code may do
+    anything the library's contract does not hold for.
 
     ``hooked`` says the binary runs its own code inside the library's
     allocations: it imports an allocation hook the table marks
@@ -1033,12 +1070,23 @@ class ApiSummaryProvider:
     """
 
     def __init__(
-        self, table: ApiTable, families: tuple[str, ...], reader: MemoryReader, hooked: bool = False
+        self,
+        table: ApiTable,
+        families: tuple[str, ...],
+        reader: MemoryReader,
+        hooked: bool = False,
+        defined_names: frozenset[str] = frozenset(),
     ) -> None:
         self._table = table
         self._families = families
         self._reader = reader
         self._hooked = hooked
+        self._defined_names = defined_names
+
+    @property
+    def reader(self) -> MemoryReader:
+        """The read-only view of the binary's memory the format gate reads through."""
+        return self._reader
 
     def __deepcopy__(self, memo: dict[int, Any]) -> ApiSummaryProvider:
         # Fixed after construction: copies of an analysis share it, the
@@ -1055,6 +1103,7 @@ class ApiSummaryProvider:
             platform_families(parsed_obj),
             MemoryReader(parsed_obj),
             hooked=bool(imported & table.hook_names) or bool(defined & table.heap_names) or "\0unreadable" in defined,
+            defined_names=frozenset(defined),
         )
 
     @property
@@ -1065,9 +1114,20 @@ class ApiSummaryProvider:
     def hooked(self) -> bool:
         return self._hooked
 
-    def summary_for(self, call: CallSite) -> CallSummary | None:
-        """The summary for one call, or None for the conservative rule."""
+    def summary_for(self, call: CallSite, *, format_proved: bool = False) -> CallSummary | None:
+        """The summary for one call, or None for the conservative rule.
+
+        ``format_proved`` skips the constant-format gate for a narrow
+        format. A function summary asks for that reading when the format
+        it passes on is its own parameter: the gate then runs at each
+        caller of the function instead, on the string the caller passes.
+        """
         if not call.import_name:
+            return None
+        if call.import_name in self._defined_names:
+            # The stub names a function the binary defines: the program's
+            # own code sits behind the library's name, and no entry's
+            # promise holds for it.
             return None
         entry = self._table.lookup(call.import_name, self._families, call.import_library)
         if entry is None:
@@ -1077,23 +1137,30 @@ class ApiSummaryProvider:
             # whatever the frame held then.
             return CallSummary(returns_twice=True)
         if entry.effect == "conservative" or (
-            entry.format is not None and not self._format_is_constant(entry, call)
+            entry.format is not None
+            and not (format_proved and not entry.format.wide)
+            and not self._format_is_constant(entry, call)
         ):
             if entry.never_returns:
                 return CallSummary(never_returns=True)
+            if entry.format is not None and not entry.format.wide:
+                # The gate kept the memory effect conservative, but the
+                # fact that this argument is the format stands, and the
+                # detectors read it at the caller.
+                return CallSummary(format=_format_pass(entry), writes_anywhere=True)
             return None
         writes: dict[int, WriteLength] = {}
         for spec in entry.writes:
             length = spec.length
             if length.constant is not None:
-                writes[spec.position] = WriteLength.of_constant(length.constant)
+                writes[spec.position] = WriteLength.of_constant(length.constant, bound=spec.bound)
             elif length.argument is not None:
-                writes[spec.position] = WriteLength.of_argument(length.argument, plus=length.plus)
+                writes[spec.position] = WriteLength.of_argument(length.argument, plus=length.plus, bound=spec.bound)
             else:
-                writes[spec.position] = WriteLength.unknown()
+                writes[spec.position] = WriteLength.unknown(bound=spec.bound)
         returns = ReturnSpec()
         if entry.returns.kind == "allocation" and not entry.returns.may_alias:
-            returns = ReturnSpec.allocation()
+            returns = ReturnSpec.allocation(family=entry.returns.family, may_null=entry.returns.may_null)
         elif entry.returns.kind == "destination":
             position = next(
                 (index for index, role in sorted(entry.roles.items()) if role == "destination"),
@@ -1106,29 +1173,19 @@ class ApiSummaryProvider:
             returns=returns,
             never_returns=entry.never_returns,
             writes_only_arguments=entry.writes_only_arguments and not self._hooked,
+            format=_format_pass(entry) if entry.format is not None and not entry.format.wide else None,
         )
 
     def _format_is_constant(self, entry: ApiEntry, call: CallSite) -> bool:
         """Whether this call's format argument is a constant string that writes nothing.
 
-        The caller's state must prove the format register points into a
-        data object at a constant offset; the string there must sit in
-        read-only memory, be a narrow string, and use only conversions
-        that store nothing. A wide format is never read: its bytes hold
-        NULs a narrow reading would stop at.
+        A wide format is never read: its bytes hold NULs a narrow
+        reading would stop at.
         """
         spec = entry.format
         if spec is None or spec.wide:
             return False
-        if not 0 <= spec.argument < len(call.argument_addresses):
-            return False
-        address = call.argument_addresses[spec.argument]
-        if address is None:
-            return False
-        raw = self._reader.string_at(address)
-        if raw is None:
-            return False
-        return not format_writes_memory(raw)
+        return format_argument_is_constant(spec.argument, call, self._reader)
 
 
 __all__ = [
