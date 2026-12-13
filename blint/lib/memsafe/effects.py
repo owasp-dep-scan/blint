@@ -15,13 +15,22 @@ from a file without this module knowing where it came from:
 
 - ``writes`` names, per argument position, the length the callee
   writes through that pointer: another argument's position, a
-  constant, or unknown.
-- ``frees`` names the argument positions the callee may free. Freeing
-  reads the pointer and writes nothing through it, so a freed argument
-  does not invalidate the object's contents here; the detectors read
-  the fact from the summary itself.
+  constant, or unknown, at the offset the callee writes at (the
+  pointer itself, unless the callee writes a member of the object the
+  argument points into), and whether that length is exact or an upper
+  bound. Both readings apply as one store of that many bytes, so the
+  bound is a fact for the detectors.
+- ``frees`` names the argument positions the callee frees on every
+  path. ``may_frees`` names the positions it frees on some path only.
+  Freeing reads the pointer and writes nothing through it, so a freed
+  argument does not invalidate the object's contents here; the
+  detectors read the facts from the summary itself. A may-free keeps
+  the object's contents unknown all the same, because the object may
+  have been freed and its memory reused: the effect step forgets it
+  like an unbounded write, without marking it freed.
 - ``returns`` says what the return register holds: an unknown value,
-  or a heap object named by the call site for an allocation.
+  or a heap object named by the call site for an allocation, with the
+  allocation family and whether it may be NULL when those are known.
 - ``never_returns`` says control never comes back, and the caller's
   path ends at the call.
 - ``returns_twice`` marks ``setjmp`` and its kin. The second return
@@ -35,6 +44,12 @@ from a file without this module knowing where it came from:
   result register (AAPCS64 x8). Left False, every global and heap slot
   goes at the call, and the indirect result register is a pointer
   argument, as under the conservative rule.
+- ``writes_anywhere`` says the callee may write through a pointer it
+  cannot name: one it loaded from memory, or one an unknown callee of
+  its own was handed. Such a write may land in any object the caller
+  can reach, an argument the summary does not name included, so the
+  memory effect is the conservative rule whole, and only the return,
+  no-return, free and format facts stand.
 
 The engine reads pointer arguments out of the convention's integer
 argument registers. A summary that names a position at or beyond the
@@ -49,7 +64,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import Protocol, runtime_checkable
 
-from blint.lib.memsafe.state import PTR_WIDTH, AbstractState, Pointer, RegionKind, unknown
+from blint.lib.memsafe.state import (
+    PTR_WIDTH,
+    AbstractState,
+    Pointer,
+    RegionKind,
+    constant,
+    unknown,
+)
 from blint.lib.memsafe.transfer import TransferContext
 
 # The largest write a summary's length applies as one exact store. A
@@ -86,23 +108,34 @@ class WriteLength:
     appends its terminator after ``n`` bytes, so its upper bound is
     ``n + 1``), ``constant`` a fixed byte count, and neither one an
     unknown length, which is what the conservative rule assumes.
+    ``offset`` is the byte offset inside the object the argument points
+    to where the write starts, or None when the callee writes at an
+    offset the summary cannot name; a write at an unknown offset forgets
+    the whole object, so None is the conservative reading. ``bound``
+    says whether the length is exact or an upper bound; the effect step
+    applies both as one store of that many bytes, and the detectors read
+    the difference.
     """
 
     argument: int | None = None
     plus: int = 0
     constant: int | None = None
+    offset: int | None = 0
+    bound: str = "exact"
 
     @classmethod
-    def unknown(cls) -> WriteLength:
-        return cls()
+    def unknown(cls, offset: int | None = 0, bound: str = "exact") -> WriteLength:
+        return cls(offset=offset, bound=bound)
 
     @classmethod
-    def of_argument(cls, position: int, plus: int = 0) -> WriteLength:
-        return cls(argument=position, plus=plus)
+    def of_argument(
+        cls, position: int, plus: int = 0, offset: int | None = 0, bound: str = "exact"
+    ) -> WriteLength:
+        return cls(argument=position, plus=plus, offset=offset, bound=bound)
 
     @classmethod
-    def of_constant(cls, value: int) -> WriteLength:
-        return cls(constant=value)
+    def of_constant(cls, value: int, offset: int | None = 0, bound: str = "exact") -> WriteLength:
+        return cls(constant=value, offset=offset, bound=bound)
 
     @property
     def is_unknown(self) -> bool:
@@ -115,7 +148,9 @@ class ReturnSpec:
 
     ``unknown`` is the conservative answer: the caller-saved clobber
     already emptied the register. ``allocation`` names a heap object by
-    the call site, the way the engine names an allocator's return.
+    the call site, the way the engine names an allocator's return, with
+    ``family`` the allocation family the callee's own summary or table
+    entry names and ``may_null`` whether the allocation may fail.
     ``argument`` names the call's own argument the callee returns:
     ``strcpy`` and its kin return their destination, which the effect
     step reads out of the argument register before the clobber and
@@ -124,14 +159,37 @@ class ReturnSpec:
 
     kind: str = "unknown"
     argument_position: int | None = None
+    family: str = ""
+    may_null: bool = False
 
     @classmethod
-    def allocation(cls) -> ReturnSpec:
-        return cls(kind="allocation")
+    def allocation(cls, family: str = "", may_null: bool = False) -> ReturnSpec:
+        return cls(kind="allocation", family=family, may_null=may_null)
 
     @classmethod
-    def argument(cls, position: int) -> ReturnSpec:
-        return cls(kind="argument", argument_position=position)
+    def argument(cls, position: int, may_null: bool = False) -> ReturnSpec:
+        return cls(kind="argument", argument_position=position, may_null=may_null)
+
+
+@dataclass(frozen=True)
+class FormatPass:
+    """A parameter the callee passes on as a format argument.
+
+    ``argument`` names the parameter position the callee hands to a
+    format function, and ``variadic_from`` the position where its own
+    variadic arguments start, when the callee is variadic and the code
+    proves where they start. ``va_list_argument`` names the position
+    where the callee consumes a va_list it was handed, for the wrapper
+    that forwards its own variadic arguments through one. A caller
+    whose format argument passes the constant-format gate may take the
+    summary's narrowed effect; any other caller keeps the conservative
+    memory effect. The fact itself stands either way, and the detectors
+    read it to report a format that reaches the callee from its caller.
+    """
+
+    argument: int
+    variadic_from: int | None = None
+    va_list_argument: int | None = None
 
 
 @dataclass(frozen=True)
@@ -140,25 +198,32 @@ class CallSummary:
 
     A provider hands out a summary only where it has evidence, and
     every field at its default keeps the conservative behaviour for
-    that part: ``writes`` and ``frees`` left empty leave the memory
-    effects conservative, ``returns`` left unknown leaves the return
-    register unknown, and ``never_returns`` left False keeps the path.
-    ``writes_only_arguments`` left False keeps every global and heap
-    slot going at the call. A provider that has nothing to say about a
-    callee returns None, which is the same as having no provider at all.
+    that part: ``writes``, ``frees`` and ``may_frees`` left empty leave
+    the memory effects conservative, ``returns`` left unknown leaves
+    the return register unknown, and ``never_returns`` left False keeps
+    the path. ``writes_only_arguments`` left False keeps every global
+    and heap slot going at the call. ``format`` left None says nothing
+    about a parameter passed on as a format. A provider that has
+    nothing to say about a callee returns None, which is the same as
+    having no provider at all.
     """
 
     writes: Mapping[int, WriteLength] = field(default_factory=dict)
     frees: frozenset[int] = frozenset()
+    may_frees: frozenset[int] = frozenset()
     returns: ReturnSpec = field(default_factory=ReturnSpec)
     never_returns: bool = False
     writes_only_arguments: bool = False
     returns_twice: bool = False
+    format: FormatPass | None = None
+    writes_anywhere: bool = False
 
     @property
     def narrows_memory(self) -> bool:
         """Whether the summary says anything about the callee's writes."""
-        return bool(self.writes or self.frees or self.writes_only_arguments)
+        if self.writes_anywhere:
+            return False
+        return bool(self.writes or self.frees or self.may_frees or self.writes_only_arguments)
 
 
 @dataclass(frozen=True)
@@ -273,13 +338,18 @@ def call_effect(
             state.write_register(convention.integer_return_registers[0], state.allocate(call.address))
         return CallEffect(state=state, returns=True)
     # The lengths and the pointers are read before the clobber: they
-    # sit in caller-saved registers themselves.
+    # sit in caller-saved registers themselves. A may-free is applied
+    # as a may-free: the object's contents go, the way an unbounded
+    # write through it would forget them, but nothing marks it freed;
+    # the detectors read that fact from the summary itself.
     bounded: list[tuple[Pointer, int]] = []
     bounded_positions: set[int] = set()
-    unbounded: set[int] = set()
+    unbounded: set[int] = set(summary.may_frees)
     for position, length in sorted(summary.writes.items()):
+        if position in unbounded:
+            continue
         count = _length_bytes(length, state, ctx)
-        ptr = state.read_pointer(registers[position])
+        ptr = _write_pointer(state.read_pointer(registers[position]), length.offset)
         if count is None or ptr is None:
             unbounded.add(position)
         elif count:
@@ -324,11 +394,27 @@ def _argument_addresses(state: AbstractState, registers: tuple[str, ...]) -> tup
 
 def _positions_readable(summary: CallSummary, register_count: int) -> bool:
     """Whether every position a summary names sits in an argument register."""
-    positions = [*summary.writes, *summary.frees]
+    positions = [*summary.writes, *summary.frees, *summary.may_frees]
     positions += [length.argument for length in summary.writes.values() if length.argument is not None]
     if summary.returns.argument_position is not None:
         positions.append(summary.returns.argument_position)
     return all(0 <= position < register_count for position in positions)
+
+
+def _write_pointer(ptr: Pointer | None, offset: int | None) -> Pointer | None:
+    """The pointer a summary's write stores through.
+
+    The write lands at the offset the summary names on top of the
+    offset the caller's argument already carries. Either offset unknown,
+    or no pointer in the argument register at all, gives None, which
+    the effect step reads as an unbounded write through the argument.
+    """
+    if ptr is None or offset is None:
+        return None
+    base = ptr.offset.as_constant()
+    if base is None:
+        return None
+    return Pointer(ptr.region, constant(base + offset, PTR_WIDTH))
 
 
 def _returned_argument(
@@ -381,7 +467,9 @@ def _apply_return(
     """Set the return register from a summary's return spec."""
     if summary.returns.kind == "allocation":
         state.write_register(ctx.convention.integer_return_registers[0], state.allocate(site))
-    elif summary.returns.kind == "argument" and return_pointer is not None:
+    elif summary.returns.kind == "argument" and return_pointer is not None and not summary.returns.may_null:
+        # A callee that may return NULL instead leaves the register
+        # unknown: the pointer alone would claim it is never NULL.
         state.write_register(ctx.convention.integer_return_registers[0], return_pointer)
 
 
@@ -390,6 +478,7 @@ __all__ = [
     "CallEffect",
     "CallSite",
     "CallSummary",
+    "FormatPass",
     "ReturnSpec",
     "SummaryProvider",
     "WriteLength",
