@@ -1,0 +1,24 @@
+blint/lib/memsafe/transfer.py
+  s_b7aa3e371c8325::t_5ef35faf94c250 246-250,264,349
+blint/lib/memsafe/summaries.py
+  s_b7aa3e371c8325::t_9cffb6ac30888b 322-330
+blint/lib/memsafe/driver.py
+  s_b7aa3e371c8325::t_c01c86c5df9be9 38-39,751-754,756
+  s_b7aa3e371c8325::t_c5cb212bf8d187 755
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "262bfa7aec5b6ba5aaecdb83133b52566e4be490",
+  "prompts": {},
+  "sessions": {
+    "s_b7aa3e371c8325": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_bf9ef489-7eee-494c-b4a9-aa94491d550c",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
