@@ -1,0 +1,20 @@
+tests/test_memsafe_summary_soundness.py
+  s_4103536ba0bfe0::t_db3b9b1b56be07 1-312,324-336
+  s_4103536ba0bfe0::t_8abd6fad3c2145 313-323
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "21b23ba62d3a01c6df23c8cf95b4302371ce5e7f",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
