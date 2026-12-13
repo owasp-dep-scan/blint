@@ -1,0 +1,30 @@
+tests/data/memory-safety/manifest.json
+  s_8e60ddc656134c::t_8f34bd65234344 5-6,8,264-275,472-475,572-575,672-675,728-731,784-787,840-843,896-899,1000-1003,1108-1111,1216-1219,1380-1383,1484-1487,1584-1587,1684-1687,1740-1743,1796-1799,1852-1855,1908-1911,2012-2015,2120-2123,2228-2231
+tests/data/memory-safety/truth-index.json
+  s_8e60ddc656134c::t_eed07cbdd9a216 191-199,425-433,650-658,875-883,1001-1009,1127-1135,1253-1261,1379-1387,1613-1621,1856-1864,2099-2107
+tests/data/memory-safety/src/binary/bin15_function_summaries.c
+  s_8e60ddc656134c::t_15be34f1242c0e 20,22,149-152,168-169
+  s_8e60ddc656134c::t_b1ba4ee1474db0 83-85
+  s_8e60ddc656134c::t_e8806c465515a9 1-19,21,23,25-82,86-148,153-167,170-199
+  s_8e60ddc656134c::t_ce76e79b89d30c 24
+blint/lib/memsafe/summaries.py
+  s_8e60ddc656134c::t_46a061b992daa8 362,674
+  s_8e60ddc656134c::t_77e655f2b46f82 480,503,505-508,559,568,572,576,585-589,591-595,1069-1073,1076
+  s_8e60ddc656134c::t_616fa26491f033 45,298-300,599,703,909-956,977-982,984
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b511b8863f0791abf1cb430edb4ee3fdfdac7838",
+  "prompts": {},
+  "sessions": {
+    "s_8e60ddc656134c": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_c1ab0dad-8a59-43c6-9dbd-1c2a3e938070",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
