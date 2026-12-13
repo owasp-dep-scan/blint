@@ -1,0 +1,23 @@
+docs/MEMORY_SAFETY.md
+  s_4103536ba0bfe0::t_b0b1d78c8c8592 406-414,418-446,449-473,476-481
+blint/lib/memsafe/summaries.py
+  s_4103536ba0bfe0::t_5167d23f88f503 24-30
+  s_4103536ba0bfe0::t_422b42fb3f62b7 552-554,556-559
+  s_4103536ba0bfe0::t_3e0cbfae8978e0 1185-1190,1192-1193
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1640b3234ebe1a3163dfd42bc28c547502c86e1a",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
