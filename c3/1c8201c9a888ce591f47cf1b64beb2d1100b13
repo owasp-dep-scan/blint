@@ -1,0 +1,16 @@
+tests/data/memory-safety/manifest.json
+  h_6a4cc5cdf68def 8,265-266,273-286,485-490,589-594,693-698,753-758,813-818,873-878,933-938,1041-1046,1153-1158,1265-1270,1433,1436-1439,1541-1546,1645-1650,1749-1754,1809-1814,1869-1874,1929-1934,1989-1994,2097-2102,2209-2214,2321-2326
+tests/data/memory-safety/truth-index.json
+  h_6a4cc5cdf68def 200-208,443-451,677-685,911-919,1046-1054,1181-1189,1316-1324,1451-1459,1694-1702,1946-1954,2198-2206
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c31c8201c9a888ce591f47cf1b64beb2d1100b13",
+  "prompts": {},
+  "humans": {
+    "h_6a4cc5cdf68def": {
+      "author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
