@@ -1,0 +1,27 @@
+tests/scripts/memsafe_apis_prototypes.py
+  s_d131b0e96348d3::t_32c5db229c0199 1-33,35-169
+  s_d131b0e96348d3::t_31755489290f8f 34
+tests/test_memsafe_api_prototypes.py
+  s_d131b0e96348d3::t_2a856f9ddc515c 73-77
+  s_d131b0e96348d3::t_9e8cc9c9f7663e 38-41
+  s_d131b0e96348d3::t_b6266320902a70 42
+  s_d131b0e96348d3::t_1d5dcd9298c40a 1-37,43-72,78-113
+tests/data/memory-safety/apis-prototypes.json
+  s_d131b0e96348d3::t_95a6b423a8af72 1-2332
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b02099b047b7e3b443f284bb8803f3eb7934c076",
+  "prompts": {},
+  "sessions": {
+    "s_d131b0e96348d3": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_e7a9b3b7-c043-4d77-970a-62f28e43eaee",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

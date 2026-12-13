@@ -1,0 +1,19 @@
+docs/MEMORY_SAFETY.md
+  s_8e60ddc656134c::t_aa0808e89d4c09 400-467
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "97c73da09e03be154eb318bfee112c9973405db8",
+  "prompts": {},
+  "sessions": {
+    "s_8e60ddc656134c": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_c1ab0dad-8a59-43c6-9dbd-1c2a3e938070",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

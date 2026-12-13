@@ -1,0 +1,19 @@
+tests/test_memsafe_driver.py
+  s_899c1a798c3de4::t_c9570ed0112bed 565-567,576,578
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c180b5d3f0ca154c75f6ce64c1c83313bbb4d622",
+  "prompts": {},
+  "sessions": {
+    "s_899c1a798c3de4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_0d3ed768-4991-4112-97cf-0dc6978bf9e5",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

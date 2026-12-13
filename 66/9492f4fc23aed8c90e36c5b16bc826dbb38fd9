@@ -1,0 +1,21 @@
+blint/lib/memsafe/driver.py
+  s_899c1a798c3de4::t_1365d6a9a85743 287-288,290-293,296-304
+tests/test_memsafe_replay.py
+  s_899c1a798c3de4::t_138c8dbf8b8136 416-438
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "669492f4fc23aed8c90e36c5b16bc826dbb38fd9",
+  "prompts": {},
+  "sessions": {
+    "s_899c1a798c3de4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_0d3ed768-4991-4112-97cf-0dc6978bf9e5",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

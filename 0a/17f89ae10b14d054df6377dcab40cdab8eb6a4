@@ -1,0 +1,23 @@
+blint/lib/memsafe/summaries.py
+  s_8e60ddc656134c::t_a31d2e74934e30 561,564-572,576,578,580-581,584-585,603-604
+  s_8e60ddc656134c::t_04b64bd07ffff1 506-508
+  s_8e60ddc656134c::t_4d22e67908db43 477-481
+blint/lib/memsafe/apis.py
+  s_8e60ddc656134c::t_cee2a5f555910c 1086-1090
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0a17f89ae10b14d054df6377dcab40cdab8eb6a4",
+  "prompts": {},
+  "sessions": {
+    "s_8e60ddc656134c": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_c1ab0dad-8a59-43c6-9dbd-1c2a3e938070",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

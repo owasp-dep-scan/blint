@@ -1,0 +1,21 @@
+tests/data/memory-safety/apis-prototypes.json
+  s_d131b0e96348d3::t_6af03fa3a8be39 1696-1703,1712-1727,1732-1811,2350-2357,2366-2461,3686-3693,3698-3713,3742-3745,3754-3877
+blint/data/memsafe/apis.yml
+  s_d131b0e96348d3::t_47fc885d87a9dc 3789-5132
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "47a138a70dbc43cb0fd43b2e564ac6f654c555cd",
+  "prompts": {},
+  "sessions": {
+    "s_d131b0e96348d3": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_e7a9b3b7-c043-4d77-970a-62f28e43eaee",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
