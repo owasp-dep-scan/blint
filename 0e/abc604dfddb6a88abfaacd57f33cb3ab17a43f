@@ -1,0 +1,19 @@
+blint/lib/memsafe/summaries.py
+  s_050e1faf4445a2::t_1305289eaa0d1f 120-125,132-134,143-149
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0eabc604dfddb6a88abfaacd57f33cb3ab17a43f",
+  "prompts": {},
+  "sessions": {
+    "s_050e1faf4445a2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_ba0bf748-bddf-4072-90a0-1f7115a58420",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
