@@ -1,0 +1,40 @@
+blint/lib/memsafe/effects.py
+  s_4103536ba0bfe0::t_f19473b1f67688 47-52,219,224-225,413
+  s_4103536ba0bfe0::t_cdf0211e9cc242 470-472
+blint/lib/memsafe/summaries.py
+  s_4103536ba0bfe0::t_4f8cc9ff742746 181,189,191,199-200
+  s_4103536ba0bfe0::t_4b75ad94bbc776 696,700-706,710-713,775,779-785,787,791,802,804-806,830,841-842,845-848
+  s_4103536ba0bfe0::t_fac78d8d95ac97 542,544-546,551,553,559-568,571-572,577-579,593-594,604-607,625-640
+  s_4103536ba0bfe0::t_170820c3cda9fd 284-290,293-295,364-375,403,426,429,433-434,539,541,543,547-549,554,570,573-575,580,592,597,601
+  s_4103536ba0bfe0::t_19538d486da3de 589,675-676,680-684,707-709
+  s_4103536ba0bfe0::t_da84d60555fdff 63,313,540,550,569
+  s_4103536ba0bfe0::t_ff677ec3de88b9 1363,1384,1388-1390,1424,1522-1523
+  s_4103536ba0bfe0::t_c11c069e7ab02d 187-188,190,204-210,213-216,219-235,239-246,252-253
+  s_4103536ba0bfe0::t_cdf0211e9cc242 382-384,538,608-624,874,878,880,882-885,994,996-999,1140-1145,1217-1222,1230,1235-1237
+  s_4103536ba0bfe0::t_ab50c023112af3 1017,1110,1135,1158-1162,1171,1202-1205,1231-1234,1271-1281
+  s_4103536ba0bfe0::t_584c9c1b501f48 576,1136-1139
+tests/test_memsafe_function_summaries.py
+  s_4103536ba0bfe0::t_8a591173552ae6 288-291,295-299,310-326,355-360
+tests/data/memory-safety/src/binary/bin16_summary_soundness.c
+  s_4103536ba0bfe0::t_eb03c44e82c60f 125-146
+  s_4103536ba0bfe0::t_d950064f3bc1a2 1-124,147-331
+blint/lib/memsafe/apis.py
+  s_4103536ba0bfe0::t_da84d60555fdff 1150
+  s_4103536ba0bfe0::t_cb91b825136724 1117-1124,1140-1142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "be63f223f1a5e58dda08afa0185c972e436f004f",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
