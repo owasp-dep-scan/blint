@@ -1,0 +1,21 @@
+tests/test_memsafe_outputs.py
+  s_050e1faf4445a2::t_95fde58cd6b7a1 32-34,138,140-141,152
+tests/test_memsafe_run.py
+  s_050e1faf4445a2::t_95fde58cd6b7a1 36-38,124-126,136,142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "45032b9b9fa8db8b5edf4d2867dd97eed071c36c",
+  "prompts": {},
+  "sessions": {
+    "s_050e1faf4445a2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_ba0bf748-bddf-4072-90a0-1f7115a58420",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

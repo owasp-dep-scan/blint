@@ -1,0 +1,22 @@
+tests/data/memory-safety/src/binary/bin17_arch_i386_arm32.c
+  s_b7aa3e371c8325::t_d67075d078f0d5 326-330,336-350
+  s_b7aa3e371c8325::t_d6a192dbc126a3 331-335
+tests/data/memory-safety/manifest.json
+  s_b7aa3e371c8325::t_fce70a8d49c6b5 289-290,297-298,445-446,449-450,513-514,621-622,729-730,793-794,857-858,921-922,985-986,1097-1098,1213-1214,1329-1330,1501-1502,1553-1554,1557-1558,1621-1622,1729-1730,1837-1838,1901-1902,1965-1966,2029-2030,2093-2094,2205-2206,2321-2322,2437-2438
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "117dccb8f4c270bfd5d1f7785a09d764ddaf08c8",
+  "prompts": {},
+  "sessions": {
+    "s_b7aa3e371c8325": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_bf9ef489-7eee-494c-b4a9-aa94491d550c",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

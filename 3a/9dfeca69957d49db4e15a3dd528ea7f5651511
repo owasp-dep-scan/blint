@@ -1,0 +1,19 @@
+blint/lib/disassembler.py
+  s_050e1faf4445a2::t_8d3b24219727ef 3735-3739
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3a9dfeca69957d49db4e15a3dd528ea7f5651511",
+  "prompts": {},
+  "sessions": {
+    "s_050e1faf4445a2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_ba0bf748-bddf-4072-90a0-1f7115a58420",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

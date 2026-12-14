@@ -1,0 +1,29 @@
+tests/test_memsafe_function_summaries.py
+  s_b7aa3e371c8325::t_357757b22ce757 40-43
+tests/test_memsafe_summary_soundness.py
+  s_b7aa3e371c8325::t_357757b22ce757 40-43
+  s_b7aa3e371c8325::t_f439b0fc400717 176,192,269-289,302-304,307,332,338,353,367
+  s_b7aa3e371c8325::t_1f6a679bad026c 177-179
+  s_b7aa3e371c8325::t_0bfb813865ca4a 193-195
+  s_b7aa3e371c8325::t_5b4baa0875adf6 305-306
+  s_b7aa3e371c8325::t_3300552b4d1a0e 308-310,329-331
+  s_b7aa3e371c8325::t_4c601c76eb3eca 333-337
+  s_b7aa3e371c8325::t_3ec3e2d6279528 354-356
+  s_b7aa3e371c8325::t_ad9dadae4c6dc0 368-370
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7d66ba7055b3e75855110c2d43cad5c7cbaa7462",
+  "prompts": {},
+  "sessions": {
+    "s_b7aa3e371c8325": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_bf9ef489-7eee-494c-b4a9-aa94491d550c",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
