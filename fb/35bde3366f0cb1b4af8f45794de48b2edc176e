@@ -1,0 +1,14 @@
+blint/lib/memsafe/runner.py
+  h_0926447d100ad2 504-505,507-543,568-569,572-573,593-597,601,603-605,683-685,835-836,838-844,863-866
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fb35bde3366f0cb1b4af8f45794de48b2edc176e",
+  "prompts": {},
+  "humans": {
+    "h_0926447d100ad2": {
+      "author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
