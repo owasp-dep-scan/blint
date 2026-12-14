@@ -1,0 +1,14 @@
+tests/test_memsafe_detectors.py
+  h_0926447d100ad2 385,387-391
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f49249ad2350dfbf4184a21f46efacd5757f4154",
+  "prompts": {},
+  "humans": {
+    "h_0926447d100ad2": {
+      "author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
