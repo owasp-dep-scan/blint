@@ -120,11 +120,12 @@ jobs:
         CXX: clang++
     - name: Test with pytest
       run: |
-        poetry run pytest --cov=blint -m "not slow" tests
+        poetry run pytest --cov=blint -m "not slow" tests ${{ (matrix.python-version == '3.10' || matrix.python-version == '3.11') && '--no-cov' || '' }}
       env:
         # Coverage through sys.monitoring on 3.12 and later: the settrace
         # tracer made the 3.12 and 3.13 jobs run past the job timeout.
-        # Older interpreters fall back to the default tracer.
+        # 3.10 and 3.11 have no sys.monitoring and the settrace tracer
+        # runs them past the timeout too, so they run without coverage.
         COVERAGE_CORE: sysmon
     - name: Lint with flake8
       run: |
