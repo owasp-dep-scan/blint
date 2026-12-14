@@ -1,0 +1,60 @@
+blint/lib/memsafe/runner.py
+  s_4103536ba0bfe0::t_7ab393107ea638 534-539,548,623-627,753,854,860-861,914,950
+  s_4103536ba0bfe0::t_f0b4c006ee9c4f 615-619
+tests/data/memory-safety/manifest.json
+  s_4103536ba0bfe0::t_e6d7512ea4c7a4 98,314,1474,1506,1578,2634
+  s_4103536ba0bfe0::t_6cc451dc1e0557 97,105-106,313,321-322,541-542,653-654,765-766,833-834,901-902,969-970,1037-1038,1153-1154,1273-1274,1393-1394,1473,1505,1577,1701-1702,1813-1814,1925-1926,1993-1994,2061-2062,2129-2130,2197-2198,2313-2314,2433-2434,2553-2554,2633
+tests/test_memsafe_gate.py
+  s_4103536ba0bfe0::t_2bc015fbbd318a 102-105
+  s_4103536ba0bfe0::t_bbbbaa6cd000f9 92-101,106-126
+docs/MEMORY_SAFETY.md
+  s_4103536ba0bfe0::t_50f048050867ed 255-257,294-306,311-316
+tests/data/memory-safety/truth-index.json
+  s_4103536ba0bfe0::t_89921b720bf15a 69-72,231-234,510-513,762-765,1014-1017,1167-1170,1320-1323,1473-1476,1626-1629,1887-1890,2158-2160,2428-2430,2608-2610
+blint/lib/memsafe/detectors/intidx_rules.py
+  s_4103536ba0bfe0::t_469d12808c6557 228-229,232,234-235,238-241
+blint/lib/memsafe/detectors/common.py
+  s_4103536ba0bfe0::t_4ee53c4f6d2501 271-275
+tests/scripts/memsafe_gate.py
+  s_4103536ba0bfe0::t_2aeb2103c5d98b 12,14,222,328-331
+  s_4103536ba0bfe0::t_78ef270846e63f 13,332
+  s_4103536ba0bfe0::t_54cb5e8644dbb1 333
+blint/lib/memsafe/summaries.py
+  s_4103536ba0bfe0::t_7ab393107ea638 1391-1392,1402,1415,1420-1423,1450,1452-1454,1474-1475
+  s_4103536ba0bfe0::t_76c13ec0817afe 1476
+tests/test_memsafe_detectors.py
+  s_4103536ba0bfe0::t_d777e315b8e08c 230
+  s_4103536ba0bfe0::t_026e74092d79da 204-229,232-236,238-242,244-254
+  s_4103536ba0bfe0::t_8cd7b975fb11af 231,237,243
+  s_4103536ba0bfe0::t_122e28f9ddbfc3 518-561
+blint/lib/memsafe/detectors/copy_rules.py
+  s_4103536ba0bfe0::t_469d12808c6557 643-645,661-663,668-682,745-746,786
+  s_4103536ba0bfe0::t_47cf89ea046b4f 602-629,636,651-653,699-703,705-707,713-737,740-741,787
+  s_4103536ba0bfe0::t_1fa7081d6815e6 119-130
+  s_4103536ba0bfe0::t_a89813d093b990 630-635,637-642,654-660,683-691,693,697,704,738-739,747,750,767-781,783-785,788-797
+blint/lib/memsafe/detectors/heap_rules.py
+  s_4103536ba0bfe0::t_372b5322e245b0 243,257-258,260-264,266-268
+  s_4103536ba0bfe0::t_dcaaaf351b9a59 422-509,526-527,568-569
+  s_4103536ba0bfe0::t_d1776d94ac6874 244,252-256
+blint/lib/memsafe/detectors/families.py
+  s_4103536ba0bfe0::t_0972b13098348b 164-167,193-195
+  s_4103536ba0bfe0::t_ba1518dad09300 187-192,196
+tests/data/memory-safety/src/binary/bin18_detector_traps.c
+  s_4103536ba0bfe0::t_e4f25d68784fa1 94-187
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8fa1ab920a23bfaa1925dd1958fcd4fe4478a6aa",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
