@@ -329,6 +329,48 @@ into the CR field they set; conditional returns and register branches
 (`beqlr`, `bdnzlr`, `bcctr` with a condition) read the CR bit and, where they
 decrement it, `ctr`.
 
+### Architectures the engine models
+
+`MODELLED_ARCHITECTURES` names what the engine assesses: `x86_64`,
+`aarch64`, `i386` and `arm32` today. Everything else stays "unknown
+architecture" at the whole-binary level, RISC-V 64, MIPS and PowerPC 64 LE
+included, and no architecture borrows another's model. On i386 the engine
+tracks the integer registers and the stack; the x87 stack is read as
+unknown (a store from `st0` forgets the destination rather than naming
+its content) and `fs`/`gs` bases stay unknown. A callee may pop bytes past
+its return address on i386 (the stdcall, fastcall and thiscall arguments,
+and the hidden structure-return pointer a System V callee pops with
+`ret 4`), so after each call the stack pointer moves by the count the
+binary proves: the callee's `_name@N` decoration, the `ret` of a callee in
+the same binary when every return pops the same count (also when the
+call goes through a PLT stub for a symbol the binary defines), an unwind row at
+the return address that puts the pointer back where the call found it, or
+nothing for a C library function the API table describes (and, on PE, one
+from a C runtime DLL). Any other callee, an undecorated Win32 import
+included, leaves the stack pointer unknown rather than guessed. On ARM32 the engine tracks the
+core registers and both instruction states: ARM state with the condition
+field, and Thumb and Thumb-2 with `it` blocks, including Thumb-1-only
+code, whose conditional forms carry the condition in the operand field
+the same way. What is not modelled on ARM32: the user-bank forms of
+`ldm`/`stm` (the `^` suffix reads as the ordinary register set), big-endian
+byte order, and the vector registers (`s`/`d`/`q`), whose contents stay
+unknown. ARM32 `tst` leaves the overflow flag alone and takes the carry
+from the shifter, so after it only the equality and sign conditions read
+the tested register; `teq` is an exclusive or and states no comparison.
+A guarded indirect jump (`bxne r3`, an `it`-guarded `ldrne pc, [r2]`) with
+no jump table behind it is a tail call on the edge where it runs, and the
+path goes on along the other.
+
+The position-independent idioms (a literal pool load, the GOT-relative
+load, the `add pc` base arithmetic) and any load from an address the code
+built as a constant read the binary's own bytes only where the program can
+never see others: read-only data, RELRO data, and the `.got`, and in each
+only a word no dynamic relocation rewrites at load time other than a REL
+relative one, which keeps the link-time address every other reading uses.
+A writable global is read as unknown, because the program may have
+changed it before the load, and so is a slot the loader fills from
+another module.
+
 ### Data in code
 
 When PowerPC code contains data, such as an inline jump table, each
@@ -376,6 +418,17 @@ libstdc++, libc++ and Microsoft C++ runtimes) and cites the manual page or
 header that makes the promise. The same file is the source of the no-return
 names the block graph uses and of the allocator names.
 
+An entry may also carry `argument_widths`, the byte width of each argument
+the prototype gives: the width a 64-bit argument needs on a 32-bit target,
+where two registers or two stack slots carry one value. The call site reads
+that prototype to place every argument, and a callee whose arguments are all
+word-sized reads them in registers alone. The ARM EABI run-time helpers
+(``__aeabi_memcpy``, ``__aeabi_memmove``, ``__aeabi_memset``, ``__aeabi_memclr``
+and the division helpers) have their own entries with the argument orders
+the run-time ABI gives: the memset helper takes the length before the fill
+value, the clear helper the length alone, and the division helpers write no
+memory, cited to ARM IHI 0043.
+
 The engine applies an entry only to a call that the binary's own import tables
 name, under the families read from the binary itself (the ELF interpreter and
 needed libraries, the Mach-O format, the imported PE DLLs). A local function
@@ -413,6 +466,41 @@ is hit, in which case no member keeps a summary. Each summary is keyed by
 the function's entry address, never by its name, and is computed only
 from the function's code and the summaries of its callees, so a stripped
 binary gets the same summaries as its unstripped twin.
+
+Argument positions follow the convention of the architecture. On the
+stack-passing conventions (i386 cdecl, stdcall and fastcall, and the ARM32
+positions beyond `r0` to `r3`) the entry state names each incoming slot by
+position, the way a register parameter is named on the 64-bit targets, and
+a call site reads its arguments from the outgoing slots, whether they were
+stored with `mov [esp+n]` or pushed, taking the latest value each slot
+holds. For a function the API table describes, `argument_widths` places
+the arguments: a 64-bit argument takes an even-odd register pair (AAPCS32
+skips a register to align a pair) or two stack words, an AAPCS32
+doubleword on the stack is 8-aligned, a `char` or `short` argument is
+widened into a word, and whatever misses the registers reaches the stack,
+so argument position and register number are not the same thing. A
+function summarised from its own code names its positions by where they
+sit at its entry, a register and then one stack word after another, and
+the call site reads the same places, so the two sides agree whatever the
+prototype is. At an i386 tail jump the return address already sits at the
+stack pointer and the arguments start one word above it. A position
+nothing places keeps the conservative reading, and a written stack
+argument that holds no address the state can name forgets every global
+and heap object the callee could reach, as a register argument does. The
+callee-saved registers are the ABI's to promise: a summary names, per
+callee-saved register, an exit (a return or a tail jump) that does not
+hand it back as it came in, and the caller drops exactly that register at
+the call. The check compares each register's entry cell by identity, so
+a register the callee loaded with any value it cannot name counts as
+changed; a register the callee never touches, or one a save-and-restore
+round trip gives back, stays. A register the prologue saves in the frame
+also stays, even when a write through an escaped frame address made the
+engine forget its save slot: losing that slot takes an overflow, which
+the checks report, and the engine gives every callee without a summary
+the same trust. The engine takes the ABI at its word that
+a callee changes its own incoming argument slots only for itself: a
+caller does not read an outgoing argument slot back after the call
+without storing it again.
 
 A summary records, per parameter position, the writes the function makes
 through that argument: the length (another parameter with any slack, a

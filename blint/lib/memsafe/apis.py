@@ -223,6 +223,11 @@ class ApiEntry:
     globals_written: tuple[str, ...] = ()
     fortify: FortifySpec | None = None
     deallocation: DeallocationSpec | None = None
+    # The byte width of each argument where one is wider than the
+    # platform word, which moves every later argument on the
+    # conventions that pass a 64-bit value in a register pair. Word
+    # where not named; an entry that names none is all word.
+    argument_widths: tuple[int, ...] = ()
     effect: str = "narrow"
     citation: str = ""
     library: str = ""
@@ -403,6 +408,7 @@ _FIELDS = (
     "globals_written",
     "fortify",
     "deallocation",
+    "argument_widths",
     "effect",
     "citation",
     "library",
@@ -500,6 +506,7 @@ def _validate_entry(raw: Any, path: str, label: str) -> ApiEntry:
         globals_written=tuple(str(word) for word in raw.get("globals_written", [])),
         fortify=_validate_fortify(raw.get("fortify"), where),
         deallocation=_validate_deallocation(raw.get("deallocation"), where),
+        argument_widths=_validate_argument_widths(raw.get("argument_widths"), where),
         effect=effect,
         citation=citation,
         library=str(raw.get("library", "")),
@@ -695,6 +702,21 @@ def _validate_deallocation(raw: Any, where: str) -> DeallocationSpec | None:
     return DeallocationSpec(
         family=family, positions=tuple(positions), null_ok=bool(raw.get("null_ok", False))
     )
+
+
+def _validate_argument_widths(raw: Any, where: str) -> tuple[int, ...]:
+    """The declared argument widths, one byte count per position.
+
+    A list applies to every family; positions past its end are word
+    sized. Only a width wider than the platform word needs declaring,
+    because a word-sized argument sits where the word count puts it on
+    every convention this table describes.
+    """
+    if raw is None:
+        return ()
+    if not isinstance(raw, list) or any(isinstance(word, bool) or not isinstance(word, int) or word <= 0 for word in raw):
+        _fail(where, "'argument_widths' is a list of positive byte widths")
+    return tuple(raw)
 
 
 def _validate_fortify(raw: Any, where: str) -> FortifySpec | None:
@@ -1017,6 +1039,34 @@ def _imported_and_defined_names(parsed_obj: Any) -> tuple[set[str], set[str]]:
     return imported, defined
 
 
+def _widest_named_position(entry: ApiEntry) -> int:
+    """The highest argument position the entry names, or -1.
+
+    The positions its roles, writes, frees, callbacks, format,
+    fortify check and return size name together bound where the
+    prototype's own parameters end, which is all a caller's layout
+    needs past the widths the entry declares.
+    """
+    positions: list[int] = [
+        *entry.roles,
+        *[spec.position for spec in entry.writes],
+        *entry.frees,
+        *entry.callback_arguments,
+    ]
+    if entry.format is not None:
+        positions.append(entry.format.argument)
+        if entry.format.variadic_from is not None:
+            positions.append(entry.format.variadic_from)
+    if entry.fortify is not None and entry.fortify.object_size_argument is not None:
+        positions.append(entry.fortify.object_size_argument)
+    if entry.returns.size is not None and entry.returns.size.argument is not None:
+        positions.append(entry.returns.size.argument)
+    for spec in entry.writes:
+        if spec.length.argument is not None:
+            positions.append(spec.length.argument)
+    return max(positions, default=-1)
+
+
 def _format_pass(entry: ApiEntry) -> FormatPass:
     """The format fact one entry carries, with its va_list position."""
     va_list = next((index for index, role in sorted(entry.roles.items()) if role == "va_list"), None)
@@ -1175,6 +1225,28 @@ class ApiSummaryProvider:
             writes_only_arguments=entry.writes_only_arguments and not self._hooked,
             format=_format_pass(entry) if entry.format is not None and not entry.format.wide else None,
         )
+
+    def argument_widths(self, import_name: str, library: str = "") -> tuple[int, ...] | None:
+        """The argument widths of one import, where the table knows it.
+
+        A name the binary itself defines answers None, the way the
+        summaries do: the program's own code sits behind the library's
+        name. A name the table describes without declared widths is
+        all word, which is what its prototype gives the conventions
+        the 32-bit targets run; the tuple holds a width per named
+        position, and every position past it is word sized. A name the
+        table says nothing about answers None, and the caller's layout
+        keeps what it cannot prove conservative.
+        """
+        if import_name in self._defined_names:
+            return None
+        entry = self._table.lookup(import_name, self._families, library)
+        if entry is None:
+            return None
+        if entry.argument_widths:
+            return entry.argument_widths
+        named = _widest_named_position(entry) + 1
+        return tuple(4 for _position in range(named))
 
     def _format_is_constant(self, entry: ApiEntry, call: CallSite) -> bool:
         """Whether this call's format argument is a constant string that writes nothing.

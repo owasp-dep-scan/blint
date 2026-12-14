@@ -40,6 +40,7 @@ offset, or a register holding its address names the same slot.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Union
@@ -61,7 +62,19 @@ from blint.lib.memsafe.domain import (
 if TYPE_CHECKING:
     from blint.lib.memsafe.frames import FrameLayout
 
+# The pointer width of the 64-bit architectures, and the default everywhere
+# a width is not named. A state carries the width of the architecture it
+# belongs to: 32 on i386 and ARM32, 64 on x86-64 and AArch64. Addresses,
+# offsets and pointer comparisons wrap at that width.
 PTR_WIDTH = 64
+
+# The pointer width of each architecture the transfer functions model.
+POINTER_WIDTHS = {"x86_64": 64, "aarch64": 64, "i386": 32, "arm32": 32}
+
+
+def pointer_width_of(arch: str) -> int:
+    """The pointer width of one architecture, 64 where it is not modelled."""
+    return POINTER_WIDTHS.get(arch, PTR_WIDTH)
 
 # The bytes above the stack pointer a call may read as stack arguments,
 # the Win64 home area included.
@@ -126,8 +139,8 @@ class Location:
         return cls("reg", family=family)
 
     @classmethod
-    def frame_slot(cls, offset: int, width: int) -> Location:
-        return cls("frame", offset=_canonical_offset(offset), width=width)
+    def frame_slot(cls, offset: int, width: int, ptr_width: int = PTR_WIDTH) -> Location:
+        return cls("frame", offset=_canonical_offset(offset, ptr_width), width=width)
 
 
 @dataclass(frozen=True)
@@ -156,45 +169,53 @@ class CompareFacts:
     operation: str = "sub"
 
 
-def sp_offset_at_entry() -> Value:
+def sp_offset_at_entry(width: int = PTR_WIDTH) -> Value:
     """The frame offset of the stack pointer at function entry."""
-    return constant(0, PTR_WIDTH)
+    return constant(0, width)
 
 
-def join_values(a: StateValue | None, b: StateValue | None) -> StateValue | None:
+def join_values(a: StateValue | None, b: StateValue | None, width: int) -> StateValue | None:
     """Join two state cell contents, pointers by region and offsets.
 
     ``None`` is a cell one path never wrote: the other path's value
     joins with unknown, and the key drops, which reads as unknown.
     """
+    if a is b:
+        # The one cell on both sides is its own join, and keeps its
+        # identity: the callee-saved check reads a register's entry
+        # cell back by identity, never by an equality two unknowns
+        # would pass.
+        return a
     if a is None or b is None:
         return None
     if isinstance(a, Pointer) and isinstance(b, Pointer):
         if a.region == b.region:
             return Pointer(a.region, domain_join(a.offset, b.offset))
-        return Pointer(Region(RegionKind.UNKNOWN), unknown(PTR_WIDTH))
+        return Pointer(Region(RegionKind.UNKNOWN), unknown(width))
     if isinstance(a, Pointer) or isinstance(b, Pointer):
         # A cell that is a pointer on one path and an integer on the
         # other can be read either way; the pointer reading survives as
         # an unknown pointer.
-        return Pointer(Region(RegionKind.UNKNOWN), unknown(PTR_WIDTH))
+        return Pointer(Region(RegionKind.UNKNOWN), unknown(width))
     return domain_join(a, b)
 
 
-def widen_values(a: StateValue | None, b: StateValue | None) -> StateValue | None:
+def widen_values(a: StateValue | None, b: StateValue | None, width: int) -> StateValue | None:
     """Widen two state cell contents at a loop head.
 
     ``None`` is a cell one iteration never wrote; the widening of a
     value with unknown is unknown, so the key drops.
     """
+    if a is b:
+        return a
     if a is None or b is None:
         return None
     if isinstance(a, Pointer) and isinstance(b, Pointer):
         if a.region == b.region:
             return Pointer(a.region, domain_widen(a.offset, b.offset))
-        return Pointer(Region(RegionKind.UNKNOWN), unknown(PTR_WIDTH))
+        return Pointer(Region(RegionKind.UNKNOWN), unknown(width))
     if isinstance(a, Pointer) or isinstance(b, Pointer):
-        return Pointer(Region(RegionKind.UNKNOWN), unknown(PTR_WIDTH))
+        return Pointer(Region(RegionKind.UNKNOWN), unknown(width))
     return domain_widen(a, b)
 
 
@@ -214,17 +235,22 @@ class AbstractState:
         "frame_slots",
         "heap_slots",
         "low_views",
+        "ptr_width",
         "registers",
         "sp_frame_offset",
         "spill_slots",
         "summary_sites",
     )
 
-    def __init__(self, frame: FrameLayout | None = None) -> None:
+    def __init__(self, frame: FrameLayout | None = None, ptr_width: int = PTR_WIDTH) -> None:
         # The function's recovered layout: shared by every state of the
         # one analysis and never joined or compared, so it sits outside
         # the lattice below.
         self.frame = frame
+        # The pointer width of the analysed architecture: the width
+        # addresses, offsets and pointer comparisons wrap at, and the
+        # width a whole register reads at when no other is named.
+        self.ptr_width = ptr_width
         self.registers: dict[str, StateValue] = {}
         # A narrower reading of a family's low bits that the full cell
         # cannot express: a 32-bit comparison bounds ``edx`` while
@@ -234,7 +260,7 @@ class AbstractState:
         # Keyed by absolute address and width.
         self.data_slots: dict[tuple[int, int], StateValue] = {}
         self.heap_slots: dict[tuple[int, int, int], StateValue] = {}
-        self.sp_frame_offset: Value = sp_offset_at_entry()
+        self.sp_frame_offset: Value = sp_offset_at_entry(ptr_width)
         self.flags: CompareFacts | None = None
         # The frame offsets whose address may have left the function,
         # through a call argument, a stack argument, a store outside the
@@ -255,6 +281,7 @@ class AbstractState:
     def copy(self) -> AbstractState:
         clone = AbstractState.__new__(AbstractState)
         clone.frame = self.frame
+        clone.ptr_width = self.ptr_width
         clone.registers = dict(self.registers)
         clone.low_views = dict(self.low_views)
         clone.frame_slots = dict(self.frame_slots)
@@ -270,6 +297,7 @@ class AbstractState:
     def assign(self, other: AbstractState) -> None:
         """Take another state's contents in place."""
         self.frame = other.frame
+        self.ptr_width = other.ptr_width
         self.registers = dict(other.registers)
         self.low_views = dict(other.low_views)
         self.frame_slots = dict(other.frame_slots)
@@ -287,7 +315,8 @@ class AbstractState:
         # ``frame`` is the one function's layout, identical across the
         # states that share it, and takes no part in the comparison.
         return (
-            self.registers == other.registers
+            self.ptr_width == other.ptr_width
+            and self.registers == other.registers
             and self.low_views == other.low_views
             and self.frame_slots == other.frame_slots
             and self.data_slots == other.data_slots
@@ -307,18 +336,18 @@ class AbstractState:
 
     def joined_with(self, other: AbstractState) -> AbstractState:
         """The state that over-approximates both inputs."""
-        out = AbstractState(frame=self.frame)
+        out = AbstractState(frame=self.frame, ptr_width=self.ptr_width)
         for family in set(self.registers) | set(other.registers):
-            joined = join_values(self.registers.get(family), other.registers.get(family))
+            joined = join_values(self.registers.get(family), other.registers.get(family), self.ptr_width)
             if joined is not None:
                 out.registers[family] = joined
         for family in set(self.low_views) & set(other.low_views):
             left, right = self.low_views[family], other.low_views[family]
             if left.width == right.width:
                 out.low_views[family] = domain_join(left, right)
-        out.frame_slots = _join_slot_maps(self.frame_slots, other.frame_slots)
-        out.data_slots = _join_slot_maps(self.data_slots, other.data_slots)
-        out.heap_slots = _join_slot_maps(self.heap_slots, other.heap_slots)
+        out.frame_slots = _join_slot_maps(self.frame_slots, other.frame_slots, self.ptr_width)
+        out.data_slots = _join_slot_maps(self.data_slots, other.data_slots, self.ptr_width)
+        out.heap_slots = _join_slot_maps(self.heap_slots, other.heap_slots, self.ptr_width)
         out.sp_frame_offset = domain_join(self.sp_frame_offset, other.sp_frame_offset)
         out.flags = self.flags if self.flags == other.flags else None
         out.escaped_frame = self.escaped_frame | other.escaped_frame
@@ -330,14 +359,14 @@ class AbstractState:
 
     def widened_with(self, other: AbstractState) -> AbstractState:
         """The widening of two states at a loop head."""
-        out = AbstractState(frame=self.frame)
+        out = AbstractState(frame=self.frame, ptr_width=self.ptr_width)
         for family in set(self.registers) | set(other.registers):
-            widened = widen_values(self.registers.get(family), other.registers.get(family))
+            widened = widen_values(self.registers.get(family), other.registers.get(family), self.ptr_width)
             if widened is not None:
                 out.registers[family] = widened
-        out.frame_slots = _widen_slot_maps(self.frame_slots, other.frame_slots)
-        out.data_slots = _widen_slot_maps(self.data_slots, other.data_slots)
-        out.heap_slots = _widen_slot_maps(self.heap_slots, other.heap_slots)
+        out.frame_slots = _widen_slot_maps(self.frame_slots, other.frame_slots, self.ptr_width)
+        out.data_slots = _widen_slot_maps(self.data_slots, other.data_slots, self.ptr_width)
+        out.heap_slots = _widen_slot_maps(self.heap_slots, other.heap_slots, self.ptr_width)
         out.sp_frame_offset = domain_widen(self.sp_frame_offset, other.sp_frame_offset)
         out.flags = None
         out.escaped_frame = self.escaped_frame | other.escaped_frame
@@ -378,13 +407,16 @@ class AbstractState:
             param_source=content.param_source,
         )
 
-    def read_register(self, family: str, width: int = PTR_WIDTH) -> Value:
+    def read_register(self, family: str, width: int | None = None) -> Value:
         """The integer reading of a register family, unknown when unset.
 
+        Without a width the family reads at the state's pointer width.
         A pointer read as an integer is its offset for a pointer with a
         known offset and unknown otherwise, which is the integer the
         hardware would move for either.
         """
+        if width is None:
+            width = self.ptr_width
         content = self.registers.get(family)
         if content is None or isinstance(content, Pointer):
             return unknown(width)
@@ -446,17 +478,17 @@ class AbstractState:
 
     def read_frame_slot(self, offset: int, width: int) -> StateValue:
         """A frame slot read: an exact match, unknown otherwise."""
-        return _read_slot(self.frame_slots, (), _canonical_offset(offset), width)
+        return _read_slot(self.frame_slots, (), _canonical_offset(offset, self.ptr_width), width)
 
     def write_frame_slot(self, offset: int, width: int, content: StateValue) -> None:
         """A frame slot write: overlapping slots drop, never misread."""
-        _write_slot(self.frame_slots, (), _canonical_offset(offset), width, content)
+        _write_slot(self.frame_slots, (), _canonical_offset(offset, self.ptr_width), width, content)
 
     def read_data_slot(self, address: int, width: int) -> StateValue:
-        return _read_slot(self.data_slots, (), _data_address(address), width)
+        return _read_slot(self.data_slots, (), _data_address(address, self.ptr_width), width)
 
     def write_data_slot(self, address: int, width: int, content: StateValue) -> None:
-        _write_slot(self.data_slots, (), _data_address(address), width, content)
+        _write_slot(self.data_slots, (), _data_address(address, self.ptr_width), width, content)
 
     def read_heap_slot(self, site: int, offset: int, width: int) -> StateValue:
         return _read_slot(self.heap_slots, (site,), offset, width)
@@ -466,7 +498,7 @@ class AbstractState:
         if site in self.summary_sites:
             # The store reaches one of the site's objects; the others
             # keep what they held, so only a value both agree on stays.
-            content = join_values(old, content)
+            content = join_values(old, content, self.ptr_width)
         _write_slot(self.heap_slots, (site,), offset, width, content)
 
     def allocate(self, site: int) -> Pointer:
@@ -478,7 +510,7 @@ class AbstractState:
         region = Region(RegionKind.HEAP, site)
         if site not in self.summary_sites and self._reaches_region(region):
             self.summary_sites = self.summary_sites | {site}
-        return Pointer(region, constant(0, PTR_WIDTH))
+        return Pointer(region, constant(0, self.ptr_width))
 
     def _reaches_region(self, region: Region) -> bool:
         cells = [*self.registers.values(), *self.frame_slots.values(), *self.data_slots.values(), *self.heap_slots.values()]
@@ -552,7 +584,7 @@ class AbstractState:
         ]
         if offset is None or width is None:
             return [cell for _key, cell in held]
-        start = _canonical_offset(offset)
+        start = _canonical_offset(offset, self.ptr_width)
         return [cell for key, cell in held if _overlaps(start, width, key[0], key[1])]
 
     def invalidate_unknown_store(self) -> None:
@@ -615,7 +647,7 @@ class AbstractState:
 
     def record_spill(self, offset: int, width: int) -> None:
         """Mark a frame slot as a parameter's spill slot."""
-        self.spill_slots = self.spill_slots | {(_canonical_offset(offset), width)}
+        self.spill_slots = self.spill_slots | {(_canonical_offset(offset, self.ptr_width), width)}
 
     def escape_unknown(self) -> None:
         """A frame address left the engine's view at an unknown offset.
@@ -650,7 +682,7 @@ class AbstractState:
 
     def _escape_frame(self, ptr: Pointer) -> None:
         offset = ptr.offset.as_constant()
-        self.escaped_frame = self.escaped_frame | {None if offset is None else _canonical_offset(offset)}
+        self.escaped_frame = self.escaped_frame | {None if offset is None else _canonical_offset(offset, self.ptr_width)}
 
     def _object_range(self, start: int) -> tuple[int | None, int | None]:
         """The frame bytes an address at ``start`` may reach, as ``[low, high)``.
@@ -736,7 +768,7 @@ class AbstractState:
         if offset is None:
             self.escaped_frame = self.escaped_frame | {None}
             return
-        low, high = self._object_range(_canonical_offset(offset))
+        low, high = self._object_range(_canonical_offset(offset, self.ptr_width))
         for (start, width), cell in list(self.frame_slots.items()):
             if (low is None or start + width > low) and (high is None or start < high):
                 if isinstance(cell, Pointer) and cell.region.kind is RegionKind.FRAME:
@@ -774,12 +806,13 @@ class AbstractState:
         self,
         caller_saved: frozenset[str],
         argument_registers: tuple[str, ...],
-        width: int = PTR_WIDTH,
+        width: int | None = None,
         home_area_bytes: int = 0,
         written_arguments: frozenset[int] | None = None,
         indirect_result_register: str | None = None,
         writes_elsewhere: bool = True,
         bounded_arguments: frozenset[int] = frozenset(),
+        stack_argument_pointers: Mapping[int, Pointer | None] | None = None,
     ) -> None:
         """A call: caller-saved registers go unknown, memory it may reach too.
 
@@ -810,7 +843,16 @@ class AbstractState:
         are the store's slots; the rest of the object the pointer
         reaches keeps its contents at this call, and the address still
         escapes for the calls after it.
+
+        ``stack_argument_pointers`` holds the pointer of each argument
+        position that lives outside an argument register, the outgoing
+        stack slots of the stack-passing conventions included, and None
+        for a slot that holds no pointer the state can name, which a
+        written position treats the way it treats such a register; the
+        register positions are read here from the registers themselves.
         """
+        if width is None:
+            width = self.ptr_width
         clear_reachable = written_arguments is None or writes_elsewhere
         # A frame address the callee may keep but does not write through
         # at this call escapes after this call's forgetting, so the object
@@ -818,7 +860,24 @@ class AbstractState:
         kept_frame_addresses: list[Pointer] = []
         # The arguments are read before the clobber: they are
         # caller-saved registers themselves.
+        stack_pointers = stack_argument_pointers or {}
+        for position, ptr in sorted(stack_pointers.items()):
+            written = written_arguments is None or position in written_arguments
+            spared = position in bounded_arguments
+            if ptr is None:
+                if written and not spared:
+                    clear_reachable = True
+                continue
+            if ptr.region.kind is RegionKind.FRAME:
+                if written and not spared:
+                    self._escape_frame(ptr)
+                else:
+                    kept_frame_addresses.append(ptr)
+            elif written and not spared:
+                self.mark_reachable_unknown(ptr)
         for position, family in enumerate(argument_registers):
+            if position in stack_pointers:
+                continue
             written = written_arguments is None or position in written_arguments
             spared = position in bounded_arguments
             ptr = self.read_pointer(family)
@@ -964,9 +1023,9 @@ def _canonical_offset(offset: int, width: int = PTR_WIDTH) -> int:
     return offset - limit if offset > (limit >> 1) - 1 else offset
 
 
-def _data_address(address: int) -> int:
+def _data_address(address: int, width: int = PTR_WIDTH) -> int:
     """An absolute data address as the unsigned bit pattern it names."""
-    return address & ((1 << PTR_WIDTH) - 1)
+    return address & ((1 << width) - 1)
 
 
 def _read_slot(slots: dict, owner: tuple, offset: int, width: int) -> StateValue:
@@ -993,19 +1052,19 @@ def _overlaps(offset_a: int, width_a: int, offset_b: int, width_b: int) -> bool:
     return offset_a < offset_b + width_b and offset_b < offset_a + width_a
 
 
-def _join_slot_maps(left: dict, right: dict) -> dict:
+def _join_slot_maps(left: dict, right: dict, width: int) -> dict:
     out: dict = {}
     for key in set(left) | set(right):
-        joined = join_values(left.get(key), right.get(key))
+        joined = join_values(left.get(key), right.get(key), width)
         if joined is not None:
             out[key] = joined
     return out
 
 
-def _widen_slot_maps(left: dict, right: dict) -> dict:
+def _widen_slot_maps(left: dict, right: dict, width: int) -> dict:
     out: dict = {}
     for key in set(left) | set(right):
-        widened = widen_values(left.get(key), right.get(key))
+        widened = widen_values(left.get(key), right.get(key), width)
         if widened is not None:
             out[key] = widened
     return out

@@ -31,7 +31,7 @@ from blint.lib.memsafe.model import (
 # ``unknown-architecture`` and never borrows another architecture's model.
 # Extend this set only when the analysis has passed its tests for the
 # architecture on the memory-safety fixtures.
-MODELLED_ARCHITECTURES = frozenset({"x86_64", "aarch64"})
+MODELLED_ARCHITECTURES = frozenset({"x86_64", "aarch64", "i386", "arm32"})
 
 
 class UnknownRuleError(ValueError):

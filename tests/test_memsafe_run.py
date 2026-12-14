@@ -33,8 +33,9 @@ AARCH64_ELF = SUBSET / "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin01_libc_ca
 PE_DLL = SUBSET / "bin/zig/windows-x86_64-gnu/plain-O2/binary__bin01_libc_call_sizes.dll"
 MACHO = SUBSET / "bin/apple/macos-arm64/plain-O2/binary__bin01_libc_call_sizes.dylib"
 WASM = SUBSET / "bin/zig/wasm32-wasi/plain-O2/binary__bin01_libc_call_sizes.wasm"
-# An i386 library: a decoder exists for it, but the analysis has no model.
-I386_ELF = DATA / "android/liba10_gap_x86.so"
+# A RISC-V 64 library: a decoder exists for it, but the analysis has no
+# model. The i386 and ARM32 builds in the fixture tree carry models now.
+RISCV_ELF = DATA / "call-forms/riscv64-plt.so"
 
 
 
@@ -120,9 +121,9 @@ def test_no_rule_enabled_gives_no_findings_and_a_complete_coverage_record(parsed
 
 
 def test_unknown_architecture_is_not_assessed_not_clean(parsed, clean_registry):
-    metadata = parsed(I386_ELF)
-    assert architecture_of(metadata) == "i386"
-    report = analyze_binary(str(I386_ELF), metadata)
+    metadata = parsed(RISCV_ELF)
+    assert architecture_of(metadata) == "riscv64"
+    report = analyze_binary(str(RISCV_ELF), metadata)
 
     (record,) = report.coverage
     assert report.findings == ()
@@ -132,13 +133,13 @@ def test_unknown_architecture_is_not_assessed_not_clean(parsed, clean_registry):
     (entry,) = record.not_assessed
     assert entry.scope == "binary"
     assert entry.reason is NotAssessedReason.UNKNOWN_ARCHITECTURE
-    assert "i386" in entry.detail
+    assert "riscv64" in entry.detail
     assert record.not_assessed_counts["unknown-architecture"] == 1
 
 
 def test_a_registered_rule_never_runs_on_an_unmodelled_architecture(parsed, clean_registry):
     toy_rule()
-    report = analyze_binary(str(I386_ELF), parsed(I386_ELF))
+    report = analyze_binary(str(RISCV_ELF), parsed(RISCV_ELF))
     assert report.findings == ()
     assert report.rules == ()
     assert report.coverage[0].rules_run == ()

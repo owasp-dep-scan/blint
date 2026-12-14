@@ -36,6 +36,7 @@ from blint.lib.memsafe.transfer import (
     COMPARE_SUBTRACT,
     TransferContext,
     entry_state,
+    i386_pic_thunk_register,
     step,
     zero_test_facts,
 )
@@ -1418,3 +1419,369 @@ def test_decoded_indirect_tail_jump_is_named_through_its_slot() -> None:
     analysis = _cfg_run("x86_64", "mov rdi, rsi\njmp qword ptr [rip+0x1000]", {0x2009: "memcpy"})
     observation = analysis.observation_at(0x1003)
     assert observation is not None and observation.call_name == "memcpy"
+
+
+# -- decoded i386 and ARM32 forms ------------------------------------------
+#
+# The 32-bit targets assemble their own shapes: the conditional join,
+# the literal pools and the position-independent idioms, the block
+# transfers, the i386 stack arguments and callee-pop, and the compare
+# forms whose NULL-guard reading the detectors depend on. Each test
+# assembles real instructions with nyxstone and runs them through the
+# same transfer functions the engine runs.
+
+ARM32_TRIPLE = "armv7-linux-gnueabihf"
+THUMB_TRIPLE = "thumbv7-linux-gnueabihf"
+
+
+class _FlatMemory:
+    """The memory a pool test points the transfer context at.
+
+    Every image is read-only unless its base is named in ``writable``,
+    the way a loaded ``.data`` section is.
+    """
+
+    def __init__(self, image: dict[int, bytes], writable: tuple[int, ...] = ()):
+        self._image = image
+        self._writable = set(writable)
+
+    def read_memory(self, address: int, size: int) -> bytes:
+        for base, data in self._image.items():
+            if base <= address and address + size <= base + len(data):
+                return data[address - base : address - base + size]
+        return b""
+
+    def immutable_bytes(self, address: int, size: int) -> bytes | None:
+        for base, data in self._image.items():
+            if base <= address and address + size <= base + len(data):
+                if base in self._writable:
+                    return None
+                return data[address - base : address - base + size]
+        return None
+
+    def maps(self, address: int) -> bool:
+        return any(base <= address < base + len(data) for base, data in self._image.items())
+
+
+def raw_32(arch, text):
+    """The bytes one assembled 32-bit form produces."""
+    triple = THUMB_TRIPLE if arch == "thumb" else {"arm32": ARM32_TRIPLE, "i386": "i386-linux-gnu"}[arch]
+    return bytes(_assembler(triple).assemble(text, 0x1000))
+
+
+def decoded_32(arch, text):
+    """Instructions the real decoder builds from one assembled 32-bit form."""
+    from blint.lib.memsafe.isa.structured import decode_function_bytes
+
+    if arch == "thumb":
+        raw = _assembler(THUMB_TRIPLE).assemble(text, 0x1000)
+        return decode_function_bytes(bytes(raw), address=0x1000, arch_target="arm-linux-gnueabihf", mode="thumb")
+    if arch == "arm32":
+        raw = _assembler(ARM32_TRIPLE).assemble(text, 0x1000)
+        return decode_function_bytes(bytes(raw), address=0x1000, arch_target="arm-linux-gnueabihf", mode="arm")
+    triple, target = {
+        "arm32": (ARM32_TRIPLE, "arm-linux-gnueabihf"),
+        "i386": ("i386-linux-gnu", "i386-linux-gnu"),
+    }[arch]
+    raw = _assembler(triple).assemble(text, 0x1000)
+    return decode_function_bytes(bytes(raw), address=0x1000, arch_target=target)
+
+
+def run_32(arch, text, state=None, memory=None, thumb=False):
+    from blint.lib.abi import AAPCS32_HARD, I386_CDECL
+
+    convention = I386_CDECL if arch == "i386" else AAPCS32_HARD
+    ctx = TransferContext(arch="arm32" if arch in ("arm32", "thumb") else arch, convention=convention, memory=memory)
+    state = entry_state(ctx) if state is None else state
+    for ins in decoded_32("thumb" if thumb else arch, text):
+        step(state, ins, ctx)
+    return state, ctx
+
+
+@needs_disassembler
+def test_decoded_arm32_conditional_move_joins_the_skipped_edge() -> None:
+    """movne leaves r3 as it came in; an unconditional mov sets it."""
+    conditional, _ctx = run_32("arm32", "cmp r1, #0\nmovne r3, #90")
+    assert conditional.registers.get("r3").is_unknown
+    unconditional, _ctx = run_32("arm32", "mov r3, #90")
+    assert unconditional.registers.get("r3").as_constant() == 90
+
+
+@needs_disassembler
+def test_decoded_arm32_conditional_store_joins_the_skipped_edge() -> None:
+    """strne writes its slot on the ran edge only."""
+    conditional, _ctx = run_32("arm32", "sub sp, sp, #16\nmov r7, sp\nmov r3, #90\ncmp r1, #0\nstrne r3, [r7]")
+    assert conditional.read_frame_slot(-16, 4).is_unknown
+    unconditional, _ctx = run_32("arm32", "sub sp, sp, #16\nmov r7, sp\nmov r3, #90\nstr r3, [r7]")
+    assert unconditional.read_frame_slot(-16, 4).as_constant() == 90
+
+
+@needs_disassembler
+def test_decoded_thumb_it_block_store_joins_the_skipped_edge() -> None:
+    """An it block around a store joins the same way in Thumb state."""
+    conditional, _ctx = run_32(
+        "thumb",
+        "sub sp, sp, #16\nmov r7, sp\nmov r3, #90\ncmp r1, #0\nit ne\nstrne r3, [r7]",
+        thumb=True,
+    )
+    assert conditional.read_frame_slot(-16, 4).is_unknown
+
+
+@needs_disassembler
+def test_decoded_arm32_literal_pool_load_reads_the_word() -> None:
+    """ldr r2, [pc, #imm] reads the pool word out of the binary."""
+    memory = _FlatMemory({0x1000: raw_32("arm32", "ldr r2, [pc, #4]\nbx lr\nb .\n.word 0x1234")})
+    state, _ctx = run_32("arm32", "ldr r2, [pc, #4]\nbx lr", memory=memory)
+    assert state.registers.get("r2").as_constant() == 0x1234
+
+
+@needs_disassembler
+def test_decoded_thumb_literal_pool_rounds_the_pc_base() -> None:
+    """A Thumb literal load at a 2 mod 4 address reads Align(PC, 4) + imm.
+
+    The load sits at 0x1002, so the architecture reads the program
+    counter as 0x1006 and rounds it down to 0x1004: the pool word is
+    at 0x1008. Without the rounding the load would read the half-word
+    boundary at 0x100a instead, and this test fails with whatever the
+    next bytes hold.
+    """
+    from blint.lib.memsafe.isa.structured import decode_function_bytes
+
+    code = _assembler(THUMB_TRIPLE).assemble("ldr r2, [pc, #4]\nbx lr", 0x1002)
+    data = (
+        bytes.fromhex("0000")  # filler at 0x1000
+        + bytes(code)  # the load at 0x1002, bx lr at 0x1004
+        + bytes.fromhex("0000")  # filler at 0x1006
+        + (0x1234).to_bytes(4, "little")  # the pool word at 0x1008
+        + bytes.fromhex("ffff")  # 0x100c, past the pool word
+    )
+    memory = _FlatMemory({0x1000: data})
+    from blint.lib.abi import AAPCS32_HARD
+
+    ctx = TransferContext(arch="arm32", convention=AAPCS32_HARD, memory=memory)
+    state = entry_state(ctx)
+    for ins in decode_function_bytes(
+        bytes(code), address=0x1002, arch_target="arm-linux-gnueabihf", mode="thumb"
+    ):
+        if ins.mnemonic.startswith("ldr"):
+            step(state, ins, ctx)
+    assert state.registers.get("r2").as_constant() == 0x1234
+
+
+def _got_relative_state(word, loader_fills=False):
+    """A state whose r0 points the GOT-relative load at the pool word.
+
+    ``loader_fills`` marks the image as one the program cannot rely on,
+    the way a slot a load-time relocation rewrites is.
+    """
+    from blint.lib.abi import AAPCS32_HARD
+
+    raw = raw_32("arm32", f"ldr r4, [pc, r0]\nbx lr\nb .\n.word {word:#x}")
+    memory = _FlatMemory({0x1000: raw}, writable=(0x1000,) if loader_fills else ())
+    ctx = TransferContext(arch="arm32", convention=AAPCS32_HARD, memory=memory)
+    state = entry_state(ctx)
+    # The index register reaches the pool word: it sits at 0x100C and
+    # the program counter reads 0x1008 here.
+    state.write_register("r0", domain.constant(4, 32))
+    return state, ctx
+
+
+@needs_disassembler
+def test_decoded_arm32_got_relative_load_reads_the_slot() -> None:
+    """ldr r4, [pc, r0] reads the GOT slot at the program counter plus the index."""
+    state, ctx = _got_relative_state(0x5678)
+    for ins in decoded_32("arm32", "ldr r4, [pc, r0]"):
+        step(state, ins, ctx)
+    assert state.registers.get("r4").as_constant() == 0x5678
+
+
+@needs_disassembler
+def test_decoded_arm32_got_slot_the_linker_fills_later_reads_unknown() -> None:
+    """A slot a load-time relocation rewrites reads unknown, whatever the file holds."""
+    state, ctx = _got_relative_state(0x5678, loader_fills=True)
+    for ins in decoded_32("arm32", "ldr r4, [pc, r0]"):
+        step(state, ins, ctx)
+    assert state.registers.get("r4").is_unknown
+
+
+@needs_disassembler
+def test_decoded_arm32_movw_movt_pair_builds_a_constant() -> None:
+    """movw/movt assemble the halves into one exact value."""
+    state, _ctx = run_32("arm32", "movw r0, #0x4141\nmovt r0, #0x4141")
+    assert state.registers.get("r0").as_constant() == 0x41414141
+
+
+@needs_disassembler
+def test_decoded_arm32_add_pc_idiom_builds_an_address() -> None:
+    """add r0, pc, r3 with the pool's offset lands on the exact address."""
+    memory = _FlatMemory({0x1000: raw_32("arm32", "ldr r3, [pc, #4]\nadd r0, pc, r3\nbx lr\n.word 0x1010")})
+    instructions = decoded_32("arm32", "ldr r3, [pc, #4]\nadd r0, pc, r3\nbx lr\nnop")
+    from blint.lib.abi import AAPCS32_HARD
+
+    ctx = TransferContext(arch="arm32", convention=AAPCS32_HARD, memory=memory)
+    state = entry_state(ctx)
+    for ins in instructions:
+        step(state, ins, ctx)
+    add_pc = next(i.extras.pc_value for i in instructions if i.mnemonic == "add")
+    assert add_pc is not None
+    assert state.registers.get("r0").as_constant() == add_pc + 0x1010
+
+
+@needs_disassembler
+def test_decoded_arm32_ldrd_strd_move_a_pair() -> None:
+    """ldrd fills both registers from two slots, strd writes them back."""
+
+    from blint.lib.abi import AAPCS32_HARD
+
+    ctx = TransferContext(arch="arm32", convention=AAPCS32_HARD)
+    state = entry_state(ctx)
+    for step_ins in decoded_32("arm32", "sub sp, sp, #16\nmov r7, sp"):
+        step(state, step_ins, ctx)
+    state.write_frame_slot(-16, 4, domain.constant(0x11, 32))
+    state.write_frame_slot(-12, 4, domain.constant(0x22, 32))
+    for step_ins in decoded_32("arm32", "ldrd r4, r5, [r7]"):
+        step(state, step_ins, ctx)
+    assert state.registers.get("r4").as_constant() == 0x11
+    assert state.registers.get("r5").as_constant() == 0x22
+    for step_ins in decoded_32("arm32", "mov r4, #0\nmov r5, #0\nstrd r4, r5, [r7]"):
+        step(state, step_ins, ctx)
+    assert state.read_frame_slot(-16, 4).as_constant() == 0
+    assert state.read_frame_slot(-12, 4).as_constant() == 0
+
+
+@needs_disassembler
+def test_decoded_arm32_push_pop_writeback_and_pc() -> None:
+    """push lowers the stack pointer, pop restores it, and pop's pc is no register."""
+    from blint.lib.abi import AAPCS32_HARD
+
+    ctx = TransferContext(arch="arm32", convention=AAPCS32_HARD)
+    state = entry_state(ctx)
+    for step_ins in decoded_32("arm32", "push {r4, lr}"):
+        step(state, step_ins, ctx)
+    assert state.sp_frame_offset.signed_constant() == -8
+    state.write_frame_slot(-8, 4, domain.constant(0x33, 32))
+    for step_ins in decoded_32("arm32", "pop {r4, pc}"):
+        step(state, step_ins, ctx)
+    assert state.sp_frame_offset.signed_constant() == 0
+    assert state.registers.get("r4").as_constant() == 0x33
+    assert "pc" not in state.registers
+
+
+@needs_disassembler
+def test_decoded_arm32_conditional_pop_splits_its_edges() -> None:
+    """A guarded pop that loads the pc carries its two halves in the outcome.
+
+    ``popeq {r11, pc}`` after ``push {r11, lr}`` pops to the caller on
+    the ran edge and leaves the frame at entry - 8 on the skipped one.
+    The outcome names both states so the driver can send each down its
+    own edge; the state itself keeps the join for a reader that does
+    not split control.
+    """
+    from blint.lib.abi import AAPCS32_HARD
+
+    ctx = TransferContext(arch="arm32", convention=AAPCS32_HARD)
+    state = entry_state(ctx)
+    for step_ins in decoded_32("arm32", "push {r11, lr}\ncmp r0, #0"):
+        step(state, step_ins, ctx)
+    popeq = decoded_32("arm32", "popeq {r11, pc}")[0]
+    outcome = step(state, popeq, ctx)
+    assert outcome.ran_state is not None and outcome.skipped_state is not None
+    assert outcome.ran_state.sp_frame_offset.signed_constant() == 0
+    assert outcome.skipped_state.sp_frame_offset.signed_constant() == -8
+    joined = state.sp_frame_offset.as_constant()
+    assert joined is None, joined
+
+
+@needs_disassembler
+def test_decoded_thumb_pc_add_reads_address_plus_four() -> None:
+    """The Thumb ADD with the program counter reads the address plus four.
+
+    The add sits at 0x1002, so the read is 0x1006, unrounded: the
+    position-independent code builds its GOT base with this form, and
+    the literal loads are the forms the architecture rounds for the
+    decoder already aligns.
+    """
+    instructions = decoded_32("thumb", "nop\nadd r0, pc")
+    raw_pc = next(i.extras.pc_value for i in instructions if i.mnemonic == "add")
+    assert raw_pc == 0x1006, raw_pc
+    state, _ctx = run_32("arm32", "nop\nadd r0, pc", thumb=True)
+    # A pristine parameter plus the program counter addresses the
+    # parameter's object at the pc's own reading.
+    reading = state.registers.get("r0")
+    assert isinstance(reading, Pointer), reading
+    assert reading.offset.as_constant() == 0x1006, reading
+
+
+@needs_disassembler
+def test_decoded_i386_entry_holds_stack_arguments_by_position() -> None:
+    """The i386 entry state names the incoming slots by position."""
+    from blint.lib.abi import I386_CDECL
+
+    ctx = TransferContext(arch="i386", convention=I386_CDECL)
+    state = entry_state(ctx)
+    assert state.read_frame_slot(4, 4).param_source == 0
+    assert state.read_frame_slot(8, 4).param_source == 1
+    assert state.read_frame_slot(16, 4).param_source == 3
+
+
+@needs_disassembler
+def test_decoded_i386_callee_pop_settles_the_stack_pointer() -> None:
+    """ret 8 moves the stack pointer past its own frame and arguments."""
+    from blint.lib.abi import I386_CDECL
+
+    ctx = TransferContext(arch="i386", convention=I386_CDECL)
+    state = entry_state(ctx)
+    for step_ins in decoded_32("i386", "push ebx\nret 8"):
+        step(state, step_ins, ctx)
+    # The return pops its own address and the eight argument bytes
+    # past the push.
+    assert state.sp_frame_offset.signed_constant() == 8
+
+
+@needs_disassembler
+def test_decoded_i386_thunk_is_read_from_its_code() -> None:
+    """mov ebx, [esp]; ret is the PIC thunk, whatever its name."""
+    from blint.lib.abi import I386_CDECL
+    from blint.lib.memsafe.isa.structured import decode_function_bytes
+
+    thunk_bytes = bytes([0x8B, 0x1C, 0x24, 0xC3])  # mov ebx, [esp]; ret
+    memory = _FlatMemory({0x1010: thunk_bytes})
+    ctx = TransferContext(arch="i386", convention=I386_CDECL, memory=memory)
+    raw = _assembler("i386-linux-gnu").assemble("call L", 0x1000, {"L": 0x1010})
+    call_ins = decode_function_bytes(bytes(raw), address=0x1000, arch_target="i386-linux-gnu")[0]
+    assert i386_pic_thunk_register(call_ins, ctx) == "ebx"
+    other = _FlatMemory({0x1010: bytes([0x55, 0xC3])})  # push ebp; ret
+    ctx_other = TransferContext(arch="i386", convention=I386_CDECL, memory=other)
+    assert i386_pic_thunk_register(call_ins, ctx_other) is None
+
+
+@needs_disassembler
+def test_decoded_arm32_whole_register_compare_is_the_pointer_guard() -> None:
+    """cmp of a pointer register is the NULL guard; a pair's half is no pointer.
+
+    The zero edge of the pointer compare reads the object absent; the
+    same compare of a 64-bit value's low half narrows the number and
+    produces no pointer fact at all.
+    """
+    from blint.lib.abi import AAPCS32_HARD
+    from blint.lib.memsafe.driver import _narrow_for_branch
+    from blint.lib.memsafe.state import Pointer, Region, RegionKind
+
+    ctx = TransferContext(arch="arm32", convention=AAPCS32_HARD)
+    state = entry_state(ctx)
+    state.write_register("r0", Pointer(Region(RegionKind.PARAM, 0), domain.constant(0, 32)))
+    instructions = decoded_32("arm32", "cmp r0, #0\nbeq 0x1010\nnop")
+    for step_ins in instructions:
+        step(state, step_ins, ctx)
+    taken, fall = _narrow_for_branch(state, instructions[1], ctx)
+    zero_edge = taken.registers.get("r0")
+    assert isinstance(zero_edge, Pointer), zero_edge
+    assert zero_edge.offset.as_constant() == 0
+    assert isinstance(fall.registers.get("r0"), Pointer)
+
+    state, _ctx = run_32("arm32", "cmp r0, #0\nbeq 0x1010\nnop")
+    taken, fall = _narrow_for_branch(state, decoded_32("arm32", "cmp r0, #0\nbeq 0x1010\nnop")[1], ctx)
+    narrowed = taken.registers.get("r0")
+    assert isinstance(narrowed, domain.Value) and narrowed.as_constant() == 0, narrowed
+    assert not isinstance(fall.registers.get("r0"), Pointer)
+    assert fall.registers.get("r0").param_source == 0

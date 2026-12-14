@@ -52,8 +52,10 @@ from a file without this module knowing where it came from:
   no-return, free and format facts stand.
 
 The engine reads pointer arguments out of the convention's integer
-argument registers. A summary that names a position at or beyond the
-register count, a stack argument the engine cannot read yet, takes the
+argument registers and, on i386 and ARM32, out of the outgoing stack
+slots the caller filled, by the position each one lives at. A summary
+that names a position the convention and the callee's widths cannot
+place, a stack argument the engine cannot read yet, takes the
 conservative memory effect whole; its return and no-return facts still
 apply.
 """
@@ -64,15 +66,24 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import Protocol, runtime_checkable
 
+from blint.lib.abi import (
+    CallingConvention,
+    convention_for_callee,
+    decorated_argument_bytes,
+)
+from blint.lib.memsafe import domain
 from blint.lib.memsafe.state import (
-    PTR_WIDTH,
     AbstractState,
     Pointer,
     RegionKind,
     constant,
     unknown,
 )
-from blint.lib.memsafe.transfer import TransferContext
+from blint.lib.memsafe.transfer import (
+    TransferContext,
+    argument_layout,
+    argument_reading,
+)
 
 # The largest write a summary's length applies as one exact store. A
 # longer one, or a length that reads as negative, is taken as unknown,
@@ -217,6 +228,10 @@ class CallSummary:
     returns_twice: bool = False
     format: FormatPass | None = None
     writes_anywhere: bool = False
+    # The callee-saved registers the callee's own returns do not give
+    # back. The ABI promises the rest, so a caller keeps them across
+    # every other call.
+    clobbers_callee_saved: frozenset[str] = frozenset()
 
     @property
     def narrows_memory(self) -> bool:
@@ -314,24 +329,28 @@ def call_effect(
     """
     convention = ctx.convention
     registers = convention.integer_argument_registers
+    layout = argument_layout(ctx, _argument_widths(ctx, call))
     summary = None
     if provider is not None:
-        call = replace(call, argument_addresses=_argument_addresses(state, registers))
+        call = replace(call, argument_addresses=_argument_addresses(state, ctx, layout))
         summary = provider.summary_for(call)
     # A callee that returns one of its own arguments (``strcpy`` returns
     # its destination) is read before the clobber: the argument
     # registers are caller-saved, and the clobber would empty them.
-    return_pointer = _returned_argument(summary, registers, state)
-    if summary is None or not summary.narrows_memory or not _positions_readable(summary, len(registers)):
+    return_pointer = _returned_argument(summary, layout, state, ctx)
+    if summary is None or not summary.narrows_memory or not _positions_readable(summary, layout):
         state.clobber_caller_saved(
             convention.caller_saved,
             registers,
             home_area_bytes=convention.stack.home_area_bytes,
             indirect_result_register=convention.indirect_result_register,
+            stack_argument_pointers=_stack_argument_pointers(state, ctx, layout),
         )
+        _settle_callee_pop(state, call, convention, ctx)
         if summary is not None:
             if summary.returns_twice:
                 state.forget_frame()
+            _drop_violated_callee_saved(state, summary, ctx)
             _apply_return(state, summary, call.address, ctx, return_pointer)
             return CallEffect(state=state, returns=not summary.never_returns)
         if bare_name(call.name) in allocator_names():
@@ -346,16 +365,20 @@ def call_effect(
     bounded_positions: set[int] = set()
     unbounded: set[int] = set(summary.may_frees)
     for position, length in sorted(summary.writes.items()):
-        if position in unbounded:
+        if position in unbounded or position >= len(layout):
             continue
-        count = _length_bytes(length, state, ctx)
-        ptr = _write_pointer(state.read_pointer(registers[position]), length.offset)
+        count = _length_bytes(length, state, ctx, layout)
+        ptr, _value = argument_reading(state, ctx, layout[position])
+        ptr = _write_pointer(ptr, length.offset)
         if count is None or ptr is None:
             unbounded.add(position)
         elif count:
             # A count of zero writes nothing, and the object stays whole.
             bounded.append((ptr, count))
             bounded_positions.add(position)
+    for position in (*summary.frees, *summary.may_frees):
+        if position >= len(layout) or layout[position] is None:
+            unbounded.add(position)
     state.clobber_caller_saved(
         convention.caller_saved,
         registers,
@@ -367,23 +390,131 @@ def call_effect(
         indirect_result_register=None if summary.writes_only_arguments else convention.indirect_result_register,
         writes_elsewhere=not summary.writes_only_arguments,
         bounded_arguments=frozenset(bounded_positions),
+        stack_argument_pointers=_stack_argument_pointers(state, ctx, layout),
     )
     for ptr, count in bounded:
         state.store_through(ptr, count, unknown(count * 8))
+    _settle_callee_pop(state, call, convention, ctx)
+    _drop_violated_callee_saved(state, summary, ctx)
     _apply_return(state, summary, call.address, ctx, return_pointer)
     return CallEffect(state=state, returns=not summary.never_returns)
 
 
-def _argument_addresses(state: AbstractState, registers: tuple[str, ...]) -> tuple[int | None, ...]:
-    """The absolute address each argument register provably holds.
+def _drop_violated_callee_saved(state: AbstractState, summary: CallSummary, ctx: TransferContext) -> None:
+    """Empty the callee-saved registers the callee's returns break.
+
+    The ABI leaves every callee-saved register standing unless the
+    callee's own analysis shows a return that hands it back other than
+    it came in, which is what the summary's set names.
+    """
+    for family in sorted(summary.clobbers_callee_saved):
+        state.write_register(family, domain.unknown(ctx.ptr_width))
+
+
+def _argument_widths(ctx: TransferContext, call: CallSite) -> tuple[int, ...] | None:
+    """The callee's argument widths, where a provider knows them.
+
+    The provider of the API summaries knows the prototype of every
+    function its table describes; a provider without the question, or
+    a callee the tables say nothing about, gives None, and the layout
+    keeps every position it cannot prove conservative.
+    """
+    lookup = getattr(ctx.summary_provider, "argument_widths", None)
+    if lookup is None or not call.import_name:
+        return None
+    return lookup(call.import_name, call.import_library)
+
+
+def _settle_callee_pop(
+    state: AbstractState,
+    call: CallSite,
+    convention: CallingConvention,
+    ctx: TransferContext,
+) -> None:
+    """Leave the stack pointer where the callee's return leaves it.
+
+    Only i386 lets a callee pop bytes past its return address: the
+    stdcall, fastcall and thiscall conventions pop their stack
+    arguments, and a System V callee returning a structure in memory
+    pops the hidden result pointer with ``ret 4``. Neither shows at the
+    call, so the count comes from what the binary proves, in order:
+
+    * the callee's ``_name@N`` or ``@name@N`` decoration;
+    * the callee's own returns, when the call lands on a function of
+      this binary and every return pops the same count;
+    * the unwind row at the return address, when it counts the frame
+      from the stack pointer and agrees the pointer is back where the
+      call found it;
+    * a C library import the API table describes, which pops nothing:
+      its prototypes return scalars and pointers, and the C runtime DLLs
+      of PE use cdecl.
+
+    Anything else, an undecorated Win32 import or a callee whose code
+    the binary does not hold, may have popped any number of bytes, so
+    the stack pointer goes unknown and no frame offset after the call
+    rests on a guess.
+    """
+    if ctx.arch != "i386":
+        return
+    width = ctx.ptr_width
+    site_convention = convention_for_callee(convention, call.name)
+    if site_convention.callee_pops_arguments:
+        pop_bytes = decorated_argument_bytes(call.name)
+        if pop_bytes is None:
+            state.sp_frame_offset = unknown(width)
+        else:
+            state.sp_frame_offset = domain.add(state.sp_frame_offset, domain.constant(pop_bytes, width))
+        return
+    effect = ctx.frame.call_effects.get(call.address) if ctx.frame is not None else None
+    if effect is not None and effect.callee_pop is not None:
+        state.sp_frame_offset = domain.add(state.sp_frame_offset, domain.constant(effect.callee_pop, width))
+        return
+    if effect is not None and effect.unwind_delta is not None:
+        # The unwind row speaks for this call: it confirms the pointer
+        # stayed, or it says the pointer moved by a count the engine
+        # does not take on trust.
+        if state.sp_frame_offset.as_constant() == effect.unwind_delta & ((1 << width) - 1):
+            return
+    elif _pops_nothing(call, ctx):
+        return
+    state.sp_frame_offset = unknown(width)
+
+
+# The PE DLLs whose exports are C runtime functions, cdecl like every C
+# function the API table describes; the rest of the Win32 surface is
+# stdcall.
+_C_RUNTIME_DLL_PREFIXES = ("msvcr", "msvcp", "ucrtbase", "api-ms-win-crt-", "vcruntime", "libgcc", "libstdc++")
+
+
+def _pops_nothing(call: CallSite, ctx: TransferContext) -> bool:
+    """Whether an import the call reaches is a cdecl C function that pops nothing."""
+    if not call.import_name:
+        return False
+    lookup = getattr(ctx.summary_provider, "argument_widths", None)
+    if lookup is None or lookup(call.import_name, call.import_library) is None:
+        return False
+    library = (call.import_library or "").lower()
+    if library.endswith(".dll"):
+        return library.startswith(_C_RUNTIME_DLL_PREFIXES)
+    return True
+
+
+def _argument_addresses(state: AbstractState, ctx: TransferContext, layout: list) -> tuple[int | None, ...]:
+    """The absolute address each argument slot provably holds.
 
     A pointer into a data object keys on the address it was formed
     from, so a constant offset gives the absolute address. Any other
     value gives None.
     """
     addresses: list[int | None] = []
-    for family in registers:
-        ptr = state.read_pointer(family)
+    for slot in layout:
+        if slot is None:
+            addresses.append(None)
+            continue
+        if slot[0] == "reg":
+            ptr = state.read_pointer(slot[1])
+        else:
+            ptr, _value = argument_reading(state, ctx, slot)
         offset = ptr.offset.as_constant() if ptr is not None else None
         if ptr is None or ptr.region.kind is not RegionKind.DATA or offset is None or not isinstance(ptr.region.key, int):
             addresses.append(None)
@@ -392,13 +523,32 @@ def _argument_addresses(state: AbstractState, registers: tuple[str, ...]) -> tup
     return tuple(addresses)
 
 
-def _positions_readable(summary: CallSummary, register_count: int) -> bool:
-    """Whether every position a summary names sits in an argument register."""
+def _stack_argument_pointers(state: AbstractState, ctx: TransferContext, layout: list) -> dict[int, Pointer | None]:
+    """The pointer of each argument position that lives outside a register.
+
+    The clobber forgets what every pointer argument reaches, the
+    stack-passed ones included; the register positions it reads
+    itself, and the stack positions it takes from here. A slot that
+    holds no pointer the state can name maps to None, which the clobber
+    reads as an address it cannot bound, the way it reads such a
+    register.
+    """
+    pointers: dict[int, Pointer | None] = {}
+    for position, slot in enumerate(layout):
+        if slot is None or slot[0] == "reg":
+            continue
+        ptr, _value = argument_reading(state, ctx, slot)
+        pointers[position] = ptr
+    return pointers
+
+
+def _positions_readable(summary: CallSummary, layout: list) -> bool:
+    """Whether every position a summary names sits in a slot the state reads."""
     positions = [*summary.writes, *summary.frees, *summary.may_frees]
     positions += [length.argument for length in summary.writes.values() if length.argument is not None]
     if summary.returns.argument_position is not None:
         positions.append(summary.returns.argument_position)
-    return all(0 <= position < register_count for position in positions)
+    return all(0 <= position < len(layout) and layout[position] is not None for position in positions)
 
 
 def _write_pointer(ptr: Pointer | None, offset: int | None) -> Pointer | None:
@@ -414,40 +564,53 @@ def _write_pointer(ptr: Pointer | None, offset: int | None) -> Pointer | None:
     base = ptr.offset.as_constant()
     if base is None:
         return None
-    return Pointer(ptr.region, constant(base + offset, PTR_WIDTH))
+    return Pointer(ptr.region, constant(base + offset, ptr.offset.width))
 
 
 def _returned_argument(
-    summary: CallSummary | None, registers: tuple[str, ...], state: AbstractState
+    summary: CallSummary | None,
+    layout: list,
+    state: AbstractState,
+    ctx: TransferContext,
 ) -> Pointer | None:
     """The argument a summary says the callee returns, read early.
 
     ``strcpy`` returns its destination exactly, so the effect step
-    carries the pointer over the clobber. A position the register
-    count cannot hold leaves None, and the return register stays
-    whatever the clobber made it.
+    carries the pointer over the clobber. A position the layout cannot
+    place leaves None, and the return register stays whatever the
+    clobber made it.
     """
     if summary is None or summary.returns.kind != "argument":
         return None
     position = summary.returns.argument_position
-    if position is None or not 0 <= position < len(registers):
+    if position is None or not 0 <= position < len(layout) or layout[position] is None:
         return None
-    return state.read_pointer(registers[position])
+    slot = layout[position]
+    if slot[0] == "reg":
+        # A register the state does not prove holds a pointer leaves
+        # None, and the return register stays whatever the clobber
+        # made of it.
+        return state.read_pointer(slot[1])
+    ptr, _value = argument_reading(state, ctx, slot)
+    return ptr
 
 
-def _length_bytes(length: WriteLength, state: AbstractState, ctx: TransferContext) -> int | None:
+def _length_bytes(
+    length: WriteLength, state: AbstractState, ctx: TransferContext, layout: list
+) -> int | None:
     """The byte count a summary's written length names, when it holds one.
 
     A constant length is one; a length said to be another argument's
-    value is that argument's register when it holds a constant. A
-    length above :data:`MAX_BOUNDED_WRITE`, one that reads as negative
-    included, and anything else is an unknown length.
+    value is that argument's reading when it holds a constant, the
+    wide value of a register pair included. A length above
+    :data:`MAX_BOUNDED_WRITE`, one that reads as negative included,
+    and anything else is an unknown length.
     """
     if length.constant is not None:
         count = length.constant
-    elif length.argument is not None:
-        family = ctx.convention.integer_argument_registers[length.argument]
-        count = state.read_register(family, PTR_WIDTH).as_constant()
+    elif length.argument is not None and length.argument < len(layout):
+        _ptr, value = argument_reading(state, ctx, layout[length.argument])
+        count = value.as_constant() if value is not None else None
         if count is not None:
             count += length.plus
     else:

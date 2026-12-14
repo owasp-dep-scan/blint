@@ -32,19 +32,23 @@ from blint.lib.memsafe.effects import CallSite, call_effect
 from blint.lib.memsafe.frames import FrameLayout
 from blint.lib.memsafe.isa.model import Instruction, InstructionKind, MemoryDirection
 from blint.lib.memsafe.state import (
-    PTR_WIDTH,
     AbstractState,
     CompareFacts,
     Pointer,
+    Region,
+    RegionKind,
 )
 from blint.lib.memsafe.transfer import (
     COMPARE_ADD,
     COMPARE_AND,
     TransferContext,
+    argument_layout,
+    argument_reading,
     entry_state,
+    i386_pic_thunk_register,
     promote_base,
     step,
-    step_conservatively,
+    step_call_next,
     zero_test_facts,
 )
 
@@ -153,6 +157,13 @@ class FunctionAnalysis:
     # The settled states of a converged analysis, for replay. None
     # when the function was not assessed: a budget leaves no states.
     fixed_point: FixedPoint | None = None
+    # The state each return instruction leaves behind, by its address,
+    # from the settled walk. The summary pass reads the callee-saved
+    # registers out of these.
+    return_states: dict[int, AbstractState] = field(default_factory=dict)
+    # The callee-saved registers no return hands back as they came in.
+    # Empty unless the architecture's summaries carry the fact.
+    clobbered_callee_saved: frozenset[str] = frozenset()
     # Bookkeeping of the driver itself: the call sites already
     # recorded, so a block the fixed point walks twice replaces the
     # site's observation instead of adding one, and the instructions
@@ -316,6 +327,11 @@ def decide_branch(state: AbstractState, ins: Instruction, ctx: TransferContext) 
         # and so does an unsigned one on x86, whose carry means "below".
         # AArch64's carry means "not below", so with it clear hi and hs
         # are never taken and lo and ls always are.
+        if ctx.arch == "arm32" and op not in ("==", "!="):
+            # ARM32 tst leaves V alone and sets C from the shifter, so
+            # only the zero and sign readings follow from the operand;
+            # the conditions that read C or V depend on older flags.
+            return None
         if not signed and op not in ("==", "!=") and ctx.arch == "aarch64":
             return op in ("<", "<=")
         return domain.compare(facts.left, op, domain.constant(0, facts.left.width), signed=signed)
@@ -393,13 +409,15 @@ def analyze_cfg(
                         work.append(successor)
     analysis.blocks = len(blocks)
     if analysis.converged:
-        unresolved = _unresolved_indirect_jump(blocks, instructions, successors, in_states, call_names)
+        unresolved = _unresolved_indirect_jump(blocks, instructions, successors, in_states, call_names, ctx.arch)
         if unresolved is not None:
             # The jump may land on the blocks no path reached, a table
             # the CFG could not read: their states, and every join they
             # would feed, are missing, so no state here may be read.
             analysis.converged = False
             analysis.reason = f"unresolved indirect jump at {unresolved:#x}"
+    if analysis.converged:
+        analysis.clobbered_callee_saved = _clobbered_callee_saved(analysis, ctx, in_states[entry])
     if not analysis.converged:
         # A walk cut short by a budget leaves states short of the fixed
         # point, which no detector may read.
@@ -550,6 +568,7 @@ def _unresolved_indirect_jump(
     successors: Mapping[int, list[tuple[int, str]]],
     reached: Mapping[int, AbstractState],
     call_names: Mapping[int, str] | None,
+    arch: str | None = None,
 ) -> int | None:
     """An indirect jump that may land inside the function, when there is one.
 
@@ -569,9 +588,8 @@ def _unresolved_indirect_jump(
     for block in sorted(reached):
         ins = instructions[blocks[block][1]]
         if (
-            ins.kind is InstructionKind.INDIRECT_JUMP
-            and not successors.get(block)
-            and _resolve_call_name(ins, call_names) is None
+            leaves_through_jump(ins, successors.get(block, ()))
+            and _resolve_call_name(ins, call_names, arch) is None
         ):
             return ins.address
     return None
@@ -608,6 +626,7 @@ def _walk_block(
     state = in_state.copy()
     first, last = blocks[block]
     branch_states: tuple[AbstractState, AbstractState] | None = None
+    skipped_edge_state: AbstractState | None = None
     ended = False
     # Spill slots are the stores of untouched argument registers in the
     # entry block.
@@ -615,19 +634,31 @@ def _walk_block(
     for index in range(first, last + 1):
         ins = instructions[index]
         analysis.steps += 1
-        if ins.kind is InstructionKind.CALL and ins.target is not None and ins.target == ins.address + ins.size:
+        if ins.kind is InstructionKind.CALL and ins.target is not None and (
+            ins.target == ins.address + ins.size
+            or i386_pic_thunk_register(ins, ctx) is not None
+        ):
             # ``call next`` only pushes its return address, or sets the
-            # link register, and runs on.
-            step_conservatively(state, ins, ctx)
+            # link register, and runs on; the i386 ``mov reg, [esp];
+            # ret`` thunk changes only the register it names. Neither
+            # call is observed: no library summary could describe it.
+            step_call_next(state, ins, ctx)
             continue
         tail_call = (
             ins.kind is InstructionKind.JUMP
             and ins.target is not None
             and ins.target not in function_addresses
-        ) or (ins.kind is InstructionKind.INDIRECT_JUMP and not successor_edges(block))
+        ) or leaves_through_jump(ins, successor_edges(block))
         if tail_call or ins.kind in (InstructionKind.CALL, InstructionKind.INDIRECT_CALL):
-            call_name = _resolve_call_name(ins, call_names)
+            call_name = _resolve_call_name(ins, call_names, ctx.arch)
             _record_observation(analysis, _observe(ins, call_name, state, ctx))
+            if tail_call:
+                analysis.return_states[ins.address] = state.copy()
+            if tail_call and ins.kind is InstructionKind.INDIRECT_JUMP and is_guarded(ins):
+                # A guarded indirect jump calls out on the edge where it
+                # runs and falls through on the other, where it wrote
+                # nothing; the path goes on.
+                continue
             if tail_call:
                 # A jump out of the function hands its arguments to the
                 # callee as a call would, and the callee returns to this
@@ -651,10 +682,24 @@ def _walk_block(
             if ins.target is not None and ins.target not in function_addresses:
                 # A conditional tail jump calls on its taken edge, and
                 # the path goes on along the fall-through.
-                call_name = _resolve_call_name(ins, call_names)
+                call_name = _resolve_call_name(ins, call_names, ctx.arch)
                 _record_observation(analysis, _observe(ins, call_name, branch_states[0], ctx))
+                analysis.return_states[ins.address] = branch_states[0].copy()
         elif ins.kind is InstructionKind.RETURN:
-            ended = True
+            # A conditional return (``bxeq lr``, ``popne {pc}``) comes
+            # back on one edge and falls through on the other, so the
+            # path goes on and the successors keep their states. The
+            # ran half of the step is the state the return leaves its
+            # caller; the fall-through carries the skipped half, where
+            # the guarded instruction never ran.
+            ended = not ins.conditional
+            analysis.return_states[ins.address] = (
+                outcome.ran_state.copy()
+                if outcome.ran_state is not None
+                else state.copy()
+            )
+            if outcome.skipped_state is not None:
+                skipped_edge_state = outcome.skipped_state
     exit_states: dict[int, AbstractState] = {}
     if ended:
         return exit_states, True
@@ -664,6 +709,11 @@ def _walk_block(
             edge_state = branch_states[0]
         elif branch_states is not None and kind == "fallthrough":
             edge_state = branch_states[1]
+        elif skipped_edge_state is not None:
+            # The state after a guarded pc write joins both halves; the
+            # edge a return splits carries the half where it did not
+            # run, and no other edge leaves the block.
+            edge_state = skipped_edge_state
         # A branch whose target is its own fall-through block reaches it
         # on both edges, and the block sees the join of the two.
         earlier = exit_states.get(successor)
@@ -691,7 +741,7 @@ def _settle_alloca_extents(frame, fx: FixedPoint) -> None:
         state = state_before(fx, site.size_address)
         if state is None:
             continue
-        value = state.read_register(site.size_register, PTR_WIDTH)
+        value = state.read_register(site.size_register)
         if value is not None and not value.is_unknown:
             site.extent = value
             frame.alloca_extents[site.address] = value
@@ -706,19 +756,52 @@ def _observe(
         call_name=call_name,
         call_target=ins.target,
         state=state.copy(),
-        arguments=_argument_readings(state, ctx),
+        arguments=_argument_readings(
+            state,
+            ctx,
+            ctx.import_names.get(ins.address),
+            ctx.import_libraries.get(ins.address, ""),
+            tail=ins.kind not in (InstructionKind.CALL, InstructionKind.INDIRECT_CALL),
+        ),
     )
 
 
-def _argument_readings(state: AbstractState, ctx: TransferContext) -> dict[int, object]:
-    """How each integer argument register reads as a value or pointer."""
+def _argument_readings(
+    state: AbstractState,
+    ctx: TransferContext,
+    import_name: str | None = None,
+    import_library: str = "",
+    tail: bool = False,
+) -> dict[int, object]:
+    """How each argument slot reads as a value or pointer, by position.
+
+    The positions come from the convention and, on the stack-passing
+    conventions, from the callee's argument widths when a provider
+    knows the prototype; a position nothing places has no reading.
+    """
+    widths = None
+    lookup = getattr(ctx.summary_provider, "argument_widths", None)
+    if lookup is not None and import_name:
+        widths = lookup(import_name, import_library)
+    layout = argument_layout(ctx, widths, tail=tail)
     readings: dict[int, object] = {}
-    for position, family in enumerate(ctx.convention.integer_argument_registers):
-        content = state.registers.get(family)
-        if isinstance(content, Pointer):
-            readings[position] = content
+    for position, slot in enumerate(layout):
+        if slot is None:
             continue
-        readings[position] = promote_base(state, family, ctx)
+        if slot[0] == "reg":
+            content = state.registers.get(slot[1])
+            if isinstance(content, Pointer):
+                readings[position] = content
+                continue
+            readings[position] = promote_base(state, slot[1], ctx)
+            continue
+        ptr, _value = argument_reading(state, ctx, slot)
+        # A slot whose value the state cannot place reads as the
+        # pointer it would be as a destination, the way an argument
+        # register with a plain value does.
+        if ptr is None:
+            ptr = Pointer(Region(RegionKind.UNKNOWN), domain.unknown(ctx.ptr_width))
+        readings[position] = ptr
     return readings
 
 
@@ -735,7 +818,74 @@ def _record_observation(analysis: FunctionAnalysis, observation: CallObservation
     analysis.observations.append(observation)
 
 
-def _resolve_call_name(ins: Instruction, call_names: Mapping[int, str] | None) -> str | None:
+def _clobbered_callee_saved(
+    analysis: FunctionAnalysis, ctx: TransferContext, entry: AbstractState
+) -> frozenset[str]:
+    """The callee-saved registers no return hands back as they came in.
+
+    A summary names these so its callers drop them after the call: the
+    ABI promises the rest, and a callee that breaks the promise for one
+    register (a hand-written stub that zeroes ebx and returns) must not
+    leave the caller believing the old value. The entry state prefills
+    each integer callee-saved family, so a register the function never
+    touches, and one every return gives back the cell it holds, counts
+    as preserved; anything else a return leaves behind does not. The
+    cell is compared by identity: every unknown equals every other
+    unknown, so equality would pass a register the function loaded
+    with anything it could not name. A tail call's state counts as an
+    exit too, because the tail callee hands the registers it was given
+    back to this function's caller.
+
+    A register the prologue saves in the frame counts as preserved.
+    The epilogue reloads it from that slot, and the slot only loses its
+    value when a write through a frame address runs past the object it
+    points into, which is the overflow the checks report, not a value
+    the caller should plan for: the engine extends the same trust to
+    every callee it has no summary for. Without the exemption one
+    escaped buffer would make every caller up the call graph forget
+    its frame pointer.
+    """
+    if ctx.arch not in ("i386", "arm32") or not analysis.return_states:
+        return frozenset()
+    saved = (
+        {slot.family for slot in ctx.frame.saved_slots if slot.kind == "callee-saved" and slot.family}
+        if ctx.frame is not None
+        else set()
+    )
+    families = [
+        family
+        for family in sorted(ctx.convention.callee_saved)
+        if not family.startswith("q") and family != ctx.convention.stack_pointer and family not in saved
+    ]
+    return frozenset(
+        family
+        for family in families
+        if any(
+            state.registers.get(family) is not entry.registers.get(family)
+            for state in analysis.return_states.values()
+        )
+    )
+
+
+def leaves_through_jump(ins: Instruction, edges) -> bool:
+    """Whether an indirect jump leaves the function as a tail call.
+
+    An indirect jump with no jump-table edge has nowhere to go inside
+    the function the CFG knows of. A guarded one (``bxne r3``, an
+    IT-block ``ldrne pc, [r2]``) keeps its fall-through edge, which the
+    CFG lists, so the test is the table edges and not an empty list.
+    """
+    return ins.kind is InstructionKind.INDIRECT_JUMP and not any(kind == "jump_table" for _block, kind in edges)
+
+
+def is_guarded(ins: Instruction) -> bool:
+    """Whether a condition decides if the instruction runs at all."""
+    return bool(ins.conditional or ins.extras.condition is not None or ins.extras.in_it_block)
+
+
+def _resolve_call_name(
+    ins: Instruction, call_names: Mapping[int, str] | None, arch: str | None = None
+) -> str | None:
     """The name of a call's target, or of the slot an indirect jump reads.
 
     ``jmp [rip+X]`` names its callee through the slot at X, the way the
@@ -744,7 +894,14 @@ def _resolve_call_name(ins: Instruction, call_names: Mapping[int, str] | None) -
     if call_names is None:
         return None
     if ins.target is not None:
-        return call_names.get(ins.target)
+        name = call_names.get(ins.target)
+        if name is None and arch == "arm32":
+            # A Thumb function's symbol address carries bit 0, and the
+            # branch that reaches it does not; try the address both
+            # ways before giving up. Elsewhere a symbol one byte off is
+            # another definition.
+            name = call_names.get(ins.target & ~1) or call_names.get(ins.target | 1)
+        return name
     if ins.kind is InstructionKind.INDIRECT_JUMP:
         for mem in ins.memory:
             if mem.direction is MemoryDirection.READ and mem.pc_relative_address is not None:

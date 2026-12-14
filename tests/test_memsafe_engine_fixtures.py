@@ -4,10 +4,20 @@ Each row below was read off the fixture's C source and the build's
 disassembly by hand: the destination region and offset, and the
 length value set, at every labelled ``memcpy``, ``snprintf``,
 ``read``, ``fgets`` and ``strncat`` call the truth files still find
-at their label address, in the four Linux builds. Frame offsets are
+at their label address, in the Linux builds. Frame offsets are
 relative to the entry stack pointer, which is one slot below where
-``push rbp`` puts the frame pointer on x86-64 and the base the
-``sub sp`` prologue subtracts from on AArch64.
+``push rbp`` puts the frame pointer on x86-64, the base the
+``sub sp`` prologue subtracts from on AArch64 and ARM32, and the
+slot the call pushed the return address into on i386.
+
+The 32-bit conventions read their arguments differently. ARM32
+passes the first four in ``r0`` to ``r3``, and because the zig armhf
+builds name no library the engine places only argument 0 in the
+observation, so the cells read the remaining positions from the
+registers. i386 passes every argument in the outgoing slots at
+``sp + 4n``, where a slot holding a buffer address reads as the
+pointer it carries and a slot holding a length reads as a plain
+value.
 
 Builds where the compiler replaced the call record what happened
 instead: the copy was inlined to register or vector moves, the call
@@ -43,6 +53,7 @@ from blint.lib.memsafe.engine import (
 )
 from blint.lib.memsafe.state import Pointer, Region, RegionKind
 from blint.lib.memsafe.summaries import analyze_binary
+from blint.lib.memsafe.transfer import promote_base
 
 FIXTURE_DIR = "tests/data/memory-safety"
 
@@ -67,6 +78,10 @@ ARGUMENT_REGISTERS = {
 # The argument that receives, and the argument that bounds, per sink.
 DEST_POSITION = {"read": 1}
 LENGTH_POSITION = {"snprintf": 1, "fgets": 1}
+
+# The i386 outgoing area passes one 4-byte slot per argument, the
+# first at the call's stack pointer.
+OUTGOING_SLOT_SIZE = 4
 
 
 @dataclass(frozen=True)
@@ -132,10 +147,13 @@ def unsigned(low, high):
     return ("unsigned", low, high)
 
 
-# One entry per label and build. The four builds carry the same 34
-# five-sink labels; the truth files mark a label absent where the
-# compiler inlined the call away, and those builds appear here as an
-# Absent row so the absence itself stays checked.
+# One entry per label and build. The four original builds carry the
+# same 34 five-sink labels; the truth files mark a label absent where
+# the compiler inlined the call away, and those builds appear here as
+# an Absent row so the absence itself stays checked. The 32-bit builds
+# add their own cells for the binary fixtures; the cwe122 and cwe134
+# fixtures build for x86-64 and AArch64 alone and carry no 32-bit
+# cells.
 ROWS = (
     # bin01_libc_call_sizes: constant sizes against sizeof.
     ("binary__bin01_libc_call_sizes", 24, "memcpy", "bad_memcpy_large_const", {
@@ -143,12 +161,22 @@ ROWS = (
         "x86_64-O2": Present(frame(-40), const(256)),
         "aarch64-O0": Present(frame(-40), const(256)),
         "aarch64-O2": Absent(("consume",)),
+        "arm32-O0": Present(frame(-28), const(256)),
+        "arm32-O2": Present(frame(-32), const(256)),
+        "i386-O0": Present(frame(-24), const(256)),
+        "i386-O2": Present(frame(-28), const(256)),
     }),
     ("binary__bin01_libc_call_sizes", 31, "memcpy", "bad_memcpy_small_const", {
         "x86_64-O0": Present(frame(-40), const(48)),
         "x86_64-O2": Absent(("consume",)),
         "aarch64-O0": Present(frame(-40), const(48)),
         "aarch64-O2": Absent(("consume",)),
+        "arm32-O0": Present(frame(-28), const(48)),
+        # The copy became NEON vld1 and vst1 moves; consume still runs.
+        "arm32-O2": Absent(("consume",)),
+        "i386-O0": Present(frame(-24), const(48)),
+        # The copy became movsd moves; consume still runs.
+        "i386-O2": Absent(("consume",)),
     }),
     ("binary__bin01_libc_call_sizes", 38, "memcpy", "good_memcpy_exact", {
         "x86_64-O0": Absent(("consume",)),
@@ -156,48 +184,82 @@ ROWS = (
         "aarch64-O0": Absent(("consume",)),
         # The memcpy became two vector moves and consume a tail jump.
         "aarch64-O2": Absent(("consume",)),
+        # The copy became byte stores; consume still runs.
+        "arm32-O0": Absent(("consume",)),
+        # pop {r11, lr} then b consume@plt: a tail jump.
+        "arm32-O2": Absent(("consume",)),
+        "i386-O0": Absent(("consume",)),
+        "i386-O2": Absent(("consume",)),
     }),
     ("binary__bin01_libc_call_sizes", 73, "snprintf", "good_snprintf_sizeof", {
         "x86_64-O0": Present(frame(-40), const(16)),
         "x86_64-O2": Present(frame(-40), const(16)),
         "aarch64-O0": Present(frame(-44), const(16)),
         "aarch64-O2": Present(frame(-32), const(16)),
+        "arm32-O0": Present(frame(-32), const(16)),
+        "arm32-O2": Present(frame(-32), const(16)),
+        "i386-O0": Present(frame(-28), const(16)),
+        "i386-O2": Present(frame(-28), const(16)),
     }),
     ("binary__bin01_libc_call_sizes", 80, "snprintf", "bad_snprintf_size_too_big", {
         "x86_64-O0": Present(frame(-40), const(64)),
         "x86_64-O2": Present(frame(-40), const(64)),
         "aarch64-O0": Present(frame(-40), const(64)),
         "aarch64-O2": Present(frame(-32), const(64)),
+        "arm32-O0": Present(frame(-28), const(64)),
+        "arm32-O2": Present(frame(-32), const(64)),
+        "i386-O0": Present(frame(-24), const(64)),
+        "i386-O2": Present(frame(-28), const(64)),
     }),
     ("binary__bin01_libc_call_sizes", 87, "read", "bad_read_count_too_big", {
         "x86_64-O0": Present(frame(-88), const(128)),
         "x86_64-O2": Present(frame(-72), const(128)),
         "aarch64-O0": Present(frame(-84), const(128)),
         "aarch64-O2": Present(frame(-80), const(128)),
+        "arm32-O0": Present(frame(-76), const(128)),
+        "arm32-O2": Present(frame(-72), const(128)),
+        "i386-O0": Present(frame(-72), const(128)),
+        "i386-O2": Present(frame(-76), const(128)),
     }),
     ("binary__bin01_libc_call_sizes", 95, "read", "good_read_sizeof", {
         "x86_64-O0": Present(frame(-88), const(64)),
         "x86_64-O2": Present(frame(-72), const(64)),
         "aarch64-O0": Present(frame(-84), const(64)),
         "aarch64-O2": Present(frame(-80), const(64)),
+        "arm32-O0": Present(frame(-76), const(64)),
+        "arm32-O2": Present(frame(-72), const(64)),
+        "i386-O0": Present(frame(-72), const(64)),
+        "i386-O2": Present(frame(-76), const(64)),
     }),
     ("binary__bin01_libc_call_sizes", 103, "fgets", "bad_fgets_size_too_big", {
         "x86_64-O0": Present(frame(-56), const(64)),
         "x86_64-O2": Present(frame(-40), const(64)),
         "aarch64-O0": Present(frame(-56), const(64)),
         "aarch64-O2": Present(frame(-48), const(64)),
+        "arm32-O0": Present(frame(-44), const(64)),
+        "arm32-O2": Present(frame(-40), const(64)),
+        "i386-O0": Present(frame(-40), const(64)),
+        "i386-O2": Present(frame(-44), const(64)),
     }),
     ("binary__bin01_libc_call_sizes", 110, "fgets", "good_fgets_sizeof", {
         "x86_64-O0": Present(frame(-56), const(32)),
         "x86_64-O2": Present(frame(-40), const(32)),
         "aarch64-O0": Present(frame(-56), const(32)),
         "aarch64-O2": Present(frame(-48), const(32)),
+        "arm32-O0": Present(frame(-44), const(32)),
+        "arm32-O2": Present(frame(-40), const(32)),
+        "i386-O0": Present(frame(-40), const(32)),
+        "i386-O2": Present(frame(-44), const(32)),
     }),
     ("binary__bin01_libc_call_sizes", 133, "strncat", "bad_strncat_whole_size", {
         "x86_64-O0": Present(frame(-56), const(32)),
         "x86_64-O2": Present(frame(-56), const(32)),
         "aarch64-O0": Present(frame(-64), const(32)),
         "aarch64-O2": Present(frame(-48), const(32)),
+        "arm32-O0": Present(frame(-44), const(32)),
+        "arm32-O2": Present(frame(-40), const(32)),
+        "i386-O0": Present(frame(-40), const(32)),
+        "i386-O2": Present(frame(-44), const(32)),
     }),
     ("binary__bin01_libc_call_sizes", 140, "strncat", "good_strncat_remaining", {
         # strlen(buf) escapes buf, and the copies of &buf and in that
@@ -211,6 +273,17 @@ ROWS = (
         # The same at sp+8 and sp, below buf at sp+0x10.
         "aarch64-O0": Present(unknown_dest(), unknown()),
         "aarch64-O2": Present(frame(-64), unknown()),
+        # The reload of &buf from the spill at sp+8 reads unknown after
+        # strlen(buf) escaped it; buf itself is sp+12.
+        "arm32-O0": Present(unknown_dest(), unknown()),
+        # The -O2 build keeps &buf in r5 and the length is rsb r2, r0, #31.
+        "arm32-O2": Present(frame(-48), unknown()),
+        # The reload of &buf from its spill at ebp-0x34 reads unknown
+        # for the same escape; buf itself is at ebp-0x28.
+        "i386-O0": Present(unknown_dest(), unknown()),
+        # The -O2 build keeps &buf in esi and the length is ecx after
+        # movl $0x1f; subl %eax, %ecx.
+        "i386-O2": Present(frame(-48), unknown()),
     }),
     # bin02_format_strings: the size is a parameter.
     ("binary__bin02_format_strings", 29, "snprintf", "bad_snprintf_param", {
@@ -219,6 +292,13 @@ ROWS = (
         "x86_64-O2": Present(param(0, 0), param_value(1)),
         "aarch64-O0": Present(param(0, 0), param_value(1)),
         "aarch64-O2": Present(param(0, 0), param_value(1)),
+        "arm32-O0": Present(param(0, 0), param_value(1)),
+        # Registers pass straight through: the arguments are the
+        # parameters, untouched.
+        "arm32-O2": Present(param(0, 0), param_value(1)),
+        # The reloads into the outgoing slots read as the parameters.
+        "i386-O0": Present(param(0, 0), param_value(1)),
+        "i386-O2": Present(param(0, 0), param_value(1)),
     }),
     # bin03_integer_sizes: the length is computed from a parameter.
     ("binary__bin03_integer_sizes", 63, "memcpy", "bad_truncated_length", {
@@ -227,6 +307,11 @@ ROWS = (
         "x86_64-O2": Present(heap("malloc"), param_value(1)),
         "aarch64-O0": Present(heap("malloc"), param_value(1)),
         "aarch64-O2": Present(heap("malloc"), param_value(1)),
+        "arm32-O0": Present(heap("malloc"), param_value(1)),
+        # The tail jump moves the whole n into r2 after malloc.
+        "arm32-O2": Present(heap("malloc"), param_value(1)),
+        "i386-O0": Present(heap("malloc"), param_value(1)),
+        "i386-O2": Present(heap("malloc"), param_value(1)),
     }),
     ("binary__bin03_integer_sizes", 75, "memcpy", "good_truncated_rejected", {
         "x86_64-O0": Present(heap("malloc"), unknown()),
@@ -237,6 +322,18 @@ ROWS = (
         "aarch64-O0": Present(heap("malloc"), unsigned(0, 4294967295)),
         # lsr x8, x1, #16; cbnz x8 tests a copy, so x1 keeps no bound.
         "aarch64-O2": Present(heap("malloc"), param_value(1)),
+        # strh and ldrh through the spill slot keep the truncated copy,
+        # still bound to [0, 65535] after the bls rejection.
+        "arm32-O0": Present(heap("malloc"), unsigned(0, 65535)),
+        # lsrs r0, r1, #16 tests a copy and the tail jump moves the
+        # whole n into r2.
+        "arm32-O2": Present(heap("malloc"), param_value(1)),
+        # The 16-bit spill drops the parameter link, so the movzwl
+        # reload reads as a plain unknown.
+        "i386-O0": Present(heap("malloc"), unknown()),
+        # The ja rejection leaves n <= 0xffff, which makes the
+        # truncation a no-op: the build passes n itself, narrowed.
+        "i386-O2": Present(heap("malloc"), unsigned(0, 65535)),
     }),
     ("binary__bin03_integer_sizes", 83, "memcpy", "bad_signed_length_check", {
         "x86_64-O0": Present(param(0, 0), signed(-2147483648, 64)),
@@ -246,6 +343,14 @@ ROWS = (
         "aarch64-O0": Present(param(0, 0), signed(-2147483648, 2147483647)),
         # cmp w2, #0x40; b.le; sxtw x2, w2; b memcpy.
         "aarch64-O2": Present(param(0, 0), signed(-2147483648, 64)),
+        # The check runs on a copy reloaded from the spill slot; the
+        # length reload keeps the parameter without the bound.
+        "arm32-O0": Present(param(0, 0), param_value(2)),
+        # The guard is popgt {r11, pc}, a conditional return, and only
+        # branches narrow: the tail jump keeps the raw parameter.
+        "arm32-O2": Present(param(0, 0), param_value(2)),
+        "i386-O0": Present(param(0, 0), signed(-2147483648, 64)),
+        "i386-O2": Present(param(0, 0), signed(-2147483648, 64)),
     }),
     ("binary__bin03_integer_sizes", 90, "memcpy", "good_signed_length_check", {
         "x86_64-O0": Present(param(0, 0), signed(0, 64)),
@@ -255,6 +360,14 @@ ROWS = (
         "aarch64-O0": Present(param(0, 0), signed(-2147483648, 2147483647)),
         # cmp w2, #0x40; b.ls; mov w2, w2; b memcpy.
         "aarch64-O2": Present(param(0, 0), unsigned(0, 64)),
+        # The checks run on reloaded copies; the length reload keeps
+        # the parameter without a bound.
+        "arm32-O0": Present(param(0, 0), param_value(2)),
+        # The guard is pophi {r11, pc}, a conditional return: the tail
+        # jump keeps the raw parameter.
+        "arm32-O2": Present(param(0, 0), param_value(2)),
+        "i386-O0": Present(param(0, 0), signed(0, 64)),
+        "i386-O2": Present(param(0, 0), unsigned(0, 64)),
     }),
     # bin06_wrappers_alloca: a thin wrapper, everything is a parameter.
     ("binary__bin06_wrappers_alloca", 12, "memcpy", "copy_bytes", {
@@ -262,6 +375,10 @@ ROWS = (
         "x86_64-O2": Present(param(0, 0), param_value(2)),
         "aarch64-O0": Present(param(0, 0), param_value(2)),
         "aarch64-O2": Present(param(0, 0), param_value(2)),
+        "arm32-O0": Present(param(0, 0), param_value(2)),
+        "arm32-O2": Present(param(0, 0), param_value(2)),
+        "i386-O0": Present(param(0, 0), param_value(2)),
+        "i386-O2": Present(param(0, 0), param_value(2)),
     }),
     # bin07_compiler_idioms: the negative control keeps its own test below.
     ("binary__bin07_compiler_idioms", 29, "memcpy", "good_inlined_copy", {
@@ -270,6 +387,12 @@ ROWS = (
         "x86_64-O2": Absent(("checksum",)),
         "aarch64-O0": Present(frame(-72), const(48)),
         "aarch64-O2": Absent(("checksum",)),
+        "arm32-O0": Present(frame(-60), const(48)),
+        # The copy became register moves; checksum a tail jump.
+        "arm32-O2": Absent(("checksum",)),
+        "i386-O0": Present(frame(-56), const(48)),
+        # The copy became inlined moves; checksum runs as a call.
+        "i386-O2": Absent(("checksum",)),
     }),
     # bin09_sizes_and_termination: heap objects and overlapping ranges.
     ("binary__bin09_sizes_and_termination", 35, "memcpy", "bad_sizeof_pointer_copy", {
@@ -277,18 +400,30 @@ ROWS = (
         "x86_64-O2": Absent(("calloc", "use_packet", "free")),
         "aarch64-O0": Absent(("malloc", "memset", "use_packet", "free")),
         "aarch64-O2": Absent(("calloc", "use_packet", "free")),
+        "arm32-O0": Absent(("malloc", "memset", "use_packet", "free")),
+        "arm32-O2": Absent(("calloc", "use_packet", "free")),
+        "i386-O0": Absent(("malloc", "memset", "use_packet", "free")),
+        "i386-O2": Absent(("calloc", "use_packet", "free")),
     }),
     ("binary__bin09_sizes_and_termination", 45, "memcpy", "good_sizeof_object_copy", {
         "x86_64-O0": Present(heap("malloc"), const(64)),
         "x86_64-O2": Absent(("malloc", "use_packet", "free")),
         "aarch64-O0": Present(heap("malloc"), const(64)),
         "aarch64-O2": Absent(("malloc", "use_packet", "free")),
+        "arm32-O0": Present(heap("malloc"), const(64)),
+        "arm32-O2": Absent(("malloc", "use_packet", "free")),
+        "i386-O0": Present(heap("malloc"), const(64)),
+        "i386-O2": Absent(("malloc", "use_packet", "free")),
     }),
     ("binary__bin09_sizes_and_termination", 111, "memcpy", "good_strlen_plus_one", {
         "x86_64-O0": Present(heap("malloc"), unknown()),
         "x86_64-O2": Present(heap("malloc"), unknown()),
         "aarch64-O0": Present(heap("malloc"), unknown()),
         "aarch64-O2": Present(heap("malloc"), unknown()),
+        "arm32-O0": Present(heap("malloc"), unknown()),
+        "arm32-O2": Present(heap("malloc"), unknown()),
+        "i386-O0": Present(heap("malloc"), unknown()),
+        "i386-O2": Present(heap("malloc"), unknown()),
     }),
     ("binary__bin09_sizes_and_termination", 119, "memcpy", "bad_overlapping_memcpy", {
         "x86_64-O0": Present(param(0, 1), unsigned(7, 18446744073709551614)),
@@ -296,6 +431,16 @@ ROWS = (
         "x86_64-O2": Present(param(0, 1), param_value(1, -1)),
         "aarch64-O0": Present(param(0, 1), param_value(1, -1)),
         "aarch64-O2": Present(param(0, 1), unsigned(7, 18446744073709551614)),
+        # The reloaded n keeps the parameter and sub r2, r2, #1 reads it
+        # at offset -1.
+        "arm32-O0": Present(param(0, 1), param_value(1, -1)),
+        # The guard is poplo {r11, pc}, so r1 keeps the raw parameter
+        # and sub r2, r1, #1 reads n - 1 at offset -1.
+        "arm32-O2": Present(param(0, 1), param_value(1, -1)),
+        "i386-O0": Present(param(0, 1), unsigned(7, 4294967294)),
+        # The build computes buf + 1 with incl and n - 1 with decl, and
+        # both fall back to unknown.
+        "i386-O2": Present(unknown_dest(), unknown()),
     }),
     # bin10_returns_and_lifetimes: lengths and offsets from call results.
     ("binary__bin10_returns_and_lifetimes", 28, "memcpy", "bad_read_result_as_length", {
@@ -303,30 +448,62 @@ ROWS = (
         "x86_64-O2": Present(param(1, 0), unknown()),
         "aarch64-O0": Present(param(1, 0), unknown()),
         "aarch64-O2": Present(param(1, 0), unknown()),
+        "arm32-O0": Present(param(1, 0), unknown()),
+        "arm32-O2": Present(param(1, 0), unknown()),
+        "i386-O0": Present(param(1, 0), unknown()),
+        "i386-O2": Present(param(1, 0), unknown()),
     }),
     ("binary__bin10_returns_and_lifetimes", 37, "memcpy", "good_read_result_checked", {
         "x86_64-O0": Present(param(1, 0), signed(1, 9223372036854775807)),
         "x86_64-O2": Present(param(1, 0), unknown()),
         "aarch64-O0": Present(param(1, 0), unknown()),
         "aarch64-O2": Present(param(1, 0), signed(1, 9223372036854775807)),
+        # got spills and the check runs on its reload; the length
+        # reload reads the spill as an unknown.
+        "arm32-O0": Present(param(1, 0), unknown()),
+        # cmp r0, #1 with blt narrows the register the call passes on.
+        "arm32-O2": Present(param(1, 0), signed(1, 2147483647)),
+        # cmpl $0x0 against the spill slot narrows the slot, so the
+        # reload keeps [1, 2147483647].
+        "i386-O0": Present(param(1, 0), signed(1, 2147483647)),
+        # The guard is testl %eax, %eax with jle, and a test narrows
+        # only on equal and not-equal: the pushed return value stays
+        # unknown.
+        "i386-O2": Present(param(1, 0), unknown()),
     }),
     ("binary__bin10_returns_and_lifetimes", 43, "snprintf", "bad_snprintf_result_as_offset", {
         "x86_64-O0": Present(param(0), param_value(1)),
         "x86_64-O2": Present(param(0), param_value(1)),
         "aarch64-O0": Present(param(0), param_value(1)),
         "aarch64-O2": Present(param(0), param_value(1)),
+        "arm32-O0": Present(param(0), param_value(1)),
+        "arm32-O2": Present(param(0), param_value(1)),
+        "i386-O0": Present(param(0), param_value(1)),
+        "i386-O2": Present(param(0), param_value(1)),
     }),
     ("binary__bin10_returns_and_lifetimes", 53, "snprintf", "good_snprintf_result_clamped", {
         "x86_64-O0": Present(param(0), param_value(1)),
         "x86_64-O2": Present(param(0), param_value(1)),
         "aarch64-O0": Present(param(0), param_value(1)),
         "aarch64-O2": Present(param(0), param_value(1)),
+        "arm32-O0": Present(param(0), param_value(1)),
+        "arm32-O2": Present(param(0), param_value(1)),
+        "i386-O0": Present(param(0), param_value(1)),
+        "i386-O2": Present(param(0), param_value(1)),
     }),
     ("binary__bin10_returns_and_lifetimes", 122, "memcpy", "good_buffer_outside_loop", {
         "x86_64-O0": Present(frame(-280), unsigned(0, 255)),
         "x86_64-O2": Present(frame(-312), unknown()),
         "aarch64-O0": Present(frame(-304), unknown()),
         "aarch64-O2": Present(frame(-336), unknown()),
+        # The spill keeps strlen on the bls edge, so the reload joins it
+        # with the clamped 255 into an unknown.
+        "arm32-O0": Present(frame(-280), unknown()),
+        "arm32-O2": Present(frame(-296), unknown()),
+        # cmpl $0xff against the spill slot narrows the slot, so the
+        # reload keeps [0, 255].
+        "i386-O0": Present(frame(-264), unsigned(0, 255)),
+        "i386-O2": Present(frame(-280), unknown()),
     }),
     # bin11_descriptors_and_pointers: read's destination is argument 1.
     ("binary__bin11_descriptors_and_pointers", 21, "read", "bad_read_after_close", {
@@ -334,12 +511,20 @@ ROWS = (
         "x86_64-O2": Present(param(1, 0), param_value(2)),
         "aarch64-O0": Present(param(1, 0), param_value(2)),
         "aarch64-O2": Present(param(1, 0), param_value(2)),
+        "arm32-O0": Present(param(1, 0), param_value(2)),
+        "arm32-O2": Present(param(1, 0), param_value(2)),
+        "i386-O0": Present(param(1, 0), param_value(2)),
+        "i386-O2": Present(param(1, 0), param_value(2)),
     }),
     ("binary__bin11_descriptors_and_pointers", 26, "read", "good_read_then_close", {
         "x86_64-O0": Present(param(1, 0), param_value(2)),
         "x86_64-O2": Present(param(1, 0), param_value(2)),
         "aarch64-O0": Present(param(1, 0), param_value(2)),
         "aarch64-O2": Present(param(1, 0), param_value(2)),
+        "arm32-O0": Present(param(1, 0), param_value(2)),
+        "arm32-O2": Present(param(1, 0), param_value(2)),
+        "i386-O0": Present(param(1, 0), param_value(2)),
+        "i386-O2": Present(param(1, 0), param_value(2)),
     }),
     # bin12_contracts_and_input: an append at strlen(buf).
     ("binary__bin12_contracts_and_input", 125, "snprintf", "good_sprintf_append", {
@@ -347,6 +532,10 @@ ROWS = (
         "x86_64-O2": Present(param(0), param_value(1)),
         "aarch64-O0": Present(param(0), param_value(1)),
         "aarch64-O2": Present(param(0), param_value(1)),
+        "arm32-O0": Present(param(0), param_value(1)),
+        "arm32-O2": Present(param(0), param_value(1)),
+        "i386-O0": Present(param(0), param_value(1)),
+        "i386-O2": Present(param(0), param_value(1)),
     }),
     # cwe122_heap_buffer_overflow: heap objects with exact and unknown sizes.
     ("c__cwe122_heap_buffer_overflow", 10, "memcpy", "bad_fixed_copy", {
@@ -438,7 +627,25 @@ def sink_observation(result, sink):
 
 def assert_dest(observation, position, spec, result, sink):
     """The destination argument reads as the recorded region and offset."""
+    assert_dest_pointer(observation.arguments.get(position), spec, result, sink)
+
+
+def assert_dest_register(observation, position, spec, result, sink):
+    """The destination in a core register the observation does not carry.
+
+    The zig armhf builds name no library, so the engine places only
+    argument 0 in the observation; a later position reads from its
+    register, promoted the way the engine promotes argument 0.
+    """
     pointer = observation.arguments.get(position)
+    if pointer is None:
+        family = ARGUMENT_REGISTERS["arm32"][position]
+        pointer = promote_base(observation.state, family, result.fixed_point.ctx)
+    assert_dest_pointer(pointer, spec, result, sink)
+
+
+def assert_dest_pointer(pointer, spec, result, sink):
+    """One destination pointer against the recorded region and offset."""
     kind = spec[0]
     if kind == "frame":
         assert isinstance(pointer, Pointer), sink
@@ -472,7 +679,24 @@ def assert_dest(observation, position, spec, result, sink):
 def assert_length(state, arch, position, spec, sink):
     """The length argument reads as the recorded value set."""
     family = ARGUMENT_REGISTERS[arch][position]
-    cell = state.registers.get(family)
+    assert_length_cell(state.registers.get(family), spec, sink)
+
+
+def assert_slot_length(state, position, spec, sink):
+    """The length in an i386 outgoing slot at sp + 4n.
+
+    The cdecl outgoing area holds each argument in one slot above the
+    call's stack pointer, and the slot's content is the argument
+    itself.
+    """
+    start = state.sp_frame_offset.as_constant()
+    assert start is not None, sink
+    cell = state.read_frame_slot(start + OUTGOING_SLOT_SIZE * position, OUTGOING_SLOT_SIZE)
+    assert_length_cell(cell, spec, sink)
+
+
+def assert_length_cell(cell, spec, sink):
+    """One length cell against the recorded value set."""
     kind = spec[0]
     if kind == "const":
         assert isinstance(cell, Value) and cell.is_constant, sink
@@ -530,11 +754,17 @@ def test_labelled_sink_call(fixture, line, sink, function, expected):
             f"{fixture}:{line} {build}: no {sink} call, saw "
             f"{[o.call_name for o in result.observations]}"
         )
-        arch = BUILDS[build][2].split("-")[0]
+        arch = build.split("-")[0]
         dest_position = DEST_POSITION.get(sink, 0)
         length_position = LENGTH_POSITION.get(sink, 2)
-        assert_dest(observation, dest_position, expectation.dest, result, sink)
-        assert_length(observation.state, arch, length_position, expectation.length, sink)
+        if arch == "arm32":
+            assert_dest_register(observation, dest_position, expectation.dest, result, sink)
+        else:
+            assert_dest(observation, dest_position, expectation.dest, result, sink)
+        if arch == "i386":
+            assert_slot_length(observation.state, length_position, expectation.length, sink)
+        else:
+            assert_length(observation.state, arch, length_position, expectation.length, sink)
 
 
 BIN07_FUNCTIONS = (
@@ -551,8 +781,9 @@ BIN07_FUNCTIONS = (
 )
 
 
-MODELLED_BUILDS = sorted(build for build in BUILDS if build.split("-")[0] in ("x86_64", "aarch64"))
-UNMODELLED_BUILDS = sorted(set(BUILDS) - set(MODELLED_BUILDS))
+MODELLED_BUILDS = sorted(
+    build for build in BUILDS if build.split("-")[0] in ("x86_64", "aarch64", "arm32", "i386")
+)
 
 
 @pytest.mark.parametrize("build", MODELLED_BUILDS)
@@ -571,20 +802,34 @@ def test_bin07_negative_control_finishes(function, build):
     assert result.converged, f"{function} {build}: {result.reason}"
 
 
-@pytest.mark.parametrize("build", UNMODELLED_BUILDS)
-def test_bin07_unmodelled_builds_are_not_assessed(build):
-    """The arm32 and i386 builds are reported as not assessed, with the reason.
+@pytest.mark.parametrize(
+    "arch_target",
+    (
+        "riscv64-linux-gnu",
+        "riscv64gc-unknown-linux-gnu",
+        "mips64el-linux-gnuabi64",
+        "mips-linux-gnu",
+        "powerpc64le-linux-gnu",
+        "ppc64le-linux-gnu",
+    ),
+)
+def test_unmodelled_architectures_are_not_assessed(arch_target):
+    """The architectures no transfer functions model are declined by name.
 
-    The transfer functions for their call conventions are not modelled
-    yet, so the engine must decline every bin07 function rather than
-    borrow another architecture's model. Their frame layouts are
-    asserted in the frame tests instead.
+    RISC-V 64, MIPS and PowerPC 64 LE are still "unknown
+    architecture": the engine refuses them before it decodes, never
+    borrows another architecture's model, and records nothing. That
+    is the pin the i386 and ARM32 work replaced: their builds are
+    modelled now, and these three stay out until their own semantics
+    land.
     """
-    for function in BIN07_FUNCTIONS:
-        result = analysis("binary__bin07_compiler_idioms", build, function)
-        assert not result.converged, f"{function} {build}"
-        assert result.reason == "unknown architecture", f"{function} {build}: {result.reason}"
-        assert not result.observations, f"{function} {build}"
+    from blint.lib.memsafe.engine import analyze_function, architecture_of
+
+    assert architecture_of(arch_target) is None, arch_target
+    result = analyze_function(None, address=0, size=0, arch_target=arch_target)
+    assert not result.converged, arch_target
+    assert result.reason == "unknown architecture", arch_target
+    assert not result.observations, arch_target
 
 
 def test_bin07_negative_control_states_are_sound():
@@ -705,3 +950,416 @@ def test_a_cold_fragment_the_decoder_cannot_read_leaves_the_function_not_assesse
     )
     assert not analysis.converged
     assert analysis.reason == "decode failure"
+
+
+# -- the bin17 architecture traps ------------------------------------------
+#
+# The bin17 fixture pins, per trap, one fact the 32-bit readings get
+# wrong. The tests find each trap instruction in the build's own
+# disassembly, through the same decoder the engine runs, and assert
+# the values the C source and that disassembly carry: the stub writes
+# zero into ebx, the literal pool word is 16, the fill value is 'A',
+# the conditional memcpy takes the pool's length, and the shifted
+# helper reads its source from the incoming stack slot.
+
+BUILDS["thumb-O0"] = ("gcc/linux-armhf-gnu", "plain-O0", "arm-linux-gnueabihf")
+BUILDS["thumb-O2"] = ("gcc/linux-armhf-gnu", "plain-O2", "arm-linux-gnueabihf")
+
+BIN17 = "binary__bin17_arch_i386_arm32"
+
+from blint.lib.memsafe.isa.structured import decode_binary_function
+
+
+def _bin17_symbol(parsed, name):
+    """The address and size of one bin17 function or object."""
+    found = {(s.value, s.size) for s in parsed.symbols if s.name == name and s.value and s.size > 0}
+    assert len(found) == 1, name
+    return found.pop()
+
+
+def _bin17_parsed(build: str, stripped: bool = False):
+    target, opt, _triple = BUILDS[build]
+    base = "stripped" if stripped else "bin"
+    path = f"{FIXTURE_DIR}/{base}/{target}/{opt}/{BIN17}.so"
+    parsed = lief.parse(path)
+    assert parsed is not None, path
+    return parsed, path
+
+
+@cache
+def _bin17_instruction(build: str, function: str, mnemonic: str, needle: str = ""):
+    """The one instruction of a bin17 function that matches a shape."""
+    from blint.lib.memsafe.isa.structured import decode_binary_function
+
+    target, opt, triple = BUILDS[build]
+    parsed, _path = _bin17_parsed(build)
+    address, size = _bin17_symbol(parsed, function)
+    instructions = decode_binary_function(parsed, address=address, size=size, arch_target=triple)
+    found = [
+        i for i in instructions
+        if i.mnemonic == mnemonic and (not needle or needle in i.operand_text)
+    ]
+    assert len(found) == 1, (
+        build,
+        function,
+        [f"{i.address:#x} {i.mnemonic} {i.operand_text}" for i in instructions],
+    )
+    return found[0]
+
+
+def _bin17_after(build: str, function: str, mnemonic: str, needle: str = ""):
+    """The settled state after one instruction, replayed."""
+    from blint.lib.memsafe.replay import state_after
+
+    result = analysis(BIN17, build, function)
+    assert result.converged, result.reason
+    ins = _bin17_instruction(build, function, mnemonic, needle)
+    return result, state_after(result.fixed_point, ins.address)
+
+
+def _bin17_before(build: str, function: str, mnemonic: str, needle: str = ""):
+    """The settled state before one instruction, replayed."""
+    from blint.lib.memsafe.replay import state_before
+
+    result = analysis(BIN17, build, function)
+    assert result.converged, result.reason
+    ins = _bin17_instruction(build, function, mnemonic, needle)
+    return result, state_before(result.fixed_point, ins.address)
+
+
+def _bin17_next(build: str, function: str, mnemonic: str):
+    """The state before the instruction that follows one match."""
+    from blint.lib.memsafe.isa.structured import decode_binary_function
+    from blint.lib.memsafe.replay import state_before
+
+    target, opt, triple = BUILDS[build]
+    parsed, _path = _bin17_parsed(build)
+    address, size = _bin17_symbol(parsed, function)
+    instructions = decode_binary_function(parsed, address=address, size=size, arch_target=triple)
+    branch = _bin17_instruction(build, function, mnemonic)
+    index = next(i for i, ins in enumerate(instructions) if ins.address == branch.address)
+    follower = instructions[index + 1]
+    result = analysis(BIN17, build, function)
+    return result, state_before(result.fixed_point, follower.address)
+
+
+def _bin17_summary_of(build: str, function: str, stripped: bool = False):
+    """The summary of one bin17 function, or None with its reason."""
+    from blint.lib.memsafe.summaries import analyze_binary
+
+    target, opt, triple = BUILDS[build]
+    parsed, path = _bin17_parsed(build, stripped)
+    meta = parse(path, True)
+    names = call_names_for_binary(meta, parsed)
+    debug = None if stripped else read_debug_info(path, lief_obj=parsed)
+    out = analyze_binary(
+        parsed, arch_target=triple, call_names=names, debug_info=debug, cfi=read_call_frame_info(parsed)
+    )
+    address, _size = _bin17_symbol(parsed, function)
+    return out.summaries.get(address), out.summary_status.get(address)
+
+
+def _bin17_target_address(build: str):
+    return _bin17_symbol(_bin17_parsed(build)[0], "g_bin17_target")[0]
+
+
+@pytest.mark.parametrize("build", ("arm32-O0", "arm32-O2", "thumb-O0", "thumb-O2"))
+def test_bin17_conditional_store_joins_the_skipped_edge(build):
+    """strne leaves r3 as it came in: the join of ran and did not run."""
+    function = "thumb_cond_store" if build.startswith("thumb") else "arm_cond_store"
+    _result, state = _bin17_after(build, function, "strne")
+    assert state is not None
+    cell = state.registers.get("r3")
+    assert cell is not None and cell.is_unknown, cell
+    # The store joins the writes as a bound: strne writes the 4-byte
+    # register through argument 0 on the taken edge alone, so the
+    # summary carries it at-most and never as an every-path fact.
+    summary, status = _bin17_summary_of(build, function)
+    assert status == "summarised", status
+    write = summary.writes.get(0)
+    assert write is not None, summary.writes
+    assert write.constant == 4, write
+    assert write.bound == "at-most", write.bound
+
+
+@pytest.mark.parametrize("build", ("arm32-O0", "arm32-O2", "thumb-O0", "thumb-O2"))
+@pytest.mark.parametrize("function", ("arm_cond_call", "thumb_cond_call"))
+def test_bin17_conditional_call_is_a_may_call(build, function):
+    """A conditional bl records the call, applies it, and goes on."""
+    if build.startswith("arm32") and function == "thumb_cond_call":
+        pytest.skip("the ARM-state build assembles one shape for both users")
+    branch = "blxne" if build.startswith("thumb") else "blne"
+    _result, state = _bin17_after(build, function, branch)
+    assert state is not None
+    cell = state.registers.get("r0")
+    assert cell is not None and cell.is_unknown, cell
+    _result, state = _bin17_next(build, function, branch)
+    assert state is not None, "the did-not-run edge is unreachable"
+
+
+@pytest.mark.parametrize("build", ("arm32-O0", "arm32-O2", "thumb-O0", "thumb-O2"))
+def test_bin17_conditional_call_length_from_the_literal_pool(build):
+    """The pool word 16 is the length the conditional memcpy reads."""
+    _result, state = _bin17_before(
+        build, "arm_cond_call", "blxne" if build.startswith("thumb") else "blne"
+    )
+    assert state is not None
+    cell = state.registers.get("r2")
+    assert cell is not None and cell.as_constant() == 16, cell
+    if build.startswith("thumb"):
+        # The gcc build names libc, so the API summary composes the
+        # write; the call runs on one edge, so the bound is at-most.
+        summary, status = _bin17_summary_of(build, "arm_cond_call")
+        assert status == "summarised", status
+        write = summary.writes.get(0)
+        assert write is not None and write.constant == 16, summary.writes
+        assert write.bound == "at-most", write.bound
+
+
+@pytest.mark.parametrize("build", ("arm32-O0", "arm32-O2", "thumb-O0", "thumb-O2"))
+@pytest.mark.parametrize("function", ("arm_cond_return", "thumb_cond_return"))
+def test_bin17_conditional_return_keeps_the_fall_through(build, function):
+    """The branch returns on one edge; the other runs the mov after it."""
+    if build.startswith("arm32") and function == "thumb_cond_return":
+        pytest.skip("the ARM-state build assembles one shape for both users")
+    _result, state = _bin17_next(build, function, "bxne" if build.startswith("thumb") else "bxeq")
+    assert state is not None, "the fall-through after the conditional return is unreachable"
+
+
+def test_bin17_conditional_pop_leaves_the_entry_sp():
+    """The stack pointer at the fall-through free reads entry alone.
+
+    maybe_free at -O2 is ``push {r11, lr}; cmp r0, #0; popeq {r11, pc};
+    pop {r11, lr}; b free@plt``. The conditional pop returns on its ran
+    edge, so the only execution that reaches the free is the skipped
+    one: entry - 8 after the push, still entry - 8 past the pop the
+    condition skips, entry again after the unconditional pop. A state
+    that carries the ran edge's pop into the fall-through reads 8
+    bytes above entry there, which is where no execution stands.
+    """
+    result = analysis(BIN17, "arm32-O2", "maybe_free")
+    assert result.converged, result.reason
+    observation = sink_observation(result, "free")
+    assert observation is not None
+    sp = observation.state.sp_frame_offset.as_constant()
+    assert sp == 0, sp
+
+
+@pytest.mark.parametrize(
+    "build,function,family",
+    (
+        ("arm32-O0", "arm_data_addr", "r0"),
+        ("arm32-O2", "arm_data_addr", "r0"),
+        ("thumb-O0", "arm_data_addr", "r0"),
+        ("thumb-O2", "arm_data_addr", "r0"),
+        ("i386-O0", "i386_data_addr", "eax"),
+        ("i386-O2", "i386_data_addr", "eax"),
+    ),
+)
+def test_bin17_data_address_is_a_mapped_data_pointer(build, function, family):
+    """The accessor returns the object's data address, never an unmapped constant."""
+    from blint.lib.memsafe.isa.model import InstructionKind
+    from blint.lib.memsafe.replay import state_before
+    from blint.lib.memsafe.transfer import promote_base
+
+    result = analysis(BIN17, build, function)
+    assert result.converged, result.reason
+    parsed, _path = _bin17_parsed(build)
+    address, size = _bin17_symbol(parsed, function)
+    instructions = decode_binary_function(parsed, address=address, size=size, arch_target=BUILDS[build][2])
+    last = [i for i in instructions if i.kind is InstructionKind.RETURN][-1]
+    state = state_before(result.fixed_point, last.address)
+    assert state is not None
+    pointer = promote_base(state, family, result.fixed_point.ctx)
+    target = _bin17_target_address(build)
+    assert pointer.region.kind is RegionKind.DATA, pointer.region
+    assert pointer.region.key == target, (hex(pointer.region.key), hex(target))
+    assert pointer.offset.signed_constant() == 0
+
+
+@pytest.mark.parametrize("build", ("i386-O0", "i386-O2"))
+def test_bin17_stack_arguments_read_the_latest_slots(build):
+    """The memcpy's outgoing slots hold its own arguments, not the memset's."""
+    result = analysis(BIN17, build, "stack_args_overwritten")
+    assert result.converged, result.reason
+    observation = sink_observation(result, "memcpy")
+    assert observation is not None, [o.call_name for o in result.observations]
+    assert_dest(observation, 0, ("param", 0, 0), result, "memcpy")
+    for position, index in ((1, 1), (2, 2)):
+        reading = observation.arguments.get(position)
+        assert isinstance(reading, Pointer), (position, reading)
+        assert reading.region == Region(RegionKind.PARAM, index), (position, reading.region)
+
+
+@pytest.mark.parametrize("build", ("i386-O0", "i386-O2"))
+def test_bin17_callee_saved_register_the_stub_breaks(build):
+    """ebx holds the GOT base before the stub and nothing after it."""
+    from blint.lib.memsafe.isa.structured import decode_binary_function
+    from blint.lib.memsafe.replay import state_after, state_before
+
+    result = analysis(BIN17, build, "ebx_caller")
+    assert result.converged, result.reason
+    fx = result.fixed_point
+    parsed, _path = _bin17_parsed(build)
+    address, size = _bin17_symbol(parsed, "ebx_caller")
+    callee, _callee_size = _bin17_symbol(parsed, "i386_clobber_ebx")
+    calls = [
+        i
+        for i in decode_binary_function(parsed, address=address, size=size, arch_target="i386-linux-gnu")
+        if i.mnemonic == "call"
+    ]
+    # The prologue's call-next targets itself; the stub call targets
+    # the callee's own address; a sink call, when the build keeps one,
+    # is what is left.
+    stub = next(i for i in calls if i.target == callee)
+    sinks = [i for i in calls if i.target not in (callee, i.address + i.size)]
+    state = state_before(fx, stub.address)
+    assert state is not None
+    base = state.registers.get("ebx").as_constant()
+    assert base > 0x1000, base
+    state = state_after(fx, stub.address)
+    assert state is not None
+    assert state.registers.get("ebx").is_unknown
+    # The call the ABI keeps ebx through, after the code's own reload
+    # restored it: the base survives a well-behaved callee. The -O2
+    # build tail-jumps to the sink instead, so it has no such call.
+    if sinks:
+        state = state_after(fx, sinks[0].address)
+        assert state is not None
+        assert state.registers.get("ebx").as_constant() == base
+
+
+@pytest.mark.parametrize("build", ("arm32-O0", "arm32-O2", "thumb-O0", "thumb-O2"))
+def test_bin17_pair_copy_reads_its_source_from_the_stack(build):
+    """The shifted helper's store goes through the incoming stack slot, not r1."""
+    _result, state = _bin17_before(build, "pair_copy", "strb")
+    assert state is not None
+    source = state.registers.get("r3")
+    assert isinstance(source, Value), source
+    assert source.from_param and source.param_source == 4, source
+    summary, _status = _bin17_summary_of(build, "pair_copy")
+    if summary is not None:
+        assert not summary.writes.keys() & {1}, "r1 was read as the source"
+
+
+@pytest.mark.parametrize("build", ("i386-O0", "i386-O2"))
+def test_bin17_i386_pair_copy_reads_its_source_from_the_stack(build):
+    """pair_copy reads its third argument at 16(%esp), the fourth slot."""
+    _result, state = _bin17_before(build, "pair_copy", "mov", "[edx]")
+    assert state is not None
+    source = state.registers.get("edx")
+    assert isinstance(source, Value), source
+    assert source.from_param and source.param_source == 3, source
+
+
+@pytest.mark.parametrize("build", ("arm32-O0", "arm32-O2", "thumb-O0", "thumb-O2"))
+def test_bin17_pair_low_test_targets_the_third_argument(build):
+    """pair_low_test stores through r2, the argument after the pair."""
+    _result, state = _bin17_before(build, "pair_low_test", "strne")
+    assert state is not None
+    target = state.registers.get("r2")
+    assert isinstance(target, Value), target
+    assert target.from_param and target.param_source == 2, target
+
+
+@pytest.mark.parametrize("build", ("arm32-O0", "arm32-O2", "thumb-O0", "thumb-O2"))
+def test_bin17_aeabi_helper_arguments(build):
+    """__aeabi_memset takes the length before the fill value."""
+    from blint.lib.memsafe.isa.model import InstructionKind
+
+    parsed, _path = _bin17_parsed(build)
+    address, size = _bin17_symbol(parsed, "aeabi_caller")
+    calls = [
+        i
+        for i in decode_binary_function(parsed, address=address, size=size, arch_target=BUILDS[build][2])
+        if i.kind is InstructionKind.CALL
+    ]
+    # The first call is __aeabi_memset(dst, 16, 'A'), read off the
+    # disassembly and the C source.
+    memset_call = calls[0]
+    from blint.lib.memsafe.replay import state_before
+
+    result = analysis(BIN17, build, "aeabi_caller")
+    assert result.converged, result.reason
+    state = state_before(result.fixed_point, memset_call.address)
+    assert state is not None
+    destination = state.registers.get("r0")
+    assert isinstance(destination, Value) and destination.from_param and destination.param_source == 0, destination
+    assert state.registers.get("r1").as_constant() == 16
+    assert state.registers.get("r2").as_constant() == ord("A")
+    if build.startswith("thumb"):
+        # The gcc build names libc, so the helpers' API summaries
+        # compose into the caller's own summary: 16 bytes through the
+        # first destination, then 16 through the second.
+        summary, status = _bin17_summary_of(build, "aeabi_caller")
+        assert status == "summarised", status
+        writes = summary.writes
+        assert writes.get(0) is not None and writes[0].constant == 16, writes
+        # The -O2 build loses the fill call's constant length; the
+        # write stays, bounded, through the same argument.
+        assert writes.get(1) is not None, writes
+        assert writes[1].bound == ("exact" if build.endswith("O0") else "at-most"), writes[1]
+
+
+@pytest.mark.parametrize(
+    "build,freed",
+    (("i386-O0", "frees"), ("thumb-O0", "frees"), ("thumb-O2", "may_frees")),
+)
+def test_bin17_whole_pointer_guard_keeps_the_free(build, freed):
+    """The whole-pointer guard keeps the free; pair_zero's pair test guards nothing.
+
+    The builds whose free runs on the fall-through prove a must-free;
+    the Thumb-2 -O2 build tail-calls free, so the free is a may-free
+    of the same argument, the zero edge returning without it.
+    """
+    summary, status = _bin17_summary_of(build, "maybe_free")
+    assert status == "summarised", status
+    held = getattr(summary, freed)
+    assert 0 in held, summary
+    pair_zero, _status = _bin17_summary_of(build, "pair_zero")
+    if pair_zero is not None:
+        # pair_zero's own store through its buffer is the only write;
+        # the pair compare against zero guards nothing.
+        assert set(pair_zero.writes) <= {2}, pair_zero.writes
+        assert not pair_zero.frees
+
+
+@pytest.mark.parametrize("build", ("arm32-O0", "arm32-O2"))
+def test_bin17_unnamed_library_keeps_the_guard_at_the_state_level(build):
+    """The zig armhf build names no library: the calls stay conservative.
+
+    The guard itself is still read: the branch tests the whole 32-bit
+    pointer, and the free's argument holds the parameter at the call.
+    """
+    result = analysis(BIN17, build, "maybe_free")
+    assert result.converged, result.reason
+    observation = sink_observation(result, "free")
+    assert observation is not None
+    pointer = observation.arguments.get(0)
+    assert isinstance(pointer, Pointer), pointer
+    assert pointer.region == Region(RegionKind.PARAM, 0), pointer.region
+    _result, state = _bin17_after(build, "maybe_free", "cmp")
+    assert state is not None and state.flags is not None
+    assert state.flags.left_loc is not None and state.flags.left_loc.family == "r0"
+
+
+@pytest.mark.parametrize("build", ("i386-O2", "arm32-O2", "thumb-O2"))
+def test_bin17_stripped_twin_carries_the_same_facts(build):
+    """The stripped twin reads the same summaries as the unstripped build."""
+    if build.startswith("i386"):
+        function, position, constant = "stack_args_overwritten", 0, None
+    elif build.startswith("arm32"):
+        # The zig build names no library: pair_copy's own write to its
+        # stack argument is the fact that survives.
+        function, position, constant = "pair_copy", 4, 1
+    else:
+        function, position, constant = "arm_cond_call", 0, 16
+    summary, status = _bin17_summary_of(build, function, stripped=True)
+    assert status == "summarised", status
+    write = summary.writes.get(position)
+    assert write is not None, summary.writes
+    if constant is not None:
+        assert write.constant == constant, write
+    summary, _status = _bin17_summary_of(build, "maybe_free", stripped=True)
+    assert summary is not None
+    assert summary.frees | summary.may_frees

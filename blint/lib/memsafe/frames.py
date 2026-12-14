@@ -219,6 +219,10 @@ class FrameLayout:
     # The frame offsets of the located locals whose size the debug
     # information does not give.
     dwarf_unsized: list[int] = field(default_factory=list)
+    # What each i386 call is known to do to the stack pointer, by the
+    # call's address: the callee's own ``ret N`` and the unwind row at
+    # the return address. The engine's call effect reads it.
+    call_effects: dict[int, CallEffect] = field(default_factory=dict)
     cfa_delta: int | None = None  # canonical frame address in entry-relative bytes
     cfa_source: str = "none"
     cfa_agrees: bool | None = None
@@ -1434,12 +1438,15 @@ def _call_effects(parsed_obj: Any, instructions: list[Instruction], arch: str, c
 
     The callee's pop comes from its own ``ret`` instructions when the
     call names a function symbol of the same binary and every return of
-    that function pops the same number of bytes. The unwind delta comes
-    from the row in force at the return address, when that row counts
-    the CFA from the stack pointer.
+    that function pops the same number of bytes. A call through a PLT
+    stub whose symbol this binary defines (an exported function the
+    code reaches through the PLT) reads the definition's returns the
+    same way. The unwind delta comes from the row in force at the
+    return address, when that row counts the CFA from the stack pointer.
     """
     effects: dict[int, CallEffect] = {}
     sizes: dict[int, int] | None = None
+    stubs: dict[int, int] = {}
     pops: dict[int, int | None] = {}
     sp_regnum = _SP_REGNUMS[arch]
     ra_bytes = RA_SLOT_BYTES.get(arch, 0)
@@ -1450,9 +1457,11 @@ def _call_effects(parsed_obj: Any, instructions: list[Instruction], arch: str, c
         if ins.kind is InstructionKind.CALL and ins.target is not None:
             if sizes is None:
                 sizes = _function_sizes(parsed_obj)
-            if ins.target not in pops:
-                pops[ins.target] = _callee_pop(parsed_obj, ins.target, sizes.get(ins.target))
-            callee_pop = pops[ins.target]
+                stubs = _plt_definitions(parsed_obj, sizes)
+            target = stubs.get(ins.target, ins.target)
+            if target not in pops:
+                pops[target] = _callee_pop(parsed_obj, target, sizes.get(target))
+            callee_pop = pops[target]
         unwind_delta: int | None = None
         return_address = ins.address + ins.size
         fde = cfi.fde_covering(return_address)
@@ -1474,6 +1483,25 @@ def _function_sizes(parsed_obj: Any) -> dict[int, int]:
         if symbol.type == lief.ELF.Symbol.TYPE.FUNC and symbol.size > 0 and symbol.value:
             sizes.setdefault(int(symbol.value), int(symbol.size))
     return sizes
+
+
+def _plt_definitions(parsed_obj: Any, sizes: dict[int, int]) -> dict[int, int]:
+    """Each ELF PLT stub whose symbol a sized function of this binary defines, to that function."""
+    import lief
+
+    if not isinstance(parsed_obj, lief.ELF.Binary) or not sizes:
+        return {}
+    from blint.lib.call_names import elf_stub_names
+
+    defined: dict[str, int] = {}
+    for symbol in parsed_obj.dynamic_symbols:
+        if symbol.type == lief.ELF.Symbol.TYPE.FUNC and symbol.value and int(symbol.value) in sizes:
+            defined.setdefault(symbol.name, int(symbol.value))
+    return {
+        stub: defined[import_name.name]
+        for stub, import_name in elf_stub_names(parsed_obj).items()
+        if import_name.name in defined
+    }
 
 
 def _callee_pop(parsed_obj: Any, address: int, size: int | None) -> int | None:
@@ -1878,6 +1906,7 @@ def recover_frame_layout(
         cfa_source=cfa_source,
         cfa_agrees=agrees,
         disagreements=notes,
+        call_effects=dict(effects or {}),
     )
     layout.unassessed.extend(facts.notes)
 

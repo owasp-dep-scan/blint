@@ -63,6 +63,12 @@ DSYMUTIL = shlex.split(os.environ.get("DSYMUTIL", "xcrun dsymutil"))
 TOOLCHAINS = {
     "zig": {"cc": ["zig", "cc"], "cxx": ["zig", "c++"], "common": ["-fno-sanitize=all"], "dsym": False},
     "apple": {"cc": ["xcrun", "clang"], "cxx": ["xcrun", "clang++"], "common": [], "dsym": True},
+    # GCC 14 cross compilers from the corpus image, run in Docker with
+    # this directory mounted at /corpus. GCC's ARM builds are Thumb-2,
+    # which zig's are not, so the two armhf targets together cover
+    # both instruction sets.
+    "gcc": {"cc": ["arm-linux-gnueabihf-gcc"], "cxx": ["arm-linux-gnueabihf-g++"], "common": [], "dsym": False,
+            "docker": "blint-memsafe-gcc:trixie"},
 }
 
 TARGETS = [
@@ -79,6 +85,10 @@ TARGETS = [
      "link_cmd": ["zig", "ld.lld", "-shared"]},
     {"toolchain": "zig", "name": "linux-i386-gnu", "args": ["-target", "x86-linux-gnu"],
      "format": "elf", "arch": "i386", "ext": ".so", "link": "shared"},
+    # GCC's ARM builds are Thumb-2 (Debian's default for the triple);
+    # BIN17_THUMB picks the IT-block asm forms in bin17.
+    {"toolchain": "gcc", "name": "linux-armhf-gnu", "args": ["-DBIN17_THUMB"],
+     "format": "elf", "arch": "arm", "ext": ".so", "link": "shared"},
     {"toolchain": "zig", "name": "windows-x86_64-gnu", "args": ["-target", "x86_64-windows-gnu", "-gdwarf-4"],
      "format": "pe", "arch": "x86_64", "ext": ".dll", "link": "shared"},
     {"toolchain": "zig", "name": "wasm32-wasi", "args": ["-target", "wasm32-wasi"],
@@ -93,6 +103,7 @@ TARGETS = [
 CORE = "core"  # every fixture except the C++ ones
 ALL = "all"
 BINARY = "binary"  # only the src/binary fixtures except the C++ one
+BIN17 = ["binary__bin17_arch_i386_arm32"]
 
 # What is committed: per target and optimisation level, the fixtures built.
 # The C++ fixtures link libc++ statically on ELF and carry the mingw runtime
@@ -115,14 +126,17 @@ COMMITTED: dict[str, dict[str, str | list[str]]] = {
     "linux-aarch64-gnu": {"O0": CORE, "O2": CORE},
     "linux-armhf-gnu": {"O0": BINARY, "O2": BINARY},
     "linux-i386-gnu": {"O0": BINARY, "O2": BINARY},
+    # The gcc Thumb-2 build of the armhf target carries the bin17
+    # forms the ARM-state zig build cannot show.
+    "gcc/linux-armhf-gnu": {"O0": BIN17, "O2": BIN17},
     "wasm32-wasi": {"O0": ALL, "O2": ALL},
     "macos-arm64": {"O0": EVERY_FORMAT, "O2": ALL},
     "windows-x86_64-gnu": {"O2": EVERY_FORMAT},
 }
 
 
-def committed(target: str, opt: str, fixture: str) -> bool:
-    rule = COMMITTED.get(target, {}).get(opt)
+def committed(target: str, opt: str, fixture: str, toolchain: str = "") -> bool:
+    rule = COMMITTED.get(f"{toolchain}/{target}", COMMITTED.get(target, {})).get(opt)
     if rule is None:
         return False
     if isinstance(rule, list):
@@ -168,7 +182,7 @@ def build_jobs(
                 fid = fixture_id(src)
                 if only and fid not in only:
                     continue
-                if not full and not committed(target["name"], opt, fid):
+                if not full and not committed(target["name"], opt, fid, target["toolchain"]):
                     continue
                 is_cxx = src.suffix == ".cpp"
                 rel = Path(target["toolchain"]) / target["name"] / f"{PROFILE}-{opt}" / (fid + target["ext"])
@@ -198,6 +212,16 @@ def build_jobs(
                     shared = ["-shared", "-fPIC"] if target["link"] == "shared" else []
                     job["compile"] = base + shared + [str(src), "-o", str(binary)]
                     job["link"] = None
+                if "docker" in tc:
+                    # The image mounts this directory at /corpus, so
+                    # the command carries paths relative to it.
+                    def mounted(path: Path) -> str:
+                        return "/corpus/" + str(path.relative_to(HERE))
+
+                    job["docker"] = tc["docker"]
+                    job["compile"] = [mounted(Path(word)) if word.startswith(str(HERE)) else word for word in job["compile"]]
+                    if job.get("link"):
+                        job["link"] = [mounted(Path(word)) if word.startswith(str(HERE)) else word for word in job["link"]]
                 jobs.append(job)
     return jobs
 
@@ -245,15 +269,24 @@ def run_job(job: dict) -> dict:
     if job.get("obj"):
         job["obj"].parent.mkdir(parents=True, exist_ok=True)
     env = job_env(job)
-    # zig compiles the C++ runtime it links statically with the working
-    # directory as the compilation directory of those units, which the prefix
-    # map does not cover, so every command runs in the fixed build directory.
-    proc = subprocess.run(job["compile"], cwd=BUILD_DIR, env=env, capture_output=True, text=True)
-    if proc.returncode == 0 and job["link"]:
-        # The debug map records the object's modification time, and the
-        # linker derives the UUID from it.
-        os.utime(job["obj"], (OBJ_MTIME, OBJ_MTIME))
-        proc = subprocess.run(job["link"], cwd=BUILD_DIR, env=env, capture_output=True, text=True)
+    if job.get("docker"):
+        argv = ["docker", "run", "--rm", "-v", f"{HERE}:/corpus",
+                # Compile and link write into the fixed build directory;
+                # mounted at the same path, the command needs no rewriting.
+                "-v", f"{BUILD_DIR}:{BUILD_DIR}", "-w", "/corpus",
+                job["docker"], "sh", "-c", shlex.join(job["compile"])]
+        proc = subprocess.run(argv, capture_output=True, text=True)
+        result["compiler"] = " ".join(job["compile"][:2])
+    else:
+        # zig compiles the C++ runtime it links statically with the working
+        # directory as the compilation directory of those units, which the prefix
+        # map does not cover, so every command runs in the fixed build directory.
+        proc = subprocess.run(job["compile"], cwd=BUILD_DIR, env=env, capture_output=True, text=True)
+        if proc.returncode == 0 and job["link"]:
+            # The debug map records the object's modification time, and the
+            # linker derives the UUID from it.
+            os.utime(job["obj"], (OBJ_MTIME, OBJ_MTIME))
+            proc = subprocess.run(job["link"], cwd=BUILD_DIR, env=env, capture_output=True, text=True)
     if proc.returncode != 0 or not binary.exists():
         result["error"] = tail(proc.stderr or proc.stdout)
         return result

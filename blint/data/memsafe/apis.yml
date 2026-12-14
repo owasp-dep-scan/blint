@@ -59,6 +59,10 @@
 #     FORTIFY variant; the printf, syslog, fdelt and open wrappers check
 #     no object and name no object_size_argument.
 #   deallocation: {family: <family>, positions: [N], null_ok: true}.
+#   argument_widths: the byte width of each integer argument, listed
+#     only for an entry whose prototype has one wider than a word (an
+#     off64_t, a long long). The 32-bit conventions place every later
+#     argument by these widths; unlisted positions are a word.
 #   effect: 'narrow' (the default) or 'conservative'. A conservative
 #     entry promises nothing about memory; its return and no-return
 #     facts still apply.
@@ -112,6 +116,75 @@ functions:
     writes: {1: {length: {argument: 2}, bound: exact}}
     writes_only_arguments: true
     citation: "man 3 bcopy (legacy BSD interface)"
+
+  # The ARM run-time helpers the EABI code calls instead of the C
+  # functions (ARM IHI 0043, Run-time ABI for the ARM Architecture,
+  # section 4.3). The C signatures hold for the memcpy and memmove
+  # families; __aeabi_memset takes the length before the fill value,
+  # and the clear family takes the length alone.
+  - name: __aeabi_memcpy
+    names: ["__aeabi_memcpy", "__aeabi_memcpy4", "__aeabi_memcpy8"]
+    families: [glibc, musl, bionic]
+    roles: {0: destination, 1: source, 2: length}
+    writes: {0: {length: {argument: 2}, bound: exact}}
+    writes_only_arguments: true
+    citation: "ARM IHI 0043 Run-time ABI for the ARM Architecture, section 4.3"
+
+  - name: __aeabi_memmove
+    names: ["__aeabi_memmove", "__aeabi_memmove4", "__aeabi_memmove8"]
+    families: [glibc, musl, bionic]
+    roles: {0: destination, 1: source, 2: length}
+    writes: {0: {length: {argument: 2}, bound: exact}}
+    writes_only_arguments: true
+    citation: "ARM IHI 0043 Run-time ABI for the ARM Architecture, section 4.3"
+
+  - name: __aeabi_memset
+    names: ["__aeabi_memset", "__aeabi_memset4", "__aeabi_memset8"]
+    families: [glibc, musl, bionic]
+    roles: {0: destination, 2: value}
+    writes: {0: {length: {argument: 1}, bound: exact}}
+    writes_only_arguments: true
+    citation: "ARM IHI 0043 Run-time ABI for the ARM Architecture, section 4.3"
+
+  - name: __aeabi_memclr
+    names: ["__aeabi_memclr", "__aeabi_memclr4", "__aeabi_memclr8"]
+    families: [glibc, musl, bionic]
+    roles: {0: destination}
+    writes: {0: {length: {argument: 1}, bound: exact, zeroed: true}}
+    writes_only_arguments: true
+    citation: "ARM IHI 0043 Run-time ABI for the ARM Architecture, section 4.3"
+
+  # The integer division helpers return in registers and write no
+  # memory (ARM IHI 0043, section 4.2); the wide ones take their
+  # arguments in register pairs, one width per position here.
+  - name: __aeabi_idiv
+    names: ["__aeabi_idiv", "__aeabi_uidiv"]
+    families: [glibc, musl, bionic]
+    roles: {0: value, 1: value}
+    writes_only_arguments: true
+    citation: "ARM IHI 0043 Run-time ABI for the ARM Architecture, section 4.2"
+
+  - name: __aeabi_idivmod
+    names: ["__aeabi_idivmod", "__aeabi_uidivmod"]
+    families: [glibc, musl, bionic]
+    roles: {0: value, 1: value}
+    writes_only_arguments: true
+    citation: "ARM IHI 0043 Run-time ABI for the ARM Architecture, section 4.2"
+
+  - name: __aeabi_ldivmod
+    names: ["__aeabi_ldivmod", "__aeabi_uldivmod"]
+    families: [glibc, musl, bionic]
+    roles: {0: value, 1: value}
+    argument_widths: [8, 8]
+    writes_only_arguments: true
+    citation: "ARM IHI 0043 Run-time ABI for the ARM Architecture, section 4.2"
+
+  - name: __aeabi_lmul
+    families: [glibc, musl, bionic]
+    roles: {0: value, 1: value}
+    argument_widths: [8, 8]
+    writes_only_arguments: true
+    citation: "ARM IHI 0043 Run-time ABI for the ARM Architecture, section 4.2"
 
   - name: mempcpy
     families: [glibc, musl]
@@ -2454,6 +2527,7 @@ functions:
   - name: lseek64
     families: [glibc, musl, bionic]
     roles: {0: descriptor, 1: count, 2: count}
+    argument_widths: [4, 8, 4]
     returns: {kind: count}
     writes_only_arguments: true
     citation: "glibc, large file support (unistd.h lseek64)"
@@ -2670,6 +2744,7 @@ functions:
   - name: mmap64
     families: [glibc, musl]
     roles: {0: destination, 1: allocation_size, 2: options, 3: options, 4: descriptor, 5: count}
+    argument_widths: [4, 4, 4, 4, 4, 8]
     returns:
       kind: allocation
       may_alias: true
