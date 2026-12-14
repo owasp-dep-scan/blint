@@ -1,0 +1,18 @@
+blint/lib/memsafe/detectors/__init__.py
+  h_0926447d100ad2 16,194-267,272,274-281
+blint/lib/memsafe/detectors/intidx_rules.py
+  h_0926447d100ad2 1-730
+tests/test_memsafe_detectors.py
+  h_0926447d100ad2 373-415
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f70a71f645ba3a3851bf0c32075aba54d7e2eb2e",
+  "prompts": {},
+  "humans": {
+    "h_0926447d100ad2": {
+      "author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
