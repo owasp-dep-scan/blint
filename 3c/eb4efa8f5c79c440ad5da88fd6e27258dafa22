@@ -1,0 +1,16 @@
+blint/lib/memsafe/summaries.py
+  h_0926447d100ad2 133-139
+tests/test_memsafe_detectors.py
+  h_0926447d100ad2 384,416-448
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3ceb4efa8f5c79c440ad5da88fd6e27258dafa22",
+  "prompts": {},
+  "humans": {
+    "h_0926447d100ad2": {
+      "author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
