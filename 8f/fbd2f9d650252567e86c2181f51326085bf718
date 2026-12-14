@@ -1,0 +1,25 @@
+blint/lib/memsafe/driver.py
+  s_4103536ba0bfe0::t_e277e422c1ada0 838-846,850-854,858
+blint/lib/memsafe/frames.py
+  s_4103536ba0bfe0::t_c6db9af5f97d9b 1441-1445,1449,1460-1464,1488-1506
+docs/MEMORY_SAFETY.md
+  s_4103536ba0bfe0::t_d6947d15ebe4ad 345-346,496-500
+tests/test_memsafe_arch32_soundness.py
+  s_4103536ba0bfe0::t_95350c54e9e425 19,600-668
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8ffbd2f9d650252567e86c2181f51326085bf718",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
