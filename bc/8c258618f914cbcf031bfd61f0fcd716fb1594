@@ -1,0 +1,25 @@
+blint/lib/memsafe/replay.py
+  s_4103536ba0bfe0::t_af8c6a485b898d 127
+blint/lib/memsafe/state.py
+  s_4103536ba0bfe0::t_8bf3f087d3a400 177,193,203,215,348-350,367-369,501,1055,1058,1064,1067
+tests/test_memsafe_arch32_soundness.py
+  s_4103536ba0bfe0::t_1f2eb08bdd8536 567-599
+tests/test_memsafe_state.py
+  s_4103536ba0bfe0::t_692fdfb8015c6f 348-350
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bc8c258618f914cbcf031bfd61f0fcd716fb1594",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
