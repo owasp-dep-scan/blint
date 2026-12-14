@@ -1,0 +1,24 @@
+blint/lib/memsafe/detectors/__init__.py
+  h_0926447d100ad2 11-17,118-127,198
+blint/lib/memsafe/detectors/common.py
+  h_0926447d100ad2 476-539
+blint/lib/memsafe/detectors/copy_rules.py
+  h_0926447d100ad2 593,618-621
+blint/lib/memsafe/detectors/families.py
+  h_0926447d100ad2 1-248
+blint/lib/memsafe/detectors/heap_rules.py
+  h_0926447d100ad2 89-94,105,107-120,128-136,238-240,242-243,361-364
+tests/test_memsafe_detectors.py
+  h_0926447d100ad2 327-372
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5ace2363f90de268525c102a6ef33272bbcff546",
+  "prompts": {},
+  "humans": {
+    "h_0926447d100ad2": {
+      "author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
