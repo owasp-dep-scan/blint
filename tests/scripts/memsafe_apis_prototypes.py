@@ -61,6 +61,11 @@ FAMILY_TRIPLES = {
 # the prototype the library exports.
 FORTIFY_FLAGS = ["-O2", "-D_FORTIFY_SOURCE=2"]
 
+# The ARM EABI helper declarations live in the headers an arm triple
+# ships, so glibc and musl are read a second time at arm and the
+# records merge into the family the way the fortified ones do.
+ARM_TRIPLES = {"glibc": "arm-linux-gnueabihf", "musl": "arm-linux-musleabihf"}
+
 # Every header a table entry cites. A header a family does not ship is
 # skipped through __has_include.
 HEADERS = (
@@ -167,6 +172,11 @@ def main() -> int:
             if family == "glibc":
                 fortified = declarations(triple, defines, flags + FORTIFY_FLAGS, Path(directory))
                 for name, record in fortified.items():
+                    declared.setdefault(name, record)
+            if family in ARM_TRIPLES:
+                for name, record in declarations(
+                    ARM_TRIPLES[family], defines, flags, Path(directory)
+                ).items():
                     declared.setdefault(name, record)
             wanted = checkable_names(table, family)
             families[family] = {

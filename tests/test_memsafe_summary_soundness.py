@@ -37,10 +37,31 @@ BUILDS = {
     "zig/linux-x86_64-gnu/plain-O2": "x86_64-linux-gnu",
     "zig/linux-aarch64-gnu/plain-O0": "aarch64-linux-gnu",
     "zig/linux-aarch64-gnu/plain-O2": "aarch64-linux-gnu",
+    "zig/linux-armhf-gnu/plain-O0": "arm-linux-gnueabihf",
+    "zig/linux-armhf-gnu/plain-O2": "arm-linux-gnueabihf",
+    "zig/linux-i386-gnu/plain-O0": "i386-linux-gnu",
+    "zig/linux-i386-gnu/plain-O2": "i386-linux-gnu",
 }
 
 CASES = [(build, stripped) for build in sorted(BUILDS) for stripped in (False, True)]
 CASE_IDS = [f"{build}{'-stripped' if stripped else ''}" for build, stripped in CASES]
+
+# bin16 gates the shapes this file reads on the 64-bit ELF targets:
+# the one-instruction jcc forms under __ELF__ && (__x86_64__ ||
+# __aarch64__), and the syscall reader, the falls-off-the-end pair,
+# the low-half free and the loop free under __linux__ && the same
+# pair. The 32-bit builds carry the plain wrappers only, and the
+# zig armhf builds name no DT_NEEDED library, so every import's API
+# summary is out of scope there and the calls keep the conservative
+# effect.
+X64_AARCH64_BUILDS = frozenset(
+    {
+        "zig/linux-x86_64-gnu/plain-O0",
+        "zig/linux-x86_64-gnu/plain-O2",
+        "zig/linux-aarch64-gnu/plain-O0",
+        "zig/linux-aarch64-gnu/plain-O2",
+    }
+)
 
 _CACHE: dict = {}
 
@@ -152,6 +173,10 @@ def test_a_selected_store_keeps_both_candidates(build, stripped):
 def test_a_system_call_keeps_the_conservative_effect(build, stripped):
     """read_by_syscall fills the buffer through an instruction the engine
     does not model, so b[0] does not keep 'x' (120)."""
+    if build not in X64_AARCH64_BUILDS:
+        # The syscall shape is written for the 64-bit Linux targets
+        # alone, so this build carries no such function.
+        pytest.skip("the syscall shape is written for the 64-bit Linux targets only")
     out, symbols, names = _analysed(build, stripped)
     _assert_memory_conservative(_summary(out, symbols, "read_by_syscall"))
     pre, post = _caller_states(out, symbols, names, "syscall_caller", "read_by_syscall")
@@ -164,6 +189,10 @@ def test_a_path_that_runs_off_the_end_says_nothing(build, stripped):
     """store_then_fall stores pair[0] and runs on into store_second,
     which stores pair[1]: the function returns, and the code it ran is
     not its own, so it neither never-returns nor names its writes."""
+    if build not in X64_AARCH64_BUILDS:
+        # The falls-off-the-end pair is written for the 64-bit Linux
+        # targets alone, so this build carries no such function.
+        pytest.skip("the falls-off-the-end shape is written for the 64-bit Linux targets only")
     out, symbols, names = _analysed(build, stripped)
     summary = _summary(out, symbols, "store_then_fall")
     _assert_memory_conservative(summary)
@@ -201,8 +230,15 @@ def test_two_format_parameters_keep_the_conservative_effect(build, stripped):
     conservative effect, and z does not keep 5."""
     out, symbols, names = _analysed(build, stripped)
     summary = _summary(out, symbols, "two_formats")
-    assert summary is not None and summary.format is not None
-    assert summary.format.argument == 0
+    assert summary is not None
+    if build.startswith("zig/linux-armhf"):
+        # printf's summary is out of scope when the build names no
+        # library: no format fact composes, and the summary keeps the
+        # conservative effect.
+        assert summary.format is None
+    else:
+        assert summary.format is not None
+        assert summary.format.argument == 0
     _assert_memory_conservative(summary)
     pre, post = _caller_states(out, symbols, names, "two_formats_caller", "two_formats")
     assert "{5}" in _frame_constants(pre)
@@ -230,6 +266,27 @@ def test_a_conditional_tail_jump_frees_on_some_path_only(build, stripped):
     """item_release_if_jcc is 'test; jne item_destroy; ret' (cbnz on
     AArch64): the item is freed only when last is set."""
     out, symbols, _names = _analysed(build, stripped)
+    if build not in X64_AARCH64_BUILDS:
+        # The jcc form is written for the 64-bit ELF targets alone: the
+        # plain conditional call carries the shape on this build.
+        if build.startswith("zig/linux-armhf"):
+            # free's summary is out of scope when the build names no
+            # library: both functions keep the conservative effect,
+            # which may free every parameter on some path.
+            for name in ("item_destroy", "item_release_if"):
+                summary = _summary(out, symbols, name)
+                assert summary.frees == frozenset(), name
+                assert summary.may_frees == frozenset(range(8)), name
+                assert summary.writes_anywhere, name
+        else:
+            # free's summary composes on i386: item_destroy frees its
+            # argument on every path, and the conditional call keeps
+            # the some-path reading.
+            assert 0 in _summary(out, symbols, "item_destroy").frees
+            release = _summary(out, symbols, "item_release_if")
+            assert 0 not in release.frees
+            assert 0 in release.may_frees
+        return
     assert 0 in _summary(out, symbols, "item_destroy").frees
     for name in ("item_release_if", "item_release_if_jcc"):
         summary = _summary(out, symbols, name)
@@ -242,6 +299,50 @@ def test_a_conditional_tail_jump_copies_at_most(build, stripped):
     """copy_eight writes exactly eight bytes; the wrappers that call it on
     one edge only promise at most eight."""
     out, symbols, _names = _analysed(build, stripped)
+    if build not in X64_AARCH64_BUILDS:
+        # The jcc form is written for the 64-bit ELF targets alone: the
+        # plain conditional call carries the shape on this build.
+        copy_eight = _summary(out, symbols, "copy_eight")
+        wrapper = _summary(out, symbols, "copy_eight_if")
+        if build.startswith("zig/linux-armhf"):
+            # The inlined copy is eight one-byte stores at offsets 0
+            # through 7 through the spilled destination, and write
+            # entries at different offsets join into one entry whose
+            # extent nothing names; the wrapper composes that entry
+            # through r0.
+            assert set(copy_eight.writes) == {0}
+            assert copy_eight.writes[0].constant is None
+            assert copy_eight.writes[0].argument is None
+            assert copy_eight.writes[0].bound == "at-most"
+            assert copy_eight.writes_only_arguments
+            assert set(wrapper.writes) == {0}
+            assert wrapper.writes[0].offset is None
+            assert wrapper.writes[0].constant is None
+            assert wrapper.writes[0].argument is None
+            assert wrapper.writes_only_arguments
+        elif build.endswith("plain-O0"):
+            # The copy is two movl stores, at offsets 0 and 4: the same
+            # unnamed bound. The wrapper's call puts its argument in the
+            # outgoing slot at [esp], the place copy_eight reads its
+            # first parameter from, so the unnamed write composes onto
+            # the wrapper's own first parameter.
+            assert dict(copy_eight.writes) == {
+                0: WriteLength.unknown(offset=None, bound="at-most")
+            }
+            assert copy_eight.writes_only_arguments
+            assert set(wrapper.writes) == {0}
+            assert wrapper.writes[0].constant is None and wrapper.writes[0].argument is None
+            assert wrapper.writes_only_arguments and not wrapper.writes_anywhere
+        else:
+            # The -O2 build copies with one movsd store of 8 bytes. The
+            # wrapper reaches it with a conditional tail jump, which
+            # leaves the return address at [esp] and the argument one
+            # word above, where copy_eight reads it: at most 8 bytes.
+            assert dict(copy_eight.writes) == {0: WriteLength.of_constant(8)}
+            assert copy_eight.writes_only_arguments
+            assert dict(wrapper.writes) == {0: WriteLength.of_constant(8, bound="at-most")}
+            assert wrapper.writes_only_arguments and not wrapper.writes_anywhere
+        return
     assert dict(_summary(out, symbols, "copy_eight").writes) == {0: WriteLength.of_constant(8)}
     for name in ("copy_eight_if", "copy_eight_if_jcc"):
         summary = _summary(out, symbols, name)
@@ -256,6 +357,10 @@ def test_a_conditional_tail_jump_copies_at_most(build, stripped):
 def test_a_test_of_the_low_half_is_no_null_guard(build, stripped):
     """free_if_low_half skips the free when the low 32 bits of p are
     zero, which a non-NULL pointer can have: a some-path free only."""
+    if build not in X64_AARCH64_BUILDS:
+        # The low-half free is written for the 64-bit Linux targets
+        # alone, so this build carries no such function.
+        pytest.skip("the low-half free is written for the 64-bit Linux targets only")
     out, symbols, _names = _analysed(build, stripped)
     summary = _summary(out, symbols, "free_if_low_half")
     assert 0 not in summary.frees
@@ -266,6 +371,10 @@ def test_a_test_of_the_low_half_is_no_null_guard(build, stripped):
 def test_a_free_inside_a_loop_through_the_entry_reaches_the_may_facts(build, stripped):
     """free_on_count_five jumps back to its entry and frees p when the
     count passes five: the free comes in over the back edge."""
+    if build not in X64_AARCH64_BUILDS:
+        # The loop free is written for the 64-bit Linux targets alone,
+        # so this build carries no such function.
+        pytest.skip("the loop free is written for the 64-bit Linux targets only")
     out, symbols, _names = _analysed(build, stripped)
     summary = _summary(out, symbols, "free_on_count_five")
     assert 0 not in summary.frees

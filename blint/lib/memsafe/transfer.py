@@ -1,4 +1,5 @@
-"""Instruction semantics for the memory-safety engine, x86-64 and AArch64.
+"""Instruction semantics for the memory-safety engine, x86-64, i386,
+AArch64 and ARM32.
 
 Every transfer function reads the operand model in
 ``blint.lib.memsafe.isa.model``: the registers read and written with
@@ -11,6 +12,16 @@ operation it performs, never to recover an operand the model carries.
 The flag register is the model's status register, the one with width
 zero.
 
+The x86-64 handlers also run for i386 where the instruction means the
+same thing at the narrower width; the rules that differ by width read
+the context's pointer width, and the stack-only i386 calling
+conventions read a call's arguments out of the outgoing stack slots.
+The ARM32 handlers sit beside the AArch64 ones and read the condition
+and IT-block facts the decoder carries: a conditional instruction's
+effect is the join of the state with and without it, so a conditional
+store may or may not write and a conditional return keeps the
+fall-through alive.
+
 Anything the engine does not model here falls back to the same
 conservative step: every register the instruction writes goes unknown,
 respecting the architecture's partial-write rules, and every memory
@@ -22,10 +33,11 @@ it, so the driver can count unmodelled instructions per function.
 A pointer value is a region plus an offset. Addresses compute from the
 model's base, index, scale and displacement; the stack pointer lives in
 the state as its frame offset. A parameter register holds an unknown
-value that names its parameter: a 64-bit copy of it addresses that
+value that names its parameter: a full-width copy of it addresses that
 parameter's object at the copy's offset once constant arithmetic has
 been applied, and integer-shaped values with no parameter behind them
-stay in the unknown region.
+stay in the unknown region. A 64-bit value on a 32-bit target lives in
+a register pair and is read as one wide value, never as a pointer.
 
 Every register write goes through ``_write_family``, which applies the
 architecture's extension rule and keeps the stack pointer in the
@@ -36,11 +48,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from blint.lib.abi import CallingConvention
 from blint.lib.memsafe import domain
 from blint.lib.memsafe.frames import FrameLayout
+from blint.lib.memsafe.isa.arm32_tables import split_arm32_mnemonic
 from blint.lib.memsafe.isa.model import (
     Instruction,
     InstructionKind,
@@ -60,13 +73,23 @@ from blint.lib.memsafe.state import (
     StateValue,
     _canonical_offset,
     _overlaps,
+    pointer_width_of,
 )
 
 if TYPE_CHECKING:
     from blint.lib.memsafe.effects import SummaryProvider
 
 X86_SP = "rsp"
+I386_SP = "esp"
 AARCH64_SP = "sp"
+
+# The stack pointer's register family per architecture.
+SP_FAMILIES = {"x86_64": X86_SP, "i386": I386_SP, "aarch64": AARCH64_SP, "arm32": AARCH64_SP}
+
+# The x86-64 register a variable shift counts by.
+X86_COUNT_REGISTER = "rcx"
+# The i386 register a variable shift counts by.
+I386_COUNT_REGISTER = "ecx"
 
 # The AArch64 zero register reads as zero and drops writes.
 AARCH64_ZERO = "xzr"
@@ -134,35 +157,236 @@ class TransferContext:
     # The supplying library of each import, from the same tables, which
     # separates the DLL families on PE.
     import_libraries: dict[int, str] = field(default_factory=dict)
+    # The binary's read-only memory view, the literal-pool loads of
+    # ARM32 read their constants through. None leaves every pool load
+    # at its conservative reading.
+    memory: Any | None = None
+
+    @property
+    def ptr_width(self) -> int:
+        """The pointer width of the analysed architecture."""
+        return pointer_width_of(self.arch)
 
     @property
     def sp_family(self) -> str:
-        return X86_SP if self.arch == "x86_64" else AARCH64_SP
+        return SP_FAMILIES.get(self.arch, AARCH64_SP)
 
 
 @dataclass
 class StepOutcome:
-    """What one step did beyond mutating the state."""
+    """What one step did beyond mutating the state.
+
+    A guarded instruction whose register list includes the program
+    counter returns on its ran edge and falls through on the skipped
+    one, so ``ran_state`` and ``skipped_state`` carry the two halves
+    the state's own join cannot separate again.
+    """
 
     unmodelled: str | None = None
+    ran_state: AbstractState | None = None
+    skipped_state: AbstractState | None = None
 
 
 Handler = Callable[[AbstractState, Instruction, TransferContext, StepOutcome], bool]
 
+# How far past the register positions a call's stack arguments are read,
+# in slots. The function-summary pass never names a position beyond the
+# register arguments of the 64-bit targets today; on the stack-passing
+# conventions the outgoing slots are the arguments themselves.
+STACK_ARGUMENT_SLOTS = 8
 
-def parameter_value(position: int) -> domain.Value:
+
+def parameter_value(position: int, width: int = PTR_WIDTH) -> domain.Value:
     """The pristine value of integer parameter ``position``."""
-    return domain.parameter(PTR_WIDTH, position)
+    return domain.parameter(width, position)
 
 
 def entry_state(ctx: TransferContext) -> AbstractState:
-    """The state at function entry: one unknown per integer parameter."""
-    state = AbstractState(frame=ctx.frame)
+    """The state at function entry: one unknown per integer parameter.
+
+    On the stack-passing conventions (i386 cdecl, stdcall and
+    fastcall, and the ARM32 stack positions) the parameters beyond the
+    registers sit above the entry stack pointer, in the slots the
+    caller filled. They are written into the frame and recorded as
+    spill slots, so a parameter's own object is bounded the same way a
+    spilled argument register bounds one.
+    """
+    width = ctx.ptr_width
+    state = AbstractState(frame=ctx.frame, ptr_width=width)
     for position, family in enumerate(ctx.convention.integer_argument_registers):
-        value = parameter_value(position)
+        value = parameter_value(position, width)
         state.write_register(family, value)
         ctx.parameters[position] = value
+    if ctx.arch in ("i386", "arm32"):
+        entry_sp_bytes = 0 if ctx.convention.link_register is not None else width // 8
+        first = ctx.convention.stack.first_offset
+        slot = ctx.convention.stack.slot_size
+        named = len(ctx.convention.integer_argument_registers)
+        for position in range(named, STACK_ARGUMENT_SLOTS):
+            offset = entry_sp_bytes + first + slot * (position - named)
+            value = parameter_value(position, width)
+            state.write_frame_slot(offset, slot, value)
+            state.record_spill(offset, slot)
+            ctx.parameters[position] = value
+        # Each integer callee-saved register holds a cell at entry, so
+        # the returns' comparison sees a register the function never
+        # touched as the one that came in, and one a save-and-restore
+        # hands back as it came in too.
+        for family in sorted(ctx.convention.callee_saved):
+            if family != ctx.convention.stack_pointer and not family.startswith("q"):
+                state.write_register(family, domain.unknown(width))
     return state
+
+
+def argument_layout(
+    ctx: TransferContext, widths: tuple[int, ...] | list[int] | None = None, *, tail: bool = False
+) -> list[tuple[str, Any] | None]:
+    """Where each argument position lives at a call site.
+
+    One entry per position: ``("reg", family)`` for a whole register,
+    ``("pair", low_family, high_family)`` for the two registers a
+    64-bit value takes, ``("stack", offset)`` for the outgoing stack
+    slot the caller filled, and ``None`` for a position the layout
+    cannot place, which every reader takes as the conservative answer.
+
+    The 64-bit targets keep the register positions alone, as they
+    always have: a stack position there stays out of the list.
+
+    On i386 and ARM32, ``widths`` names the byte width of each integer
+    argument of a prototype the API table describes, and the positions
+    follow the convention from them. Without widths the callee is one
+    whose summary, if any, comes from its own code, and that summary
+    names its positions by where they sit at entry: a register, then
+    one stack word after another. The caller reads the same places, so
+    the two sides agree whatever the prototype is.
+
+    ``tail`` marks a jump that hands the function's own return address
+    to the callee: on i386 that address already sits at the stack
+    pointer, so the arguments start one word above it.
+    """
+    registers = ctx.convention.integer_argument_registers
+    if ctx.arch not in ("i386", "arm32"):
+        return [("reg", family) for family in registers]
+    if widths is None:
+        widths = (4,) * STACK_ARGUMENT_SLOTS
+    if ctx.arch == "i386":
+        return _i386_layout(ctx, widths, ctx.ptr_width // 8 if tail else 0)
+    return _aapcs32_layout(widths)
+
+
+def _i386_layout(ctx: TransferContext, widths, return_address_bytes: int = 0) -> list[tuple[str, Any] | None]:
+    """The i386 stack layout: right-to-left pushes leave the first argument lowest.
+
+    Each argument takes its width rounded up to whole words; one wider
+    than a word is a value the layout does not read, and it still moves
+    every later argument past its words.
+    """
+    registers = ctx.convention.integer_argument_registers
+    slot = ctx.convention.stack.slot_size
+    out: list[tuple[str, Any] | None] = [("reg", family) for family in registers[: len(widths)]]
+    offset = ctx.convention.stack.first_offset + return_address_bytes
+    for width in list(widths)[len(registers) : STACK_ARGUMENT_SLOTS]:
+        words = max(1, -(-width // slot))
+        out.append(("stack", offset) if words == 1 else None)
+        offset += words * slot
+    return out
+
+
+def _aapcs32_layout(widths) -> list[tuple[str, Any] | None]:
+    """The AAPCS32 core-register and stack layout of integer arguments.
+
+    An argument of one to four bytes takes the next core register, a
+    narrow one widened to a word. A doubleword takes the next even-odd
+    pair, skipping an odd register; once one argument has gone to the
+    stack, every later one does too. On the stack a word takes a word
+    and a doubleword an 8-aligned doubleword, which the layout places
+    but does not read as one value. Any other width (a structure passed
+    by value) leaves that position and every later one unplaced.
+    """
+    out: list[tuple[str, Any] | None] = []
+    next_register = 0
+    stack_offset = 0
+    on_stack = False
+    for width in list(widths)[:STACK_ARGUMENT_SLOTS]:
+        if width <= 4:
+            if not on_stack and next_register <= 3:
+                out.append(("reg", f"r{next_register}"))
+                next_register += 1
+                continue
+            on_stack = True
+            out.append(("stack", stack_offset))
+            stack_offset += 4
+            continue
+        if width == 8:
+            next_register += next_register & 1
+            if not on_stack and next_register <= 2:
+                out.append(("pair", f"r{next_register}", f"r{next_register + 1}"))
+                next_register += 2
+                continue
+            on_stack = True
+            stack_offset += stack_offset & 4
+            out.append(None)
+            stack_offset += 8
+            continue
+        out.extend([None] * (min(len(widths), STACK_ARGUMENT_SLOTS) - len(out)))
+        break
+    return out
+
+
+def argument_reading(
+    state: AbstractState, ctx: TransferContext, slot: tuple[str, Any] | None
+) -> tuple[Pointer | None, domain.Value | None]:
+    """The pointer and the value one argument slot holds, read early.
+
+    A register slot reads its pointer and its integer value the way
+    the 64-bit engines read an argument register. A pair reads as one
+    wide value, never as a pointer: a 64-bit value on a 32-bit target
+    is not an address. A stack slot reads the frame slot the outgoing
+    area holds; a pristine parameter value there still names its
+    parameter, and a constant names the data object at its address.
+    None keeps both readings unknown, which is the conservative one.
+    """
+    if slot is None:
+        return None, None
+    kind = slot[0]
+    if kind == "reg":
+        family = slot[1]
+        content = state.registers.get(family)
+        if isinstance(content, Pointer):
+            return content, None
+        return None, state.read_register(family)
+    if kind == "pair":
+        low = state.read_register(slot[1])
+        high = state.read_register(slot[2])
+        shifted = domain.shift_left(high, 32) if high is not None else None
+        value = domain.bitwise_or(shifted, low) if shifted is not None and low is not None else None
+        if value is not None:
+            value = _strip_source(value)
+        return None, value
+    start = state.sp_frame_offset.as_constant()
+    if start is None:
+        return None, None
+    content = state.read_frame_slot(start + slot[1], ctx.ptr_width // 8)
+    if isinstance(content, Pointer):
+        return content, None
+    if isinstance(content, domain.Value):
+        constant = content.as_constant()
+        if constant is not None and _names_mapped_memory(constant, ctx):
+            return (
+                Pointer(Region(RegionKind.DATA, constant), domain.constant(0, ctx.ptr_width)),
+                content,
+            )
+        if content.param_source is not None:
+            pristine = ctx.parameters.get(content.param_source)
+            if pristine is not None and content == pristine:
+                return (
+                    Pointer(
+                        Region(RegionKind.PARAM, content.param_source),
+                        domain.constant(0, ctx.ptr_width),
+                    ),
+                    content,
+                )
+    return None, content if isinstance(content, domain.Value) else None
 
 
 def step(state: AbstractState, ins: Instruction, ctx: TransferContext) -> StepOutcome:
@@ -170,11 +394,28 @@ def step(state: AbstractState, ins: Instruction, ctx: TransferContext) -> StepOu
     if not ins.parsed:
         _fallback(state, ins, ctx)
         return StepOutcome(unmodelled=f"{ins.mnemonic} not parsed".strip())
-    handler = (
-        _X86_HANDLERS.get(ins.mnemonic)
-        if ctx.arch == "x86_64"
-        else _AARCH64_HANDLERS.get(ins.mnemonic)
+    if ctx.arch in ("x86_64", "i386"):
+        handler = _X86_HANDLERS.get(ins.mnemonic)
+    elif ctx.arch == "arm32":
+        split = split_arm32_mnemonic(ins.mnemonic)
+        handler = _ARM32_HANDLERS.get(split[0]) if split is not None else None
+    else:
+        handler = _AARCH64_HANDLERS.get(ins.mnemonic)
+    # A guarded ARM32 instruction may not run: its effect is the join
+    # of the state with and without it. A branch that writes no
+    # register and no memory joins with itself and is left alone.
+    guarded = (
+        ctx.arch == "arm32"
+        and (ins.extras.condition is not None or ins.extras.in_it_block)
+        and bool(ins.regs_written or ins.memory)
     )
+    # A guarded instruction that writes the program counter returns on
+    # its ran edge and falls through on the skipped one, so the two
+    # halves travel to different continuations. The state keeps the
+    # join for a reader that does not split control, and the outcome
+    # carries the halves for the driver, which does.
+    splits_control = guarded and any(reg.family == "pc" for reg in ins.regs_written)
+    skipped = state.copy() if guarded else None
     outcome = StepOutcome()
     flags_before = state.flags
     # The memory an instruction writes resolves against the state it
@@ -183,9 +424,15 @@ def step(state: AbstractState, ins: Instruction, ctx: TransferContext) -> StepOu
     frame_writes = _frame_writes(state, ins, ctx)
     if handler is not None and handler(state, ins, ctx, outcome):
         _refresh_flags(state, ins, flags_before, frame_writes)
-        return outcome
-    _fallback(state, ins, ctx)
-    outcome.unmodelled = ins.mnemonic
+    else:
+        _fallback(state, ins, ctx)
+        outcome.unmodelled = ins.mnemonic
+    if skipped is not None:
+        if splits_control:
+            outcome.ran_state = state.copy()
+            outcome.skipped_state = skipped
+        joined = skipped.joined_with(state)
+        state.assign(joined)
     return outcome
 
 
@@ -284,7 +531,7 @@ def _sp_pointer(state: AbstractState) -> Pointer:
 def _read_value(state: AbstractState, reg: RegisterUse, ctx: TransferContext) -> domain.Value:
     """The integer reading of one register operand."""
     if _is_sp(reg.family, ctx):
-        return state.sp_frame_offset if reg.width == PTR_WIDTH else domain.unknown(reg.width)
+        return state.sp_frame_offset if reg.width == ctx.ptr_width else domain.unknown(reg.width)
     if reg.family == AARCH64_ZERO and ctx.arch != "x86_64":
         return domain.constant(0, reg.width)
     return state.register_reading(reg.family, reg.width, reg.high_byte)
@@ -297,17 +544,17 @@ def _read_content(state: AbstractState, reg: RegisterUse, ctx: TransferContext) 
     names; a full-width read of any other register is its cell. A
     narrower read is the integer its bits hold.
     """
-    if reg.width != PTR_WIDTH:
+    if reg.width != ctx.ptr_width:
         _escape_frame_pointer(state, state.registers.get(reg.family))
         return _read_value(state, reg, ctx)
     if _is_sp(reg.family, ctx):
         return _sp_pointer(state)
-    if reg.family == AARCH64_ZERO and ctx.arch != "x86_64":
-        return domain.constant(0, PTR_WIDTH)
+    if reg.family == AARCH64_ZERO and ctx.arch not in ("x86_64", "i386"):
+        return domain.constant(0, ctx.ptr_width)
     content = state.registers.get(reg.family)
     if content is None:
-        return domain.unknown(PTR_WIDTH)
-    if isinstance(content, domain.Value) and content.width != PTR_WIDTH:
+        return domain.unknown(ctx.ptr_width)
+    if isinstance(content, domain.Value) and content.width != ctx.ptr_width:
         return _read_value(state, reg, ctx)
     return content
 
@@ -348,24 +595,24 @@ def _write_family(
     if reg.family == AARCH64_ZERO and ctx.arch != "x86_64":
         return
     if _is_sp(family, ctx):
-        if isinstance(content, Pointer) and content.region.kind is RegionKind.FRAME and reg.width == PTR_WIDTH:
+        if isinstance(content, Pointer) and content.region.kind is RegionKind.FRAME and reg.width == ctx.ptr_width:
             state.sp_frame_offset = content.offset
         else:
             # An integer in the stack pointer is no frame offset the
             # engine can name.
-            state.sp_frame_offset = domain.unknown(PTR_WIDTH)
+            state.sp_frame_offset = domain.unknown(ctx.ptr_width)
         state.registers.pop(family, None)
         return
-    if reg.width > PTR_WIDTH:
+    if reg.width > ctx.ptr_width:
         # A vector register holds nothing the engine reads as an
         # integer; its cell stays at the pointer width every join and
         # call clobber uses.
         _escape_frame_pointer(state, content)
-        state.write_register(family, domain.unknown(PTR_WIDTH))
+        state.write_register(family, domain.unknown(ctx.ptr_width))
         return
-    if reg.width == PTR_WIDTH:
+    if reg.width == ctx.ptr_width:
         if isinstance(content, domain.Value):
-            content = _at_width(content, PTR_WIDTH)
+            content = _at_width(content, ctx.ptr_width)
         state.write_register(family, content)
         return
     if not isinstance(content, domain.Value):
@@ -373,10 +620,10 @@ def _write_family(
         content = domain.unknown(reg.width)
     piece = _at_width(content, reg.width)
     if reg.zero_extends:
-        state.write_register(family, _extended(piece, PTR_WIDTH, signed=False))
+        state.write_register(family, _extended(piece, ctx.ptr_width, signed=False))
         return
     low_bit = 8 if reg.high_byte else 0
-    state.merge_partial_write(family, piece, low_bit, reg.width, PTR_WIDTH)
+    state.merge_partial_write(family, piece, low_bit, reg.width, ctx.ptr_width)
 
 
 def _extended(content: domain.Value, width: int, signed: bool) -> domain.Value:
@@ -447,16 +694,42 @@ def promote_base(state: AbstractState, family: str, ctx: TransferContext) -> Poi
             if pristine is not None and content == pristine:
                 return Pointer(
                     Region(RegionKind.PARAM, content.param_source),
-                    domain.constant(0, PTR_WIDTH),
+                    domain.constant(0, ctx.ptr_width),
                 )
         address = content.as_constant()
-        if address is not None:
-            return Pointer(Region(RegionKind.DATA, address), domain.constant(0, PTR_WIDTH))
-    return Pointer(Region(RegionKind.UNKNOWN), domain.unknown(PTR_WIDTH))
+        if address is not None and _names_mapped_memory(address, ctx):
+            return Pointer(Region(RegionKind.DATA, address), domain.constant(0, ctx.ptr_width))
+    return Pointer(Region(RegionKind.UNKNOWN), domain.unknown(ctx.ptr_width))
 
 
-def _unknown_pointer() -> Pointer:
-    return Pointer(Region(RegionKind.UNKNOWN), domain.unknown(PTR_WIDTH))
+def _names_mapped_memory(address: int, ctx: TransferContext) -> bool:
+    """Whether a constant address names memory the binary maps.
+
+    The 64-bit targets keep the reading they have always given: every
+    constant in a base register names the data object at it. On a
+    32-bit target a constant is as often a length or an offset as an
+    address, so there a constant that lands outside every mapped range
+    stays out of the data region: a data object at an unmapped address
+    would let a store narrow to one slot instead of forgetting what
+    the write may reach.
+    """
+    if ctx.ptr_width != 32 or ctx.memory is None:
+        return True
+    return ctx.memory.maps(address)
+
+
+def _unknown_pointer(ctx: TransferContext) -> Pointer:
+    return Pointer(Region(RegionKind.UNKNOWN), domain.unknown(ctx.ptr_width))
+
+
+# The ARM32 register-offset shifts the scale does not carry: the decoder
+# folds ``lsl #n`` into the scale and leaves these in ``shift_op``.
+_UNSCALED_SHIFTS = ("lsr", "asr", "ror", "rrx")
+
+
+def _shifts_unmodelled(mem: MemoryAccess) -> bool:
+    """Whether the offset register moves through a shift the scale does not hold."""
+    return bool(mem.shift_op) and mem.shift_op.split()[0] in _UNSCALED_SHIFTS
 
 
 def _index_value(state: AbstractState, mem: MemoryAccess, ctx: TransferContext) -> domain.Value:
@@ -466,13 +739,15 @@ def _index_value(state: AbstractState, mem: MemoryAccess, ctx: TransferContext) 
     names before it scales; any other narrow index is unknown.
     """
     index = _read_value(state, mem.index, ctx)
-    if index.width != PTR_WIDTH:
+    if _shifts_unmodelled(mem):
+        return domain.unknown(ctx.ptr_width)
+    if index.width != ctx.ptr_width:
         extend = AARCH64_OPERAND_EXTENDS.get(mem.shift_op or "")
         if extend is None:
-            return domain.unknown(PTR_WIDTH)
-        index = _extend_from(index, min(extend[1], index.width), extend[0], PTR_WIDTH)
+            return domain.unknown(ctx.ptr_width)
+        index = _extend_from(index, min(extend[1], index.width), extend[0], ctx.ptr_width)
     if mem.scale != 1:
-        index = domain.mul(index, domain.constant(mem.scale, PTR_WIDTH))
+        index = domain.mul(index, domain.constant(mem.scale, ctx.ptr_width))
     return index
 
 
@@ -486,21 +761,21 @@ def _address(state: AbstractState, mem: MemoryAccess, ctx: TransferContext, *, a
     a scaled pointer, address nothing the engine can name.
     """
     if mem.pc_relative_address is not None:
-        return Pointer(Region(RegionKind.DATA, mem.pc_relative_address), domain.constant(0, PTR_WIDTH))
+        return Pointer(Region(RegionKind.DATA, mem.pc_relative_address), domain.constant(0, ctx.ptr_width))
     if mem.address_unknown or mem.segment in ("fs", "gs"):
         # A thread-local access addresses the segment's base, which the
         # engine does not know.
-        return _unknown_pointer()
+        return _unknown_pointer(ctx)
     base: StateValue | None = None
     if mem.base is not None:
-        base = _read_content(state, mem.base, ctx) if mem.base.width == PTR_WIDTH else domain.unknown(PTR_WIDTH)
+        base = _read_content(state, mem.base, ctx) if mem.base.width == ctx.ptr_width else domain.unknown(ctx.ptr_width)
     index_content = (
         state.registers.get(mem.index.family) if mem.index is not None and not _is_sp(mem.index.family, ctx) else None
     )
-    displacement = domain.constant(mem.displacement, PTR_WIDTH)
-    if isinstance(index_content, Pointer) and mem.index.width == PTR_WIDTH:
+    displacement = domain.constant(mem.displacement, ctx.ptr_width)
+    if isinstance(index_content, Pointer) and mem.index.width == ctx.ptr_width:
         if isinstance(base, Pointer) or mem.scale != 1 or mem.offset_subtract:
-            return _unknown_pointer()
+            return _unknown_pointer(ctx)
         offset = index_content.offset
         if base is not None:
             offset = domain.add(offset, base)
@@ -509,18 +784,18 @@ def _address(state: AbstractState, mem: MemoryAccess, ctx: TransferContext, *, a
     if isinstance(base, Pointer):
         pointer = base
     elif as_integer and not (mem.base is not None and _is_pristine_parameter(base, ctx)):
-        total = base if base is not None else domain.constant(0, PTR_WIDTH)
+        total = base if base is not None else domain.constant(0, ctx.ptr_width)
         if index is not None:
             total = domain.add(total, index)
         return domain.add(total, displacement)
     elif mem.base is not None:
-        if mem.base.width != PTR_WIDTH:
-            return _unknown_pointer()
+        if mem.base.width != ctx.ptr_width:
+            return _unknown_pointer(ctx)
         pointer = promote_base(state, mem.base.family, ctx)
     else:
         # An absolute operand names the data object at its displacement.
-        pointer = Pointer(Region(RegionKind.DATA, mem.displacement), domain.constant(0, PTR_WIDTH))
-        displacement = domain.constant(0, PTR_WIDTH)
+        pointer = Pointer(Region(RegionKind.DATA, mem.displacement), domain.constant(0, ctx.ptr_width))
+        displacement = domain.constant(0, ctx.ptr_width)
     offset = pointer.offset
     if index is not None:
         offset = domain.sub(offset, index) if mem.offset_subtract else domain.add(offset, index)
@@ -553,8 +828,12 @@ def _load_content(state: AbstractState, mem: MemoryAccess, ctx: TransferContext,
     size = width or mem.width or 8
     pointer = _resolve_address(state, mem, ctx)
     loaded = state.load_through(pointer, size)
-    if isinstance(loaded, Pointer) and size * 8 == PTR_WIDTH:
+    if isinstance(loaded, Pointer) and size * 8 == ctx.ptr_width:
         return loaded
+    if isinstance(loaded, domain.Value) and loaded.is_unknown:
+        word = _mapped_word(pointer, size, ctx)
+        if word is not None:
+            return _fit(word, size * 8, mem.signed)
     if state.frame_pointers_read(pointer, None if _whole_extent(mem) else size):
         # Part of a frame pointer, or one the read cannot return whole.
         state.escape_unknown()
@@ -563,7 +842,9 @@ def _load_content(state: AbstractState, mem: MemoryAccess, ctx: TransferContext,
     return _fit(loaded, size * 8, mem.signed)
 
 
-def _store_through(state: AbstractState, pointer: Pointer, size: int, content: StateValue) -> None:
+def _store_through(
+    state: AbstractState, pointer: Pointer, size: int, content: StateValue, ctx: TransferContext
+) -> None:
     """A store of one value or pointer at ``size`` bytes.
 
     The slot keeps the width its key names: a value is fitted to it,
@@ -571,7 +852,7 @@ def _store_through(state: AbstractState, pointer: Pointer, size: int, content: S
     """
     if isinstance(content, domain.Value):
         content = _fit(content, size * 8, False)
-    elif size * 8 != PTR_WIDTH:
+    elif size * 8 != ctx.ptr_width:
         _escape_frame_pointer(state, content)
         content = domain.unknown(size * 8)
     state.store_through(pointer, size, content)
@@ -616,9 +897,9 @@ def _store_content(state: AbstractState, mem: MemoryAccess, content: StateValue,
     """
     pointer = _resolve_address(state, mem, ctx)
     if _whole_extent(mem):
-        state.store_through(Pointer(pointer.region, domain.unknown(PTR_WIDTH)), mem.width or 1, domain.unknown(8))
+        state.store_through(Pointer(pointer.region, domain.unknown(ctx.ptr_width)), mem.width or 1, domain.unknown(8))
         return
-    _store_through(state, pointer, mem.width, content)
+    _store_through(state, pointer, mem.width, content, ctx)
 
 
 def _apply_writebacks(state: AbstractState, mem: MemoryAccess, ctx: TransferContext) -> None:
@@ -630,16 +911,18 @@ def _apply_writebacks(state: AbstractState, mem: MemoryAccess, ctx: TransferCont
     if mem.writeback is WritebackMode.NONE or mem.base is None:
         return
     if mem.writeback_offset is not None:
-        delta = domain.constant(mem.writeback_offset, PTR_WIDTH)
-    elif mem.offset_register is not None:
-        delta = _fit(_read_value(state, mem.offset_register, ctx), PTR_WIDTH, False)
+        delta = domain.constant(mem.writeback_offset, ctx.ptr_width)
+    elif mem.offset_register is not None and not _shifts_unmodelled(mem):
+        delta = _fit(_read_value(state, mem.offset_register, ctx), ctx.ptr_width, False)
+        if mem.scale != 1:
+            delta = domain.mul(delta, domain.constant(mem.scale, ctx.ptr_width))
     else:
-        delta = domain.unknown(PTR_WIDTH)
+        delta = domain.unknown(ctx.ptr_width)
     if mem.offset_subtract:
         negated = domain.negate(delta)
-        delta = negated if negated is not None else domain.unknown(PTR_WIDTH)
+        delta = negated if negated is not None else domain.unknown(ctx.ptr_width)
     base = _read_content(state, mem.base, ctx)
-    _write_family(state, mem.base, _combine(base, delta, subtract=False), ctx)
+    _write_family(state, mem.base, _combine(base, delta, subtract=False, width=ctx.ptr_width), ctx)
 
 
 # -- the conservative step ---------------------------------------------------
@@ -675,9 +958,17 @@ def _fallback(state: AbstractState, ins: Instruction, ctx: TransferContext) -> N
     bases = _writeback_bases(ins)
     for reg in ins.regs_written:
         if not _is_flags(reg) and reg.family not in bases:
+            if reg.family in address and not _is_sp(reg.family, ctx):
+                # An address register the instruction moves by a step
+                # the model does not carry (``stosd`` advances edi): the
+                # pointer it held leaves the engine's view, and the
+                # stores that follow through it reach the same object.
+                _escape_frame_pointer(state, state.registers.get(reg.family))
             _write_family(state, reg, domain.unknown(reg.width), ctx)
-    if ins.kind is InstructionKind.RETURN and not bases and ctx.arch == "x86_64":
-        state.sp_frame_offset = domain.add(state.sp_frame_offset, domain.constant(PTR_WIDTH // 8, PTR_WIDTH))
+    if ins.kind is InstructionKind.RETURN and not bases and ctx.arch in ("x86_64", "i386"):
+        state.sp_frame_offset = domain.add(
+            state.sp_frame_offset, domain.constant(ctx.ptr_width // 8, ctx.ptr_width)
+        )
     state.flags = None
 
 
@@ -787,7 +1078,7 @@ def _compare_operand_values(
         pointer = _resolve_address(state, mem, ctx)
         offset = pointer.offset.as_constant()
         if pointer.region.kind is RegionKind.FRAME and offset is not None:
-            loc = Location.frame_slot(offset, mem.width or 8)
+            loc = Location.frame_slot(offset, mem.width or 8, ctx.ptr_width)
         loaded = _load_content(state, mem, ctx)
         value = loaded if isinstance(loaded, domain.Value) else domain.unknown((mem.width or 8) * 8)
         values.append((value, loc))
@@ -797,7 +1088,7 @@ def _compare_operand_values(
         loc = None if _is_sp(reg.family, ctx) or reg.high_byte else Location.register(reg.family)
         values.append((_read_value(state, reg, ctx), loc))
     if ins.immediates:
-        width = values[0][0].width if values else PTR_WIDTH
+        width = values[0][0].width if values else ctx.ptr_width
         values.append((domain.constant(ins.immediates[-1].value, width), None))
     shift = ins.extras.operand_shift
     if shift is not None and len(values) >= 2:
@@ -874,7 +1165,7 @@ def _strip_source(value: domain.Value) -> domain.Value:
     )
 
 
-def _combine(left: StateValue, right: StateValue, subtract: bool) -> StateValue:
+def _combine(left: StateValue, right: StateValue, subtract: bool, width: int = PTR_WIDTH) -> StateValue:
     """Pointer arithmetic at the pointer width.
 
     A pointer plus or minus an integer stays in its region. A pointer
@@ -891,18 +1182,18 @@ def _combine(left: StateValue, right: StateValue, subtract: bool) -> StateValue:
             return domain.sub(left.offset, right.offset)
         if isinstance(left, domain.Value) and not subtract:
             # An integer plus a pointer addresses the pointer's region.
-            return Pointer(right.region, domain.add(right.offset, _at_width(left, PTR_WIDTH)))
-        return domain.unknown(PTR_WIDTH)
-    right = _at_width(right, PTR_WIDTH)
+            return Pointer(right.region, domain.add(right.offset, _at_width(left, width)))
+        return domain.unknown(width)
+    right = _at_width(right, width)
     if isinstance(left, Pointer):
         offset = domain.sub(left.offset, right) if subtract else domain.add(left.offset, right)
         return Pointer(left.region, offset)
-    if left.param_source is not None and left.is_unknown and left.width == PTR_WIDTH:
+    if left.param_source is not None and left.is_unknown and left.width == width:
         delta = right.as_constant()
         region = Region(RegionKind.PARAM, left.param_source)
         if delta is None:
-            return Pointer(region, domain.unknown(PTR_WIDTH))
-        return Pointer(region, domain.constant(-delta if subtract else delta, PTR_WIDTH))
+            return Pointer(region, domain.unknown(width))
+        return Pointer(region, domain.constant(-delta if subtract else delta, width))
     total = domain.sub(left, right) if subtract else domain.add(left, right)
     if total.is_unknown and (left.param_source is not None or right.param_source is not None):
         total = _strip_source(total)
@@ -910,7 +1201,12 @@ def _combine(left: StateValue, right: StateValue, subtract: bool) -> StateValue:
 
 
 def _arithmetic(
-    state: AbstractState, left: StateValue, right: StateValue, subtract: bool, width: int
+    state: AbstractState,
+    left: StateValue,
+    right: StateValue,
+    subtract: bool,
+    width: int,
+    ptr_width: int = PTR_WIDTH,
 ) -> StateValue:
     """An add or subtract at a destination width.
 
@@ -919,8 +1215,8 @@ def _arithmetic(
     up in an integer the engine cannot read as an address escapes,
     except in the difference of two pointers into the frame.
     """
-    if width == PTR_WIDTH:
-        result = _combine(left, right, subtract)
+    if width == ptr_width:
+        result = _combine(left, right, subtract, width)
         difference = (
             subtract
             and isinstance(left, Pointer)
@@ -1020,8 +1316,10 @@ def _source_from_address(state: AbstractState, mem: MemoryAccess, ctx: TransferC
     """
     width = (mem.width or 8) * 8
     if mem.base is not None and mem.index is None and mem.offset_register is None:
-        if width == PTR_WIDTH:
-            return _read_content(state, RegisterUse(name=mem.base.family, family=mem.base.family, width=PTR_WIDTH), ctx)
+        if width == ctx.ptr_width:
+            return _read_content(
+                state, RegisterUse(name=mem.base.family, family=mem.base.family, width=ctx.ptr_width), ctx
+            )
         _escape_frame_pointer(state, state.registers.get(mem.base.family))
         return domain.unknown(width)
     for reg in (mem.base, mem.index, mem.offset_register):
@@ -1056,7 +1354,7 @@ def _x86_lea(state: AbstractState, ins: Instruction, ctx: TransferContext, outco
         return False
     dest = destinations[0]
     address = _address(state, ins.address_operand, ctx, as_integer=True)
-    if dest.width != PTR_WIDTH and isinstance(address, Pointer):
+    if dest.width != ctx.ptr_width and isinstance(address, Pointer):
         _escape_frame_pointer(state, address)
         address = domain.unknown(dest.width)
     _write_family(state, dest, address, ctx)
@@ -1084,7 +1382,9 @@ def _x86_addsub(state: AbstractState, ins: Instruction, ctx: TransferContext, ou
             return False
         right = _read_content(state, source, ctx)
     left = _read_content(state, dest, ctx)
-    _write_family(state, dest, _arithmetic(state, left, right, ins.mnemonic == "sub", dest.width), ctx)
+    _write_family(
+        state, dest, _arithmetic(state, left, right, ins.mnemonic == "sub", dest.width, ctx.ptr_width), ctx
+    )
     return True
 
 
@@ -1125,9 +1425,10 @@ def _x86_shift(state: AbstractState, ins: Instruction, ctx: TransferContext, out
     if not destinations or ins.memory:
         return False
     dest = destinations[0]
+    count_family = X86_COUNT_REGISTER if ctx.arch == "x86_64" else I386_COUNT_REGISTER
     if ins.immediates:
         count = ins.immediates[-1].value
-    elif any(r.family == X86_COUNT_REGISTER for r in _non_flag_reads(ins)):
+    elif any(r.family == count_family for r in _non_flag_reads(ins)):
         _write_family(state, dest, domain.unknown(dest.width), ctx)
         return True
     else:
@@ -1232,16 +1533,16 @@ def _x86_push(state: AbstractState, ins: Instruction, ctx: TransferContext, outc
     elif sources:
         pushed = _read_content(state, sources[0], ctx)
     elif ins.immediates:
-        pushed = domain.constant(ins.immediates[-1].value, PTR_WIDTH)
+        pushed = domain.constant(ins.immediates[-1].value, ctx.ptr_width)
     else:
-        pushed = domain.unknown(PTR_WIDTH)
-    delta = stack.writeback_offset if stack.writeback_offset is not None else -(PTR_WIDTH // 8)
-    top = domain.add(state.sp_frame_offset, domain.constant(delta, PTR_WIDTH))
-    size = stack.width or PTR_WIDTH // 8
+        pushed = domain.unknown(ctx.ptr_width)
+    delta = stack.writeback_offset if stack.writeback_offset is not None else -(ctx.ptr_width // 8)
+    top = domain.add(state.sp_frame_offset, domain.constant(delta, ctx.ptr_width))
+    size = stack.width or ctx.ptr_width // 8
     if sources and memory_source is None:
         _note_spill(state, Pointer(Region(RegionKind.FRAME), top), size, sources[0], ctx)
     state.sp_frame_offset = top
-    _store_through(state, Pointer(Region(RegionKind.FRAME), top), size, pushed)
+    _store_through(state, Pointer(Region(RegionKind.FRAME), top), size, pushed, ctx)
     return True
 
 
@@ -1262,9 +1563,9 @@ def _x86_pop(state: AbstractState, ins: Instruction, ctx: TransferContext, outco
     _apply_writebacks(state, stack, ctx)
     for mem, pointer in targets:
         if _whole_extent(mem):
-            state.store_through(Pointer(pointer.region, domain.unknown(PTR_WIDTH)), mem.width or 1, domain.unknown(8))
+            state.store_through(Pointer(pointer.region, domain.unknown(ctx.ptr_width)), mem.width or 1, domain.unknown(8))
         else:
-            _store_through(state, pointer, mem.width, loaded)
+            _store_through(state, pointer, mem.width, loaded, ctx)
     for reg in ins.regs_written:
         if not reg.implicit and not _is_flags(reg):
             _write_family(state, reg, loaded, ctx)
@@ -1273,11 +1574,13 @@ def _x86_pop(state: AbstractState, ins: Instruction, ctx: TransferContext, outco
 
 def _x86_leave(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
     """leave: the frame pointer back into the stack pointer, then pop rbp."""
-    rbp = RegisterUse(name="rbp", family="rbp", width=PTR_WIDTH)
-    _write_family(state, RegisterUse(name=X86_SP, family=X86_SP, width=PTR_WIDTH), _read_content(state, rbp, ctx), ctx)
+    frame = ctx.convention.frame_pointer or ("rbp" if ctx.arch == "x86_64" else "ebp")
+    width = ctx.ptr_width
+    rbp = RegisterUse(name=frame, family=frame, width=width)
+    _write_family(state, RegisterUse(name=ctx.sp_family, family=ctx.sp_family, width=width), _read_content(state, rbp, ctx), ctx)
     top = _sp_pointer(state)
-    loaded = state.load_through(top, PTR_WIDTH // 8)
-    state.sp_frame_offset = domain.add(state.sp_frame_offset, domain.constant(PTR_WIDTH // 8, PTR_WIDTH))
+    loaded = state.load_through(top, width // 8)
+    state.sp_frame_offset = domain.add(state.sp_frame_offset, domain.constant(width // 8, width))
     _write_family(state, rbp, loaded, ctx)
     return True
 
@@ -1306,7 +1609,9 @@ def _x86_ret(state: AbstractState, ins: Instruction, ctx: TransferContext, outco
         _apply_writebacks(state, stack, ctx)
         return True
     extra = ins.immediates[-1].value if ins.immediates else 0
-    state.sp_frame_offset = domain.add(state.sp_frame_offset, domain.constant(PTR_WIDTH // 8 + extra, PTR_WIDTH))
+    state.sp_frame_offset = domain.add(
+        state.sp_frame_offset, domain.constant(ctx.ptr_width // 8 + extra, ctx.ptr_width)
+    )
     return True
 
 
@@ -1341,6 +1646,7 @@ _X86_HANDLERS: dict[str, Handler] = {
     "call": _no_state_change,
     "jmp": _no_state_change,
     "ret": _x86_ret,
+    "nop": _no_state_change,
 }
 for _cc in (*_X86_CONDITIONS, "z", "nz", "cxz", "ecxz", "rcxz"):
     _X86_HANDLERS["j" + _cc] = _no_state_change
@@ -1447,14 +1753,14 @@ def _aarch64_alu(state: AbstractState, ins: Instruction, ctx: TransferContext, o
     right_content: StateValue = right
     if not ins.immediates:
         source = reads[1]
-        if width == PTR_WIDTH and ins.extras.operand_shift is None:
+        if width == ctx.ptr_width and ins.extras.operand_shift is None:
             # A pointer in the second operand combines as a pointer.
             right_content = _read_content(state, source, ctx)
         elif not _is_sp(source.family, ctx):
             _escape_frame_pointer(state, state.registers.get(source.family))
-    left = _read_content(state, first, ctx) if width == PTR_WIDTH else _data_value(state, first, ctx)
+    left = _read_content(state, first, ctx) if width == ctx.ptr_width else _data_value(state, first, ctx)
     if operation in ("add", "sub"):
-        result = _arithmetic(state, left, right_content, operation == "sub", width)
+        result = _arithmetic(state, left, right_content, operation == "sub", width, ctx.ptr_width)
     else:
         result = _bitwise(state, operation, left, right_content, width)
     left_value = _read_value(state, first, ctx)
@@ -1501,7 +1807,9 @@ def _aarch64_adrp(state: AbstractState, ins: Instruction, ctx: TransferContext, 
     )
     if not destinations or resolved is None:
         return False
-    _write_family(state, destinations[0], Pointer(Region(RegionKind.DATA, resolved), domain.constant(0, PTR_WIDTH)), ctx)
+    _write_family(
+        state, destinations[0], Pointer(Region(RegionKind.DATA, resolved), domain.constant(0, ctx.ptr_width)), ctx
+    )
     return True
 
 
@@ -1523,10 +1831,10 @@ def _aarch64_load_store(state: AbstractState, ins: Instruction, ctx: TransferCon
         size = mem.width // parts
         contents = _stored_contents(state, ins, mem, parts, size, ctx)
         for position, (source, content) in enumerate(contents):
-            part = Pointer(pointer.region, domain.add(pointer.offset, domain.constant(position * size, PTR_WIDTH)))
+            part = Pointer(pointer.region, domain.add(pointer.offset, domain.constant(position * size, ctx.ptr_width)))
             if source is not None:
                 _note_spill(state, part, size, source, ctx)
-            _store_through(state, part, size, content)
+            _store_through(state, part, size, content, ctx)
     else:
         destinations = _destinations(ins)
         if not destinations:
@@ -1535,9 +1843,9 @@ def _aarch64_load_store(state: AbstractState, ins: Instruction, ctx: TransferCon
         pointer = _resolve_address(state, mem, ctx)
         loads = []
         for position, dest in enumerate(destinations):
-            part = Pointer(pointer.region, domain.add(pointer.offset, domain.constant(position * size, PTR_WIDTH)))
+            part = Pointer(pointer.region, domain.add(pointer.offset, domain.constant(position * size, ctx.ptr_width)))
             loaded = state.load_through(part, size)
-            if isinstance(loaded, Pointer) and size * 8 == PTR_WIDTH and dest.width == PTR_WIDTH:
+            if isinstance(loaded, Pointer) and size * 8 == ctx.ptr_width and dest.width == ctx.ptr_width:
                 loads.append((dest, loaded))
                 continue
             if state.frame_pointers_read(part, size):
@@ -1642,8 +1950,16 @@ def _aarch64_extend(state: AbstractState, ins: Instruction, ctx: TransferContext
     if not destinations or not operands:
         return False
     dest = destinations[0]
-    signed, bits = AARCH64_EXTENDS[ins.mnemonic]
+    # The ARM32 condition field rides on the mnemonic (uxthle); the
+    # base names the extension.
+    split = split_arm32_mnemonic(ins.mnemonic)
+    signed, bits = AARCH64_EXTENDS[split[0] if split else ins.mnemonic]
     value = _data_value(state, operands[0], ctx)
+    if ctx.arch == "arm32" and ins.extras.operand_shift is not None:
+        # The ARM32 forms rotate their source first (``uxtb r0, r1,
+        # ror #8``); the rotated bits are not the value read, so the
+        # extension starts from an unknown of the source's width.
+        value = domain.unknown(value.width)
     _write_family(state, dest, _extend_from(value, bits, signed, dest.width), ctx)
     return True
 
@@ -1701,3 +2017,674 @@ _AARCH64_HANDLERS: dict[str, Handler] = {
 }
 for _cond in ("eq", "ne", "lt", "le", "gt", "ge", "lo", "ls", "hi", "hs", "mi", "pl", "vs", "vc", "al"):
     _AARCH64_HANDLERS[f"b.{_cond}"] = _no_state_change
+
+
+# -- i386 position-independent code ------------------------------------------
+
+# The register families an x86 ``mov reg, [esp]; ret`` thunk can load,
+# by the ModRM reg field, for the i386 position-independent base.
+_I386_THUNK_REGS = ("eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi")
+
+
+def i386_pic_thunk_register(ins: Instruction, ctx: TransferContext) -> str | None:
+    """The register an i386 ``mov reg, [esp]; ret`` thunk loads, or None.
+
+    The thunk is recognised from its own four bytes, never from its
+    name, so a stripped twin that lost the ``__x86.get_pc_thunk``
+    symbol behaves the same way. The ``call`` to it pushes a return
+    address, the thunk loads it into one register and returns, so the
+    net effect on the caller's state is that register holding the
+    address of the instruction after the call.
+    """
+    memory = ctx.memory
+    if (
+        memory is None
+        or ctx.arch != "i386"
+        or ins.kind is not InstructionKind.CALL
+        or ins.target is None
+    ):
+        return None
+    code = memory.read_memory(ins.target, 4)
+    if not code or len(code) != 4:
+        return None
+    if code[0] != 0x8B or code[2] != 0x24 or code[3] != 0xC3 or (code[1] & 0xC7) != 0x04:
+        return None
+    return _I386_THUNK_REGS[(code[1] >> 3) & 7]
+
+
+def step_call_next(state: AbstractState, ins: Instruction, ctx: TransferContext) -> None:
+    """A call whose target is the next instruction, and the i386 PIC thunk.
+
+    The hardware pushes the return address and runs at the target,
+    which is the instruction after the call; on i386 the ``pop`` that
+    follows reads that address back, and the ``add`` after it turns the
+    register into the GOT base. The push writes the constant here, so
+    the pop loads it and the base register ends at a constant the data
+    references resolve against. The ``mov reg, [esp]; ret`` thunk
+    changes only the register it names and leaves the stack pointer
+    where the call found it. Every other architecture keeps the
+    conservative step it has always taken here.
+    """
+    if ctx.arch == "i386" and i386_pic_thunk_register(ins, ctx) is not None:
+        thunk = i386_pic_thunk_register(ins, ctx)
+        state.write_register(thunk, domain.constant(ins.address + ins.size, ctx.ptr_width))
+        state.flags = None
+        return
+    if ctx.arch == "i386" and ins.target == ins.address + ins.size:
+        width = ctx.ptr_width
+        top = domain.add(state.sp_frame_offset, domain.constant(-(width // 8), width))
+        state.sp_frame_offset = top
+        state.store_through(
+            Pointer(Region(RegionKind.FRAME), top),
+            width // 8,
+            domain.constant(ins.address + ins.size, width),
+        )
+        state.flags = None
+        return
+    step_conservatively(state, ins, ctx)
+
+
+# -- ARM32 --------------------------------------------------------------------
+
+
+def _arm32_mov(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
+    """mov and mvn: a register, an immediate, or the shifted form.
+
+    A shifted register second operand (``mov r0, r1, lsl #3``) reads
+    through the operand shift; ``mvn`` writes the bitwise complement,
+    which the domain does not carry, so its result is unknown.
+    """
+    destinations = _destinations(ins)
+    if not destinations or ins.memory:
+        return False
+    dest = destinations[0]
+    if ins.mnemonic.startswith("mvn"):
+        for reg in _data_reads(ins):
+            _data_value(state, reg, ctx)
+        _write_family(state, dest, domain.unknown(dest.width), ctx)
+        return True
+    if ins.immediates:
+        _write_family(state, dest, domain.constant(ins.immediates[-1].value, dest.width), ctx)
+        return True
+    sources = _non_flag_reads(ins)
+    if not sources:
+        return False
+    source = sources[0]
+    value = _pc_or_value(state, ins, ctx, source)
+    shifted = _arm32_shifted_value(state, ins, ctx, value, source)
+    if source.family == "pc":
+        # The program counter reads its resolved address, never a cell
+        # an earlier write may have left behind.
+        content = shifted
+    elif source.width == ctx.ptr_width and ins.extras.operand_shift is None:
+        content = _read_content(state, source, ctx)
+    else:
+        content = shifted
+    _write_family(state, dest, content, ctx)
+    return True
+
+
+def _arm32_shifted_value(
+    state: AbstractState,
+    ins: Instruction,
+    ctx: TransferContext,
+    value: domain.Value,
+    source: RegisterUse,
+) -> domain.Value:
+    """A register operand after its shift, at its own width.
+
+    ``lsl``, ``lsr``, ``asr`` and ``ror`` by an immediate shift the
+    value; a register shift amount, or ``rrx``, leaves it unknown. An
+    unshifted operand reads at its own width.
+    """
+    shift = ins.extras.operand_shift
+    if shift is None:
+        return value
+    kind, amount = shift
+    width = value.width
+    if kind == "lsl":
+        return domain.shift_left(value, amount)
+    if kind == "lsr":
+        return domain.shift_right(value, amount, signed=False)
+    if kind == "asr":
+        return domain.shift_right(value, amount, signed=True)
+    return domain.unknown(width)
+
+
+# The ARM32 ALU forms: the operation and whether it subtracts. ``bic``
+# subtracts nothing the domain states, and ``rsb`` reverses its
+# operands.
+_ARM32_ALU = {
+    "add": ("add", False),
+    "sub": ("sub", False),
+    "and": ("and", False),
+    "orr": ("or", False),
+    "eor": ("xor", False),
+    "bic": ("bic", False),
+    "rsb": ("sub", True),
+}
+
+
+def _arm32_alu(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
+    """add, sub, and, orr, eor, bic, rsb and their flag-setting forms.
+
+    The flexible second operand shifts before it combines; a flag
+    setting form leaves the comparison facts the branch narrowing
+    reads, with the operand locations only where no shift moved the
+    value.
+    """
+    destinations = _destinations(ins)
+    reads = _non_flag_reads(ins)
+    if not reads:
+        return False
+    operation, reverse = _ARM32_ALU[_base_of(ins)]
+    first = reads[0]
+    width = destinations[0].width if destinations else first.width
+    right_value, right_loc, shifted = _arm32_second_operand(state, ins, ctx, width)
+    if right_value is None:
+        return False
+    if first.family == "pc" and ins.extras.pc_value is not None:
+        # ``add r0, pc, r0`` builds an address: the program counter
+        # reads the instruction address plus 8 in ARM state, plus 4 in
+        # Thumb state, which the decoder resolves. The position
+        # independent code builds its GOT base with this form, and its
+        # arithmetic runs from the unrounded read the decoder gives.
+        left = domain.constant(ins.extras.pc_value, first.width)
+    else:
+        left = _read_content(state, first, ctx) if width == ctx.ptr_width else _data_value(state, first, ctx)
+    right: StateValue = right_value
+    if not ins.immediates and not shifted and width == ctx.ptr_width:
+        source = reads[1]
+        # The program counter's resolved address already sits in the
+        # second operand; reading it again as a register loses it.
+        if source.family != "pc" and source.width == ctx.ptr_width:
+            right = _read_content(state, source, ctx)
+        elif not _is_sp(source.family, ctx) and source.family != "pc":
+            _escape_frame_pointer(state, state.registers.get(source.family))
+    if operation in ("add", "sub"):
+        if reverse:
+            result = _arithmetic(state, right, left, True, width, ctx.ptr_width)
+        else:
+            result = _arithmetic(state, left, right, operation == "sub", width, ctx.ptr_width)
+    elif operation == "bic":
+        result = _bitwise(state, "and", left, domain.unknown(width), width)
+    else:
+        result = _bitwise(state, operation, left, right, width)
+    left_value = _pc_or_value(state, ins, ctx, first)
+    for dest in destinations:
+        _write_family(state, dest, result, ctx)
+    if _writes_flags(ins):
+        left_loc = None if _is_sp(first.family, ctx) else Location.register(first.family)
+        identity = operation in ("add", "sub") and right_value.as_constant() == 0
+        written = set() if identity else {dest.family for dest in destinations}
+        if left_loc is not None and left_loc.family in written:
+            left_loc = None
+        if right_loc is not None and right_loc.family in written:
+            right_loc = None
+        if reverse:
+            # rsbs sets the flags from the second operand minus the
+            # first, so the facts compare them in that order.
+            left_value, right_value = right_value, left_value
+            left_loc, right_loc = right_loc, left_loc
+        state.flags = CompareFacts(
+            kind="cmp",
+            left=left_value,
+            right=right_value,
+            left_loc=left_loc,
+            right_loc=right_loc,
+            signed=None,
+            operation={"add": COMPARE_ADD, "sub": COMPARE_SUBTRACT}.get(operation, COMPARE_AND),
+        )
+    return True
+
+
+def _base_of(ins: Instruction) -> str:
+    """The ALU form's base mnemonic, condition and width marks apart."""
+    split = split_arm32_mnemonic(ins.mnemonic)
+    return split[0] if split is not None else ins.mnemonic
+
+
+def _pc_or_value(
+    state: AbstractState, ins: Instruction, ctx: TransferContext, reg: RegisterUse
+) -> domain.Value:
+    """What a register operand reads, the program counter included.
+
+    An explicit ``pc`` source reads the instruction address plus 8 in
+    ARM state and plus 4 in Thumb state, which the decoder resolves
+    into ``pc_value``.
+    """
+    if reg.family == "pc" and ins.extras.pc_value is not None:
+        return domain.constant(ins.extras.pc_value, reg.width)
+    return _read_value(state, reg, ctx)
+
+
+def _arm32_second_operand(
+    state: AbstractState, ins: Instruction, ctx: TransferContext, width: int
+) -> tuple[domain.Value | None, Location | None, bool]:
+    """The second source of an ALU form after its shift, and its location.
+
+    The location is kept only when no shift changed the value. The
+    program counter reads through the decoder's resolved address, and
+    a shifted operand is no longer the value its register holds.
+    """
+    reads = _non_flag_reads(ins)
+    shift = ins.extras.operand_shift
+    if ins.immediates:
+        value = domain.constant(ins.immediates[-1].value, width)
+        return value, None, shift is not None
+    if len(reads) < 2:
+        return None, None, False
+    second = reads[1]
+    value = _pc_or_value(state, ins, ctx, second)
+    value = _arm32_shifted_value(state, ins, ctx, value, second)
+    loc = (
+        None
+        if shift is not None or _is_sp(second.family, ctx) or second.family == "pc"
+        else Location.register(second.family)
+    )
+    return value, loc, shift is not None
+
+
+def _arm32_compare(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
+    """cmp, tst and teq: the state's flags facts carry the operands."""
+    base = _base_of(ins)
+    if base == "teq":
+        # teq sets the flags from an exclusive or, which no comparison
+        # fact states: ``teq r0, r0`` always sets Z. The flags end.
+        return True
+    operation = COMPARE_SUBTRACT if base == "cmp" else COMPARE_AND
+    facts = _facts_from(state, ins, ctx, operation)
+    if facts is None:
+        return False
+    state.flags = facts
+    return True
+
+
+def _arm32_shift(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
+    """lsl, lsr, asr and ror by an immediate; by a register it is unknown."""
+    destinations = _destinations(ins)
+    operands = _non_flag_reads(ins)
+    if not destinations or not ins.immediates or not operands:
+        if destinations:
+            for reg in _data_reads(ins):
+                _data_value(state, reg, ctx)
+            for dest in destinations:
+                _write_family(state, dest, domain.unknown(dest.width), ctx)
+            return True
+        return False
+    dest = destinations[0]
+    left = _at_width(_data_value(state, operands[0], ctx), dest.width)
+    operation = {"lsl": "shl", "lsr": "shr", "asr": "sar"}.get(_base_of(ins))
+    if operation is None:
+        _write_family(state, dest, domain.unknown(dest.width), ctx)
+        return True
+    _write_family(state, dest, _shift(operation, left, ins.immediates[-1].value), ctx)
+    return True
+
+
+def _arm32_movw(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
+    """movw and movt, the halfword constants of an address.
+
+    ``movw`` writes its immediate into the low half and clears the
+    high half; ``movt`` merges into the high half and keeps the low
+    one. A ``movw``/``movt`` pair leaves the whole 32-bit constant in
+    the register, which is how a data address is built without a
+    literal pool.
+    """
+    destinations = _destinations(ins)
+    if not destinations or not ins.immediates:
+        return False
+    dest = destinations[0]
+    value = ins.immediates[0].value & 0xFFFF
+    if ins.mnemonic.startswith("movt"):
+        current = _read_value(state, dest, ctx)
+        if current.is_constant:
+            merged = (current.as_constant() & 0xFFFF) | (value << 16)
+            _write_family(state, dest, domain.constant(merged, dest.width), ctx)
+        else:
+            _write_family(state, dest, domain.unknown(dest.width), ctx)
+        return True
+    _write_family(state, dest, domain.constant(value, dest.width), ctx)
+    return True
+
+
+def _mapped_word(pointer: Pointer, size: int, ctx: TransferContext) -> domain.Value | None:
+    """The word a load reads at an address the binary itself maps.
+
+    A 32-bit address the code builds from its own constants (a GOT
+    base register, a movw/movt pair) reaches the binary's own slots,
+    whose content the file carries once the linker filled it. The
+    word is read out of the same view the literal pools use. The
+    64-bit targets keep the conservative reading their observations
+    have always carried.
+    """
+    if ctx.ptr_width != 32 or ctx.memory is None or not 0 < size <= 8:
+        return None
+    offset = pointer.offset.as_constant()
+    if offset is None:
+        return None
+    kind = pointer.region.kind
+    if kind is RegionKind.DATA:
+        key = pointer.region.key
+        if not isinstance(key, int):
+            return None
+        address = key + offset
+    elif kind is RegionKind.UNKNOWN:
+        address = offset
+    else:
+        return None
+    return _immutable_word(ctx, address, size)
+
+
+def _immutable_word(ctx: TransferContext, address: int, size: int) -> domain.Value | None:
+    """The constant the binary holds at ``address``, where nothing can change it.
+
+    Only bytes the program can never see differ from the file qualify:
+    read-only data, and RELRO data no load-time relocation rewrites
+    other than a relative one. A writable global is read by the
+    program after any other code may have stored to it, so its file
+    bytes are no fact. A view without the question answers nothing.
+    """
+    reader = getattr(ctx.memory, "immutable_bytes", None)
+    if reader is None:
+        return None
+    address &= (1 << ctx.ptr_width) - 1
+    word = reader(address, size)
+    if not word or len(word) != size:
+        return None
+    return domain.constant(int.from_bytes(word, "little"), size * 8)
+
+
+def _arm32_load_store(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
+    """The single loads and stores, ``ldrd`` and ``strd``, and the pools.
+
+    A pair access splits its width between its two registers, the
+    first register at the lower address. A load whose base is the
+    program counter reads its word out of the binary's literal pool,
+    through the same memory view the jump-table readers use; the
+    constant it yields is exact, and an address it names lands in the
+    data region only where the binary maps it.
+    """
+    if len(ins.memory) != 1:
+        return False
+    mem = ins.memory[0]
+    if mem.width is None or mem.count_register is not None:
+        return False
+    pair = _base_of(ins) in ("ldrd", "strd")
+    if mem.direction in WRITES:
+        pointer = _resolve_address(state, mem, ctx)
+        sources = _stored_sources(state, ins, mem, pair, ctx)
+        size = mem.width // max(len(sources), 1)
+        for position, (source, content) in enumerate(sources):
+            part = Pointer(
+                pointer.region, domain.add(pointer.offset, domain.constant(position * size, ctx.ptr_width))
+            )
+            if source is not None:
+                _note_spill(state, part, size, source, ctx)
+            _store_through(state, part, size, content, ctx)
+    else:
+        destinations = _destinations(ins)
+        if not destinations:
+            return False
+        size = mem.width // len(destinations)
+        pointer = _resolve_address(state, mem, ctx)
+        loads = []
+        for position, dest in enumerate(destinations):
+            part = Pointer(
+                pointer.region, domain.add(pointer.offset, domain.constant(position * size, ctx.ptr_width))
+            )
+            pool = _literal_pool_value(state, mem, size, dest, ctx, position)
+            if pool is None:
+                pool = _got_relative_value(state, ins, mem, size, dest, ctx, position)
+            if pool is not None:
+                loads.append((dest, pool))
+                continue
+            loaded = state.load_through(part, size)
+            if isinstance(loaded, Pointer) and size * 8 == ctx.ptr_width and dest.width == ctx.ptr_width:
+                loads.append((dest, loaded))
+                continue
+            if isinstance(loaded, domain.Value) and loaded.is_unknown:
+                word = _mapped_word(part, size, ctx)
+                if word is not None:
+                    loads.append((dest, _fit(word, dest.width, mem.signed)))
+                    continue
+            if state.frame_pointers_read(part, size):
+                # Part of a frame pointer, or one a vector register holds.
+                state.escape_unknown()
+            if isinstance(loaded, domain.Value):
+                loads.append((dest, _fit(_fit(loaded, size * 8, False), dest.width, mem.signed)))
+            else:
+                loads.append((dest, domain.unknown(dest.width)))
+        for dest, content in loads:
+            _write_family(state, dest, content, ctx)
+    _apply_writebacks(state, mem, ctx)
+    return True
+
+
+def _stored_sources(
+    state: AbstractState, ins: Instruction, mem: MemoryAccess, pair: bool, ctx: TransferContext
+) -> list[tuple[RegisterUse | None, StateValue]]:
+    """What each register of a single, pair or ``strd`` store puts in memory.
+
+    The model lists each register family once; a register stored twice
+    shows once. A stored register that is also the base shows once, so
+    its slot is the base's own content and the other slot keeps what
+    it can read.
+    """
+    parts = 2 if pair else 1
+    size = (mem.width or (ctx.ptr_width // 8) * parts) // parts
+    data = _data_reads(ins)
+    if len(data) == parts:
+        return [(source, _read_content(state, source, ctx)) for source in data]
+    base = mem.base
+    base_is_data = (
+        base is not None
+        and not _is_sp(base.family, ctx)
+        and mem.index is None
+        and mem.offset_register is None
+    )
+    if not base_is_data:
+        if parts == 2 and len(data) == 1:
+            return [(data[0], _read_content(state, data[0], ctx))] * 2
+        if not data:
+            return [(None, _source_from_address(state, mem, ctx))]
+        return [(None, domain.unknown(size * 8))] * parts
+    as_stored = RegisterUse(name=base.family, family=base.family, width=size * 8)
+    from_base = (None, _read_content(state, as_stored, ctx))
+    if parts == 1 or not data:
+        return [from_base] * parts
+    explicit = [r for r in ins.regs_read if not r.implicit and not _is_flags(r)]
+    if explicit and explicit[0].family == base.family:
+        return [from_base, (data[0], _read_content(state, data[0], ctx))]
+    _escape_frame_pointer(state, state.registers.get(base.family))
+    return [(data[0], _read_content(state, data[0], ctx)), (None, domain.unknown(size * 8))]
+
+
+def _literal_pool_value(
+    state: AbstractState,
+    mem: MemoryAccess,
+    size: int,
+    dest: RegisterUse,
+    ctx: TransferContext,
+    position: int = 0,
+) -> domain.Value | None:
+    """The constant a literal-pool load reads out of the binary.
+
+    The load's resolved address names the pool word; the word is read
+    from the binary the jump tables are read through, and the value is
+    the exact constant the code loaded. A word outside the mapped
+    bytes, or a destination the engine reads as an integer only
+    sometimes, leaves the load at its conservative reading.
+    """
+    if mem.pc_relative_address is None or ctx.memory is None:
+        return None
+    if dest.family == "pc" or dest.width > ctx.ptr_width:
+        return None
+    word = _immutable_word(ctx, mem.pc_relative_address + position * size, size)
+    if word is None:
+        return None
+    return _fit(word, dest.width, mem.signed)
+
+
+def _block_store_sources(
+    state: AbstractState, ins: Instruction, mem: MemoryAccess, count: int, ctx: TransferContext
+) -> list[tuple[RegisterUse | None, StateValue]]:
+    """What each register of a block store puts in memory.
+
+    The list's registers sit in ascending address order. The model
+    hides the base of a ``push`` behind the list and names every other
+    register as a data read; when the reads do not account for all
+    ``count`` registers, a member the model hid among them included,
+    every slot goes out unknown, which is the reading that cannot
+    misplace a register.
+    """
+    named = _data_reads(ins)
+    if len(named) != count:
+        return [(None, domain.unknown(32))] * count
+    return [(source, _read_content(state, source, ctx)) for source in named]
+
+
+def _got_relative_value(
+    state: AbstractState,
+    ins: Instruction,
+    mem: MemoryAccess,
+    size: int,
+    dest: RegisterUse,
+    ctx: TransferContext,
+    position: int = 0,
+) -> domain.Value | None:
+    """The word a load through the program counter and a register reads.
+
+    The position-independent form ``ldr rN, [pc, rN]`` adds the offset
+    the previous literal-pool load left in the register to the
+    instruction address plus 8 (ARM state) or 4 (Thumb state), and
+    reads the word there: a GOT entry holds the data address the code
+    reaches the global through. The word is read out of the binary the
+    literal pools are, and the value it carries lands in the data
+    region only where the binary maps it.
+    """
+    if (
+        mem.base is None
+        or mem.base.family != "pc"
+        or ins.extras.pc_value is None
+        or mem.index is None
+        or mem.offset_register is not None
+        or mem.displacement
+        or mem.scale != 1
+        or mem.offset_subtract
+        or mem.shift_op
+        or ctx.memory is None
+    ):
+        return None
+    if dest.family == "pc" or dest.width > ctx.ptr_width:
+        return None
+    index = state.register_reading(mem.index.family, mem.index.width).as_constant()
+    if index is None:
+        return None
+    # A slot the loader fills (a GLOB_DAT for a symbol another module
+    # may define) is no fact: the immutable read refuses it.
+    word = _immutable_word(ctx, ins.extras.pc_value + index + position * size, size)
+    if word is None:
+        return None
+    return _fit(word, dest.width, mem.signed)
+
+
+def _arm32_block(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
+    """push, pop, stm and ldm: the register lists, writeback included.
+
+    The block transfer is one access over the whole list, whose width
+    the decoder carries; the registers sit in ascending address order,
+    the list's first register at the lowest address the access covers.
+    A list that names ``pc`` returns or jumps: the loaded value goes
+    where control does, not into a register cell.
+    """
+    if len(ins.memory) != 1:
+        return False
+    mem = ins.memory[0]
+    if mem.width is None:
+        return False
+    if mem.width % 4:
+        return False
+    # One word per register of the list; the width the decoder carries
+    # names the whole block.
+    count = mem.width // 4
+    size = 4
+    destinations = [dest for dest in _destinations(ins) if dest.family != "pc"]
+    sources = _block_store_sources(state, ins, mem, count, ctx)
+    if mem.direction in WRITES:
+        pointer = _resolve_address(state, mem, ctx)
+        for position, (source, content) in enumerate(sources):
+            part = Pointer(
+                pointer.region, domain.add(pointer.offset, domain.constant(position * size, ctx.ptr_width))
+            )
+            if source is not None:
+                _note_spill(state, part, size, source, ctx)
+            _store_through(state, part, size, content, ctx)
+    else:
+        pointer = _resolve_address(state, mem, ctx)
+        for position, dest in enumerate(destinations):
+            part = Pointer(
+                pointer.region, domain.add(pointer.offset, domain.constant(position * size, ctx.ptr_width))
+            )
+            if dest.family == "pc":
+                # Control lands on the loaded value; no register cell
+                # keeps it, and a frame pointer among the slots the
+                # read covers still escapes if the read cannot return
+                # it whole.
+                if state.frame_pointers_read(part, size):
+                    state.escape_unknown()
+                continue
+            loaded = state.load_through(part, size)
+            if isinstance(loaded, Pointer) and size * 8 == ctx.ptr_width and dest.width == ctx.ptr_width:
+                _write_family(state, dest, loaded, ctx)
+                continue
+            if state.frame_pointers_read(part, size):
+                state.escape_unknown()
+            if isinstance(loaded, domain.Value):
+                _write_family(state, dest, _fit(_fit(loaded, size * 8, False), dest.width, mem.signed), ctx)
+            else:
+                _write_family(state, dest, domain.unknown(dest.width), ctx)
+    _apply_writebacks(state, mem, ctx)
+    return True
+
+
+_ARM32_HANDLERS: dict[str, Handler] = {
+    "mov": _arm32_mov,
+    "mvn": _arm32_mov,
+    "movw": _arm32_movw,
+    "movt": _arm32_movw,
+    **dict.fromkeys(_ARM32_ALU, _arm32_alu),
+    "cmp": _arm32_compare,
+    "tst": _arm32_compare,
+    "teq": _arm32_compare,
+    # adr resolves a label address the decoder carries, the way adrp
+    # and adr do on AArch64.
+    "adr": _aarch64_adrp,
+    "lsl": _arm32_shift,
+    "lsr": _arm32_shift,
+    "asr": _arm32_shift,
+    "ror": _arm32_shift,
+    "rrx": _arm32_shift,
+    **dict.fromkeys(AARCH64_EXTENDS, _aarch64_extend),
+    "ldr": _arm32_load_store,
+    "ldrb": _arm32_load_store,
+    "ldrh": _arm32_load_store,
+    "ldrsb": _arm32_load_store,
+    "ldrsh": _arm32_load_store,
+    "str": _arm32_load_store,
+    "strb": _arm32_load_store,
+    "strh": _arm32_load_store,
+    "ldrd": _arm32_load_store,
+    "strd": _arm32_load_store,
+    "push": _arm32_block,
+    "pop": _arm32_block,
+    "stm": _arm32_block,
+    "stmib": _arm32_block,
+    "stmdb": _arm32_block,
+    "ldm": _arm32_block,
+    "ldmib": _arm32_block,
+    "ldmdb": _arm32_block,
+    # cmn writes only the flags, and keeps no facts. cbz and cbnz
+    # carry their own comparison, which the branch narrowing reads.
+    **dict.fromkeys(("cmn", "b", "bx", "bxj", "nop", "it", "cbz", "cbnz", "dmb", "dsb", "isb"), _no_state_change),
+}

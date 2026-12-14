@@ -272,9 +272,9 @@ def analyze_function(
         # on, or reads its target from, an address the import tables
         # name as no-return ends its path, and a summary provider sees
         # the import a call lands on by that name alone.
-        fill_noreturn_calls(instructions, lookup, thumb=False)
+        fill_noreturn_calls(instructions, lookup, thumb=arch == "arm32")
         for ins in instructions:
-            import_name = import_name_of_call(ins, lookup, thumb=False)
+            import_name = import_name_of_call(ins, lookup, thumb=arch == "arm32")
             if import_name is not None:
                 import_names[ins.address] = import_name.name
                 import_libraries[ins.address] = import_name.library
@@ -292,6 +292,10 @@ def analyze_function(
             memory=memory,
         )
     ctx = TransferContext(arch=arch, convention=convention, frame=layout)
+    # The binary's memory view rides on the context: the ARM32 literal
+    # pools read their constants through it, and the i386 PIC thunk is
+    # recognised from the bytes at its target.
+    ctx.memory = memory
     if summary_provider is None:
         # Production runs with the API-summary provider: the table ships
         # with blint, and the provider answers from the binary's own

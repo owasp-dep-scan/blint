@@ -3727,10 +3727,25 @@ class _CfgMemoryView:
         self.parsed_obj = parsed_obj
         self._read_only: list[tuple[int, int]] = []
         self._writable: list[tuple[int, int]] = []
+        # The ELF ranges the loader write-protects once it has applied
+        # the relocations (PT_GNU_RELRO), and the words a dynamic
+        # relocation other than a plain REL relative one rewrites at
+        # load time, whose file bytes are not what the program reads.
+        self._relro: list[tuple[int, int]] = []
+        self._relocated: list[tuple[int, int]] = []
+        # The ELF ``.got`` section: writable for the loader, which fills
+        # it through the relocations above, and stored to by no compiled
+        # code. ``.got.plt`` is not here: lazy binding rewrites it.
+        self._got: list[tuple[int, int]] = []
         with contextlib.suppress(Exception):
             self._collect(parsed_obj)
         self._read_only.sort()
         self._writable.sort()
+
+    def __deepcopy__(self, memo) -> "_CfgMemoryView":
+        # The view is read-only over the binary it was built from, so
+        # copies of an analysis share it instead of copying the binary.
+        return self
 
     def _add(self, start: int, size: int, writable: bool) -> None:
         if size <= 0:
@@ -3747,6 +3762,23 @@ class _CfgMemoryView:
                     lief.ELF.Segment.FLAGS.W
                 ):
                     self._add(int(segment.virtual_address), int(segment.virtual_size), True)
+            for segment in parsed_obj.segments:
+                if segment.type == lief.ELF.Segment.TYPE.GNU_RELRO:
+                    start = int(segment.virtual_address)
+                    self._relro.append((start, start + int(segment.virtual_size)))
+            for reloc in parsed_obj.relocations:
+                if reloc.purpose not in (
+                    lief.ELF.Relocation.PURPOSE.DYNAMIC,
+                    lief.ELF.Relocation.PURPOSE.PLTGOT,
+                ):
+                    continue
+                if str(reloc.type).endswith("_RELATIVE") and reloc.is_rel:
+                    # A REL relative relocation adds the load bias to
+                    # the link-time address the word already holds, the
+                    # address frame every other reading uses.
+                    continue
+                start = int(reloc.address)
+                self._relocated.append((start, start + max(int(reloc.size) // 8, 1)))
             for section in parsed_obj.sections:
                 flags = int(section.flags)
                 if not flags & int(lief.ELF.Section.FLAGS.ALLOC):
@@ -3755,6 +3787,9 @@ class _CfgMemoryView:
                     continue
                 writable = bool(flags & int(lief.ELF.Section.FLAGS.WRITE))
                 self._add(int(section.virtual_address), int(section.size), writable)
+                if section.name == ".got":
+                    start = int(section.virtual_address)
+                    self._got.append((start, start + int(section.size)))
         elif isinstance(parsed_obj, lief.PE.Binary):
             imagebase = int(parsed_obj.optional_header.imagebase)
             for section in parsed_obj.sections:
@@ -3789,6 +3824,31 @@ class _CfgMemoryView:
             if start < end and address < stop:
                 return False
         return any(start <= address and end <= stop for start, stop in self._read_only)
+
+    def immutable_bytes(self, address: int, size: int) -> bytes | None:
+        """The bytes at ``address`` when the program can never see others.
+
+        A read-only range qualifies, and so does a RELRO range, which
+        the loader protects once relocation is done, and the ``.got``,
+        which only the loader writes; a word any
+        dynamic relocation other than a REL relative one rewrites does
+        not, because its file bytes are a placeholder the loader
+        replaces. Writable data, ``.bss`` included, never qualifies:
+        the program may have changed it before any read.
+        """
+        end = address + max(size, 1)
+        relro = any(start <= address and end <= stop for start, stop in (*self._relro, *self._got))
+        if not (relro or self.is_read_only(address, size)):
+            return None
+        if any(start < end and address < stop for start, stop in self._relocated):
+            return None
+        return self.read_memory(address, size)
+
+    def maps(self, address: int) -> bool:
+        """Whether ``address`` falls in a range the binary loads."""
+        return any(start <= address < stop for start, stop in self._read_only) or any(
+            start <= address < stop for start, stop in self._writable
+        )
 
 
 

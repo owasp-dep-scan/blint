@@ -55,6 +55,8 @@ from blint.lib.memsafe.driver import (
     _condition_of_branch,
     _facts_usable,
     _resolve_call_name,
+    is_guarded,
+    leaves_through_jump,
 )
 from blint.lib.memsafe.effects import (
     CallSite,
@@ -72,11 +74,14 @@ from blint.lib.memsafe.engine import analyze_function
 from blint.lib.memsafe.isa.model import InstructionKind
 from blint.lib.memsafe.isa.structured import decode_binary_function
 from blint.lib.memsafe.replay import _step_replay
-from blint.lib.memsafe.state import PTR_WIDTH, AbstractState, Pointer, RegionKind
+from blint.lib.memsafe.state import AbstractState, Pointer, RegionKind
 from blint.lib.memsafe.transfer import (
+    STACK_ARGUMENT_SLOTS,
     WRITES,
     TransferContext,
     _resolve_address,
+    argument_layout,
+    argument_reading,
     promote_base,
     zero_test_facts,
 )
@@ -114,12 +119,21 @@ class CallTargets:
         # jump to a stub carries no import name of its own, because the
         # import tables are read for calls only.
         self.import_names: dict[int, tuple[str, str]] = {}
+        # Only 32-bit ARM code carries the Thumb bit in a symbol
+        # address, so only there can a call target and its symbol
+        # differ by bit 0. On the other architectures a symbol one byte
+        # past a call target is an unrelated definition, and binding
+        # the call to it would hide the import the tables name.
+        self.interworking = False
 
     @classmethod
     def from_binary(cls, parsed_obj: Any, functions: Mapping[int, int]) -> CallTargets:
         """The binding tables of one binary, from its own symbols."""
         targets = cls(functions)
         if _is_elf(parsed_obj):
+            import lief
+
+            targets.interworking = parsed_obj.header.machine_type == lief.ELF.ARCH.ARM
             targets._read_elf_binding(parsed_obj)
         return targets
 
@@ -128,6 +142,13 @@ class CallTargets:
         if call.target is not None:
             if call.target in self.functions:
                 return call.target
+            if self.interworking:
+                # A Thumb function's symbol address carries bit 0, and
+                # the branch that reaches it does not; try the address
+                # both ways before giving up.
+                for candidate in (call.target & ~1, call.target | 1):
+                    if candidate != call.target and candidate in self.functions:
+                        return candidate
             return self._bound_stub.get(call.target)
         # An indirect call reads its target from a slot; the slot the
         # import tables name may bind to the binary's own definition.
@@ -317,6 +338,15 @@ class FunctionSummaryProvider:
             writes_anywhere=True,
         )
 
+    def argument_widths(self, import_name: str, library: str = "") -> tuple[int, ...] | None:
+        """The argument widths of one import, answered by the API layer.
+
+        A call bound to a local function takes the layout's own
+        conservative answer, because the widths of a function defined
+        in this binary are not known here.
+        """
+        return self._fallback.argument_widths(import_name, library)
+
     @property
     def _reader(self) -> MemoryReader:
         # The fallback provider's reader is read-only over the binary,
@@ -448,7 +478,7 @@ def _is_tail_call(ins: Any, fx: Any, block: int) -> bool:
         ins.kind is InstructionKind.JUMP
         and ins.target is not None
         and ins.target not in fx.index_of
-    ) or (ins.kind is InstructionKind.INDIRECT_JUMP and not fx.successors.get(block))
+    ) or leaves_through_jump(ins, fx.successors.get(block, ()))
 
 
 def _is_conditional_tail_call(ins: Any, fx: Any) -> bool:
@@ -532,15 +562,23 @@ def _collect_call(
         name, library = targets.import_names.get(ins.target, ("", ""))
         import_name = name or None
         import_library = library
+    widths = None
+    widths_lookup = getattr(provider, "argument_widths", None)
+    if widths_lookup is not None and import_name:
+        widths = widths_lookup(import_name, import_library)
+    # A tail jump hands over this function's own return address, which
+    # moves the stack arguments of i386 one word up; a conditional
+    # branch out is a tail jump too.
+    layout = argument_layout(ctx, widths, tail=is_tail and ins.kind is not InstructionKind.CALL)
     call = CallSite(
         address=ins.address,
         target=ins.target,
-        name=_resolve_call_name(ins, names),
+        name=_resolve_call_name(ins, names, ctx.arch),
         import_name=import_name,
         import_library=import_library,
-        argument_addresses=_argument_addresses(state, registers),
+        argument_addresses=_argument_addresses(state, ctx, layout),
     )
-    pointers, values = _argument_readings(state, ctx)
+    pointers, values = _argument_readings(state, ctx, layout)
     summary = provider.summary_for(call) if provider is not None else None
     _release_heap_arguments(walk, summary, pointers)
     format_parameter = None
@@ -570,12 +608,12 @@ def _collect_call(
         # caller of this function.
         return
     if is_tail:
-        if ins.kind is InstructionKind.COND_BRANCH:
+        if ins.kind is InstructionKind.COND_BRANCH or is_guarded(ins):
             walk.conditional_tail_blocks.add(block)
         else:
             walk.tail_blocks.add(block)
         walk.returning_tail = True
-    if summary is None or summary.writes_anywhere or not _positions_readable(summary, len(registers)):
+    if summary is None or summary.writes_anywhere or not _positions_readable(summary, layout):
         # The callee's memory effect is the conservative rule: it may
         # write anything it can reach, through a pointer this function
         # hands it now or one stored where the callee can find it, and
@@ -586,7 +624,7 @@ def _collect_call(
         return
     # A conditional branch that calls out makes the call on its taken
     # edge only, so its writes and frees hold on some paths.
-    conditional = ins.conditional or ins.kind is InstructionKind.COND_BRANCH
+    conditional = is_guarded(ins) or ins.kind is InstructionKind.COND_BRANCH
     if summary.returns.kind == "allocation":
         family = summary.returns.family
         may_null = summary.returns.may_null
@@ -595,7 +633,9 @@ def _collect_call(
         walk.site_allocations[ins.address] = (family, may_null)
     written_here: set[int] = set()
     for position, length in summary.writes.items():
-        landing = _add_composed_write(walk, position, length, pointers, values, freed=position in summary.frees)
+        landing = _add_composed_write(
+            walk, position, length, pointers, values, layout, freed=position in summary.frees
+        )
         if landing is not None:
             written_here.add(landing)
     if written_here and not conditional:
@@ -654,24 +694,36 @@ def _offset_of(ptr: Pointer) -> int | None:
     return ptr.offset.as_constant()
 
 
-def _argument_readings(state: AbstractState, ctx: TransferContext) -> tuple[list[Pointer | None], list[Any]]:
-    """The pointer each argument register holds, and its raw value.
+def _argument_readings(
+    state: AbstractState, ctx: TransferContext, layout: list
+) -> tuple[list[Pointer | None], list[Any]]:
+    """The pointer each argument slot holds, and its raw value.
 
-    A register whose content is a plain value reads as the pointer it
+    A slot whose content is a plain value reads as the pointer it
     would be as a destination, the way the driver reads the arguments
     of a call: a pristine parameter reads as the parameter's object at
-    offset zero.
+    offset zero. A register pair reads as its one wide value and never
+    as a pointer.
     """
     pointers: list[Pointer | None] = []
     values: list[Any] = []
-    for family in ctx.convention.integer_argument_registers:
-        content = state.registers.get(family)
-        if isinstance(content, Pointer):
-            pointers.append(content)
+    for slot in layout:
+        if slot is None:
+            pointers.append(None)
             values.append(None)
             continue
-        pointers.append(promote_base(state, family, ctx))
-        values.append(state.read_register(family, PTR_WIDTH))
+        if slot[0] == "reg":
+            content = state.registers.get(slot[1])
+            if isinstance(content, Pointer):
+                pointers.append(content)
+                values.append(None)
+                continue
+            pointers.append(promote_base(state, slot[1], ctx))
+            values.append(state.read_register(slot[1]))
+            continue
+        ptr, value = argument_reading(state, ctx, slot)
+        pointers.append(ptr)
+        values.append(value)
     return pointers, values
 
 
@@ -681,6 +733,7 @@ def _add_composed_write(
     length: WriteLength,
     pointers: list[Pointer | None],
     values: list[Any],
+    layout: list,
     *,
     freed: bool = False,
 ) -> int | None:
@@ -701,9 +754,9 @@ def _add_composed_write(
     parameter, cannot be promised. Returns the parameter the write
     landed on, or None.
     """
-    if position >= len(pointers):
-        walk.anywhere = walk.anywhere or "write through a stack argument"
-        walk.violation = walk.violation or "write through a stack argument"
+    if position >= len(pointers) or layout[position] is None:
+        walk.anywhere = walk.anywhere or "write through an argument the state cannot place"
+        walk.violation = walk.violation or "write through an argument the state cannot place"
         return None
     ptr = pointers[position]
     kind = ptr.region.kind if ptr is not None else RegionKind.UNKNOWN
@@ -864,7 +917,12 @@ def _collect_store(
             walk.writes[ptr.region.key] = _join_writes(
                 walk.writes.get(ptr.region.key), WriteLength.of_constant(width, offset=offset)
             )
-        if not ins.conditional:
+        # A store a condition or an IT block gates (an ARM condition
+        # field, a Thumb it) holds on some paths only, so it joins the
+        # writes as a bound and stays out of the every-path events.
+        if not (
+            ins.conditional or ins.extras.condition is not None or ins.extras.in_it_block
+        ):
             walk.write_events.setdefault(ins.address, set()).add(ptr.region.key)
         return
     walk.violation = walk.violation or f"store into {kind.value} memory"
@@ -906,7 +964,7 @@ def _collect_guard(state: AbstractState, ins: Any, ctx: TransferContext, walk: _
         location, compared = facts.left_loc, facts.left
     elif facts.left.is_constant and facts.left.as_constant() == 0:
         location, compared = facts.right_loc, facts.right
-    if location is None or compared is None or compared.width != PTR_WIDTH:
+    if location is None or compared is None or compared.width != state.ptr_width:
         # A comparison of the low half of a pointer proves nothing: a
         # pointer whose low 32 bits are zero is not NULL.
         return
@@ -1157,6 +1215,11 @@ def _summary_of_analysis(
     if fx is None or not analysis.converged or analysis.reason:
         return None, analysis.reason or "not fully analysed"
     param_count = len(fx.ctx.convention.integer_argument_registers)
+    if fx.ctx.arch in ("i386", "arm32"):
+        # The stack-passing conventions name up to eight argument
+        # positions at entry, the stack slots included, so the
+        # every-path facts range over those as well.
+        param_count = STACK_ARGUMENT_SLOTS
     walk = _walk_function(fx, targets, call_names)
     if walk.falls_off:
         # The code past the function's end runs on the same call, and
@@ -1189,6 +1252,7 @@ def _summary_of_analysis(
         writes_only_arguments=walk.violation is None,
         format=walk.format,
         writes_anywhere=walk.anywhere is not None,
+        clobbers_callee_saved=analysis.clobbered_callee_saved,
     )
     if not _summary_says_anything(summary):
         return None, "no narrowing fact"
@@ -1211,6 +1275,7 @@ def _summary_says_anything(summary: CallSummary) -> bool:
         or summary.never_returns
         or summary.format is not None
         or summary.returns.kind != "unknown"
+        or summary.clobbers_callee_saved
     )
 
 

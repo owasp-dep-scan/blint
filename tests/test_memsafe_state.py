@@ -345,9 +345,9 @@ def test_join_values_with_unset_cell_drops_the_key() -> None:
     cell is unknown there.
     """
     value = d.constant(5, 64)
-    assert join_values(value, None) is None
-    assert join_values(None, value) is None
-    assert join_values(None, None) is None
+    assert join_values(value, None, 64) is None
+    assert join_values(None, value, 64) is None
+    assert join_values(None, None, 64) is None
 
 
 # -- calls and escapes -------------------------------------------------------

@@ -37,11 +37,17 @@ from blint.lib.memsafe.driver import (
     _narrow_for_branch,
     _resolve_call_name,
     decide_branch,
+    is_guarded,
+    leaves_through_jump,
     step_call,
 )
 from blint.lib.memsafe.isa.model import Instruction, InstructionKind
 from blint.lib.memsafe.state import AbstractState, StateValue, widen_values
-from blint.lib.memsafe.transfer import step, step_conservatively
+from blint.lib.memsafe.transfer import (
+    i386_pic_thunk_register,
+    step,
+    step_call_next,
+)
 
 # A loop-carried value widens on its own change count at a loop head,
 # after this many changes, the same threshold the fixed point applies
@@ -118,7 +124,7 @@ class _LoopHistory:
                 count = self.changes.setdefault(head, {}).get(key, 0) + 1
                 self.changes[head][key] = count
                 if count > PATH_WIDEN_AFTER:
-                    _set_cell(state, key, widen_values(previous, value))
+                    _set_cell(state, key, widen_values(previous, value, state.ptr_width))
         self.last[head] = {key: value for key, value in _iter_cells(state)}
 
     def copy(self) -> _LoopHistory:
@@ -222,19 +228,22 @@ def _step_replay(
     three path-ending events leave the state untouched, because the
     driver applies no effect past them and nothing reads it.
     """
-    if ins.kind is InstructionKind.CALL and ins.target is not None and ins.target == ins.address + ins.size:
-        step_conservatively(state, ins, fx.ctx)
+    if ins.kind is InstructionKind.CALL and ins.target is not None and (
+        ins.target == ins.address + ins.size
+        or i386_pic_thunk_register(ins, fx.ctx) is not None
+    ):
+        step_call_next(state, ins, fx.ctx)
         return _CALL_NEXT
     tail_call = (
         ins.kind is InstructionKind.JUMP
         and ins.target is not None
         and ins.target not in fx.index_of
-    ) or (ins.kind is InstructionKind.INDIRECT_JUMP and not fx.successors.get(block))
-    if tail_call:
+    ) or leaves_through_jump(ins, fx.successors.get(block, ()))
+    if tail_call and not (ins.kind is InstructionKind.INDIRECT_JUMP and is_guarded(ins)):
         return _TAIL_CALL
     if ins.kind in (InstructionKind.CALL, InstructionKind.INDIRECT_CALL):
         names = call_names if call_names is not None else fx.call_names
-        if step_call(state, ins, fx.ctx, _resolve_call_name(ins, names)):
+        if step_call(state, ins, fx.ctx, _resolve_call_name(ins, names, fx.ctx.arch)):
             return _CALL
         return _NO_RETURN
     step(state, ins, fx.ctx)
@@ -410,7 +419,7 @@ def _unresolved_jump(fx: FixedPoint, ins: Instruction, call_names: Mapping[int, 
     exit either: the path is not finished there.
     """
     names = call_names if call_names is not None else fx.call_names
-    if _resolve_call_name(ins, names) is not None:
+    if _resolve_call_name(ins, names, fx.ctx.arch) is not None:
         return None
     if ins.kind is InstructionKind.INDIRECT_JUMP:
         return f"indirect jump at {ins.address:#x} has no resolved targets"
