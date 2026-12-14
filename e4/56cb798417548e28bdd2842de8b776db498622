@@ -1,0 +1,28 @@
+blint/lib/memsafe/detectors/__init__.py
+  h_0926447d100ad2 1-23
+blint/lib/memsafe/detectors/common.py
+  h_0926447d100ad2 1-475
+blint/lib/memsafe/registry.py
+  h_0926447d100ad2 17-23,129-144,152-161,170-180,184-189,195-201,205-206
+blint/lib/memsafe/runner.py
+  h_0926447d100ad2 34,37,41-43,80-82,102-109,179,344,350-351,395,444,486-487,501-514,562-605,643-645,673-886
+blint/lib/runners.py
+  h_0926447d100ad2 1489
+tests/data/memory-safety/gate-baseline.json
+  h_0926447d100ad2 1-6
+tests/scripts/memsafe_gate.py
+  h_0926447d100ad2 1-422
+tests/test_memsafe_gate.py
+  h_0926447d100ad2 1-91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e456cb798417548e28bdd2842de8b776db498622",
+  "prompts": {},
+  "humans": {
+    "h_0926447d100ad2": {
+      "author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
