@@ -1,0 +1,16 @@
+blint/lib/memsafe/detectors/copy_rules.py
+  h_0926447d100ad2 655-662
+blint/lib/memsafe/detectors/nullfmt_rules.py
+  h_0926447d100ad2 322-324,382-389,391
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f4545cdf8c7d5e2474fc68e415d01db182c4dec2",
+  "prompts": {},
+  "humans": {
+    "h_0926447d100ad2": {
+      "author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
