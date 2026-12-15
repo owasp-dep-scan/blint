@@ -1,0 +1,16 @@
+tests/data/memory-safety/apis-prototypes.json
+  h_0926447d100ad2 300-304,350-354,485-489,785-794,800-804,2054-2058,2109-2113,2259-2263,2554-2563,2569-2573,4751-4755,5596-5597,7644-7648,7699-7703,7839-7843,8114-8123,8129-8133
+tests/test_memsafe_api_prototypes.py
+  h_0926447d100ad2 52-54,89-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5453bd2177484b326c6fc58a754c890a7bd5dcbf",
+  "prompts": {},
+  "humans": {
+    "h_0926447d100ad2": {
+      "author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
