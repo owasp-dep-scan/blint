@@ -114,6 +114,46 @@ def _local_function_symbols(parsed_obj: Any) -> list[Any]:
     ]
 
 
+def exported_function_addresses(parsed_obj: Any) -> frozenset[int]:
+    """The addresses this binary exports to other code.
+
+    ELF reads its dynamic symbols (a defined global or weak function),
+    Mach-O its exported symbols, and PE its export table. A caller
+    outside the process can pass such a function anything, so its
+    parameters are input values; a local function's parameters are
+    only what this binary's own callers pass.
+    """
+    import contextlib
+
+    import lief
+
+    found: set[int] = set()
+    with contextlib.suppress(Exception):
+        if isinstance(parsed_obj, lief.ELF.Binary):
+            is_arm = parsed_obj.header.machine_type == lief.ELF.ARCH.ARM
+            for symbol in parsed_obj.dynamic_symbols:
+                if (
+                    symbol.type == lief.ELF.Symbol.TYPE.FUNC
+                    and symbol.value
+                    and symbol.shndx != 0
+                    and symbol.binding
+                    in (lief.ELF.Symbol.BINDING.GLOBAL, lief.ELF.Symbol.BINDING.WEAK)
+                ):
+                    # A Thumb function's symbol address carries bit 0;
+                    # the analysis addresses it without the bit.
+                    found.add(int(symbol.value) & ~1 if is_arm else int(symbol.value))
+        elif isinstance(parsed_obj, lief.MachO.Binary):
+            for symbol in parsed_obj.exported_symbols:
+                if symbol.value:
+                    found.add(int(symbol.value))
+        elif isinstance(parsed_obj, lief.PE.Binary):
+            if parsed_obj.has_exports:
+                base = int(parsed_obj.optional_header.imagebase)
+                for entry in parsed_obj.get_export().entries:
+                    found.add(base + int(entry.address))
+    return frozenset(found)
+
+
 def function_name_at(parsed_obj: Any, address: int) -> str | None:
     """The ELF function symbol that starts at ``address``, if there is one."""
     import lief
@@ -169,6 +209,8 @@ def analyze_function(
     import_lookup: Mapping[int, Any] | None = None,
     summary_provider: SummaryProvider | None = None,
     memory: Any | None = None,
+    params_from_input: bool | None = None,
+    program_entry: bool = False,
 ) -> FunctionAnalysis:
     """Analyse one function and return the states at its calls.
 
@@ -203,6 +245,14 @@ def analyze_function(
     ``memory`` is the binary's memory view the block graph reads jump
     tables through (``cfg_memory_view``); a caller analysing several
     functions builds it once, and without it one is built here.
+
+    ``params_from_input`` marks the parameters as input values; None
+    asks the binary's export tables. ``program_entry`` marks the
+    function the C runtime calls as the program's ``main``: its
+    argument count is input read from outside, and the strings its
+    argument and environment vectors point to are input bytes. The
+    caller finds that function from the binary's own evidence
+    (``summaries.program_entry_function``), never from its name.
     """
     arch = architecture_of(arch_target)
     if arch is None:
@@ -291,7 +341,15 @@ def analyze_function(
             cfi=cfi,
             memory=memory,
         )
-    ctx = TransferContext(arch=arch, convention=convention, frame=layout)
+    if params_from_input is None:
+        params_from_input = address in exported_function_addresses(parsed_obj)
+    ctx = TransferContext(
+        arch=arch,
+        convention=convention,
+        frame=layout,
+        params_from_input=params_from_input,
+        program_entry=program_entry,
+    )
     # The binary's memory view rides on the context: the ARM32 literal
     # pools read their constants through it, and the i386 PIC thunk is
     # recognised from the bytes at its target.

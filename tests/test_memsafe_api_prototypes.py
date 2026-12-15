@@ -49,7 +49,9 @@ checkable_names = _GENERATOR_MODULE.checkable_names
 ADDRESS_ROLES = frozenset(
     {"destination", "source", "format", "freed_pointer", "callback", "output_pointer", "path", "argv", "envp", "va_list", "handler"}
 )
-VALUE_ROLES = frozenset({"length", "count", "element_size", "allocation_size", "argc", "signal"})
+VALUE_ROLES = frozenset(
+    {"length", "count", "element_size", "allocation_size", "argc", "signal", "descriptor"}
+)
 
 
 def problems(entry, family: str, name: str, record) -> list[str]:
@@ -84,6 +86,11 @@ def problems(entry, family: str, name: str, record) -> list[str]:
     if entry.format is not None:
         addresses.append(entry.format.argument)
     for position in addresses:
+        # A descriptor position holds an integer resource handle, so
+        # a deallocation of the descriptor family legitimately names
+        # a plain value where an address would be required.
+        if entry.roles.get(position) == "descriptor":
+            continue
         if kind_at(position) != "p":
             found.append(f"position {position} is written, freed, called or read as a format, but is not an address")
     values = [spec.length.argument for spec in entry.writes if spec.length.argument is not None]

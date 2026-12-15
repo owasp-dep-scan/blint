@@ -35,7 +35,7 @@ promise that they write only their arguments.
 from __future__ import annotations
 
 import contextlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -173,6 +173,21 @@ class ReturnFacts:
     size: LengthSpec | None = None
     zeroed: bool = False
     zero_size: str = ""
+    # The failure sentinel the manual names: ``null`` for a NULL return,
+    # ``negative`` for a -1 error return, ``map_failed`` for mmap's
+    # all-ones failure pointer. Empty when the manual names none, or
+    # when ``may_null`` alone carries the fact the detectors need.
+    failure: str = ""
+    # True when the returned count can exceed the buffer size the
+    # caller passed (snprintf and its kin, which return the length
+    # that would have been written).
+    truncates: bool = False
+    # True when the returned value is a byte or count read from outside
+    # the process (``fgetc`` returns the byte it read).
+    input: bool = False
+    # True when the returned value is the address of a cell holding
+    # input (``__p___argc`` returns the address of the argument count).
+    input_object: bool = False
 
 
 @dataclass(frozen=True)
@@ -232,6 +247,25 @@ class ApiEntry:
     citation: str = ""
     library: str = ""
     allocation_hook: bool = False
+    # Argument positions the call fills from outside the process
+    # (``read`` fills its buffer argument; a ``scanf`` call fills the
+    # pointers its format names). The bytes written through them carry
+    # the engine's input flag. ``input_variadic`` marks the variadic
+    # output pointers of a scanf-family entry, whose positions the
+    # format, not the table, decides.
+    input_arguments: tuple[int, ...] = ()
+    input_variadic: bool = False
+    # The argument whose bytes must hold input for the input writes to
+    # count (``sscanf`` converts the string it is given), None when the
+    # writes are input whatever the call is given.
+    input_from: int | None = None
+    # Argument positions holding the address of a pointer cell the call
+    # fills with the address of a buffer it read input into
+    # (``getline``'s ``char **lineptr``).
+    input_deref: tuple[int, ...] = ()
+    # Argument positions the call always leaves NUL-terminated when it
+    # returns (strlcpy and its kin, snprintf into its buffer).
+    terminates: tuple[int, ...] = ()
     overrides: dict[str, ApiEntry] = field(default_factory=dict)
 
     def for_family(self, families: tuple[str, ...]) -> ApiEntry | None:
@@ -413,6 +447,10 @@ _FIELDS = (
     "citation",
     "library",
     "allocation_hook",
+    "input",
+    "input_from",
+    "input_deref",
+    "terminates",
     "overrides",
 )
 # Roles whose argument the callee writes through: a narrowing entry must
@@ -511,6 +549,11 @@ def _validate_entry(raw: Any, path: str, label: str) -> ApiEntry:
         citation=citation,
         library=str(raw.get("library", "")),
         allocation_hook=bool(raw.get("allocation_hook", False)),
+        input_arguments=_validate_input(raw.get("input"), where)[0],
+        input_variadic=_validate_input(raw.get("input"), where)[1],
+        input_from=_validate_input_from(raw.get("input_from"), where),
+        input_deref=tuple(_validate_positions(raw.get("input_deref", []), "input_deref", where)),
+        terminates=tuple(_validate_positions(raw.get("terminates", []), "terminates", where)),
         overrides=overrides,
     )
 
@@ -580,6 +623,42 @@ def _validate_positions(raw: Any, field_name: str, where: str) -> list[int]:
             _fail(where, f"{field_name}: position {index} is negative")
         positions.append(index)
     return positions
+
+
+def _validate_input_from(raw: Any, where: str) -> int | None:
+    """The one argument position whose input the input writes depend on."""
+    if raw is None:
+        return None
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0:
+        _fail(where, f"input_from: {raw!r} is not an argument position")
+    return int(raw)
+
+
+def _validate_input(raw: Any, where: str) -> tuple[tuple[int, ...], bool]:
+    """The input positions: buffer arguments, or the word ``variadic``.
+
+    ``variadic`` names a scanf family's output pointers, whose
+    positions the format argument decides; the provider reads the
+    entry's format spec for where they start.
+    """
+    if raw is None:
+        return (), False
+    if not isinstance(raw, list):
+        _fail(where, "'input' is a list of argument positions or ['variadic']")
+    positions: list[int] = []
+    variadic = False
+    for item in raw:
+        if item == "variadic":
+            variadic = True
+            continue
+        try:
+            index = int(item)
+        except (TypeError, ValueError):
+            _fail(where, f"input: position {item!r} is not a number or 'variadic'")
+        if index < 0:
+            _fail(where, f"input: position {index} is negative")
+        positions.append(index)
+    return tuple(positions), variadic
 
 
 def _validate_length(raw: Any, where: str, what: str) -> LengthSpec:
@@ -661,13 +740,30 @@ def _validate_returns(raw: Any, where: str) -> ReturnFacts:
     if not isinstance(raw, dict) or "kind" not in raw:
         _fail(where, "'returns' is a mapping with a 'kind'")
     unknown_keys = sorted(
-        set(raw) - {"kind", "family", "may_null", "may_alias", "moves", "size", "zeroed", "zero_size"}
+        set(raw)
+        - {
+            "kind",
+            "family",
+            "may_null",
+            "may_alias",
+            "moves",
+            "size",
+            "zeroed",
+            "zero_size",
+            "failure",
+            "truncates",
+            "input",
+            "input_object",
+        }
     )
     if unknown_keys:
         _fail(where, f"returns: unknown keys {unknown_keys}")
     kind = raw["kind"]
     if kind not in RETURN_KINDS:
         _fail(where, f"returns: unknown kind {kind!r}")
+    failure = str(raw.get("failure", ""))
+    if failure not in ("", "null", "negative", "map_failed"):
+        _fail(where, f"returns: unknown failure value {failure!r}")
     family = str(raw.get("family", ""))
     if kind == "allocation" and not family:
         _fail(where, "returns: an allocation names the family it pairs with")
@@ -681,6 +777,10 @@ def _validate_returns(raw: Any, where: str) -> ReturnFacts:
         size=_validate_length(size, where, "returns: size") if size is not None else None,
         zeroed=bool(raw.get("zeroed", False)),
         zero_size=str(raw.get("zero_size", "")),
+        failure=failure,
+        truncates=bool(raw.get("truncates", False)),
+        input=bool(raw.get("input", False)),
+        input_object=bool(raw.get("input_object", False)),
     )
 
 
@@ -1052,7 +1152,12 @@ def _widest_named_position(entry: ApiEntry) -> int:
         *[spec.position for spec in entry.writes],
         *entry.frees,
         *entry.callback_arguments,
+        *entry.input_arguments,
+        *entry.input_deref,
+        *entry.terminates,
     ]
+    if entry.input_from is not None:
+        positions.append(entry.input_from)
     if entry.format is not None:
         positions.append(entry.format.argument)
         if entry.format.variadic_from is not None:
@@ -1186,6 +1291,16 @@ class ApiSummaryProvider:
             # The second return comes from a longjmp made later, with
             # whatever the frame held then.
             return CallSummary(returns_twice=True)
+        input_writes = frozenset(entry.input_arguments)
+        input_variadic_from = None
+        if entry.input_variadic:
+            if entry.format is not None and entry.format.variadic_from is not None:
+                input_variadic_from = entry.format.variadic_from
+            else:
+                input_variadic_from = next(
+                    (index for index, role in sorted(entry.roles.items()) if role == "variadic"),
+                    None,
+                )
         if entry.effect == "conservative" or (
             entry.format is not None
             and not (format_proved and not entry.format.wide)
@@ -1197,17 +1312,51 @@ class ApiSummaryProvider:
                 # The gate kept the memory effect conservative, but the
                 # fact that this argument is the format stands, and the
                 # detectors read it at the caller.
-                return CallSummary(format=_format_pass(entry), writes_anywhere=True)
+                return CallSummary(
+                    format=_format_pass(entry),
+                    writes_anywhere=True,
+                    input_writes=input_writes,
+                    input_variadic_from=input_variadic_from,
+                    input_requires=entry.input_from,
+                    input_deref=frozenset(entry.input_deref),
+                    terminates=frozenset(entry.terminates),
+                )
+            if (
+                input_writes
+                or input_variadic_from is not None
+                or entry.input_deref
+                or entry.returns.input
+                or entry.returns.input_object
+            ):
+                # The memory effect stays conservative, but the bytes
+                # the call fills are still known input bytes.
+                return CallSummary(
+                    writes_anywhere=True,
+                    returns=ReturnSpec(
+                        from_input=entry.returns.input,
+                        points_to_input=entry.returns.input_object,
+                    ),
+                    input_writes=input_writes,
+                    input_variadic_from=input_variadic_from,
+                    input_requires=entry.input_from,
+                    input_deref=frozenset(entry.input_deref),
+                    terminates=frozenset(entry.terminates),
+                )
             return None
         writes: dict[int, WriteLength] = {}
         for spec in entry.writes:
             length = spec.length
+            from_input = spec.position in entry.input_arguments
             if length.constant is not None:
-                writes[spec.position] = WriteLength.of_constant(length.constant, bound=spec.bound)
+                writes[spec.position] = WriteLength.of_constant(
+                    length.constant, bound=spec.bound, from_input=from_input
+                )
             elif length.argument is not None:
-                writes[spec.position] = WriteLength.of_argument(length.argument, plus=length.plus, bound=spec.bound)
+                writes[spec.position] = WriteLength.of_argument(
+                    length.argument, plus=length.plus, bound=spec.bound, from_input=from_input
+                )
             else:
-                writes[spec.position] = WriteLength.unknown(bound=spec.bound)
+                writes[spec.position] = WriteLength.unknown(bound=spec.bound, from_input=from_input)
         returns = ReturnSpec()
         if entry.returns.kind == "allocation" and not entry.returns.may_alias:
             returns = ReturnSpec.allocation(family=entry.returns.family, may_null=entry.returns.may_null)
@@ -1217,6 +1366,10 @@ class ApiSummaryProvider:
                 0,
             )
             returns = ReturnSpec.argument(position)
+        if entry.returns.input:
+            returns = replace(returns, from_input=True)
+        if entry.returns.input_object:
+            returns = replace(returns, points_to_input=True)
         return CallSummary(
             writes=writes,
             frees=frozenset(entry.frees),
@@ -1224,7 +1377,18 @@ class ApiSummaryProvider:
             never_returns=entry.never_returns,
             writes_only_arguments=entry.writes_only_arguments and not self._hooked,
             format=_format_pass(entry) if entry.format is not None and not entry.format.wide else None,
+            input_writes=input_writes,
+            input_variadic_from=input_variadic_from,
+            input_requires=entry.input_from,
+            input_deref=frozenset(entry.input_deref),
+            terminates=frozenset(entry.terminates),
         )
+
+    def entry_for(self, call: CallSite) -> ApiEntry | None:
+        """The table entry one call resolves to, None where no entry's promise holds."""
+        if not call.import_name or call.import_name in self._defined_names:
+            return None
+        return self._table.lookup(call.import_name, self._families, call.import_library)
 
     def argument_widths(self, import_name: str, library: str = "") -> tuple[int, ...] | None:
         """The argument widths of one import, where the table knows it.

@@ -12,9 +12,13 @@ from blint.lib.memsafe.detectors import (
     api_rules,
     copy_rules,
     families,
+    fd_rules,
     heap_rules,
     intidx_rules,
     nullfmt_rules,
+    return_rules,
+    stack_rules,
+    string_rules,
 )
 from blint.lib.memsafe.model import RuleMetadata
 from blint.lib.memsafe.registry import _RULES, register_rule
@@ -277,6 +281,298 @@ def _intidx_rules() -> None:
         ),
         intidx_rules.detect_stack_001,
     )
+    _register(
+        RuleMetadata(
+            "BLINT-MS-IDX-003",
+            (122, 787, 125),
+            "IDX",
+            "An access at or past the constant size of its heap allocation",
+            True,
+            "Enabled on measurement: 100% precision on the subset gate "
+            "(8 findings, no negative-control hits), 100% on the "
+            "tier-1 corpus spot run, and no finding in the hand-read "
+            "precision-arm sample.",
+        ),
+        intidx_rules.detect_idx_003,
+    )
+    _register(
+        RuleMetadata(
+            "BLINT-MS-IDX-004",
+            (129, 839),
+            "IDX",
+            "A signed index from input checked only from above",
+            False,
+            "Ships disabled until its precision clears the 90% bar of "
+            "decision 0006: 3% on the subset gate (26 negative-control "
+            "hits) and 3% on the tier-1 corpus; sampled arm findings "
+            "are length-bounded loop counters and constant offsets.",
+        ),
+        intidx_rules.detect_idx_004,
+    )
+    _register(
+        RuleMetadata(
+            "BLINT-MS-INT-004",
+            (789,),
+            "INT",
+            "A heap allocation size from input with no upper bound",
+            False,
+            "Ships disabled until its precision clears the 90% bar of "
+            "decision 0006: 26% on the subset gate (8 negative-control "
+            "hits) and 7% on the tier-1 corpus; arm findings are "
+            "string-length-derived sizes.",
+        ),
+        intidx_rules.detect_int_004,
+    )
+    _register(
+        RuleMetadata(
+            "BLINT-MS-PTR-001",
+            (822,),
+            "PTR",
+            "An address read from input used without a check against a known object",
+            False,
+            "Ships disabled until measured: an address taken from "
+            "input bytes is not proven an object by any check the "
+            "binary can show, so the hand-read sample decides. "
+            "Measured: 33% on the subset gate (24 findings, none "
+            "on a negative control), 2% on the tier-1 corpus, and thousands of "
+            "ordinary field and function-pointer accesses in the "
+            "arm sample.",
+        ),
+        intidx_rules.detect_ptr_001,
+    )
+    _register(
+        RuleMetadata(
+            "BLINT-MS-PTR-002",
+            (469,),
+            "PTR",
+            "A subtraction of pointers into different objects used as a length or index",
+            False,
+            "Ships disabled until its precision clears the 90% bar of "
+            "decision 0006: 60% on the subset gate (6 negative-control "
+            "hits) and no matched label on the tier-1 corpus; arm "
+            "findings are integer subtractions and pointer "
+            "differences recombined with an operand.",
+        ),
+        intidx_rules.detect_ptr_002,
+    )
+
+
+def _string_rules() -> None:
+    _register(
+        RuleMetadata(
+            "BLINT-MS-STR-001",
+            (131,),
+            "STR",
+            "An allocation sized by a string length receives a copy of that string",
+            True,
+        ),
+        string_rules.detect_str_001,
+    )
+    _register(
+        RuleMetadata(
+            "BLINT-MS-STR-002",
+            (170,),
+            "STR",
+            "A buffer filled without a terminator is used as a string",
+            False,
+            "Ships disabled: 83% precision on the subset gate (24 "
+            "findings), 100% on the tier-1 corpus builds measured, and "
+            "no findings on the precision arms to hand-read, so the "
+            "real-binary sample decision 0006 asks for is empty.",
+        ),
+        string_rules.detect_str_002,
+    )
+    _register(
+        RuleMetadata(
+            "BLINT-MS-SIZE-001",
+            (467,),
+            "SIZE",
+            "A size equal to the pointer width reaches a larger destination",
+            False,
+            "Ships disabled: one finding on the subset gate, and the "
+            "labelled bin09 shapes are inlined by the compiler into "
+            "pointer-width copies that read like correct field copies.",
+        ),
+        string_rules.detect_size_001,
+    )
+    _register(
+        RuleMetadata(
+            "BLINT-MS-COPY-005",
+            (475,),
+            "COPY",
+            "A copy overlaps its source in the same object",
+            True,
+        ),
+        string_rules.detect_copy_005,
+    )
+
+
+def _return_rules() -> None:
+    _register(
+        RuleMetadata(
+            "BLINT-MS-RET-001",
+            (787,),
+            "RET",
+            "A snprintf result is used as an offset without a buffer-size check",
+            True,
+        ),
+        return_rules.detect_ret_001,
+    )
+    _register(
+        RuleMetadata(
+            "BLINT-MS-RET-002",
+            (252,),
+            "RET",
+            "A read result is used as a length or index without a failure check",
+            True,
+        ),
+        return_rules.detect_ret_002,
+    )
+    _register(
+        RuleMetadata(
+            "BLINT-MS-UNINIT-002",
+            (457,),
+            "UNINIT",
+            "A scanf output is read without testing the call result",
+            True,
+        ),
+        return_rules.detect_uninit_002,
+    )
+    _register(
+        RuleMetadata(
+            "BLINT-MS-NULL-002",
+            (690,),
+            "NULL",
+            "A result that may be NULL is used before a NULL check",
+            True,
+        ),
+        return_rules.detect_null_002,
+    )
+    _register(
+        RuleMetadata(
+            "BLINT-MS-NULL-003",
+            (253,),
+            "NULL",
+            "An mmap result is compared with NULL instead of MAP_FAILED",
+            True,
+        ),
+        return_rules.detect_null_003,
+    )
+    _register(
+        RuleMetadata(
+            "BLINT-MS-FMT-002",
+            (685,),
+            "FMT",
+            "A format needs more arguments than the call sets up",
+            False,
+            "Ships disabled: 62% precision on the subset gate builds "
+            "(16 findings). The unmatched findings are a printf whose "
+            "argument the compiler folded away with the undefined "
+            "behaviour of its source; the one precision-arm finding "
+            "reads as a real missing argument setup in libfmt.",
+        ),
+        return_rules.detect_fmt_002,
+    )
+
+
+def _stack_rules() -> None:
+    _register(
+        RuleMetadata(
+            "BLINT-MS-STACK-002",
+            (562, 825),
+            "STACK",
+            "A frame address is returned, stored outside the frame, or passed to putenv",
+            False,
+            "Ships disabled: 49% precision on the subset gate builds "
+            "(122 findings). The unmatched findings are returns of "
+            "struct values and leftover return registers in void "
+            "functions, beside true escapes the corpus labels under "
+            "other CWEs.",
+        ),
+        stack_rules.detect_stack_002,
+    )
+    _register(
+        RuleMetadata(
+            "BLINT-MS-STACK-003",
+            (770,),
+            "STACK",
+            "A dynamic stack allocation in a loop whose stack pointer is not restored",
+            True,
+        ),
+        stack_rules.detect_stack_003,
+    )
+    _register(
+        RuleMetadata(
+            "BLINT-MS-UNINIT-001",
+            (457, 908),
+            "UNINIT",
+            "A frame slot is read before any store to it on every path",
+            False,
+            "Ships disabled: 6% precision on the subset gate builds "
+            "(164 findings). The unmatched findings are mostly "
+            "compiler-generated outlined functions and incoming "
+            "argument slots the frame layout does not separate.",
+        ),
+        stack_rules.detect_uninit_001,
+    )
+
+
+def _fd_rules() -> None:
+    _register(
+        RuleMetadata(
+            "BLINT-MS-FD-001",
+            (416, 415),
+            "FD",
+            "A FILE is used or closed again after fclose on this path",
+            False,
+            "Ships disabled: 56% precision on the subset gate builds "
+            "(36 findings). The unmatched findings are true double "
+            "closes the corpus labels under other CWEs.",
+        ),
+        fd_rules.detect_fd_001,
+    )
+    _register(
+        RuleMetadata(
+            "BLINT-MS-FD-002",
+            (672, 1341),
+            "FD",
+            "A descriptor is used or closed again after close on this path",
+            False,
+            "Ships disabled: 91% precision on the subset gate builds "
+            "(22 findings), but no tier-1 corpus run or hand-read "
+            "precision-arm sample has measured it yet, which "
+            "decision 0006 asks for before a rule is enabled.",
+        ),
+        fd_rules.detect_fd_002,
+    )
+    _register(
+        RuleMetadata(
+            "BLINT-MS-HEAP-007",
+            (416, 415),
+            "HEAP",
+            "A realloc whose size can be zero leaves the old block used or freed",
+            False,
+            "Ships disabled: 33% precision on the subset gate builds "
+            "(30 findings). The unmatched findings are checked "
+            "realloc wrappers whose result is tested before any use "
+            "of the old block.",
+        ),
+        fd_rules.detect_heap_007,
+    )
+    _register(
+        RuleMetadata(
+            "BLINT-MS-HEAP-008",
+            (401,),
+            "HEAP",
+            "An allocation result is discarded, or leaks on a path to a return",
+            False,
+            "Ships disabled: 8% precision on the subset gate builds "
+            "(48 findings). The discarded-result half is precise on "
+            "the labelled cases; the leak half fires on allocations "
+            "handed off through stores the path walk cannot see.",
+        ),
+        fd_rules.detect_heap_008,
+    )
 
 
 _copy_rules()
@@ -284,12 +580,20 @@ _heap_rules()
 _api_rules()
 _nullfmt_rules()
 _intidx_rules()
+_string_rules()
+_return_rules()
+_stack_rules()
+_fd_rules()
 
 __all__ = [
     "api_rules",
     "copy_rules",
     "families",
+    "fd_rules",
     "heap_rules",
     "intidx_rules",
     "nullfmt_rules",
+    "return_rules",
+    "stack_rules",
+    "string_rules",
 ]

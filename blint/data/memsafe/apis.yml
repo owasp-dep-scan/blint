@@ -63,6 +63,28 @@
 #     only for an entry whose prototype has one wider than a word (an
 #     off64_t, a long long). The 32-bit conventions place every later
 #     argument by these widths; unlisted positions are a word.
+#   input: argument positions the call fills from outside the process
+#     (a buffer ``read`` fills, the variadic outputs of a scanf call),
+#     as a list of positions or the one word 'variadic' for the
+#     scanf family's format-decided outputs. Bytes written through
+#     them carry the engine's input flag, so a value loaded from the
+#     buffer afterwards still reads as from input.
+#   input_from: the one argument position whose bytes must already
+#     hold input for the 'input' writes to count (sscanf converts the
+#     string it is given, which is input only when that string is).
+#   input_deref: argument positions holding the address of a pointer
+#     cell the call fills with the address of a buffer it read input
+#     into (getline's char **lineptr); a load through that pointer
+#     reads input bytes.
+#   returns.input: true when the returned value is a byte or count the
+#     call read from outside the process (fgetc).
+#   returns.input_object: true when the returned value is the address
+#     of a cell holding input (__p___argc, __p___argv).
+#   terminates: argument positions the call always leaves
+#     NUL-terminated on return (strlcpy, snprintf, fgets).
+#   returns.failure: 'null', 'negative' or 'map_failed' when the
+#     manual names that failure sentinel; returns.truncates: true
+#     when the returned count can exceed the buffer size passed.
 #   effect: 'narrow' (the default) or 'conservative'. A conservative
 #     entry promises nothing about memory; its return and no-return
 #     facts still apply.
@@ -257,16 +279,18 @@ functions:
     roles: {0: destination, 1: source, 2: length}
     writes: {0: {length: {argument: 2}, bound: at-most}}
     returns: {kind: count}
+    terminates: [0]
     writes_only_arguments: true
-    citation: "man 3bsd strlcpy; musl 1.2.4 added the BSD functions"
+    citation: "man 3bsd strlcpy; musl 1.2.4 added the BSD functions (always terminates when size is nonzero)"
 
   - name: strlcat
     families: [darwin, musl]
     roles: {0: destination, 1: source, 2: length}
     writes: {0: {length: {argument: 2}, bound: at-most}}
     returns: {kind: count}
+    terminates: [0]
     writes_only_arguments: true
-    citation: "man 3bsd strlcat; musl 1.2.4 added the BSD functions"
+    citation: "man 3bsd strlcat; musl 1.2.4 added the BSD functions (always terminates when size is nonzero)"
 
   - name: strdup
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
@@ -449,18 +473,20 @@ functions:
     roles: {0: destination, 1: length, 2: format, 3: variadic}
     writes: {0: {length: {argument: 1}, bound: at-most}}
     format: {argument: 2, variadic_from: 3}
-    returns: {kind: count}
+    returns: {kind: count, failure: negative, truncates: true}
+    terminates: [0]
     writes_only_arguments: true
-    citation: "C17 7.21.6.5; man 3 snprintf"
+    citation: "C17 7.21.6.5; man 3 snprintf (returns the would-be length, so it can exceed the buffer size)"
 
   - name: vsnprintf
     families: [glibc, musl, bionic, darwin, ucrt, mingw, wasi]
     roles: {0: destination, 1: length, 2: format, 3: va_list}
     writes: {0: {length: {argument: 1}, bound: at-most}, 3: {length: unknown}}
     format: {argument: 2}
-    returns: {kind: count}
+    returns: {kind: count, failure: negative, truncates: true}
+    terminates: [0]
     writes_only_arguments: true
-    citation: "C17 7.21.6.13; man 3 vsnprintf"
+    citation: "C17 7.21.6.13; man 3 vsnprintf (returns the would-be length)"
 
   - name: asprintf
     families: [glibc]
@@ -705,8 +731,26 @@ functions:
     writes:
       0: {length: {argument: 1}, bound: at-most}
       2: {length: unknown}
-    returns: {kind: argument, may_null: true}
-    citation: "C17 7.21.7.2; man 3 fgets"
+    returns: {kind: argument, may_null: true, failure: "null"}
+    input: [0]
+    terminates: [0]
+    citation: "C17 7.21.7.2; man 3 fgets (reads a line from the stream into the buffer, terminated)"
+
+  - name: getline
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: output_pointer, 1: output_pointer, 2: stream}
+    writes: {0: {length: unknown}, 1: {length: unknown}, 2: {length: unknown}}
+    returns: {kind: count, failure: negative}
+    input_deref: [0]
+    citation: "man 3 getline; POSIX 2008 stdio.h (reads a line from the stream into the buffer *lineptr names, which it may allocate or reallocate)"
+
+  - name: getdelim
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: output_pointer, 1: output_pointer, 2: count, 3: stream}
+    writes: {0: {length: unknown}, 1: {length: unknown}, 3: {length: unknown}}
+    returns: {kind: count, failure: negative}
+    input_deref: [0]
+    citation: "man 3 getdelim; POSIX 2008 stdio.h (getline with a chosen delimiter: reads into the buffer *lineptr names)"
 
   - name: fread
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
@@ -714,8 +758,10 @@ functions:
     writes:
       0: {length: unknown}
       3: {length: unknown}
+    # A size_t short count, never negative and never above the count asked for.
     returns: {kind: count}
-    citation: "C17 7.21.8.1; man 3 fread"
+    input: [0]
+    citation: "C17 7.21.8.1; man 3 fread (reads element bytes from the stream into the buffer)"
 
   - name: fwrite
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
@@ -734,9 +780,31 @@ functions:
   - name: fopen
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
     roles: {0: path, 1: mode}
-    returns: {kind: allocation, family: file, may_null: true}
+    returns: {kind: allocation, family: file, may_null: true, failure: "null"}
     writes_only_arguments: true
-    citation: "C17 7.21.5.3; man 3 fopen"
+    citation: "C17 7.21.5.3; man 3 fopen; returns NULL on failure"
+
+  - name: fdopen
+    families: [glibc, musl, bionic, darwin, mingw]
+    roles: {0: descriptor, 1: mode}
+    returns:
+      kind: allocation
+      family: file
+      may_null: true
+      failure: "null"
+    writes_only_arguments: true
+    citation: "man 3 fdopen; POSIX stdio.h (associates a stream with the descriptor, NULL on failure)"
+
+  - name: popen
+    families: [glibc, musl, bionic, darwin, mingw]
+    roles: {0: path, 1: mode}
+    returns:
+      kind: allocation
+      family: file
+      may_null: true
+      failure: "null"
+    writes_only_arguments: true
+    citation: "man 3 popen; POSIX stdio.h (opens a pipe to a command as a stream, NULL on failure)"
 
   - name: fclose
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
@@ -746,6 +814,15 @@ functions:
     returns: {kind: count}
     deallocation: {family: file, positions: [0], null_ok: false}
     citation: "C17 7.21.5.1; man 3 fclose"
+
+  - name: pclose
+    families: [glibc, musl, bionic, darwin, mingw]
+    roles: {0: stream}
+    writes: {0: {length: unknown}}
+    frees: [0]
+    returns: {kind: count}
+    deallocation: {family: file, positions: [0], null_ok: false}
+    citation: "man 3 pclose; POSIX stdio.h (closes a popen stream)"
 
   - name: fseek
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
@@ -767,9 +844,20 @@ functions:
     families: [glibc, musl, bionic, darwin, msvcrt, mingw, wasi]
     roles: {0: descriptor, 1: destination, 2: length}
     writes: {1: {length: {argument: 2}, bound: at-most}}
-    returns: {kind: count}
+    returns: {kind: count, failure: negative}
+    input: [1]
     writes_only_arguments: true
-    citation: "man 2 read; POSIX unistd.h"
+    citation: "man 2 read; POSIX unistd.h (fills the buffer from the descriptor)"
+
+  - name: pread
+    families: [glibc, musl, bionic, darwin]
+    names: [pread, pread64]
+    roles: {0: descriptor, 1: destination, 2: length, 3: count}
+    writes: {1: {length: {argument: 2}, bound: at-most}}
+    returns: {kind: count, failure: negative}
+    input: [1]
+    writes_only_arguments: true
+    citation: "man 2 pread; POSIX unistd.h (fills the buffer from the descriptor at the offset); glibc pread64 is the large-file name of the same call, whose offset is the last argument"
 
   - name: write
     families: [glibc, musl, bionic, darwin, msvcrt, mingw, wasi]
@@ -804,15 +892,17 @@ functions:
     roles: {0: descriptor}
     returns: {kind: count}
     writes_only_arguments: true
+    deallocation: {family: descriptor, positions: [0], null_ok: false}
     citation: "man 2 close; POSIX unistd.h"
 
   - name: recv
     families: [glibc, musl, bionic, darwin, msvcrt, mingw, ucrt]
     roles: {0: descriptor, 1: destination, 2: length, 3: options}
     writes: {1: {length: {argument: 2}, bound: at-most}}
-    returns: {kind: count}
+    returns: {kind: count, failure: negative}
+    input: [1]
     writes_only_arguments: true
-    citation: "man 2 recv; POSIX sys/socket.h"
+    citation: "man 2 recv; POSIX sys/socket.h (fills the buffer from the socket)"
 
   - name: recvfrom
     families: [glibc, musl, bionic, darwin, msvcrt, mingw, ucrt]
@@ -821,8 +911,9 @@ functions:
       1: {length: {argument: 2}, bound: at-most}
       4: {length: unknown}
       5: {length: {constant: 4}, bound: exact}
-    returns: {kind: count}
-    citation: "man 2 recvfrom; POSIX sys/socket.h"
+    returns: {kind: count, failure: negative}
+    input: [1]
+    citation: "man 2 recvfrom; POSIX sys/socket.h (fills the buffer from the socket)"
 
   - name: send
     families: [glibc, musl, bionic, darwin, msvcrt, mingw, ucrt]
@@ -835,9 +926,10 @@ functions:
     families: [glibc, musl, bionic, darwin]
     roles: {0: path, 1: destination, 2: length}
     writes: {1: {length: {argument: 2}, bound: at-most}}
-    returns: {kind: count}
+    returns: {kind: count, failure: negative}
+    input: [1]
     writes_only_arguments: true
-    citation: "man 2 readlink; POSIX unistd.h"
+    citation: "man 2 readlink; POSIX unistd.h (fills the buffer with the link contents)"
 
   - name: getcwd
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
@@ -851,9 +943,9 @@ functions:
     families: [glibc, musl, bionic, darwin]
     roles: {0: path, 1: destination}
     writes: {1: {length: unknown}}
-    returns: {kind: unknown, may_null: true}
+    returns: {kind: unknown, may_null: true, failure: "null"}
     writes_only_arguments: true
-    citation: "POSIX 2008; man 3 realpath"
+    citation: "POSIX 2008; man 3 realpath (returns NULL on failure)"
 
   - name: unlink
     families: [glibc, musl, bionic, darwin, msvcrt, mingw]
@@ -896,9 +988,9 @@ functions:
   - name: getenv
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
     roles: {0: source}
-    returns: {kind: unknown, may_null: true}
+    returns: {kind: unknown, may_null: true, failure: "null"}
     writes_only_arguments: true
-    citation: "C17 7.22.4.5; man 3 getenv"
+    citation: "C17 7.22.4.5; man 3 getenv (returns NULL when the variable is unset)"
 
   - name: putenv
     families: [glibc, musl, bionic, darwin, mingw]
@@ -906,6 +998,13 @@ functions:
     writes_only_arguments: false
     effect: conservative
     citation: "man 3 putenv; POSIX stdlib.h (keeps the string pointer)"
+
+  - name: dlopen
+    families: [glibc, musl, bionic, darwin]
+    roles: {0: path, 1: options}
+    returns: {kind: resource, may_null: true, failure: "null"}
+    writes_only_arguments: true
+    citation: "man 3 dlopen; POSIX dlfcn.h (returns NULL on failure)"
 
   - name: setenv
     families: [glibc, musl, bionic, darwin]
@@ -1495,8 +1594,43 @@ functions:
     roles: {0: descriptor, 1: destination, 2: length, 3: length}
     writes: {1: {length: {argument: 2}, bound: at-most}}
     returns: {kind: count}
+    input: [1]
     writes_only_arguments: true
-    citation: "glibc unistd.h __read_chk (FORTIFY_SOURCE)"
+    citation: "glibc unistd.h __read_chk (FORTIFY_SOURCE): read with the buffer's object size, filling the buffer from the descriptor"
+
+  - name: __pread_chk
+    families: [glibc]
+    names: [__pread_chk, __pread64_chk]
+    fortify: {checks: pread, object_size_argument: 4}
+    roles: {0: descriptor, 1: destination, 2: length, 3: count, 4: length}
+    writes: {1: {length: {argument: 2}, bound: at-most}}
+    returns: {kind: count, failure: negative}
+    input: [1]
+    writes_only_arguments: true
+    citation: "glibc bits/unistd.h __pread_chk (FORTIFY_SOURCE): pread with the buffer's object size, filling the buffer from the descriptor"
+
+  - name: __fread_chk
+    families: [glibc]
+    fortify: {checks: fread, object_size_argument: 1}
+    roles: {0: destination, 1: length, 2: count, 3: count, 4: stream}
+    writes:
+      0: {length: unknown}
+      4: {length: unknown}
+    returns: {kind: count}
+    input: [0]
+    citation: "glibc bits/stdio2.h __fread_chk (FORTIFY_SOURCE): fread with the buffer's object size, filling the buffer from the stream"
+
+  - name: __recvfrom_chk
+    families: [glibc]
+    fortify: {checks: recvfrom, object_size_argument: 3}
+    roles: {0: descriptor, 1: destination, 2: length, 3: length, 4: options, 5: output_pointer, 6: output_pointer}
+    writes:
+      1: {length: {argument: 2}, bound: at-most}
+      5: {length: unknown}
+      6: {length: {constant: 4}, bound: exact}
+    returns: {kind: count, failure: negative}
+    input: [1]
+    citation: "glibc bits/socket2.h __recvfrom_chk (FORTIFY_SOURCE): recvfrom with the buffer's object size, filling the buffer from the socket"
 
   - name: __fgets_chk
     families: [glibc]
@@ -1506,7 +1640,8 @@ functions:
       0: {length: {argument: 2}, bound: at-most}
       3: {length: unknown}
     returns: {kind: argument, may_null: true}
-    citation: "glibc stdio2.h __fgets_chk (FORTIFY_SOURCE)"
+    input: [0]
+    citation: "glibc stdio2.h __fgets_chk (FORTIFY_SOURCE): fgets with the buffer's object size, reading a line from the stream into the buffer"
 
   - name: __recv_chk
     families: [glibc]
@@ -1514,8 +1649,9 @@ functions:
     roles: {0: descriptor, 1: destination, 2: length, 3: length, 4: options}
     writes: {1: {length: {argument: 2}, bound: at-most}}
     returns: {kind: count}
+    input: [1]
     writes_only_arguments: true
-    citation: "glibc sys/socket2.h __recv_chk (FORTIFY_SOURCE)"
+    citation: "glibc sys/socket2.h __recv_chk (FORTIFY_SOURCE): recv with the buffer's object size, filling the buffer from the socket"
 
   - name: __readlink_chk
     families: [glibc]
@@ -1523,8 +1659,9 @@ functions:
     roles: {0: path, 1: destination, 2: length, 3: length}
     writes: {1: {length: {argument: 2}, bound: at-most}}
     returns: {kind: count}
+    input: [1]
     writes_only_arguments: true
-    citation: "glibc unistd.h __readlink_chk (FORTIFY_SOURCE)"
+    citation: "glibc unistd.h __readlink_chk (FORTIFY_SOURCE): readlink with the buffer's object size, filling the buffer with the link contents"
 
   - name: __getcwd_chk
     families: [glibc]
@@ -2186,15 +2323,16 @@ functions:
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
     roles: {0: stream}
     writes: {0: {length: unknown}}
-    returns: {kind: count}
-    citation: "C17 7.21.7.5; man 3 getc (may evaluate the stream more than once)"
+    returns: {kind: count, input: true}
+    citation: "C17 7.21.7.5; man 3 getc (may evaluate the stream more than once; returns the byte it read from the stream)"
 
   - name: gets
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
     roles: {0: destination}
     writes: {0: {length: unknown}}
     returns: {kind: argument}
-    citation: "C17 7.21.7.13 gets (removed in C11 Annex K boundaries; the binary still calls it); writes the standard stream, whose buffer setvbuf may have placed in program memory"
+    input: [0]
+    citation: "C17 7.21.7.13 gets (reads a line from standard input into the buffer) (removed in C11 Annex K boundaries; the binary still calls it); writes the standard stream, whose buffer setvbuf may have placed in program memory"
 
   - name: getsockname
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
@@ -2262,8 +2400,9 @@ functions:
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
     names: [scanf, __isoc99_scanf, __isoc23_scanf]
     roles: {0: format, 1: variadic}
+    input: [variadic]
     effect: conservative
-    citation: "C17 7.21.6.4; man 3 scanf; glibc __isoc99_scanf is the standard-replacing form of the same call"
+    citation: "C17 7.21.6.4; man 3 scanf; glibc __isoc99_scanf is the standard-replacing form of the same call; converts standard input into the variadic output arguments"
 
   - name: setbuf
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
@@ -2288,8 +2427,10 @@ functions:
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
     names: [sscanf, __isoc99_sscanf, __isoc23_sscanf]
     roles: {0: source, 1: format, 2: variadic}
+    input: [variadic]
+    input_from: 0
     effect: conservative
-    citation: "C17 7.21.6.7; man 3 sscanf"
+    citation: "C17 7.21.6.7; man 3 sscanf (converts the string it is given into the variadic output arguments; they hold input only when that string does)"
 
   - name: strtod
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
@@ -2434,8 +2575,14 @@ functions:
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
     roles: {0: stream}
     writes: {0: {length: unknown}}
-    returns: {kind: count}
-    citation: "C17 7.21.7.1; man 3 fgetc"
+    returns: {kind: count, input: true}
+    citation: "C17 7.21.7.1; man 3 fgetc (returns the byte it read from the stream)"
+
+  - name: getchar
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    returns: {kind: count, input: true}
+    effect: conservative
+    citation: "C17 7.21.7.6; man 3 getchar (getc on standard input: returns the byte it read)"
 
   - name: fgetwc
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
@@ -2479,8 +2626,9 @@ functions:
   - name: fscanf
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
     roles: {0: stream, 1: format, 2: variadic}
+    input: [variadic]
     effect: conservative
-    citation: "C17 7.21.6.2; man 3 fscanf (writes through the variadic pointer arguments, one per conversion)"
+    citation: "C17 7.21.6.2; man 3 fscanf (writes through the variadic pointer arguments, one per conversion, converting the stream's input bytes)"
 
   - name: fseeko
     families: [glibc, musl, bionic, darwin]
@@ -2738,6 +2886,7 @@ functions:
       may_alias: true
       family: virtual
       may_null: true
+      failure: map_failed
     effect: conservative
     citation: "man 2 mmap; POSIX sys/mman.h (fails as MAP_FAILED, which the detectors read)"
 
@@ -3490,9 +3639,11 @@ functions:
 
   - name: __isoc99_fscanf
     families: [glibc]
+    names: [__isoc99_fscanf, __isoc23_fscanf]
     roles: {0: stream, 1: format, 2: variadic}
+    input: [variadic]
     effect: conservative
-    citation: "glibc stdio.h __isoc99_fscanf (the standard-replacing form of fscanf)"
+    citation: "glibc stdio.h __isoc99_fscanf and __isoc23_fscanf (the standard-replacing forms of fscanf: convert the stream's input into the variadic output arguments)"
 
   - name: __libc_start_main
     families: [glibc, musl]
@@ -4443,8 +4594,9 @@ functions:
   - name: ReadFile
     families: [msvcrt, ucrt, mingw]
     roles: {0: context, 1: destination, 2: length, 3: output_pointer, 4: output_pointer}
+    input: [1]
     effect: conservative
-    citation: "Microsoft Learn, ReadFile (fileapi.h); writes more output arguments than the buffer, and overlapped I/O completes after the call"
+    citation: "Microsoft Learn, ReadFile (fileapi.h); writes more output arguments than the buffer, and overlapped I/O completes after the call; fills the buffer from the file"
 
   - name: ReadFileEx
     families: [msvcrt, ucrt, mingw]
@@ -4953,8 +5105,9 @@ functions:
     families: [msvcrt, ucrt, mingw]
     roles: {0: descriptor, 1: destination, 2: length}
     writes: {1: {length: {argument: 2}, bound: at-most}}
+    input: [1]
     writes_only_arguments: true
-    citation: "Microsoft Learn UCRT reference, _read (io.h)"
+    citation: "Microsoft Learn UCRT reference, _read (io.h): fills the buffer from the file descriptor"
 
   - name: _set_invalid_parameter_handler
     families: [msvcrt, ucrt, mingw]
@@ -5086,11 +5239,13 @@ functions:
   - name: __p___argc
     families: [ucrt]
     writes_only_arguments: true
+    returns: {kind: unknown, input_object: true}
     citation: "mingw-w64 corecrt.h declarations"
 
   - name: __p___argv
     families: [ucrt]
     writes_only_arguments: true
+    returns: {kind: unknown, input_object: true}
     citation: "mingw-w64 corecrt.h declarations"
 
   - name: __pctype_func

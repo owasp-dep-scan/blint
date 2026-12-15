@@ -148,6 +148,250 @@ def test_copy004_labelled_source_length(build):
 
 
 @pytest.mark.parametrize("build", sorted(BUILDS))
+@pytest.mark.parametrize("stripped", [False, True])
+def test_str001_labelled_allocation(build, stripped):
+    report = _report(build, "binary__bin09_sizes_and_termination", stripped)
+    assert "BLINT-MS-STR-001" in _rules_in(report, "bad_strlen_without_terminator")
+    assert "BLINT-MS-STR-001" not in _rules_in(report, "good_strlen_plus_one")
+
+
+@pytest.mark.parametrize("build", sorted(BUILDS))
+@pytest.mark.parametrize("stripped", [False, True])
+def test_str002_labelled_termination(build, stripped):
+    report = _report(build, "binary__bin09_sizes_and_termination", stripped)
+    for function in ("bad_strncpy_no_terminator", "bad_read_no_terminator"):
+        assert "BLINT-MS-STR-002" in _rules_in(report, function), (build, function)
+    for function in ("good_strncpy_terminated", "good_read_terminated"):
+        assert "BLINT-MS-STR-002" not in _rules_in(report, function), (build, function)
+    traps = _report(build, "binary__bin19_detector_traps2", stripped)
+    for function in (
+        "good_strncpy_store_zero_last",
+        "good_read_then_terminated_by_helper",
+        "good_read_into_zeroed_buffer",
+    ):
+        assert "BLINT-MS-STR-002" not in _rules_in(traps, function), (build, function)
+
+
+@pytest.mark.parametrize("build", sorted(BUILDS))
+@pytest.mark.parametrize("stripped", [False, True])
+def test_size001_labelled_pointer_sizes(build, stripped):
+    # The bin09 memcpy and the bin19 memset at -O2 and on AArch64 are
+    # inlined by the compiler into pointer-width loads and stores,
+    # which read exactly like a correct field copy, so the call form
+    # above is what remains; the x86_64 -O0 memset stays a call.
+    report = _report(build, "binary__bin09_sizes_and_termination", stripped)
+    assert "BLINT-MS-SIZE-001" not in _rules_in(report, "good_sizeof_object_copy")
+    assert "BLINT-MS-SIZE-001" not in _rules_in(report, "good_clear_pointer_slot")
+    traps = _report(build, "binary__bin19_detector_traps2", stripped)
+    assert "BLINT-MS-SIZE-001" not in _rules_in(traps, "good_memcpy_pointer_slot")
+    if build == "x86_64-O0" and not stripped:
+        # Stripped, no frame extent is proven for the buffer.
+        assert "BLINT-MS-SIZE-001" in _rules_in(traps, "bad_memset_pointer_size_on_large")
+
+
+@pytest.mark.parametrize("build", sorted(BUILDS))
+@pytest.mark.parametrize("stripped", [False, True])
+def test_copy005_labelled_overlaps(build, stripped):
+    report = _report(build, "binary__bin09_sizes_and_termination", stripped)
+    assert "BLINT-MS-COPY-005" in _rules_in(report, "bad_overlapping_memcpy")
+    assert "BLINT-MS-COPY-005" not in _rules_in(report, "good_overlapping_memmove")
+    contracts = _report(build, "binary__bin12_contracts_and_input", stripped)
+    assert "BLINT-MS-COPY-005" in _rules_in(contracts, "bad_sprintf_overlap")
+    assert "BLINT-MS-COPY-005" not in _rules_in(contracts, "good_sprintf_append")
+    traps = _report(build, "binary__bin19_detector_traps2", stripped)
+    assert "BLINT-MS-COPY-005" not in _rules_in(traps, "good_memmove_overlap19")
+    assert "BLINT-MS-COPY-005" not in _rules_in(traps, "good_memcpy_between_blocks")
+
+
+@pytest.mark.parametrize("build", sorted(BUILDS))
+@pytest.mark.parametrize("stripped", [False, True])
+def test_ret001_labelled_snprintf_results(build, stripped):
+    report = _report(build, "binary__bin10_returns_and_lifetimes", stripped)
+    assert "BLINT-MS-RET-001" in _rules_in(report, "bad_snprintf_result_as_offset")
+    assert "BLINT-MS-RET-001" not in _rules_in(report, "good_snprintf_result_clamped")
+    traps = _report(build, "binary__bin19_detector_traps2", stripped)
+    assert "BLINT-MS-RET-001" not in _rules_in(traps, "good_snprintf_clamped_offset")
+
+
+@pytest.mark.parametrize("build", sorted(BUILDS))
+@pytest.mark.parametrize("stripped", [False, True])
+def test_ret002_labelled_read_results(build, stripped):
+    report = _report(build, "binary__bin10_returns_and_lifetimes", stripped)
+    assert "BLINT-MS-RET-002" in _rules_in(report, "bad_read_result_as_length")
+    assert "BLINT-MS-RET-002" not in _rules_in(report, "good_read_result_checked")
+
+
+@pytest.mark.parametrize("build", sorted(BUILDS))
+@pytest.mark.parametrize("stripped", [False, True])
+def test_uninit002_labelled_sscanf(build, stripped):
+    report = _report(build, "binary__bin12_contracts_and_input", stripped)
+    assert "BLINT-MS-UNINIT-002" in _rules_in(report, "bad_sscanf_unchecked")
+    assert "BLINT-MS-UNINIT-002" not in _rules_in(report, "good_sscanf_checked")
+
+
+@pytest.mark.parametrize("build", sorted(BUILDS))
+@pytest.mark.parametrize("stripped", [False, True])
+def test_null002_labelled_getenv(build, stripped):
+    report = _report(build, "binary__bin12_contracts_and_input", stripped)
+    assert "BLINT-MS-NULL-002" in _rules_in(report, "bad_getenv_unchecked")
+    assert "BLINT-MS-NULL-002" not in _rules_in(report, "good_getenv_checked")
+    traps = _report(build, "binary__bin19_detector_traps2", stripped)
+    assert "BLINT-MS-NULL-002" not in _rules_in(traps, "good_getenv_checked_on_copy")
+
+
+@pytest.mark.parametrize("build", sorted(BUILDS))
+@pytest.mark.parametrize("stripped", [False, True])
+def test_null003_labelled_mmap(build, stripped):
+    report = _report(build, "binary__bin12_contracts_and_input", stripped)
+    assert "BLINT-MS-NULL-003" in _rules_in(report, "bad_mmap_null_check")
+    assert "BLINT-MS-NULL-003" not in _rules_in(report, "good_mmap_failed_check")
+    traps = _report(build, "binary__bin19_detector_traps2", stripped)
+    assert "BLINT-MS-NULL-003" not in _rules_in(traps, "good_mmap_map_failed19")
+
+
+@pytest.mark.parametrize("build", sorted(BUILDS))
+@pytest.mark.parametrize("stripped", [False, True])
+def test_fmt002_labelled_short_format(build, stripped):
+    report = _report(build, "binary__bin12_contracts_and_input", stripped)
+    assert "BLINT-MS-FMT-002" in _rules_in(report, "bad_format_too_few_arguments")
+    assert "BLINT-MS-FMT-002" not in _rules_in(report, "good_format_arguments")
+
+
+@pytest.mark.parametrize("build", sorted(BUILDS))
+@pytest.mark.parametrize("stripped", [False, True])
+def test_stack002_labelled_escapes(build, stripped):
+    report = _report(build, "binary__bin10_returns_and_lifetimes", stripped)
+    assert "BLINT-MS-STACK-002" in _rules_in(report, "bad_return_stack_buffer")
+    assert "BLINT-MS-STACK-002" in _rules_in(report, "bad_store_stack_address")
+    assert "BLINT-MS-STACK-002" not in _rules_in(report, "good_store_heap_copy")
+    contracts = _report(build, "binary__bin12_contracts_and_input", stripped)
+    assert "BLINT-MS-STACK-002" in _rules_in(contracts, "bad_putenv_stack")
+    assert "BLINT-MS-STACK-002" not in _rules_in(contracts, "good_putenv_heap")
+    traps = _report(build, "binary__bin19_detector_traps2", stripped)
+    assert "BLINT-MS-STACK-002" not in _rules_in(traps, "good_frame_address_to_readers")
+    if build.endswith("-O0"):
+        # At -O2 the compiler deletes the body (a store through a
+        # never-assigned global) and the truth marks it absent.
+        assert "BLINT-MS-STACK-002" in _rules_in(traps, "bad_frame_address_stored_to_heap")
+
+
+@pytest.mark.parametrize("build", sorted(BUILDS))
+@pytest.mark.parametrize("stripped", [False, True])
+def test_stack003_labelled_alloca_loop(build, stripped):
+    report = _report(build, "binary__bin10_returns_and_lifetimes", stripped)
+    assert "BLINT-MS-STACK-003" in _rules_in(report, "bad_alloca_in_loop")
+    assert "BLINT-MS-STACK-003" not in _rules_in(report, "good_buffer_outside_loop")
+    traps = _report(build, "binary__bin19_detector_traps2", stripped)
+    assert "BLINT-MS-STACK-003" not in _rules_in(traps, "good_vla_in_loop_restored19")
+
+
+@pytest.mark.parametrize("build", sorted(BUILDS))
+@pytest.mark.parametrize("stripped", [False, True])
+def test_uninit001_labelled_reads(build, stripped):
+    report = _report(build, "binary__bin10_returns_and_lifetimes", stripped)
+    assert "BLINT-MS-UNINIT-001" in _rules_in(report, "bad_uninitialised_read")
+    assert "BLINT-MS-UNINIT-001" not in _rules_in(report, "good_initialised_read")
+
+
+@pytest.mark.parametrize("build", sorted(BUILDS))
+@pytest.mark.parametrize("stripped", [False, True])
+def test_fd001_labelled_file_closes(build, stripped):
+    report = _report(build, "binary__bin12_contracts_and_input", stripped)
+    assert "BLINT-MS-FD-001" in _rules_in(report, "bad_fprintf_after_fclose")
+    assert "BLINT-MS-FD-001" in _rules_in(report, "bad_double_fclose")
+    assert "BLINT-MS-FD-001" not in _rules_in(report, "good_fprintf_before_fclose")
+    traps = _report(build, "binary__bin19_detector_traps2", stripped)
+    assert "BLINT-MS-FD-001" not in _rules_in(traps, "good_fclose_branch_disjoint")
+
+
+@pytest.mark.parametrize("build", sorted(BUILDS))
+@pytest.mark.parametrize("stripped", [False, True])
+def test_fd002_labelled_descriptor_closes(build, stripped):
+    report = _report(build, "binary__bin11_descriptors_and_pointers", stripped)
+    assert "BLINT-MS-FD-002" in _rules_in(report, "bad_read_after_close")
+    assert "BLINT-MS-FD-002" in _rules_in(report, "bad_double_close")
+    assert "BLINT-MS-FD-002" not in _rules_in(report, "good_read_then_close")
+    assert "BLINT-MS-FD-002" not in _rules_in(report, "good_close_once")
+    traps = _report(build, "binary__bin19_detector_traps2", stripped)
+    assert "BLINT-MS-FD-002" not in _rules_in(traps, "good_close_loop_different_descriptors19")
+
+
+@pytest.mark.parametrize("build", sorted(BUILDS))
+@pytest.mark.parametrize("stripped", [False, True])
+def test_heap007_labelled_realloc_zero(build, stripped):
+    report = _report(build, "binary__bin11_descriptors_and_pointers", stripped)
+    assert "BLINT-MS-HEAP-007" in _rules_in(report, "bad_realloc_to_zero")
+    assert "BLINT-MS-HEAP-007" not in _rules_in(report, "good_free_instead")
+    traps = _report(build, "binary__bin19_detector_traps2", stripped)
+    assert "BLINT-MS-HEAP-007" not in _rules_in(traps, "good_realloc_proven_nonzero")
+
+
+@pytest.mark.parametrize("build", sorted(BUILDS))
+@pytest.mark.parametrize("stripped", [False, True])
+def test_heap008_labelled_discarded_and_leaked(build, stripped):
+    contracts = _report(build, "binary__bin12_contracts_and_input", stripped)
+    if build.endswith("-O0"):
+        # At -O2 the compiler deletes the discarded malloc call.
+        assert "BLINT-MS-HEAP-008" in _rules_in(contracts, "bad_discarded_allocation")
+    assert "BLINT-MS-HEAP-008" not in _rules_in(contracts, "good_returned_allocation")
+    report = _report(build, "binary__bin11_descriptors_and_pointers", stripped)
+    assert "BLINT-MS-HEAP-008" in _rules_in(report, "bad_leak_on_error")
+    assert "BLINT-MS-HEAP-008" not in _rules_in(report, "good_free_on_error")
+    traps = _report(build, "binary__bin19_detector_traps2", stripped)
+    assert "BLINT-MS-HEAP-008" not in _rules_in(traps, "good_allocation_stored_global19")
+    assert "BLINT-MS-HEAP-008" not in _rules_in(traps, "good_allocation_passed_to_keeper19")
+
+
+@pytest.mark.parametrize("build", sorted(BUILDS))
+@pytest.mark.parametrize("stripped", [False, True])
+def test_idx003_labelled_heap_offsets(build, stripped):
+    report = _report(build, "binary__bin12_contracts_and_input", stripped)
+    if build.endswith("-O0"):
+        # At -O2 the compiler folds the whole body away.
+        assert "BLINT-MS-IDX-003" in _rules_in(report, "bad_constant_offset_past_heap")
+    assert "BLINT-MS-IDX-003" not in _rules_in(report, "good_constant_offset_in_heap")
+
+
+@pytest.mark.parametrize("build", sorted(BUILDS))
+@pytest.mark.parametrize("stripped", [False, True])
+def test_idx004_labelled_signed_indexes(build, stripped):
+    report = _report(build, "binary__bin05_index_bounds", stripped)
+    assert "BLINT-MS-IDX-004" in _rules_in(report, "bad_unchecked_index")
+    assert "BLINT-MS-IDX-004" in _rules_in(report, "bad_one_sided_check")
+    assert "BLINT-MS-IDX-004" not in _rules_in(report, "good_unsigned_check")
+    assert "BLINT-MS-IDX-004" not in _rules_in(report, "good_masked_index")
+
+
+@pytest.mark.parametrize("build", sorted(BUILDS))
+@pytest.mark.parametrize("stripped", [False, True])
+def test_int004_labelled_input_sizes(build, stripped):
+    report = _report(build, "binary__bin12_contracts_and_input", stripped)
+    assert "BLINT-MS-INT-004" in _rules_in(report, "bad_size_from_input")
+    assert "BLINT-MS-INT-004" not in _rules_in(report, "good_size_from_input_bounded")
+    traps = _report(build, "binary__bin19_detector_traps2", stripped)
+    assert "BLINT-MS-INT-004" in _rules_in(traps, "bad_input_size_checked_below_only19")
+    assert "BLINT-MS-INT-004" not in _rules_in(traps, "good_input_size_checked_above19")
+
+
+@pytest.mark.parametrize("build", sorted(BUILDS))
+@pytest.mark.parametrize("stripped", [False, True])
+def test_ptr001_labelled_input_pointers(build, stripped):
+    report = _report(build, "binary__bin11_descriptors_and_pointers", stripped)
+    assert "BLINT-MS-PTR-001" in _rules_in(report, "bad_pointer_from_input")
+    assert "BLINT-MS-PTR-001" not in _rules_in(report, "good_offset_from_input")
+    traps = _report(build, "binary__bin19_detector_traps2", stripped)
+    assert "BLINT-MS-PTR-001" not in _rules_in(traps, "good_offset_checked_object19")
+
+
+@pytest.mark.parametrize("build", sorted(BUILDS))
+@pytest.mark.parametrize("stripped", [False, True])
+def test_ptr002_labelled_pointer_differences(build, stripped):
+    traps = _report(build, "binary__bin19_detector_traps2", stripped)
+    assert "BLINT-MS-PTR-002" in _rules_in(traps, "bad_pointer_difference_as_length19")
+    assert "BLINT-MS-PTR-002" not in _rules_in(traps, "good_pointer_difference_same_object19")
+
+
+@pytest.mark.parametrize("build", sorted(BUILDS))
 def test_compiler_idioms_stay_silent(build):
     # Detector rules stay silent; the banned-list review may report
     # the memcpy-shaped calls themselves, counted apart.
@@ -301,7 +545,10 @@ def test_heap_use_after_free_fixtures(build):
     assert "BLINT-MS-HEAP-001" in _rules_in(report, "bad_direct")
     assert "BLINT-MS-HEAP-001" in _rules_in(report, "bad_interprocedural")
     assert _rules_in(report, "good_nulled") == set()
-    assert _rules_in(report, "bad_conditional") == set()
+    # The conditional free leaks on the path that skips it, which
+    # the leak rule reports; the use-after-free stays silent under
+    # must-information.
+    assert _rules_in(report, "bad_conditional") <= {"BLINT-MS-HEAP-008"}
 
 
 @pytest.mark.parametrize("build", ["x86_64-O0", "aarch64-O0"])
@@ -505,11 +752,13 @@ def test_bin18_detector_traps(build):
     assert "BLINT-MS-COPY-001" in _rules_in(report, "bad_struct_member_copy")
     for function in (
         "good_realloc_second_reference",
-        "good_free_replaced_by_heap",
         "good_null_guard_on_copy",
         "good_struct_member_copy",
     ):
         assert _rules_in(report, function) == set(), function
+    # consume_trap reads buf[0] before any store to it in this
+    # fixture: a genuine uninitialised read the heap trap predates.
+    assert _rules_in(report, "good_free_replaced_by_heap") == {"BLINT-MS-UNINIT-001"}
     # At -O0 the extent comes from one source only, so the
     # saved-register bound covers the copy and it stays silent.
     assert "BLINT-MS-COPY-001" not in _rules_in(report, "bad_single_source_bound")
@@ -536,7 +785,13 @@ def test_bin18_provenance_traps_stay_silent(build, stripped):
         assert rule_id not in _rules_in(report, function), function
     if not stripped:
         for function in PROVENANCE_TRAPS:
-            assert _rules_in(report, function) == set(), function
+            if function == "good_loop_site_frees":
+                # At -O2 the loop unrolls into two allocation sites;
+                # the first block genuinely leaks when the second
+                # allocation fails and the function returns.
+                assert _rules_in(report, function) <= {"BLINT-MS-HEAP-008"}, function
+            else:
+                assert _rules_in(report, function) == set(), function
 
 
 @pytest.mark.parametrize("build", list(BUILDS))

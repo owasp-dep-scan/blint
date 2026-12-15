@@ -227,7 +227,28 @@ def _step_replay(
     no-return call, a tail call out of the function, or a return. The
     three path-ending events leave the state untouched, because the
     driver applies no effect past them and nothing reads it.
+
+    The step runs with the context's entry-block mark set for
+    ``block``, as the driver's walk does, so a store of an argument
+    register at the end of the entry block records its spill slot
+    whichever caller steps it.
     """
+    ctx = fx.ctx
+    saved_entry_block = ctx.in_entry_block
+    ctx.in_entry_block = block == 0
+    try:
+        return _step_replay_in_block(state, ins, fx, block, call_names)
+    finally:
+        ctx.in_entry_block = saved_entry_block
+
+
+def _step_replay_in_block(
+    state: AbstractState,
+    ins: Instruction,
+    fx: FixedPoint,
+    block: int,
+    call_names: Mapping[int, str] | None,
+) -> str:
     if ins.kind is InstructionKind.CALL and ins.target is not None and (
         ins.target == ins.address + ins.size
         or i386_pic_thunk_register(ins, fx.ctx) is not None
