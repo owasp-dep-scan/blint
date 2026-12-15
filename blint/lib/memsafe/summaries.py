@@ -130,6 +130,13 @@ class CallTargets:
     def from_binary(cls, parsed_obj: Any, functions: Mapping[int, int]) -> CallTargets:
         """The binding tables of one binary, from its own symbols."""
         targets = cls(functions)
+        # The stubs and slots the import tables name, on every
+        # format: a tail jump to a stub carries no import name of
+        # its own, and the summary walk reads it from here.
+        from blint.lib.call_names import call_name_lookup
+
+        for address, import_name in call_name_lookup(parsed_obj).items():
+            targets.import_names[address] = (import_name.name, import_name.library)
         if _is_elf(parsed_obj):
             import lief
 
@@ -1381,7 +1388,8 @@ class BinaryAnalysis:
 
     ``summary_status`` records, per function address, ``summarised``
     or why the function has no summary, so a corpus run can account
-    for the parts the pass left conservative.
+    for the parts the pass left conservative. ``budget_hit`` says the
+    pass stopped at its step limit with functions left unanalysed.
     """
 
     arch: str
@@ -1391,6 +1399,7 @@ class BinaryAnalysis:
     components: int = 0
     largest_component: int = 0
     max_component_iterations: int = 0
+    budget_hit: bool = False
 
 
 def analyze_binary(
@@ -1403,11 +1412,15 @@ def analyze_binary(
     cfi: Any | None = None,
     import_lookup: Mapping[int, Any] | None = None,
     memory: Any | None = None,
+    max_steps: int = 0,
 ) -> BinaryAnalysis:
     """Analyse every function of one binary, bottom-up, with summaries.
 
     ``functions`` lists the functions to analyse; without it the ELF
-    symbol table names them. The summaries feed the call effect the
+    symbol table names them. ``max_steps`` (0 for none) bounds the
+    fixed-point steps of the whole pass: once the analyses so far
+    have taken that many, no further component starts, the functions
+    left have no analysis, and ``budget_hit`` is set. The summaries feed the call effect the
     engine runs under, so each function's analysis already sees the
     summaries of its callees. Nothing here reaches blint's metadata
     output; the CLI does not run this pass.
@@ -1434,7 +1447,11 @@ def analyze_binary(
     # Bottom-up over the condensation: Tarjan emits a component only
     # after every component it reaches, so callees are summarised
     # before their callers.
+    steps_taken = 0
     for component in components:
+        if max_steps and steps_taken >= max_steps:
+            out.budget_hit = True
+            break
         out.max_component_iterations = max(
             out.max_component_iterations,
             _analyse_component(
@@ -1453,6 +1470,9 @@ def analyze_binary(
                 names=names,
                 recursive=len(component) > 1 or component[0] in graph.get(component[0], ()),
             ),
+        )
+        steps_taken += sum(
+            int(getattr(out.analyses.get(address), "steps", 0) or 0) for address in component
         )
     return out
 

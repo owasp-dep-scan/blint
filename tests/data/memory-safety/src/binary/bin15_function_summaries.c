@@ -70,7 +70,7 @@ void d_bad_helper_overflow(const char *in)
 {
     char buf[16];
     g_probe = 5;
-    d_copy_bytes(buf, in, 64); /* @nofinding: the call goes through the PLT and can be replaced */
+    d_copy_bytes(buf, in, 64); /* @expect cwe=121 kind=stack-buffer-overflow sink=d_copy_bytes needs=interproc frame-layout */
     consume(buf, sizeof(buf));
     consume((char *)&g_probe, sizeof(g_probe));
 }

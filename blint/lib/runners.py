@@ -1486,6 +1486,7 @@ class AnalysisRunner:
                 min_confidence=blint_options.min_confidence,
                 max_function_instructions=blint_options.memory_safety_max_function_instructions,
                 max_binary_instructions=blint_options.memory_safety_max_binary_instructions,
+                debug_dirs=blint_options.debug_dirs,
             )
             if report is None:
                 return

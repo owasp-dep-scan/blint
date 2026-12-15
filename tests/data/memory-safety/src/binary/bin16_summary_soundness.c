@@ -62,8 +62,8 @@ void leak_caller(void)
  * constant may still pass a second format that stores through p. */
 BOUND void two_formats(const char *a, const char *b, int *p)
 {
-    printf(a);    /* @nofinding */
-    printf(b, p); /* @nofinding */
+    printf(a);    /* @expect cwe=134 kind=format-string sink=printf */
+    printf(b, p); /* @expect cwe=134 kind=format-string sink=printf */
 }
 
 void two_formats_caller(const char *b)
@@ -195,7 +195,7 @@ BOUND void *freed_allocation(size_t n)
 {
     void *p = malloc(n);
     free(p);  /* @nofinding */
-    return p; /* @nofinding */
+    return p; /* @expect cwe=416 kind=use-after-free sink=return */
 }
 
 /* ---- code the engine reads only in part ---- */

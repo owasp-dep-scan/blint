@@ -57,10 +57,19 @@
   "binary": "bin/apple/macos-arm64/plain-O0/binary__bin14_api_summaries.dylib",
   "stripped": "stripped/apple/macos-arm64/plain-O0/binary__bin14_api_summaries.dylib",
   "truth": "truth/apple/macos-arm64/plain-O0/binary__bin14_api_summaries.json",
-  "expected_present": 0,
-  "expected_total": 0,
-  "negatives_present": 23,
-  "negatives_total": 23
+  "expected_present": 1,
+  "expected_total": 1,
+  "negatives_present": 22,
+  "negatives_total": 22
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O0/binary__bin18_detector_traps.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O0/binary__bin18_detector_traps.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O0/binary__bin18_detector_traps.json",
+  "expected_present": 5,
+  "expected_total": 5,
+  "negatives_present": 10,
+  "negatives_total": 10
  },
  {
   "binary": "bin/apple/macos-arm64/plain-O2/binary__bin01_libc_call_sizes.dylib",
@@ -183,28 +192,28 @@
   "binary": "bin/apple/macos-arm64/plain-O2/binary__bin14_api_summaries.dylib",
   "stripped": "stripped/apple/macos-arm64/plain-O2/binary__bin14_api_summaries.dylib",
   "truth": "truth/apple/macos-arm64/plain-O2/binary__bin14_api_summaries.json",
-  "expected_present": 0,
-  "expected_total": 0,
-  "negatives_present": 19,
-  "negatives_total": 23
+  "expected_present": 1,
+  "expected_total": 1,
+  "negatives_present": 18,
+  "negatives_total": 22
  },
  {
   "binary": "bin/apple/macos-arm64/plain-O2/binary__bin15_function_summaries.dylib",
   "stripped": "stripped/apple/macos-arm64/plain-O2/binary__bin15_function_summaries.dylib",
   "truth": "truth/apple/macos-arm64/plain-O2/binary__bin15_function_summaries.json",
-  "expected_present": 1,
-  "expected_total": 1,
-  "negatives_present": 24,
-  "negatives_total": 24
+  "expected_present": 2,
+  "expected_total": 2,
+  "negatives_present": 23,
+  "negatives_total": 23
  },
  {
   "binary": "bin/apple/macos-arm64/plain-O2/binary__bin16_summary_soundness.dylib",
   "stripped": "stripped/apple/macos-arm64/plain-O2/binary__bin16_summary_soundness.dylib",
   "truth": "truth/apple/macos-arm64/plain-O2/binary__bin16_summary_soundness.json",
-  "expected_present": 0,
-  "expected_total": 0,
-  "negatives_present": 24,
-  "negatives_total": 27
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 21,
+  "negatives_total": 24
  },
  {
   "binary": "bin/apple/macos-arm64/plain-O2/binary__bin17_arch_i386_arm32.dylib",
@@ -214,6 +223,15 @@
   "expected_total": 0,
   "negatives_present": 6,
   "negatives_total": 24
+ },
+ {
+  "binary": "bin/apple/macos-arm64/plain-O2/binary__bin18_detector_traps.dylib",
+  "stripped": "stripped/apple/macos-arm64/plain-O2/binary__bin18_detector_traps.dylib",
+  "truth": "truth/apple/macos-arm64/plain-O2/binary__bin18_detector_traps.json",
+  "expected_present": 4,
+  "expected_total": 5,
+  "negatives_present": 7,
+  "negatives_total": 10
  },
  {
   "binary": "bin/apple/macos-arm64/plain-O2/c__cwe122_heap_buffer_overflow.dylib",
@@ -453,28 +471,28 @@
   "binary": "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin14_api_summaries.so",
   "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin14_api_summaries.so",
   "truth": "truth/zig/linux-aarch64-gnu/plain-O0/binary__bin14_api_summaries.json",
-  "expected_present": 0,
-  "expected_total": 0,
-  "negatives_present": 23,
-  "negatives_total": 23
+  "expected_present": 1,
+  "expected_total": 1,
+  "negatives_present": 22,
+  "negatives_total": 22
  },
  {
   "binary": "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin15_function_summaries.so",
   "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin15_function_summaries.so",
   "truth": "truth/zig/linux-aarch64-gnu/plain-O0/binary__bin15_function_summaries.json",
-  "expected_present": 1,
-  "expected_total": 1,
-  "negatives_present": 24,
-  "negatives_total": 24
+  "expected_present": 2,
+  "expected_total": 2,
+  "negatives_present": 23,
+  "negatives_total": 23
  },
  {
   "binary": "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin16_summary_soundness.so",
   "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin16_summary_soundness.so",
   "truth": "truth/zig/linux-aarch64-gnu/plain-O0/binary__bin16_summary_soundness.json",
-  "expected_present": 0,
-  "expected_total": 0,
-  "negatives_present": 27,
-  "negatives_total": 27
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 24,
+  "negatives_total": 24
  },
  {
   "binary": "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin17_arch_i386_arm32.so",
@@ -484,6 +502,15 @@
   "expected_total": 0,
   "negatives_present": 6,
   "negatives_total": 24
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin18_detector_traps.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin18_detector_traps.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O0/binary__bin18_detector_traps.json",
+  "expected_present": 5,
+  "expected_total": 5,
+  "negatives_present": 10,
+  "negatives_total": 10
  },
  {
   "binary": "bin/zig/linux-aarch64-gnu/plain-O0/c__cwe122_heap_buffer_overflow.so",
@@ -696,28 +723,28 @@
   "binary": "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin14_api_summaries.so",
   "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin14_api_summaries.so",
   "truth": "truth/zig/linux-aarch64-gnu/plain-O2/binary__bin14_api_summaries.json",
-  "expected_present": 0,
-  "expected_total": 0,
-  "negatives_present": 19,
-  "negatives_total": 23
+  "expected_present": 1,
+  "expected_total": 1,
+  "negatives_present": 18,
+  "negatives_total": 22
  },
  {
   "binary": "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin15_function_summaries.so",
   "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin15_function_summaries.so",
   "truth": "truth/zig/linux-aarch64-gnu/plain-O2/binary__bin15_function_summaries.json",
-  "expected_present": 1,
-  "expected_total": 1,
-  "negatives_present": 24,
-  "negatives_total": 24
+  "expected_present": 2,
+  "expected_total": 2,
+  "negatives_present": 23,
+  "negatives_total": 23
  },
  {
   "binary": "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin16_summary_soundness.so",
   "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin16_summary_soundness.so",
   "truth": "truth/zig/linux-aarch64-gnu/plain-O2/binary__bin16_summary_soundness.json",
-  "expected_present": 0,
-  "expected_total": 0,
-  "negatives_present": 27,
-  "negatives_total": 27
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 24,
+  "negatives_total": 24
  },
  {
   "binary": "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin17_arch_i386_arm32.so",
@@ -727,6 +754,15 @@
   "expected_total": 0,
   "negatives_present": 6,
   "negatives_total": 24
+ },
+ {
+  "binary": "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin18_detector_traps.so",
+  "stripped": "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin18_detector_traps.so",
+  "truth": "truth/zig/linux-aarch64-gnu/plain-O2/binary__bin18_detector_traps.json",
+  "expected_present": 4,
+  "expected_total": 5,
+  "negatives_present": 7,
+  "negatives_total": 10
  },
  {
   "binary": "bin/zig/linux-aarch64-gnu/plain-O2/c__cwe122_heap_buffer_overflow.so",
@@ -939,28 +975,28 @@
   "binary": "bin/zig/linux-armhf-gnu/plain-O0/binary__bin14_api_summaries.so",
   "stripped": "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin14_api_summaries.so",
   "truth": "truth/zig/linux-armhf-gnu/plain-O0/binary__bin14_api_summaries.json",
-  "expected_present": 0,
-  "expected_total": 0,
-  "negatives_present": 23,
-  "negatives_total": 23
+  "expected_present": 1,
+  "expected_total": 1,
+  "negatives_present": 22,
+  "negatives_total": 22
  },
  {
   "binary": "bin/zig/linux-armhf-gnu/plain-O0/binary__bin15_function_summaries.so",
   "stripped": "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin15_function_summaries.so",
   "truth": "truth/zig/linux-armhf-gnu/plain-O0/binary__bin15_function_summaries.json",
-  "expected_present": 1,
-  "expected_total": 1,
-  "negatives_present": 24,
-  "negatives_total": 24
+  "expected_present": 2,
+  "expected_total": 2,
+  "negatives_present": 23,
+  "negatives_total": 23
  },
  {
   "binary": "bin/zig/linux-armhf-gnu/plain-O0/binary__bin16_summary_soundness.so",
   "stripped": "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin16_summary_soundness.so",
   "truth": "truth/zig/linux-armhf-gnu/plain-O0/binary__bin16_summary_soundness.json",
-  "expected_present": 0,
-  "expected_total": 0,
-  "negatives_present": 24,
-  "negatives_total": 27
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 21,
+  "negatives_total": 24
  },
  {
   "binary": "bin/zig/linux-armhf-gnu/plain-O0/binary__bin17_arch_i386_arm32.so",
@@ -970,6 +1006,15 @@
   "expected_total": 0,
   "negatives_present": 18,
   "negatives_total": 24
+ },
+ {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O0/binary__bin18_detector_traps.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin18_detector_traps.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O0/binary__bin18_detector_traps.json",
+  "expected_present": 5,
+  "expected_total": 5,
+  "negatives_present": 10,
+  "negatives_total": 10
  },
  {
   "binary": "bin/zig/linux-armhf-gnu/plain-O2/binary__bin01_libc_call_sizes.so",
@@ -1083,28 +1128,28 @@
   "binary": "bin/zig/linux-armhf-gnu/plain-O2/binary__bin14_api_summaries.so",
   "stripped": "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin14_api_summaries.so",
   "truth": "truth/zig/linux-armhf-gnu/plain-O2/binary__bin14_api_summaries.json",
-  "expected_present": 0,
-  "expected_total": 0,
-  "negatives_present": 19,
-  "negatives_total": 23
+  "expected_present": 1,
+  "expected_total": 1,
+  "negatives_present": 18,
+  "negatives_total": 22
  },
  {
   "binary": "bin/zig/linux-armhf-gnu/plain-O2/binary__bin15_function_summaries.so",
   "stripped": "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin15_function_summaries.so",
   "truth": "truth/zig/linux-armhf-gnu/plain-O2/binary__bin15_function_summaries.json",
-  "expected_present": 1,
-  "expected_total": 1,
-  "negatives_present": 24,
-  "negatives_total": 24
+  "expected_present": 2,
+  "expected_total": 2,
+  "negatives_present": 23,
+  "negatives_total": 23
  },
  {
   "binary": "bin/zig/linux-armhf-gnu/plain-O2/binary__bin16_summary_soundness.so",
   "stripped": "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin16_summary_soundness.so",
   "truth": "truth/zig/linux-armhf-gnu/plain-O2/binary__bin16_summary_soundness.json",
-  "expected_present": 0,
-  "expected_total": 0,
-  "negatives_present": 24,
-  "negatives_total": 27
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 21,
+  "negatives_total": 24
  },
  {
   "binary": "bin/zig/linux-armhf-gnu/plain-O2/binary__bin17_arch_i386_arm32.so",
@@ -1114,6 +1159,15 @@
   "expected_total": 0,
   "negatives_present": 18,
   "negatives_total": 24
+ },
+ {
+  "binary": "bin/zig/linux-armhf-gnu/plain-O2/binary__bin18_detector_traps.so",
+  "stripped": "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin18_detector_traps.so",
+  "truth": "truth/zig/linux-armhf-gnu/plain-O2/binary__bin18_detector_traps.json",
+  "expected_present": 4,
+  "expected_total": 5,
+  "negatives_present": 7,
+  "negatives_total": 10
  },
  {
   "binary": "bin/zig/linux-i386-gnu/plain-O0/binary__bin01_libc_call_sizes.so",
@@ -1227,28 +1281,28 @@
   "binary": "bin/zig/linux-i386-gnu/plain-O0/binary__bin14_api_summaries.so",
   "stripped": "stripped/zig/linux-i386-gnu/plain-O0/binary__bin14_api_summaries.so",
   "truth": "truth/zig/linux-i386-gnu/plain-O0/binary__bin14_api_summaries.json",
-  "expected_present": 0,
-  "expected_total": 0,
-  "negatives_present": 23,
-  "negatives_total": 23
+  "expected_present": 1,
+  "expected_total": 1,
+  "negatives_present": 22,
+  "negatives_total": 22
  },
  {
   "binary": "bin/zig/linux-i386-gnu/plain-O0/binary__bin15_function_summaries.so",
   "stripped": "stripped/zig/linux-i386-gnu/plain-O0/binary__bin15_function_summaries.so",
   "truth": "truth/zig/linux-i386-gnu/plain-O0/binary__bin15_function_summaries.json",
-  "expected_present": 1,
-  "expected_total": 1,
-  "negatives_present": 24,
-  "negatives_total": 24
+  "expected_present": 2,
+  "expected_total": 2,
+  "negatives_present": 23,
+  "negatives_total": 23
  },
  {
   "binary": "bin/zig/linux-i386-gnu/plain-O0/binary__bin16_summary_soundness.so",
   "stripped": "stripped/zig/linux-i386-gnu/plain-O0/binary__bin16_summary_soundness.so",
   "truth": "truth/zig/linux-i386-gnu/plain-O0/binary__bin16_summary_soundness.json",
-  "expected_present": 0,
-  "expected_total": 0,
-  "negatives_present": 24,
-  "negatives_total": 27
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 21,
+  "negatives_total": 24
  },
  {
   "binary": "bin/zig/linux-i386-gnu/plain-O0/binary__bin17_arch_i386_arm32.so",
@@ -1258,6 +1312,15 @@
   "expected_total": 0,
   "negatives_present": 12,
   "negatives_total": 24
+ },
+ {
+  "binary": "bin/zig/linux-i386-gnu/plain-O0/binary__bin18_detector_traps.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O0/binary__bin18_detector_traps.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O0/binary__bin18_detector_traps.json",
+  "expected_present": 5,
+  "expected_total": 5,
+  "negatives_present": 10,
+  "negatives_total": 10
  },
  {
   "binary": "bin/zig/linux-i386-gnu/plain-O2/binary__bin01_libc_call_sizes.so",
@@ -1371,28 +1434,28 @@
   "binary": "bin/zig/linux-i386-gnu/plain-O2/binary__bin14_api_summaries.so",
   "stripped": "stripped/zig/linux-i386-gnu/plain-O2/binary__bin14_api_summaries.so",
   "truth": "truth/zig/linux-i386-gnu/plain-O2/binary__bin14_api_summaries.json",
-  "expected_present": 0,
-  "expected_total": 0,
-  "negatives_present": 19,
-  "negatives_total": 23
+  "expected_present": 1,
+  "expected_total": 1,
+  "negatives_present": 18,
+  "negatives_total": 22
  },
  {
   "binary": "bin/zig/linux-i386-gnu/plain-O2/binary__bin15_function_summaries.so",
   "stripped": "stripped/zig/linux-i386-gnu/plain-O2/binary__bin15_function_summaries.so",
   "truth": "truth/zig/linux-i386-gnu/plain-O2/binary__bin15_function_summaries.json",
-  "expected_present": 1,
-  "expected_total": 1,
-  "negatives_present": 24,
-  "negatives_total": 24
+  "expected_present": 2,
+  "expected_total": 2,
+  "negatives_present": 23,
+  "negatives_total": 23
  },
  {
   "binary": "bin/zig/linux-i386-gnu/plain-O2/binary__bin16_summary_soundness.so",
   "stripped": "stripped/zig/linux-i386-gnu/plain-O2/binary__bin16_summary_soundness.so",
   "truth": "truth/zig/linux-i386-gnu/plain-O2/binary__bin16_summary_soundness.json",
-  "expected_present": 0,
-  "expected_total": 0,
-  "negatives_present": 24,
-  "negatives_total": 27
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 21,
+  "negatives_total": 24
  },
  {
   "binary": "bin/zig/linux-i386-gnu/plain-O2/binary__bin17_arch_i386_arm32.so",
@@ -1402,6 +1465,15 @@
   "expected_total": 0,
   "negatives_present": 12,
   "negatives_total": 24
+ },
+ {
+  "binary": "bin/zig/linux-i386-gnu/plain-O2/binary__bin18_detector_traps.so",
+  "stripped": "stripped/zig/linux-i386-gnu/plain-O2/binary__bin18_detector_traps.so",
+  "truth": "truth/zig/linux-i386-gnu/plain-O2/binary__bin18_detector_traps.json",
+  "expected_present": 4,
+  "expected_total": 5,
+  "negatives_present": 7,
+  "negatives_total": 10
  },
  {
   "binary": "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin01_libc_call_sizes.so",
@@ -1515,28 +1587,28 @@
   "binary": "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin14_api_summaries.so",
   "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin14_api_summaries.so",
   "truth": "truth/zig/linux-x86_64-gnu/plain-O0/binary__bin14_api_summaries.json",
-  "expected_present": 0,
-  "expected_total": 0,
-  "negatives_present": 23,
-  "negatives_total": 23
+  "expected_present": 1,
+  "expected_total": 1,
+  "negatives_present": 22,
+  "negatives_total": 22
  },
  {
   "binary": "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin15_function_summaries.so",
   "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin15_function_summaries.so",
   "truth": "truth/zig/linux-x86_64-gnu/plain-O0/binary__bin15_function_summaries.json",
-  "expected_present": 1,
-  "expected_total": 1,
-  "negatives_present": 24,
-  "negatives_total": 24
+  "expected_present": 2,
+  "expected_total": 2,
+  "negatives_present": 23,
+  "negatives_total": 23
  },
  {
   "binary": "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin16_summary_soundness.so",
   "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin16_summary_soundness.so",
   "truth": "truth/zig/linux-x86_64-gnu/plain-O0/binary__bin16_summary_soundness.json",
-  "expected_present": 0,
-  "expected_total": 0,
-  "negatives_present": 27,
-  "negatives_total": 27
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 24,
+  "negatives_total": 24
  },
  {
   "binary": "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin17_arch_i386_arm32.so",
@@ -1546,6 +1618,15 @@
   "expected_total": 0,
   "negatives_present": 6,
   "negatives_total": 24
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin18_detector_traps.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin18_detector_traps.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O0/binary__bin18_detector_traps.json",
+  "expected_present": 5,
+  "expected_total": 5,
+  "negatives_present": 10,
+  "negatives_total": 10
  },
  {
   "binary": "bin/zig/linux-x86_64-gnu/plain-O0/c__cwe122_heap_buffer_overflow.so",
@@ -1767,28 +1848,28 @@
   "binary": "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin14_api_summaries.so",
   "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin14_api_summaries.so",
   "truth": "truth/zig/linux-x86_64-gnu/plain-O2/binary__bin14_api_summaries.json",
-  "expected_present": 0,
-  "expected_total": 0,
-  "negatives_present": 19,
-  "negatives_total": 23
+  "expected_present": 1,
+  "expected_total": 1,
+  "negatives_present": 18,
+  "negatives_total": 22
  },
  {
   "binary": "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin15_function_summaries.so",
   "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin15_function_summaries.so",
   "truth": "truth/zig/linux-x86_64-gnu/plain-O2/binary__bin15_function_summaries.json",
-  "expected_present": 1,
-  "expected_total": 1,
-  "negatives_present": 24,
-  "negatives_total": 24
+  "expected_present": 2,
+  "expected_total": 2,
+  "negatives_present": 23,
+  "negatives_total": 23
  },
  {
   "binary": "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin16_summary_soundness.so",
   "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin16_summary_soundness.so",
   "truth": "truth/zig/linux-x86_64-gnu/plain-O2/binary__bin16_summary_soundness.json",
-  "expected_present": 0,
-  "expected_total": 0,
-  "negatives_present": 27,
-  "negatives_total": 27
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 24,
+  "negatives_total": 24
  },
  {
   "binary": "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin17_arch_i386_arm32.so",
@@ -1798,6 +1879,15 @@
   "expected_total": 0,
   "negatives_present": 6,
   "negatives_total": 24
+ },
+ {
+  "binary": "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin18_detector_traps.so",
+  "stripped": "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin18_detector_traps.so",
+  "truth": "truth/zig/linux-x86_64-gnu/plain-O2/binary__bin18_detector_traps.json",
+  "expected_present": 4,
+  "expected_total": 5,
+  "negatives_present": 7,
+  "negatives_total": 10
  },
  {
   "binary": "bin/zig/linux-x86_64-gnu/plain-O2/c__cwe122_heap_buffer_overflow.so",
@@ -2028,28 +2118,28 @@
   "binary": "bin/zig/wasm32-wasi/plain-O0/binary__bin14_api_summaries.wasm",
   "stripped": "stripped/zig/wasm32-wasi/plain-O0/binary__bin14_api_summaries.wasm",
   "truth": "truth/zig/wasm32-wasi/plain-O0/binary__bin14_api_summaries.json",
-  "expected_present": 0,
-  "expected_total": 0,
-  "negatives_present": 16,
-  "negatives_total": 23
+  "expected_present": 1,
+  "expected_total": 1,
+  "negatives_present": 15,
+  "negatives_total": 22
  },
  {
   "binary": "bin/zig/wasm32-wasi/plain-O0/binary__bin15_function_summaries.wasm",
   "stripped": "stripped/zig/wasm32-wasi/plain-O0/binary__bin15_function_summaries.wasm",
   "truth": "truth/zig/wasm32-wasi/plain-O0/binary__bin15_function_summaries.json",
-  "expected_present": 1,
-  "expected_total": 1,
-  "negatives_present": 22,
-  "negatives_total": 24
+  "expected_present": 2,
+  "expected_total": 2,
+  "negatives_present": 21,
+  "negatives_total": 23
  },
  {
   "binary": "bin/zig/wasm32-wasi/plain-O0/binary__bin16_summary_soundness.wasm",
   "stripped": "stripped/zig/wasm32-wasi/plain-O0/binary__bin16_summary_soundness.wasm",
   "truth": "truth/zig/wasm32-wasi/plain-O0/binary__bin16_summary_soundness.json",
-  "expected_present": 0,
-  "expected_total": 0,
-  "negatives_present": 24,
-  "negatives_total": 27
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 21,
+  "negatives_total": 24
  },
  {
   "binary": "bin/zig/wasm32-wasi/plain-O0/binary__bin17_arch_i386_arm32.wasm",
@@ -2059,6 +2149,15 @@
   "expected_total": 0,
   "negatives_present": 6,
   "negatives_total": 24
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O0/binary__bin18_detector_traps.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O0/binary__bin18_detector_traps.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O0/binary__bin18_detector_traps.json",
+  "expected_present": 4,
+  "expected_total": 5,
+  "negatives_present": 7,
+  "negatives_total": 10
  },
  {
   "binary": "bin/zig/wasm32-wasi/plain-O0/c__cwe122_heap_buffer_overflow.wasm",
@@ -2289,28 +2388,28 @@
   "binary": "bin/zig/wasm32-wasi/plain-O2/binary__bin14_api_summaries.wasm",
   "stripped": "stripped/zig/wasm32-wasi/plain-O2/binary__bin14_api_summaries.wasm",
   "truth": "truth/zig/wasm32-wasi/plain-O2/binary__bin14_api_summaries.json",
-  "expected_present": 0,
-  "expected_total": 0,
-  "negatives_present": 12,
-  "negatives_total": 23
+  "expected_present": 1,
+  "expected_total": 1,
+  "negatives_present": 11,
+  "negatives_total": 22
  },
  {
   "binary": "bin/zig/wasm32-wasi/plain-O2/binary__bin15_function_summaries.wasm",
   "stripped": "stripped/zig/wasm32-wasi/plain-O2/binary__bin15_function_summaries.wasm",
   "truth": "truth/zig/wasm32-wasi/plain-O2/binary__bin15_function_summaries.json",
-  "expected_present": 1,
-  "expected_total": 1,
-  "negatives_present": 22,
-  "negatives_total": 24
+  "expected_present": 2,
+  "expected_total": 2,
+  "negatives_present": 21,
+  "negatives_total": 23
  },
  {
   "binary": "bin/zig/wasm32-wasi/plain-O2/binary__bin16_summary_soundness.wasm",
   "stripped": "stripped/zig/wasm32-wasi/plain-O2/binary__bin16_summary_soundness.wasm",
   "truth": "truth/zig/wasm32-wasi/plain-O2/binary__bin16_summary_soundness.json",
-  "expected_present": 0,
-  "expected_total": 0,
-  "negatives_present": 24,
-  "negatives_total": 27
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 21,
+  "negatives_total": 24
  },
  {
   "binary": "bin/zig/wasm32-wasi/plain-O2/binary__bin17_arch_i386_arm32.wasm",
@@ -2320,6 +2419,15 @@
   "expected_total": 0,
   "negatives_present": 6,
   "negatives_total": 24
+ },
+ {
+  "binary": "bin/zig/wasm32-wasi/plain-O2/binary__bin18_detector_traps.wasm",
+  "stripped": "stripped/zig/wasm32-wasi/plain-O2/binary__bin18_detector_traps.wasm",
+  "truth": "truth/zig/wasm32-wasi/plain-O2/binary__bin18_detector_traps.json",
+  "expected_present": 3,
+  "expected_total": 5,
+  "negatives_present": 4,
+  "negatives_total": 10
  },
  {
   "binary": "bin/zig/wasm32-wasi/plain-O2/c__cwe122_heap_buffer_overflow.wasm",
@@ -2487,9 +2595,18 @@
   "binary": "bin/zig/windows-x86_64-gnu/plain-O2/binary__bin14_api_summaries.dll",
   "stripped": "stripped/zig/windows-x86_64-gnu/plain-O2/binary__bin14_api_summaries.dll",
   "truth": "truth/zig/windows-x86_64-gnu/plain-O2/binary__bin14_api_summaries.json",
-  "expected_present": 0,
-  "expected_total": 0,
-  "negatives_present": 10,
-  "negatives_total": 23
+  "expected_present": 1,
+  "expected_total": 1,
+  "negatives_present": 9,
+  "negatives_total": 22
+ },
+ {
+  "binary": "bin/zig/windows-x86_64-gnu/plain-O2/binary__bin18_detector_traps.dll",
+  "stripped": "stripped/zig/windows-x86_64-gnu/plain-O2/binary__bin18_detector_traps.dll",
+  "truth": "truth/zig/windows-x86_64-gnu/plain-O2/binary__bin18_detector_traps.json",
+  "expected_present": 3,
+  "expected_total": 5,
+  "negatives_present": 4,
+  "negatives_total": 10
  }
 ]
