@@ -1,0 +1,26 @@
+blint/lib/memsafe/detectors/__init__.py
+  h_0926447d100ad2 284-357
+blint/lib/memsafe/detectors/common.py
+  h_0926447d100ad2 223-225,227,231-238
+blint/lib/memsafe/detectors/intidx_rules.py
+  h_0926447d100ad2 15,17-20,27,131,155,162-166,173,189,683-1527
+docs/MEMORY_SAFETY.md
+  h_0926447d100ad2 242-246,506-531
+tests/data/memory-safety/manifest.json
+  h_0926447d100ad2 109,117-118,345-346,569-570,685-686,801-802,873-874,945-946,1017-1018,1089-1090,1209-1210,1333-1334,1457-1458,1541,1577,1781-1782,2013-2014,2157-2158,2301-2302,2545-2546,2753
+tests/data/memory-safety/src/binary/bin19_detector_traps2.c
+  h_0926447d100ad2 260,262-263
+tests/test_memsafe_detectors.py
+  h_0926447d100ad2 345-393
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "34166deed20dd36d6397bd57e5924257d00b4b7a",
+  "prompts": {},
+  "humans": {
+    "h_0926447d100ad2": {
+      "author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
