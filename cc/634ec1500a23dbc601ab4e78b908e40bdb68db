@@ -1,0 +1,24 @@
+blint/lib/memsafe/detectors/__init__.py
+  h_0926447d100ad2 19,403-444,452,462
+blint/lib/memsafe/detectors/stack_rules.py
+  h_0926447d100ad2 1-678
+blint/lib/memsafe/effects.py
+  h_0926447d100ad2 259-266
+blint/lib/memsafe/summaries.py
+  h_0926447d100ad2 74,351-352,438-440,481-501,1389-1390,1421
+docs/MEMORY_SAFETY.md
+  h_0926447d100ad2 235-237,448-471
+tests/test_memsafe_detectors.py
+  h_0926447d100ad2 260-295,658-660
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cc634ec1500a23dbc601ab4e78b908e40bdb68db",
+  "prompts": {},
+  "humans": {
+    "h_0926447d100ad2": {
+      "author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
