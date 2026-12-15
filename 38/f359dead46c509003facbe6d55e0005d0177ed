@@ -1,0 +1,20 @@
+blint/lib/memsafe/detectors/__init__.py
+  h_0926447d100ad2 18,334-401,408,417
+blint/lib/memsafe/detectors/return_rules.py
+  h_0926447d100ad2 1-1031
+docs/MEMORY_SAFETY.md
+  h_0926447d100ad2 229-234,415-444
+tests/test_memsafe_detectors.py
+  h_0926447d100ad2 206-259
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "38f359dead46c509003facbe6d55e0005d0177ed",
+  "prompts": {},
+  "humans": {
+    "h_0926447d100ad2": {
+      "author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
