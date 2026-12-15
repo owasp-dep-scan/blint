@@ -127,7 +127,7 @@ long qsort_callback_controls(long seed)
 long printf_variable_format(const char *fmt, int value)
 {
     g_probe = 8;
-    printf(fmt, value); /* @nofinding */
+    printf(fmt, value); /* @expect cwe=134 kind=format-string sink=printf */
     return g_probe + value;
 }
 

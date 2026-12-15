@@ -14,8 +14,13 @@ when it cannot judge the function; it never decides from the function's name.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from blint.lib.memsafe.driver import FunctionAnalysis
+    from blint.lib.memsafe.effects import CallSummary
+    from blint.lib.memsafe.frames import FrameLayout
 
 from blint.lib.memsafe.model import (
     BinaryRef,
@@ -121,6 +126,22 @@ class FunctionContext:
     ``record`` is the function's entry in the metadata's
     ``disassembled_functions``; ``metadata`` is the whole parsed metadata. Both
     are read-only by contract: the analysis never changes the metadata.
+
+    The engine fields are filled only when a selected rule needs the
+    engine pass: ``analysis`` is the function's settled
+    :class:`~blint.lib.memsafe.driver.FunctionAnalysis` from the
+    whole-binary pass (observations, return states and the fixed point
+    the replay entry points read), ``frame`` its recovered layout, and
+    ``summaries`` the pass's function summaries by definition address.
+    ``summary_provider`` answers a call's summary (function summaries
+    over the API table), ``import_names`` names the import each call
+    address reaches as ``(name, library)``, ``bound_calls`` maps a call
+    address to the local definition it is bound to, ``call_names`` maps
+    target addresses to the names the binary resolves them by, and
+    ``parsed_obj`` and ``memory`` are the binary's parsed object and
+    its memory view (``immutable_bytes`` and friends). A detector that
+    needs the engine is never called on a function the pass did not
+    converge on; the runner records that function as not assessed.
     """
 
     binary: BinaryRef
@@ -128,6 +149,16 @@ class FunctionContext:
     record: Mapping[str, Any]
     metadata: Mapping[str, Any]
     budget: Budget
+    analysis: FunctionAnalysis | None = None
+    analyses: Mapping[int, FunctionAnalysis] = field(default_factory=dict)
+    frame: FrameLayout | None = None
+    summaries: Mapping[int, CallSummary] = field(default_factory=dict)
+    summary_provider: Any = None
+    import_names: Mapping[int, tuple[str, str]] = field(default_factory=dict)
+    bound_calls: Mapping[int, int] = field(default_factory=dict)
+    call_names: Mapping[int, str] = field(default_factory=dict)
+    parsed_obj: Any = None
+    memory: Any = None
 
 
 Detector = Callable[[FunctionContext], Iterable[Finding]]
@@ -136,20 +167,43 @@ Detector = Callable[[FunctionContext], Iterable[Finding]]
 @dataclass(frozen=True)
 class RegisteredRule:
     """A rule's metadata and its detector, which is ``None`` for a rule that only
-    has metadata so far."""
+    has metadata so far.
+
+    ``needs_engine`` says the detector reads the whole-binary engine
+    pass, so the runner runs that pass (once per binary or slice)
+    before calling it and never calls it on a function the pass did
+    not converge on. ``architectures`` is the set of architecture
+    names (the runner's spelling) the rule claims; ``None`` claims
+    every modelled architecture. A rule whose gate has not passed on
+    an architecture does not claim it, and the runner records the
+    function as not assessed for that rule rather than clean.
+    """
 
     metadata: RuleMetadata
     detector: Detector | None = None
+    needs_engine: bool = False
+    architectures: frozenset[str] | None = None
+
+    def claims(self, architecture: str) -> bool:
+        """Whether this rule is assessed on ``architecture``."""
+        return self.architectures is None or architecture in self.architectures
 
 
 _RULES: dict[str, RegisteredRule] = {}
 
 
-def register_rule(metadata: RuleMetadata, detector: Detector | None = None) -> None:
+def register_rule(
+    metadata: RuleMetadata,
+    detector: Detector | None = None,
+    *,
+    needs_engine: bool = False,
+    architectures: Iterable[str] | None = None,
+) -> None:
     """Add a rule to the registry. A rule id can be registered once."""
     if metadata.rule_id in _RULES:
         raise ValueError(f"rule {metadata.rule_id} is already registered")
-    _RULES[metadata.rule_id] = RegisteredRule(metadata, detector)
+    claimed = frozenset(architectures) if architectures is not None else None
+    _RULES[metadata.rule_id] = RegisteredRule(metadata, detector, needs_engine, claimed)
 
 
 def registered_rules() -> dict[str, RegisteredRule]:

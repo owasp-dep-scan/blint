@@ -3,10 +3,14 @@
 `--memory-safety` runs blint's memory-safety rules over the disassembled
 functions of a binary and writes what they found and what they could not look
 at. This page describes the options, the output file, the coverage record, the
-finding and its two identities, and the SARIF file. The rules themselves are
-added one at a time: the registry is empty today, so a run produces no
-findings and a coverage record. That is a complete, valid result, and the
-coverage record says which functions the empty rule set was run over.
+finding and its two identities, the rules, the corpus gate, and the SARIF
+file. A finding states what the machine code proves: it names the function
+and instruction, the rule, the CWE, a confidence, and a trace of the
+instructions that establish it. A rule is enabled by default only at measured
+precision of at least 90% on every architecture and optimisation level it
+claims, stripped and unstripped, on the labelled corpus tiers, with a
+hand-read sample on real binaries. Anything the analysis could not do is
+recorded per function with a reason: not assessed is not clean.
 
 The metadata JSON does not carry any of this. `<name>-metadata.json` is the same
 with and without `--memory-safety`, and the same as with `--disassemble` alone.
@@ -76,7 +80,7 @@ A finding is a defect the machine code proves. It has:
   (`high`, `medium`, `low`).
 - `binary`: `path` as blint was given it, `sha256` of the file, `format`
   (`elf`, `pe`, `macho`, `wasm`), `architecture` (`x86_64`, `aarch64`, `i386`,
-  `arm`, `wasm32`, and so on) and `slice`, which is `null` for a
+  `arm32`, `wasm32`, and so on) and `slice`, which is `null` for a
   single-architecture file and `{"index", "architecture"}` for one slice of a
   universal Mach-O.
 - `function`: `name` (null when the binary has none), `start` address, `shape`
@@ -178,7 +182,7 @@ Reasons:
 
 | Reason | Meaning |
 | ------ | ------- |
-| `unknown-architecture` | The binary has no instruction model. One binary-level entry, no analysed functions. This covers every architecture outside `MODELLED_ARCHITECTURES` (x86-64 and AArch64 today), WebAssembly, managed .NET images and Dalvik files. ARM64EC and ARM64X images keep their own architecture name but are analysed per function: each function decodes as one of the modelled instruction sets through its code range. No architecture borrows another's model. |
+| `unknown-architecture` | The binary has no instruction model, or no selected rule claims this architecture. One binary-level entry, no analysed functions, when the whole binary has no model; one entry per function when only the selected rules do not claim it. This covers every architecture outside `MODELLED_ARCHITECTURES` (x86-64, AArch64, i386 and ARM32), WebAssembly, managed .NET images and Dalvik files. ARM64EC and ARM64X images keep their own architecture name but are analysed per function: each function decodes as one of the modelled instruction sets through its code range. No architecture borrows another's model, and a rule that does not claim an architecture is recorded as not assessed for that rule, never silently clean. |
 | `not-disassembled` | A function that was found but not disassembled, or, as one binary-level entry, a binary with no disassembly (nyxstone missing, a FairPlay-encrypted slice, or a universal Mach-O slice that was not disassembled: an encrypted or unparseable slice, or a file parsed without `--disassemble`). |
 | `no-cfg` | The function has no control-flow graph. |
 | `budget-exhausted` | A work limit was reached. |
@@ -192,6 +196,203 @@ When the binary as a whole is not assessed, a binary-level entry replaces the
 per-function entries and `functions_analysed` is 0. Such an entry counts once
 under its reason in `not_assessed_counts`. Otherwise `functions_analysed` plus
 the function-level entries equals `functions_known`.
+
+## The rules
+
+Every detector reads the engine's settled states from the whole-binary pass
+(function summaries over the API-summary table), never an analysed function's
+name. Library behaviour comes from imports, symbols naming library functions,
+the API table in `blint/data/memsafe/apis.yml`, and inferred function
+summaries. The pass runs once per binary or slice, only when a selected rule
+needs it, and its work is charged to the same budgets. A function the pass
+did not converge on, or could not build a CFG for, is not assessed with its
+reason and no detector runs on it.
+
+Each rule claims specific architectures. An unclaimed architecture is
+recorded as not assessed for that rule. Today most rules claim x86-64 and
+AArch64; `BLINT-MS-INT-001`, `BLINT-MS-IDX-001` and `BLINT-MS-IDX-002` claim
+x86-64 only, because on AArch64 at `-O0` the engine's branch narrowing does
+not reach a reloaded slot, so checked twins read as unchecked there. i386
+and ARM32 join a rule's claim only when its corpus gate passes there, and
+the engine pass itself runs on all four modelled architectures.
+
+| Rule | CWE | Confidence | Default | Precision (subset gate) |
+| ---- | --- | ---------- | ------- | ----------------------- |
+| `BLINT-MS-COPY-001` | 121, 122, 787 | high | on | 100% (72 findings) |
+| `BLINT-MS-COPY-002` | 121, 787 | high | on | 100% (38 findings) |
+| `BLINT-MS-COPY-003` | 120 | medium | off | 100% (62 findings) |
+| `BLINT-MS-COPY-004` | 805 | medium | off | 80% (20 findings) |
+| `BLINT-MS-API-001` | 242 | low (info) | on (review) | counted apart |
+| `BLINT-MS-API-002` | 676 | low (info) | on (review) | counted apart |
+| `BLINT-MS-HEAP-001` | 416 | high | off | 71% (62 findings) |
+| `BLINT-MS-HEAP-002` | 415 | high | on | 100% (8 findings) |
+| `BLINT-MS-HEAP-003` | 590 | high | off | 74% (84 findings) |
+| `BLINT-MS-HEAP-004` | 761 | high | on | 100% (10 findings) |
+| `BLINT-MS-HEAP-005` | 762 | high | on | 100% (42 findings) |
+| `BLINT-MS-HEAP-006` | 401 | medium | off | 75% (16 findings) |
+| `BLINT-MS-NULL-001` | 690 | medium | off | 22% (54 findings) |
+| `BLINT-MS-FMT-001` | 134 | medium | off | 100% (124 findings) |
+| `BLINT-MS-INT-001` | 190, 680 | medium | off | 100% (6 findings, x86_64 only) |
+| `BLINT-MS-INT-002` | 195 | medium | off | 100% (8 findings) |
+| `BLINT-MS-INT-003` | 197 | medium | off | 100% (6 findings) |
+| `BLINT-MS-IDX-001` | 129, 787, 125 | medium | off | 87% (15 findings, x86_64 only) |
+| `BLINT-MS-IDX-002` | 193 | low | off | no findings on the subset (x86_64 only) |
+| `BLINT-MS-STACK-001` | 789, 770 | medium | off | 100% (12 findings) |
+
+Precision is the gate's per-rule precision over the committed subset (both
+stripped states, every build), excluding the two API reviews, which are
+counted apart everywhere. A rule that is off by default says why in its
+`precision_note` in the output file.
+
+### Copies: COPY-001 to COPY-004
+
+`COPY-001` fires when the smallest length a copy can write exceeds the
+destination's proven bound: the frame object's extent when the access
+partition and the debug information agree on it, otherwise the
+saved-register distance; a data object's symbol extent or section bound; or
+a heap allocation's constant size. A pointer into a verified object is
+bounded by that object. FORTIFY calls whose constant length exceeds their
+constant object-size argument fire the same way; both are read as unsigned
+`size_t`, and an object size of all ones (`__builtin_object_size`'s
+"unknown", which `-O0` builds pass on) bounds nothing. Copies the compiler
+inlined (vector stores of loaded registers, `rep movsb`) count at their
+total width. A summarised helper called with an over-long exact length
+fires at the caller, with both functions named in the trace.
+
+`COPY-002` is the same proof for size-argument calls: `snprintf`, `fgets`,
+`read`, `recv`, `readlink`, `strncpy` and `strncat` with a constant size
+larger than the destination's proven extent.
+
+`COPY-003` (off by default) reports unbounded copies (`strcpy`, `strcat`,
+`sprintf`, `vsprintf`, `scanf("%s")` without a width, `gets`) into a fixed
+frame or data object from a source that is not a constant string proven to
+fit in immutable bytes. `COPY-004` (off by default) reports a copy length
+measured from the source string by a preceding `strlen`, followed back
+through registers and frame slots.
+
+None of the copy rules reports a loop that copies one element at a time at a
+computed offset as an inlined copy, and none rests on a guessed object
+boundary: a single-source extent falls back to the saved-register bound.
+
+### Reviews: API-001 and API-002
+
+`API-001` reports a call to `gets`. `API-002` reports a call to a function on
+the Microsoft SDL banned list (`banned.h`, SDL 6.0), keeping the required
+and recommended tiers apart in the title. Both are reviews at info severity
+and low confidence: a report that a binary calls the function, not that the
+call overflows. They are excluded from detector precision in the gate, the
+scorer output and here. Run with `--min-confidence low` to see them.
+
+### Heap state: HEAP-001 to HEAP-006
+
+`HEAP-001` and `HEAP-002` use must-information only, from enumerating the
+function's paths with the replay entry points: a use or a second free is
+reported only when the same object was freed on every enumerated path
+reaching it. A pointer freed on some paths only, freed by a callee whose
+summary frees on some paths only (`may_frees`), or reset to `NULL` after
+the free is not reported. `realloc` moves the old block and does not free
+it for these rules. A heap object is named by its allocation site, so once
+a site has allocated twice on a path (a loop filling an array, say) a
+pointer from it may be either block, and frees and uses through it are not
+reported from there on. When the path enumeration is not exhaustive the
+rules stay silent for that function.
+
+Where the settled state has lost a pointer's identity, the heap rules and
+`HEAP-005` recover the call that produced it from the argument's
+definition chain. That walk answers only when every path to the call
+reaches the same definition: at a join it follows each predecessor, and it
+carries a frame slot across a call only when the engine's own state shows
+the callee left the slot alone (a callee handed the slot's address may
+replace the pointer). The linear listing order is never read as a path.
+
+`HEAP-003` reports freeing a frame or data address (including a string
+literal, and a `realloc` of one) from the settled pointer at the call.
+`HEAP-004` reports freeing a heap allocation's address plus a non-zero
+constant offset. The engine does not narrow pointer equality, so a free
+guarded by a compare of two addresses in the same object
+(`if (s->p != s->buf) free(s->p)`, the inline-buffer idiom) still sees the
+interior address on the freeing edge; `HEAP-003` and `HEAP-004` stay silent
+when such a compare guards the call on every path. A test against NULL reads
+one address and is not that guard. `HEAP-005` reports a deallocation from a different
+allocator family than the allocation: families come from the API summaries
+and the Itanium and MSVC operator new/delete spellings (sized and aligned
+forms included), from summarised local allocators and frees, and
+header-prefixed allocators (`return p + k`) are their own family keyed by
+the prefix width, paired with a free that steps back over the same width.
+`HEAP-006` (off by default) reports `p = realloc(p, n)` where the result is
+stored back to the only slot holding the old pointer; a second reference
+held elsewhere stays silent.
+
+### Unchecked allocations and formats: NULL-001 and FMT-001
+
+`NULL-001` (off by default) reports a dereference of an allocation result
+that may be NULL before any comparison of the result itself with zero
+reaches it on every path. The guard proof is by dominators over the settled
+blocks: the comparing branch must dominate the use, and the use must stay
+reachable when the zero edge is removed. A guard on a copy of the pointer
+counts; a guard on another value, and (on 64-bit targets) a compare of only
+the low half, does not. On 32-bit targets a pointer-width compare in one
+register is a guard. An i386 call whose stack pointer the engine lost has
+no argument readings and therefore no finding.
+
+`FMT-001` (off by default; published format-string detectors measured
+single-digit precision on real binaries, so the hand-read sample decides)
+reports a format argument that comes from a parameter of an exported
+function, from writable memory, or from the heap, at a format-taking call
+or through a function summarised as passing its parameter as a format. A
+format in immutable bytes (read-only data, RELRO and `.got` words with no
+pending non-relative relocation, as `immutable_bytes` decides) or chosen
+between constants is silent. A format passed through a variadic wrapper is
+reported at the wrapper's callers, not inside the wrapper.
+
+### Integers, indexes and stack allocations: INT, IDX, STACK
+
+These ship disabled until their gates pass per optimisation level.
+`INT-001` reports an allocation size computed by multiplication, shift or
+addition on a parameter with no dominating limit or overflow-flag check,
+where the same allocation reaches a copy. `calloc` and a checked
+`__builtin_mul_overflow` result are silent. `INT-002` reports a signed
+length narrowed only from above reaching a size argument. `INT-003` reports
+a length truncated for an allocation and used whole for the copy.
+`IDX-001` reports a load or store whose proven index range leaves a frame
+or data object; `IDX-002` (low confidence) reports a loop index whose range
+reaches exactly one past a verified object. `STACK-001` reports `alloca` or
+a variable-length array sized by a parameter or input with no dominating
+upper-bound compare. Disassembler fragment functions that start inside
+another function are skipped by these rules: their entry state proves
+nothing.
+
+### Defects through helpers
+
+The families above compose through the function summaries: a copy wrapper
+called with a length larger than the caller's buffer, a free through a
+destroy function followed by a use, a format passed through a logging
+wrapper, and an allocation wrapper whose result is used unchecked. A
+summary applies only when the call is bound to the local definition: a
+direct call, or a stub call whose symbol cannot be preempted (protected or
+hidden visibility, symbolic binding, or an executable). A default-visibility
+shared-object PLT call stays conservative, so defects through such helpers
+in shared objects are missed by design. Interprocedural traces name both
+functions.
+
+## The corpus gate
+
+`tests/scripts/memsafe_gate.py` is the precision gate. It runs the
+memory-safety pass over one build (`--build zig/linux-x86_64-gnu/plain-O2`),
+over the subset under `tests/data/memory-safety` (the default), over explicit
+binaries, or over a local full-corpus checkout (`--corpus DIR`), scores the
+findings with `tests/scripts/memsafe_score.py` per rule, and compares them
+with the committed baseline in `tests/data/memory-safety/gate-baseline.json`
+(per rule, format, architecture, optimisation level and stripped state:
+labels found and missed, findings, negative-control hits, functions not
+assessed, and reviews counted apart). It exits non-zero on any
+negative-control hit, on a default-on rule's precision below 90%, on a fall
+in labels found, or on a rise in not-assessed functions. `--write-baseline`
+refreshes the baseline; update it only in a change that explains the
+movement. `--broken-memcpy` registers a test-only rule that fires on every
+memcpy and requires the gate to fail on the negative controls, as a proof
+the gate bites. The gate does not run in CI; corpus tests stay behind
+`BLINT_MEMSAFE_CORPUS_TESTS=1` and the `memsafe_corpus` marker.
 
 ## The operand model
 
