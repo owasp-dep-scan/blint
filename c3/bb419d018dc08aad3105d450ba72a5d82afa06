@@ -1,0 +1,21 @@
+docs/METADATA.md
+  s_c70c1416b4a44f::t_7372ddb328dbdd 57-72
+docs/CRYPTO.md
+  s_c70c1416b4a44f::t_14843afa697b86 1-132
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c3bb419d018dc08aad3105d450ba72a5d82afa06",
+  "prompts": {},
+  "sessions": {
+    "s_c70c1416b4a44f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_d64b234b-ed4c-45ea-a998-e7ff8603e5d9",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
