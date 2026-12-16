@@ -1,0 +1,33 @@
+tests/test_memsafe_isa_expected_arm32.py
+  s_c70c1416b4a44f::t_422d6d6e91adf2 1117-1119
+  s_c70c1416b4a44f::t_78b64e012060f8 519-523
+  s_c70c1416b4a44f::t_be86013bc13e49 673-678,683-690,695-697,700,706-707,716-717
+  s_c70c1416b4a44f::t_6c096e904aacee 663-664
+  s_c70c1416b4a44f::t_aeebcde34d9e66 525-529,531
+  s_c70c1416b4a44f::t_448e76dd2b90d8 1104-1116,1120-1138
+  s_3a1c600159f7de::t_3239d29f3af2dd 1139-1140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "25c87745f75bc893e7eb3531c763b33a688deed2",
+  "prompts": {},
+  "sessions": {
+    "s_3a1c600159f7de": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_2c2d26db-ffd1-4269-bc69-db64106d3d2f",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    },
+    "s_c70c1416b4a44f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_d64b234b-ed4c-45ea-a998-e7ff8603e5d9",
+        "model": "GLM-5.3"
+      },
+      "human_author": null
+    }
+  }
+}
