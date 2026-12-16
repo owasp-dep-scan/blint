@@ -1,0 +1,30 @@
+blint/lib/memsafe/runner.py
+  s_ed4a3ade3f6350::t_b99af34c89b5c3 1131-1137,1144
+  s_ed4a3ade3f6350::t_d3ccae96eb85f2 1082-1086
+blint/lib/memsafe/safe_language.py
+  s_ed4a3ade3f6350::t_6d1a8e8926059b 158,160,171
+  s_ed4a3ade3f6350::t_95588addbbc5e6 345-358
+  s_ed4a3ade3f6350::t_c0a36cf6143f95 17
+  s_ed4a3ade3f6350::t_dc1eef9fc3d7c4 319-344
+tests/test_memsafe_platform_corpus.py
+  s_ed4a3ade3f6350::t_8f7e0a99ab6e40 166-167,182-205
+  s_ed4a3ade3f6350::t_cd7c9c3b72feb6 53-54,65-85
+blint/lib/memsafe/detectors/stack_rules.py
+  s_ed4a3ade3f6350::t_01ea2c3663c8e4 228-243
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5e4af6486f80251ee02e63bab00cac1d27fd146e",
+  "prompts": {},
+  "sessions": {
+    "s_ed4a3ade3f6350": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_98bf5655-791f-41e8-915b-cee2641158b2",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
