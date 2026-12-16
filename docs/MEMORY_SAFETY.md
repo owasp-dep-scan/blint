@@ -220,8 +220,30 @@ the engine pass itself runs on all four modelled architectures.
 | ---- | --- | ---------- | ------- | ----------------------- |
 | `BLINT-MS-COPY-001` | 121, 122, 787 | high | on | 100% (72 findings) |
 | `BLINT-MS-COPY-002` | 121, 787 | high | on | 100% (38 findings) |
-| `BLINT-MS-COPY-003` | 120 | medium | off | 100% (62 findings) |
-| `BLINT-MS-COPY-004` | 805 | medium | off | 80% (20 findings) |
+| `BLINT-MS-COPY-003` | 120 | medium | off | 78% (80 findings) |
+| `BLINT-MS-COPY-004` | 805 | medium | off | 50% (32 findings) |
+| `BLINT-MS-STR-001` | 131 | high | on | 100% (50 findings) |
+| `BLINT-MS-STR-002` | 170 | medium | off | 83% (24 findings); no precision-arm findings to hand-read |
+| `BLINT-MS-SIZE-001` | 467 | medium | off | 100% (1 finding); labelled shapes are inlined |
+| `BLINT-MS-COPY-005` | 475 | high | on | 100% (44 findings) |
+| `BLINT-MS-RET-001` | 787 | high | on | 100% (34 findings) |
+| `BLINT-MS-RET-002` | 252 | medium | on | 100% (22 findings) |
+| `BLINT-MS-UNINIT-002` | 457 | medium | on | 100% (8 findings) |
+| `BLINT-MS-NULL-002` | 690 | medium | on | 100% (52 findings) |
+| `BLINT-MS-NULL-003` | 253 | high | on | 100% (10 findings) |
+| `BLINT-MS-FMT-002` | 685 | low | off | 62% (16 findings) |
+| `BLINT-MS-STACK-002` | 562, 825 | high | off | 49% (122 findings) |
+| `BLINT-MS-STACK-003` | 770 | high | on | 95% (42 findings) |
+| `BLINT-MS-UNINIT-001` | 457, 908 | low | off | 6% (164 findings) |
+| `BLINT-MS-FD-001` | 416, 415 | high | off | 56% (36 findings) |
+| `BLINT-MS-FD-002` | 672, 1341 | medium | off | 91% (22 findings) |
+| `BLINT-MS-HEAP-007` | 416, 415 | medium | off | 33% (30 findings) |
+| `BLINT-MS-HEAP-008` | 401 | high/low | off | 8% (48 findings) |
+| `BLINT-MS-IDX-003` | 122, 787, 125 | high | on | 100% (8 findings) |
+| `BLINT-MS-IDX-004` | 129, 839 | medium | off | 3% (964 findings) |
+| `BLINT-MS-INT-004` | 789 | medium | off | 26% (70 findings) |
+| `BLINT-MS-PTR-001` | 822 | low | off | 33% (24 findings) |
+| `BLINT-MS-PTR-002` | 469 | medium | off | 60% (20 findings) |
 | `BLINT-MS-API-001` | 242 | low (info) | on (review) | counted apart |
 | `BLINT-MS-API-002` | 676 | low (info) | on (review) | counted apart |
 | `BLINT-MS-HEAP-001` | 416 | high | off | 71% (62 findings) |
@@ -230,14 +252,14 @@ the engine pass itself runs on all four modelled architectures.
 | `BLINT-MS-HEAP-004` | 761 | high | on | 100% (10 findings) |
 | `BLINT-MS-HEAP-005` | 762 | high | on | 100% (42 findings) |
 | `BLINT-MS-HEAP-006` | 401 | medium | off | 75% (16 findings) |
-| `BLINT-MS-NULL-001` | 690 | medium | off | 22% (54 findings) |
+| `BLINT-MS-NULL-001` | 690 | medium | off | 21% (58 findings) |
 | `BLINT-MS-FMT-001` | 134 | medium | off | 100% (124 findings) |
-| `BLINT-MS-INT-001` | 190, 680 | medium | off | 100% (6 findings, x86_64 only) |
+| `BLINT-MS-INT-001` | 190, 680 | medium | off | 75% (8 findings, x86_64 only) |
 | `BLINT-MS-INT-002` | 195 | medium | off | 100% (8 findings) |
 | `BLINT-MS-INT-003` | 197 | medium | off | 100% (6 findings) |
-| `BLINT-MS-IDX-001` | 129, 787, 125 | medium | off | 87% (15 findings, x86_64 only) |
+| `BLINT-MS-IDX-001` | 129, 787, 125 | medium | off | 100% (13 findings, x86_64 only) |
 | `BLINT-MS-IDX-002` | 193 | low | off | no findings on the subset (x86_64 only) |
-| `BLINT-MS-STACK-001` | 789, 770 | medium | off | 100% (12 findings) |
+| `BLINT-MS-STACK-001` | 789, 770 | medium | off | 67% (18 findings) |
 
 Precision is the gate's per-rule precision over the committed subset (both
 stripped states, every build), excluding the two API reviews, which are
@@ -375,6 +397,167 @@ shared-object PLT call stays conservative, so defects through such helpers
 in shared objects are missed by design. Interprocedural traces name both
 functions.
 
+### Strings, sizes and overlaps: STR-001, STR-002, SIZE-001, COPY-005
+
+`STR-001` follows an allocation's size argument back through the
+all-paths definition chain to a `strlen` of the same string a later
+copy writes into the allocation, with no adjustment on the chain, so
+`strlen(s) + 1` stays silent. Only a copy that writes the terminator
+counts: `strcpy`, `stpcpy`, `strcat`, a `sprintf` whose unbounded `%s`
+is the measured string, or a `memcpy`, `memmove`, `strncpy` or
+`stpncpy` whose length is proven at least `strlen + 1`. A
+length-prefixed `malloc(len); memcpy(p, s, len)` writes no terminator
+and stays silent. `STR-002` walks the enumerated paths of a function: a
+buffer filled by `strncpy` at the whole of its proven extent, or by
+`read`, `recv`, `recvfrom`, `pread` or `readlink`, then read as a
+string on that path (by `strlen` and its kin, or by a callee whose
+summary reads a string) with no terminating store of zero, no
+`memset` of zero covering a byte past the longest fill, and no
+terminating call in between. A helper the binary defines is read for
+its string and terminator facts even when its call is interposable,
+because the facts come from the code compiled here; the memory
+effect of such a call stays conservative. `SIZE-001` fires where a
+copy or fill size is exactly the pointer width and the destination's
+proven extent (a verified frame extent, a debug-info local, a symbol
+extent or an allocation size) is larger: the compiler inlines most
+labelled shapes into pointer-width loads and stores, which read like
+correct field copies, so the rule covers the call form and ships
+disabled. `COPY-005` reports a `memcpy`, `strcpy`, `strncpy` or
+formatted write whose source and destination are proven into the
+same object at proven offsets whose ranges overlap. A global is
+identified by the sized symbol that holds the address, never by the
+page an AArch64 `adrp` loads, so two globals on one page are two
+objects, and a global with no symbol is of unknown origin. At
+different offsets the rule needs a proven minimum length larger than
+the distance, so `strcpy(t->a, t->b)` between struct members and a
+`memcpy` of unknown length stay silent; `memmove` never fires, and
+copies between objects of unknown origin stay silent. All
+four claim x86-64 and AArch64 today.
+
+### Return values and contracts: RET, UNINIT-002, NULL-002, NULL-003, FMT-002
+
+The contracts come from the API table: which calls return a count
+that can exceed the buffer (`snprintf` truncates), which fail
+negative (`read` and its kin), which return NULL, and which fail as
+`MAP_FAILED` (`mmap`). `RET-001` and `RET-002` follow a result to
+the offset, index or length it reaches through moves, slot
+round-trips and one or two arithmetic steps, and stay silent when a
+dominating branch compares the result or a value derived from it:
+a sign test, a `subs` self-compare, a conditional compare, a
+conditional select fed by the compare, and a test-bit branch all
+count, as does a compare of a copy of the pointer. A chain that
+merely crosses a call in an untouched caller-saved register does
+not count as derivation. `UNINIT-002` walks the enumerated paths
+from a scanf call to a load of its output slot with no store in
+between and no test of the result, a conditional select of zero on
+the unchecked edge counting as the test. `NULL-002` covers the
+may-NULL library returns that are not allocations (`getenv`,
+`strchr`, `realpath`, `dlopen` and their kin; allocations are
+`NULL-001`'s ground), counting only uses at positions the callee's
+entry names. `NULL-003` reports an `mmap` result compared with zero
+at pointer width where a use follows on the non-zero edge; a
+`MAP_FAILED` compare is silent. `FMT-002` counts integer and
+floating variadic arguments separately (floating conversions use
+the FP argument registers), counting a register as set when the
+call's own block, a spill in the entry block, or a dominating block
+writes it, and staying silent when a non-dominating reaching path
+might have written it; long-double conversions are not counted.
+All six claim x86-64 and AArch64 today.
+
+### Stack lifetimes and uninitialised reads: STACK-002, STACK-003, UNINIT-001
+
+`STACK-002` reports a frame pointer in the return register at a
+return (materialised after the last call, with no other read of the
+register on the way to the ret, or reloaded from its slot through
+the calls that forgot it), a frame pointer stored through a pointer
+into a proven data, heap or parameter object (or through a pointer
+loaded from such an object), and a frame address passed to
+`putenv`, whose entry says it keeps the string. A frame address
+passed to a callee whose summary does not keep it is not reported.
+`STACK-003` compares the stack-pointer offset on the edges that
+enter a dynamic allocation's loop with the offset on the edges that
+come back around it: equal known offsets are silent (a
+variable-length array restores the pointer on the back edge), and a
+known different offset is a finding. The stack pointer at the
+allocation itself is never compared between iterations, because the
+probe loop GCC's `-fstack-clash-protection` puts in front of a
+variable-length array moves it by a different amount each time. When
+the offsets are unknown, a loop whose body never writes the stack
+pointer from a saved value and never adds a constant back is
+reported. `UNINIT-001` walks the
+enumerated paths: a scalar frame slot read with no store to it on
+every path, when no writing call could have filled it, and a
+callee that reads through its parameter over a frame object with
+an unstored byte in the read extent. All three claim x86-64 and
+AArch64 today; `STACK-003` is the only one enabled by default.
+
+### Files, descriptors, realloc and leaks: FD-001, FD-002, HEAP-007, HEAP-008
+
+The resource pairs come from the API table: `fopen`, `fdopen` and
+`popen` open the file family that `fclose` and `pclose` close, and
+`open`, `socket`, `accept` and `dup` return descriptors that
+`close` closes. `FD-001` and `FD-002` walk the enumerated paths
+with the same may discipline as the heap rules' must walk inverted:
+a use, or a second close, reached on a path where the resource was
+already closed, with a proven identity (an allocation site, a
+parameter, or a value the definition chain ties to one producing
+call) and a site that ran once on that path. A close through a
+summary counts only when the summary frees on every path, a close
+on one branch with the use on the other stays silent, and a close
+in a loop over varying descriptors has no proven identity.
+`FD-002` is reported at medium severity. `HEAP-007` fires on a
+constant zero realloc size outright, and otherwise only where the
+size range includes zero and the old block is then read, written
+or freed on a path. `HEAP-008` reports a discarded allocation
+result at high confidence (the return register overwritten, or
+clobbered by the next call, before any read, except tail calls and
+allocations a bound caller demonstrably consumes), and, at low
+confidence, an allocation freed on some other path that reaches a
+return unfreed, unreturned and unhanded on this one. All four claim
+x86-64 and AArch64 today and ship disabled.
+
+### Input-derived indexes, sizes and addresses: IDX-003, IDX-004, INT-004, PTR-001, PTR-002
+
+The engine's `from_input` flag feeds these five rules. A value is
+from input when it comes from bytes a call the API table marks as
+reading from outside the process filled (`read`, `recv`, `fread`,
+`fgets`, their FORTIFY forms, the `scanf` family, `getline` through
+its buffer pointer, `ReadFile`; `sscanf` only when its string is
+input), from a parameter of an exported function, or from `argc`
+and `argv` of the program's entry function (found from
+`__libc_start_main`'s first argument, `LC_MAIN` or the PE entry, not
+from its name). Loads, moves, extensions, shifts, masks and
+arithmetic keep the flag; only a store that must overwrite the bytes
+clears a mark. The flag is a may-fact settled in a pass after the
+fixed point, so it never changes the engine's states, visits or
+widening. Function summaries carry input only from real input calls,
+so an exported helper called internally does not taint its local
+callers. `IDX-003` fires where an
+access's constant offset falls at or past the constant size of the
+heap allocation it walks from (`calloc` counts both arguments).
+`IDX-004` fires where an index from input can step below its object:
+an unsigned dominating compare on the same value (matched across
+register moves, slot reloads and entry-register copies, including a
+flag-setting `subs` whose facts the engine did not keep), an unsigned
+remainder (an x86 `div` remainder register, the AArch64
+`udiv`/`mul`/`subs` reconstruction, or the magic-multiply
+`imul`/`shr` sequence), or a mask provably inside the object each
+suppress it. `INT-004` fires where a heap allocation size is built
+from input bytes with no dominating upper-bound compare; a pristine
+parameter size stays `INT-001`'s ground. `PTR-001` fires where a
+pointer value read from input bytes (a pointer-width load from
+input-covered memory or an input call's result) is used as an access
+base or an indirect call target with no compare against a known
+object; an address built from an unknown base plus an input offset is
+not one;
+provenance is followed through inlined copies whose vector moves drop
+the flag, and a base that reaches a function-entry argument register
+is a parameter pointer, never a finding. `PTR-002` fires where a
+subtraction between pointers into different objects is used as a
+length or index. All five claim x86-64 and AArch64 today. `IDX-003`
+ships enabled; the other four ship disabled on their measured
+precision.
+
 ## The corpus gate
 
 `tests/scripts/memsafe_gate.py` is the precision gate. It runs the
@@ -386,8 +569,12 @@ with the committed baseline in `tests/data/memory-safety/gate-baseline.json`
 (per rule, format, architecture, optimisation level and stripped state:
 labels found and missed, findings, negative-control hits, functions not
 assessed, and reviews counted apart). It exits non-zero on any
-negative-control hit, on a default-on rule's precision below 90%, on a fall
-in labels found, or on a rise in not-assessed functions. `--write-baseline`
+negative-control hit by a default-on rule, on a rise in a disabled rule's
+negative-control hits over its baseline, on a default-on rule's precision
+below 90%, on a fall in labels found, on a rise in findings beyond the labels
+found, or on a rise in not-assessed functions. A disabled rule's measured
+negative-control hits stay in the baseline so they cannot grow unnoticed; a
+rule is enabled only once it has none. `--write-baseline`
 refreshes the baseline; update it only in a change that explains the
 movement. `--broken-memcpy` registers a test-only rule that fires on every
 memcpy and requires the gate to fail on the negative controls, as a proof

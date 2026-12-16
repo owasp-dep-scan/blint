@@ -407,6 +407,17 @@ def analyze_cfg(
                 for successor, _kind in successor_edges(block):
                     if successor not in work:
                         work.append(successor)
+        elif exit_states != previous:
+            # The same shape with other input facts: the shape's fixed
+            # point does not move, so nothing is enqueued, and the flag
+            # pass below carries the facts on. The stored exits stay the
+            # walk of the stored entry state.
+            out_states[block] = exit_states
+    if analysis.converged:
+        _settle_input_facts(
+            blocks, instructions, ctx, analysis, call_names, successor_edges, index_of,
+            predecessors, order, in_states, out_states,
+        )
     analysis.blocks = len(blocks)
     if analysis.converged:
         unresolved = _unresolved_indirect_jump(blocks, instructions, successors, in_states, call_names, ctx.arch)
@@ -537,6 +548,63 @@ def _reverse_post_order(
     return order, loop_heads
 
 
+# The flag pass's own budget, in block walks per block: the input facts
+# only grow and only take finitely many forms, so the pass settles long
+# before this; the cap keeps a pathological function bounded.
+MAX_FLAG_WALKS_PER_BLOCK = 32
+
+
+def _settle_input_facts(
+    blocks, instructions, ctx, analysis, call_names, successor_edges, index_of,
+    predecessors, order, in_states, out_states,
+) -> None:
+    """Grow the input facts of the settled states to their own fixed point.
+
+    The main walk settles the shape of every state with the input flags
+    and marks left out (:meth:`AbstractState.same_shape`), so the flags
+    never cost a visit, a step or an earlier widening. A flag that first
+    appears on a back edge has then not yet reached the blocks it flows
+    into. This pass walks those blocks again, adding to each entry and
+    state only the input facts its predecessors carry, never changing a
+    value's shape: the transfer functions compute every value's shape
+    from the shapes alone, so a walk from a state that differs only in
+    its flags reproduces the settled shapes. Entry states only grow,
+    as the union of their earlier facts and their predecessors', which
+    bounds the pass; each block's stored exits are the walk of its
+    stored entry state. Its walks are not counted as visits or steps.
+    """
+    visits, steps = analysis.visits, analysis.steps
+    walks: dict[int, int] = {}
+    work = [block for block in range(len(blocks)) if block in in_states]
+    try:
+        while work:
+            block = min(work, key=lambda b: order.get(b, len(order)))
+            work.remove(block)
+            settled = in_states.get(block)
+            if settled is None:
+                continue
+            joined = _block_in_state(block, predecessors, out_states, settled)
+            in_state = settled.with_input_from(joined) if joined is not None else settled
+            if in_state == settled:
+                continue
+            walks[block] = walks.get(block, 0) + 1
+            if walks[block] > MAX_FLAG_WALKS_PER_BLOCK:
+                continue
+            in_states[block] = in_state
+            exit_states, ended = _walk_block(
+                block, blocks, instructions, in_state, ctx, analysis, call_names, successor_edges, index_of
+            )
+            if ended:
+                continue
+            if exit_states != out_states.get(block, {}):
+                out_states[block] = exit_states
+                for successor, _kind in successor_edges(block):
+                    if successor not in work:
+                        work.append(successor)
+    finally:
+        analysis.visits, analysis.steps = visits, steps
+
+
 def _block_in_state(
     block: int,
     predecessors: Mapping[int, list[int]],
@@ -608,7 +676,7 @@ def _is_padding(instructions: list[Instruction], block: tuple[int, int]) -> bool
 def _edge_states_differ(previous: Mapping[int, AbstractState], current: Mapping[int, AbstractState]) -> bool:
     if set(previous) != set(current):
         return True
-    return any(previous[key] != current[key] for key in current)
+    return any(not previous[key].same_shape(current[key]) for key in current)
 
 
 def _walk_block(

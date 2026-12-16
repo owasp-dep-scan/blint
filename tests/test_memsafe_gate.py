@@ -124,3 +124,66 @@ def test_new_findings_beyond_the_labels_fail_the_gate(tmp_path):
     assert any(
         target["rule"] in line and "beyond the labels found rose" in line for line in lines
     ), lines
+
+
+def test_disabled_rule_negative_hits_fail_only_when_they_rise(tmp_path):
+    # A rule that ships disabled keeps its measured negative-control
+    # hits in the baseline: the gate passes while they hold and fails
+    # the cell where they grow. A default-on rule fails on any hit.
+    import dataclasses
+
+    from blint.lib.memsafe import registry as registry_module
+
+    original = dict(registry_module._RULES)
+    try:
+        gate = _load_gate()
+        gate._broken_memcpy_rule()
+        broken = registry_module._RULES["BLINT-MS-COPY-099"]
+        registry_module._RULES["BLINT-MS-COPY-099"] = dataclasses.replace(
+            broken,
+            metadata=dataclasses.replace(
+                broken.metadata, default_enabled=False, precision_note="Test-only."
+            ),
+        )
+        scorer = _load_scorer()
+        index_path = SUBSET / "truth-index.json"
+        cells = gate._cells(SUBSET, index_path, ["zig/linux-x86_64-gnu/plain-O0"])
+        path = str(FIXTURE.resolve())
+        _status, _lines, current = gate.gate(
+            [path], index_path, SUBSET, cells, None, scorer, tmp_path, strict_baseline=False
+        )
+        entries = [dict(entry) for entry in current.values()]
+        target = next(
+            entry
+            for entry in entries
+            if entry["rule"] == "BLINT-MS-COPY-099" and entry["negative_hits"] > 0
+        )
+        status, lines, _current = gate.gate(
+            [path],
+            index_path,
+            SUBSET,
+            cells,
+            {"entries": entries},
+            scorer,
+            tmp_path,
+            strict_baseline=False,
+        )
+        assert status == 0, lines
+        target["negative_hits"] -= 1
+        status, lines, _current = gate.gate(
+            [path],
+            index_path,
+            SUBSET,
+            cells,
+            {"entries": entries},
+            scorer,
+            tmp_path,
+            strict_baseline=False,
+        )
+        assert status == 1
+        assert any(
+            "BLINT-MS-COPY-099" in line and "negative hits rose" in line for line in lines
+        ), lines
+    finally:
+        registry_module._RULES.clear()
+        registry_module._RULES.update(original)

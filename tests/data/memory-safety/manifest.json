@@ -2,7 +2,7 @@
  "description": "SHA-256 and size of every file under bin/ and stripped/, and the builds a target could not produce, written by build.py.",
  "tools": {
   "zig": "0.17.1",
-  "apple clang": "Apple clang version 21.0.0 (clang-2100.4.1.1)",
+  "apple clang": "Apple clang version 21.0.0 (clang-2100.5.3.3)",
   "dsymutil": "Apple LLVM version 21.0.0",
   "llvm-strip": "llvm-strip, compatible with GNU strip",
   "wasm-ld": "Homebrew LLD 23.1.6"
@@ -104,6 +104,42 @@
   "bin/apple/macos-arm64/plain-O0/binary__bin18_detector_traps.dylib.dSYM/Contents/Resources/DWARF/binary__bin18_detector_traps.dylib": {
    "sha256": "6dd930d2f8eee008b7954b24abe8d9c91b4461028bdcaa1df9d20f958dae5949",
    "size": 11852
+  },
+  "bin/apple/macos-arm64/plain-O0/binary__bin19_detector_traps2.dylib": {
+   "sha256": "11ea652296f9b1c04e8418483a63671964b549cc454f41cb8b6835c2297d67cf",
+   "size": 53008
+  },
+  "bin/apple/macos-arm64/plain-O0/binary__bin19_detector_traps2.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "5d539ef8919ba79cb3bbe8abea7ab57720cfc5a758792e6252fde6bf9e177ce9",
+   "size": 664
+  },
+  "bin/apple/macos-arm64/plain-O0/binary__bin19_detector_traps2.dylib.dSYM/Contents/Resources/DWARF/binary__bin19_detector_traps2.dylib": {
+   "sha256": "0a603571f8aaa35aafcc3a5851900b662bee31692dc6bd9abaa0eb5f3ae30e56",
+   "size": 16456
+  },
+  "bin/apple/macos-arm64/plain-O0/binary__bin22_return_traps.dylib": {
+   "sha256": "b45b466af64a63942b7f75fd213b1dfd298797fa78f4877469a797af80231454",
+   "size": 53552
+  },
+  "bin/apple/macos-arm64/plain-O0/binary__bin22_return_traps.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "5aec71170fc19de21ed738f45e8fdcfee754496ef24644ceb600f5f928dd6c9d",
+   "size": 661
+  },
+  "bin/apple/macos-arm64/plain-O0/binary__bin22_return_traps.dylib.dSYM/Contents/Resources/DWARF/binary__bin22_return_traps.dylib": {
+   "sha256": "087b328dae4d97115c37153e18eab7b4213a7ef64f34928e6880936b4d18da8e",
+   "size": 18084
+  },
+  "bin/apple/macos-arm64/plain-O0/binary__bin23_string_traps.dylib": {
+   "sha256": "cf259a93d9ffb3cb06cca17632c9ecbea3bd82c68eefc02651085ce5ec63bcf0",
+   "size": 52752
+  },
+  "bin/apple/macos-arm64/plain-O0/binary__bin23_string_traps.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "2c235c6142a62469082dccc0d5cbad1ffbc6f59a174fd6c2f4cb387e49b08862",
+   "size": 661
+  },
+  "bin/apple/macos-arm64/plain-O0/binary__bin23_string_traps.dylib.dSYM/Contents/Resources/DWARF/binary__bin23_string_traps.dylib": {
+   "sha256": "def4daa17c5cf072600ea9d035b61a8a165a266f2e7ebeb3312b0953df79dab9",
+   "size": 15284
   },
   "bin/apple/macos-arm64/plain-O2/binary__bin01_libc_call_sizes.dylib": {
    "sha256": "a3066084fe8e22225543d0474d2d40202bad7e7435926340ab3326c8a47bac8e",
@@ -321,6 +357,66 @@
    "sha256": "ee7103232d0653a730e6ec004d400a882ff73c2127d3f5e271ce516f6d7c0668",
    "size": 12732
   },
+  "bin/apple/macos-arm64/plain-O2/binary__bin19_detector_traps2.dylib": {
+   "sha256": "3d11d4aafb6d7e273a7a9f6b7ea194c13c92f4b9ee11ed42e385340bec2c452a",
+   "size": 52896
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin19_detector_traps2.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "5d539ef8919ba79cb3bbe8abea7ab57720cfc5a758792e6252fde6bf9e177ce9",
+   "size": 664
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin19_detector_traps2.dylib.dSYM/Contents/Resources/DWARF/binary__bin19_detector_traps2.dylib": {
+   "sha256": "a110f79a433761c243ad80ab16332e3cfeb21227390ef6678d131db80a735fa8",
+   "size": 18232
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin20_engine_traps.dylib": {
+   "sha256": "ad31b523f1bdb103ed6a97b6e3b0a7b5202ad223af4c2b1f7193eb2ed8d95b52",
+   "size": 52112
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin20_engine_traps.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "8fe75481b3fd334d7899ad71655ba75db1ff0a70ce6dfe31541a1fcd20ecee9d",
+   "size": 661
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin20_engine_traps.dylib.dSYM/Contents/Resources/DWARF/binary__bin20_engine_traps.dylib": {
+   "sha256": "6994f6987f9480f8144ff41e60bd2e7842462463bbe942c348373723fc28ca5c",
+   "size": 17148
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin21_gcc_stack_clash.dylib": {
+   "sha256": "6dde902fdd654a9ed4fda24b53d259b1eb2a7623a6e1e073005ec433fdb7994e",
+   "size": 50352
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin21_gcc_stack_clash.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "0712d6eadfb5aaadd1162cb67ec597c571a505be971ee689120cc8b65cd06ba8",
+   "size": 664
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin21_gcc_stack_clash.dylib.dSYM/Contents/Resources/DWARF/binary__bin21_gcc_stack_clash.dylib": {
+   "sha256": "2fd787d567b02b1718d9cf119849ca63621902b0154f3a450e91a9609a4d3542",
+   "size": 11160
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin22_return_traps.dylib": {
+   "sha256": "48caf33a6214e19e1e56c60df78812be959d56f98ae91f48621be2df00d511a7",
+   "size": 53536
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin22_return_traps.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "5aec71170fc19de21ed738f45e8fdcfee754496ef24644ceb600f5f928dd6c9d",
+   "size": 661
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin22_return_traps.dylib.dSYM/Contents/Resources/DWARF/binary__bin22_return_traps.dylib": {
+   "sha256": "c7a48105304918c8752e039fcb5e1896c3008e96f6760a2ba8ec2d6ae136d5a7",
+   "size": 21572
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin23_string_traps.dylib": {
+   "sha256": "e921d0fb13d0cc61cb4a7c376cc6e7f42c3c3f41666bf39ed3b046c258a699d9",
+   "size": 52656
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin23_string_traps.dylib.dSYM/Contents/Info.plist": {
+   "sha256": "2c235c6142a62469082dccc0d5cbad1ffbc6f59a174fd6c2f4cb387e49b08862",
+   "size": 661
+  },
+  "bin/apple/macos-arm64/plain-O2/binary__bin23_string_traps.dylib.dSYM/Contents/Resources/DWARF/binary__bin23_string_traps.dylib": {
+   "sha256": "7e5bd00df4384f8b3e9a0c6656f33c6a5a1c6b63f515750572bec2448a8b2faa",
+   "size": 17648
+  },
   "bin/apple/macos-arm64/plain-O2/c__cwe122_heap_buffer_overflow.dylib": {
    "sha256": "f1fe0d55a88f4f9ab33d1b69a27447a57353a4fd714abc864c91fc82b9e8a5de",
    "size": 17112
@@ -465,6 +561,14 @@
    "sha256": "447632149fe51b02e7ebd0267724b03aef72d404b604878b1a81db2fe5912147",
    "size": 13880
   },
+  "bin/gcc/linux-aarch64-gnu/plain-O0/binary__bin21_gcc_stack_clash.so": {
+   "sha256": "8d33d34ffd80ea673fb2a8c0b85bd261700b22b35dbfec5af27a12df88dfe059",
+   "size": 71840
+  },
+  "bin/gcc/linux-aarch64-gnu/plain-O2/binary__bin21_gcc_stack_clash.so": {
+   "sha256": "4ff55a510143b57595e0483eda0dce3c32634c72f539c0e2a8066db59782c99a",
+   "size": 72872
+  },
   "bin/gcc/linux-armhf-gnu/plain-O0/binary__bin17_arch_i386_arm32.so": {
    "sha256": "cb801044cc06c620f85c1e04671011fbaf0f42f3cf62ff8b42f9c6c7d2c1dbc9",
    "size": 71500
@@ -472,6 +576,14 @@
   "bin/gcc/linux-armhf-gnu/plain-O2/binary__bin17_arch_i386_arm32.so": {
    "sha256": "fcaa87147af0db48f57cdda8488fea78090b2007c7afb4908eb5cc44330c5fca",
    "size": 72464
+  },
+  "bin/gcc/linux-x86_64-gnu/plain-O0/binary__bin21_gcc_stack_clash.so": {
+   "sha256": "114cc68f1851cd2c2944a7810c2360043bb9ab55cbda00c89f79b65bd77030b6",
+   "size": 17520
+  },
+  "bin/gcc/linux-x86_64-gnu/plain-O2/binary__bin21_gcc_stack_clash.so": {
+   "sha256": "6ac184f5c3ee61abf49f1e0ba3517c0738e64beaba7309516b37ec2974f0b33f",
+   "size": 18568
   },
   "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin01_libc_call_sizes.so": {
    "sha256": "b0ea51727109d63f534252ac2670291b2112476872d9d57d74dc0788f1f098fd",
@@ -540,6 +652,26 @@
   "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin18_detector_traps.so": {
    "sha256": "46b38e2da2a9fbda5f95962d2ae0670dc27312a0981c89683ffc201b05d01ca7",
    "size": 9616
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin19_detector_traps2.so": {
+   "sha256": "8327a71365f1fe68d89ecc71ce53f7a43f5bf21628f6a50b14add021d5f38783",
+   "size": 16928
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin20_engine_traps.so": {
+   "sha256": "da690052cf70cb6075024a113fb0a160e034a8a262a713c04f0ab8d29f667fdc",
+   "size": 14344
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin21_gcc_stack_clash.so": {
+   "sha256": "c0ce684c70dec96206902dbe77d49feb18fd4d6838a5fdca20ac3dc375a8b862",
+   "size": 7136
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin22_return_traps.so": {
+   "sha256": "228cae559bde862e04055de8c1688122584ddef6e131ea24d68b85efacc1c96e",
+   "size": 20920
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin23_string_traps.so": {
+   "sha256": "8564a2b8708d4cb6d9893fb5c5a6a1081e20598f4fccceebfbdd9c0d5c98bfc1",
+   "size": 16584
   },
   "bin/zig/linux-aarch64-gnu/plain-O0/c__cwe122_heap_buffer_overflow.so": {
    "sha256": "900f72498f908c5bd04cc2983e6353e0f0c7234895f722464dd484c0bf894969",
@@ -653,6 +785,26 @@
    "sha256": "a2ff6f79f0b60dcaabdff2e4cdc975e298a326309b2c2d436c1a43394946dd84",
    "size": 9224
   },
+  "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin19_detector_traps2.so": {
+   "sha256": "78894d951d1a7718b922acbd585605674acbc06cb2b16a4ffe36325cba9e58d7",
+   "size": 16192
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin20_engine_traps.so": {
+   "sha256": "80e694de7faa28bdcd820b0177e216c0028b09327f35fde33d9b0fc07b68fa44",
+   "size": 14568
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin21_gcc_stack_clash.so": {
+   "sha256": "6bbb5c4492933f89d87ad82438fa3d56c369811c93a25d9c537557813675a91f",
+   "size": 6776
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin22_return_traps.so": {
+   "sha256": "23bb3dcf509802d0c8349ba4b33abd3ed2ca1327590f174c1001780f73abaff1",
+   "size": 21488
+  },
+  "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin23_string_traps.so": {
+   "sha256": "20f80c4be5427640450db7add854c9daa4b3a87b975d5b0e2a0c521fb2602d97",
+   "size": 16816
+  },
   "bin/zig/linux-aarch64-gnu/plain-O2/c__cwe122_heap_buffer_overflow.so": {
    "sha256": "aa64e087d4b04e37c20e4498f912dcd91e75a3883cb28e36b3fb3629ae0231eb",
    "size": 4272
@@ -765,6 +917,26 @@
    "sha256": "32f96dab7b9185fa9c779d2c3a1bbe8f960921d7fe1ebe6b9da14766039a2e48",
    "size": 7684
   },
+  "bin/zig/linux-armhf-gnu/plain-O0/binary__bin19_detector_traps2.so": {
+   "sha256": "e064a369e900c03585b900ce3efa7d15d899eea2cbfbbd661d0bbed6193d00d8",
+   "size": 14400
+  },
+  "bin/zig/linux-armhf-gnu/plain-O0/binary__bin20_engine_traps.so": {
+   "sha256": "f3189b1df58b62a27897f61a0910cbf939ca24e08fcbca5ce3682a4ecb381ea8",
+   "size": 12256
+  },
+  "bin/zig/linux-armhf-gnu/plain-O0/binary__bin21_gcc_stack_clash.so": {
+   "sha256": "665b532dfd3d08df44358515c17f8230c6b7a52ec69ad847732fc7bcc881c0c6",
+   "size": 5464
+  },
+  "bin/zig/linux-armhf-gnu/plain-O0/binary__bin22_return_traps.so": {
+   "sha256": "1459660c31cc67d2ba054db22c75bb4e03967de57a44a33f9a2127377f43c8c1",
+   "size": 18404
+  },
+  "bin/zig/linux-armhf-gnu/plain-O0/binary__bin23_string_traps.so": {
+   "sha256": "75aefffbaf123782078479e2639afc73df8f7699f2bdb2b6732a8f3b0011b136",
+   "size": 13776
+  },
   "bin/zig/linux-armhf-gnu/plain-O2/binary__bin01_libc_call_sizes.so": {
    "sha256": "9e09460daec0ab5825e6f8ce1b9517722f659e4135ad09ad85b9b3f65abb440c",
    "size": 10208
@@ -832,6 +1004,26 @@
   "bin/zig/linux-armhf-gnu/plain-O2/binary__bin18_detector_traps.so": {
    "sha256": "08f9b9723f598018946c11304278e954d2bc4b222dc8e695dc5a1182e86836ac",
    "size": 7484
+  },
+  "bin/zig/linux-armhf-gnu/plain-O2/binary__bin19_detector_traps2.so": {
+   "sha256": "2e0289880ea1a1b43369bf00de787c8eb08652c3863a90b290fcff8d9bbca063",
+   "size": 13780
+  },
+  "bin/zig/linux-armhf-gnu/plain-O2/binary__bin20_engine_traps.so": {
+   "sha256": "39cb64ced5a6335426a5d7789ca638eb6366e35c0a72048d3bba3db2e608889f",
+   "size": 12732
+  },
+  "bin/zig/linux-armhf-gnu/plain-O2/binary__bin21_gcc_stack_clash.so": {
+   "sha256": "6640598f1e42147ee273a91a582098d1ee558a8c9a47afa1af72c1e44759ab3c",
+   "size": 5400
+  },
+  "bin/zig/linux-armhf-gnu/plain-O2/binary__bin22_return_traps.so": {
+   "sha256": "0a7d47358796967514b209aac90eaf681c73911742b172626b4d259bcef4f3cb",
+   "size": 18684
+  },
+  "bin/zig/linux-armhf-gnu/plain-O2/binary__bin23_string_traps.so": {
+   "sha256": "548a2e790f0de006eb2cd528aac1f3d336a2e2e9e8af5c9f0b1ab6af524f9df2",
+   "size": 13840
   },
   "bin/zig/linux-i386-gnu/plain-O0/binary__bin01_libc_call_sizes.so": {
    "sha256": "ac3b6466225b396cb8d853a634837227e0f9edaba7863eeb95ed1e272e985c85",
@@ -901,6 +1093,26 @@
    "sha256": "265a0692776820302ae4210d91d682ec389f533b60bcd253bc0f4813b9277b67",
    "size": 8128
   },
+  "bin/zig/linux-i386-gnu/plain-O0/binary__bin19_detector_traps2.so": {
+   "sha256": "28a407531e85ff53eaa5963867285925b4f601ca1069858f8bc2e422db3e6429",
+   "size": 14540
+  },
+  "bin/zig/linux-i386-gnu/plain-O0/binary__bin20_engine_traps.so": {
+   "sha256": "5e90c3dfb9f66a7d3a030e7f3fb1cf87da41de42cfcfdfb59c47143aa959c1e0",
+   "size": 12520
+  },
+  "bin/zig/linux-i386-gnu/plain-O0/binary__bin21_gcc_stack_clash.so": {
+   "sha256": "ab59611c6584d6e88a4bb15d3c7c03d8fd0b22be7f9a425759a1cf957876d543",
+   "size": 5364
+  },
+  "bin/zig/linux-i386-gnu/plain-O0/binary__bin22_return_traps.so": {
+   "sha256": "ce729bdf9224789d435f4d67ab9207bed30586beed463f93fe50c69227aaaf4c",
+   "size": 18732
+  },
+  "bin/zig/linux-i386-gnu/plain-O0/binary__bin23_string_traps.so": {
+   "sha256": "5bde1ebf54b44f9dccbe5d574657647711ad79c1c8375651c10a4957bce96063",
+   "size": 14352
+  },
   "bin/zig/linux-i386-gnu/plain-O2/binary__bin01_libc_call_sizes.so": {
    "sha256": "39901e905ca03317888f1d449442032d8253088ece1f014352218b7c1eec57d4",
    "size": 10000
@@ -969,6 +1181,26 @@
    "sha256": "80b6f7b44b3190b2332d2d3c0cf81dfc4c94f8c0f37582709dd227edc28a34ff",
    "size": 7612
   },
+  "bin/zig/linux-i386-gnu/plain-O2/binary__bin19_detector_traps2.so": {
+   "sha256": "c80649bd1fed599e256f227c14eb2651e2b3029980d364ff8461de8d8226d84d",
+   "size": 13640
+  },
+  "bin/zig/linux-i386-gnu/plain-O2/binary__bin20_engine_traps.so": {
+   "sha256": "84b9bf02f7a3357d634e8f9d448416e6eb524248f60b850c8f3fce96ee594335",
+   "size": 12428
+  },
+  "bin/zig/linux-i386-gnu/plain-O2/binary__bin21_gcc_stack_clash.so": {
+   "sha256": "261b96d4ca771e7d1a2d7b8732a609e95243272332dd952ceb00e9ca61758dac",
+   "size": 5140
+  },
+  "bin/zig/linux-i386-gnu/plain-O2/binary__bin22_return_traps.so": {
+   "sha256": "347f3ecd122f59eb18fe4251858d7b7f56c28ce39ccfa85c37618a0fb8b74fe0",
+   "size": 17948
+  },
+  "bin/zig/linux-i386-gnu/plain-O2/binary__bin23_string_traps.so": {
+   "sha256": "2cef712ed3d6d3bccea9aefa1a1f13a272901b18d6c1893ac4465de0b9aea86f",
+   "size": 14396
+  },
   "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin01_libc_call_sizes.so": {
    "sha256": "8e4d5568b23ddbad76f391e324b9778184cba5578af8e3b181e75bfcf074f92c",
    "size": 11128
@@ -1036,6 +1268,26 @@
   "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin18_detector_traps.so": {
    "sha256": "a4082bfcf1a4d5458d793abdc7a54c69cd3ddf03586481543e3e15d382de58a8",
    "size": 9256
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin19_detector_traps2.so": {
+   "sha256": "e790be614bbf595b72f5a2c89b96cf5e659e9952f5b505823e0de96968221268",
+   "size": 16104
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin20_engine_traps.so": {
+   "sha256": "74836edfdc9c63f6b378d633b09fc8f89fba64620aa6d4e2935de6f3fe947f6e",
+   "size": 13856
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin21_gcc_stack_clash.so": {
+   "sha256": "59b6f972f0b08234cf8126718a210a6699f3a582e5e57150bf356be905c77315",
+   "size": 6528
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin22_return_traps.so": {
+   "sha256": "efdda4cf1e1237b63309136e4174b4c5a1767abe4171fc2fc21843b5eed537ae",
+   "size": 20008
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin23_string_traps.so": {
+   "sha256": "8b6fef08759ccee029b76ecae66786e77a417c50c9addb40d843ab1e6f9e55d7",
+   "size": 15624
   },
   "bin/zig/linux-x86_64-gnu/plain-O0/c__cwe122_heap_buffer_overflow.so": {
    "sha256": "327cb7a76093d2bb1bf7dcbaefe7b29f0469313a20a31a48e8971a203813d524",
@@ -1152,6 +1404,26 @@
   "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin18_detector_traps.so": {
    "sha256": "23e04e43f5882a4936679d41de3bf2c99adee5d930defdce05b39a53a1ac9ec6",
    "size": 9104
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin19_detector_traps2.so": {
+   "sha256": "5f2d61e5a818c1367c9d688cd51191f674ca3c59fbe2757b422661b3a0c8e830",
+   "size": 16152
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin20_engine_traps.so": {
+   "sha256": "a896507d97a2fb9fe10aca86df59cd90c62ed9870f7cf5a89702c224a43362ef",
+   "size": 14376
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin21_gcc_stack_clash.so": {
+   "sha256": "7e0f68a22bb66a912891af67fcc1db8ff29114315bd791ddf205d81cbfbd995f",
+   "size": 6544
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin22_return_traps.so": {
+   "sha256": "0ef622ee1e9d8c8050f01ea53c6ccfc6faf402ab5094a73bf1f9bd1c5dbeb9ea",
+   "size": 21304
+  },
+  "bin/zig/linux-x86_64-gnu/plain-O2/binary__bin23_string_traps.so": {
+   "sha256": "156aa087273552c0c3c9ed54f6579105034a93f947dbf3001248bb67d63b2db1",
+   "size": 17000
   },
   "bin/zig/linux-x86_64-gnu/plain-O2/c__cwe122_heap_buffer_overflow.so": {
    "sha256": "d80e5e895ddedf1900563ccaaf3f01f90a5f2995e555c99b93a13b25ac9aafed",
@@ -1273,6 +1545,26 @@
    "sha256": "05bd2f230500da6e8aa9161a934796a931f008997a797abdcd622cbd799b50fc",
    "size": 5746
   },
+  "bin/zig/wasm32-wasi/plain-O0/binary__bin19_detector_traps2.wasm": {
+   "sha256": "b05344ed0e7677cde4e4cfcfe32741e61dfce81eb31ae444e5421e92a54b678b",
+   "size": 12249
+  },
+  "bin/zig/wasm32-wasi/plain-O0/binary__bin20_engine_traps.wasm": {
+   "sha256": "9121b9c6f14259e7da524f6d594dddc89035f00a7bcb4d03f0c820c562a4b966",
+   "size": 10542
+  },
+  "bin/zig/wasm32-wasi/plain-O0/binary__bin21_gcc_stack_clash.wasm": {
+   "sha256": "9efaa44c10188b91d4179e48c75e1cbae0232cf6cd4037a16540fe2912bfe373",
+   "size": 4254
+  },
+  "bin/zig/wasm32-wasi/plain-O0/binary__bin22_return_traps.wasm": {
+   "sha256": "5fba37ab12b7e0e8e8ecbdf42d7048b26fdf6f6cae1330bad05bfef7a6a83427",
+   "size": 15745
+  },
+  "bin/zig/wasm32-wasi/plain-O0/binary__bin23_string_traps.wasm": {
+   "sha256": "4c7a985ecffc2a6754c9eded5de0ccaf1f52b1dd51ae79e6bef86ed0276b0864",
+   "size": 13706
+  },
   "bin/zig/wasm32-wasi/plain-O0/c__cwe122_heap_buffer_overflow.wasm": {
    "sha256": "f791550299e5388050c33fb3300260b8624a56f30d7810d465fbaf022e8a672e",
    "size": 4038
@@ -1393,6 +1685,26 @@
    "sha256": "647ffaccf0914307b768776d3c30353679c53905ccb7c00628c0addc1659bc32",
    "size": 5143
   },
+  "bin/zig/wasm32-wasi/plain-O2/binary__bin19_detector_traps2.wasm": {
+   "sha256": "92509176c478707fe8be2491f78cd45df7a999f127bb6b3747c8c2df3fbe8f42",
+   "size": 11629
+  },
+  "bin/zig/wasm32-wasi/plain-O2/binary__bin20_engine_traps.wasm": {
+   "sha256": "302143952be2c90822b5e97d16e638a80eb399604bb7aab84c6ce681250d7502",
+   "size": 10941
+  },
+  "bin/zig/wasm32-wasi/plain-O2/binary__bin21_gcc_stack_clash.wasm": {
+   "sha256": "f58906fa1a203f4c501db0e22e2466a80ff5ccdd503527ee0af68f1855cf39d6",
+   "size": 4084
+  },
+  "bin/zig/wasm32-wasi/plain-O2/binary__bin22_return_traps.wasm": {
+   "sha256": "73e9ca1e65d4f925a213a32e75b4116362feaf372a5b48911f1d73d3017e2084",
+   "size": 15956
+  },
+  "bin/zig/wasm32-wasi/plain-O2/binary__bin23_string_traps.wasm": {
+   "sha256": "b07cdf0594594827c29a5aae66147291d48502e9b4358ebb5768107c64c6df01",
+   "size": 14291
+  },
   "bin/zig/wasm32-wasi/plain-O2/c__cwe122_heap_buffer_overflow.wasm": {
    "sha256": "0428af095cd6f780d003ccd01676a9d243200e94c65dd6c18644b23ea5445b39",
    "size": 2305
@@ -1473,6 +1785,18 @@
    "sha256": "453525230b92771bfe6eb4e755a2c192c88d569c22efe76d795ed00c3511a8af",
    "size": 224256
   },
+  "bin/zig/windows-x86_64-gnu/plain-O2/binary__bin19_detector_traps2.dll": {
+   "sha256": "28815c6f8f84c7d187cd0b12d8db60e7887dc07e468fd1811513c1922e9416e1",
+   "size": 232448
+  },
+  "bin/zig/windows-x86_64-gnu/plain-O2/binary__bin22_return_traps.dll": {
+   "sha256": "fc833e89205448e8a7fe9837f3b730289447feede13cbea12a0ecfbee454985c",
+   "size": 238080
+  },
+  "bin/zig/windows-x86_64-gnu/plain-O2/binary__bin23_string_traps.dll": {
+   "sha256": "9928a8f702537845537624bad651d46c9d28524e6a1ac69c7cec9fe37104dfe2",
+   "size": 236032
+  },
   "stripped/apple/macos-arm64/plain-O0/binary__bin01_libc_call_sizes.dylib": {
    "sha256": "3380429a40aa7ec0859b3c90d38945469c58664ef697dfe219628a6e05c99b51",
    "size": 51664
@@ -1504,6 +1828,18 @@
   "stripped/apple/macos-arm64/plain-O0/binary__bin18_detector_traps.dylib": {
    "sha256": "e6a8f5c63774310c089e8d2fc938551f4a279e5b90ec0dfac20f7768f8dd36f8",
    "size": 51360
+  },
+  "stripped/apple/macos-arm64/plain-O0/binary__bin19_detector_traps2.dylib": {
+   "sha256": "a8772e81b62cdbab76b8ebab039afa0f33953d5173f5d7f0b37b02a0fcc31ab4",
+   "size": 52928
+  },
+  "stripped/apple/macos-arm64/plain-O0/binary__bin22_return_traps.dylib": {
+   "sha256": "2a739f22c670cf89ad94702f40b5e6e61bf2b9f5208c858a904b4d49b01f57d9",
+   "size": 53440
+  },
+  "stripped/apple/macos-arm64/plain-O0/binary__bin23_string_traps.dylib": {
+   "sha256": "9ac874443a8893e6ea02109411e314be011b41d475b55689c00dc87a00d52e05",
+   "size": 52592
   },
   "stripped/apple/macos-arm64/plain-O2/binary__bin01_libc_call_sizes.dylib": {
    "sha256": "5f170bb2048ab91a0ca90b1a9115a3444c82beb8c885d59e7b5d5a90c2a8a548",
@@ -1577,6 +1913,26 @@
    "sha256": "39ab310bf540818991227432260f1bbf59243d30921c49628338fd20a67630a0",
    "size": 51248
   },
+  "stripped/apple/macos-arm64/plain-O2/binary__bin19_detector_traps2.dylib": {
+   "sha256": "02a1e3bd94b44a8c83956812b389859ac8c6b1693a61787539da2431ce59a3d6",
+   "size": 52864
+  },
+  "stripped/apple/macos-arm64/plain-O2/binary__bin20_engine_traps.dylib": {
+   "sha256": "0985b41ea54f0d4f468577680c23f11e0a8b5cc8417a775853f69fa313223cc7",
+   "size": 52016
+  },
+  "stripped/apple/macos-arm64/plain-O2/binary__bin21_gcc_stack_clash.dylib": {
+   "sha256": "e3c55d1cebbc83c33bdc0541d0ba5825d39018b125404d963b6e679757d9189c",
+   "size": 50352
+  },
+  "stripped/apple/macos-arm64/plain-O2/binary__bin22_return_traps.dylib": {
+   "sha256": "1c190a503bb68d5c8bc023a81c9d915e146898f1ff3807e6a5360545cf9f4c04",
+   "size": 53424
+  },
+  "stripped/apple/macos-arm64/plain-O2/binary__bin23_string_traps.dylib": {
+   "sha256": "58e55ce2330c5749fe00fb81a9405016c6c1808215bac5d30fba624a64eb535a",
+   "size": 52496
+  },
   "stripped/apple/macos-arm64/plain-O2/c__cwe122_heap_buffer_overflow.dylib": {
    "sha256": "f1fe0d55a88f4f9ab33d1b69a27447a57353a4fd714abc864c91fc82b9e8a5de",
    "size": 17112
@@ -1625,6 +1981,14 @@
    "sha256": "4c388e23b89d58e5d29b5790d6d2d969f68b9386a4adf5cdbc98b2cf6e2c5eab",
    "size": 50304
   },
+  "stripped/gcc/linux-aarch64-gnu/plain-O0/binary__bin21_gcc_stack_clash.so": {
+   "sha256": "609c18e855b7aca5b3c30b11ab37b6aa199fe6b1d3a92ea3211bacd8fad2a18f",
+   "size": 67272
+  },
+  "stripped/gcc/linux-aarch64-gnu/plain-O2/binary__bin21_gcc_stack_clash.so": {
+   "sha256": "566be63c73dd58c487897536b800e879c998bcad2d0f4489c1aec0b342caa93d",
+   "size": 67272
+  },
   "stripped/gcc/linux-armhf-gnu/plain-O0/binary__bin17_arch_i386_arm32.so": {
    "sha256": "0d911b22bb0a580432c37f981db10530417ae093f5f291d97db5fc8efaf63cdd",
    "size": 66772
@@ -1632,6 +1996,14 @@
   "stripped/gcc/linux-armhf-gnu/plain-O2/binary__bin17_arch_i386_arm32.so": {
    "sha256": "ecdf4e96427d3a58078693f3d6bf7eae48db0d83e85f30a251daa3dbe1d161b4",
    "size": 66768
+  },
+  "stripped/gcc/linux-x86_64-gnu/plain-O0/binary__bin21_gcc_stack_clash.so": {
+   "sha256": "c75633ea0bb73ee95d4586bc933d0ae39118e0b5b352159e64e0390e824e358a",
+   "size": 14072
+  },
+  "stripped/gcc/linux-x86_64-gnu/plain-O2/binary__bin21_gcc_stack_clash.so": {
+   "sha256": "eaf6816b38288e901cbc2c2196041d75e10c70eb47c14414711cf8fea5b31571",
+   "size": 14072
   },
   "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin01_libc_call_sizes.so": {
    "sha256": "5b48775842504ed748dd20fae66eb8096cff58279cd32e0512eaff2616011a4d",
@@ -1700,6 +2072,26 @@
   "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin18_detector_traps.so": {
    "sha256": "f01ed2fd644ea4c3f3dcff68b7aa7a674edd0de4880099a150034e10923e1907",
    "size": 6104
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin19_detector_traps2.so": {
+   "sha256": "49bdc35195b5c38dbea9ee8ad3775bc6c074e97f41922c5dc9cdc7f200873abb",
+   "size": 10136
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin20_engine_traps.so": {
+   "sha256": "cbc152d4f1d672711c0c7c220225d730cd61184c04c08e77015af1f41b1beb19",
+   "size": 8728
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin21_gcc_stack_clash.so": {
+   "sha256": "36aeec26b325dd9848e0623d07b8c64c5965d70d5db9b2b38b66a9664108d810",
+   "size": 4304
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin22_return_traps.so": {
+   "sha256": "56ca49e2ee1115234fadd4cfdb0f8bfedec56e1b90b015d6dc4489d5146adbbe",
+   "size": 13392
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin23_string_traps.so": {
+   "sha256": "349f288f806bc19a81c8410683bad065fbfba74cda0e5091cd98ed7c766376e0",
+   "size": 10584
   },
   "stripped/zig/linux-aarch64-gnu/plain-O0/c__cwe122_heap_buffer_overflow.so": {
    "sha256": "9f4615d2283c04e5b5a81b37b883fbacecf343e664929047b01e523269eadc4b",
@@ -1813,6 +2205,26 @@
    "sha256": "19d2ff27773c3675e9de5d04984865d50dda29118d58ae9e2638d01303eb6b85",
    "size": 5160
   },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin19_detector_traps2.so": {
+   "sha256": "f9a9fe1818f7a17c681f388f52409430352bbcd7946216f9d48f36fcd15248e6",
+   "size": 8592
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin20_engine_traps.so": {
+   "sha256": "448e1577fd99538160c4c46b92cc7ea6c7648f13567d8590642ff1fe2eb2c852",
+   "size": 7872
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin21_gcc_stack_clash.so": {
+   "sha256": "20cbd585a13d4556321a89e90feefaf53b55dccb154f2b79b5885ab4db0f6351",
+   "size": 4016
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin22_return_traps.so": {
+   "sha256": "6f64d1369072ac289ac0e31084bdb8a343cde290c789d6f606bfdab6797b2af4",
+   "size": 11920
+  },
+  "stripped/zig/linux-aarch64-gnu/plain-O2/binary__bin23_string_traps.so": {
+   "sha256": "3d8c99fc74e21508bf8fa0eeaa1a52715c729c8e736c0431d3d31cfea5955dc9",
+   "size": 9544
+  },
   "stripped/zig/linux-aarch64-gnu/plain-O2/c__cwe122_heap_buffer_overflow.so": {
    "sha256": "891786e1b16d49637916631dad0136af54206c6d78f843a6fe4dd955c554fef0",
    "size": 2168
@@ -1925,6 +2337,26 @@
    "sha256": "60a0de50eb94d94ea6d58d6e739f09d5b2b86ed7391f2f5cc8c439067f4d2457",
    "size": 4172
   },
+  "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin19_detector_traps2.so": {
+   "sha256": "eaac0b1f84c527200c08ff23921f45899ba0efb609be09e38f1a6a22399e5427",
+   "size": 7352
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin20_engine_traps.so": {
+   "sha256": "1a9b4838385637f75e513ee70c36cf72f9f6f4d2ca17e130e769e3431b9b3262",
+   "size": 6360
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin21_gcc_stack_clash.so": {
+   "sha256": "316095a4646ce49ea6954c288cf2cfd73665c24c3f558ea0d281bcbf22cab807",
+   "size": 2976
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin22_return_traps.so": {
+   "sha256": "a825f07e0d691ec1372da01f0912a969fd5e4c62c03f684ce48772db8a7a9e41",
+   "size": 9868
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O0/binary__bin23_string_traps.so": {
+   "sha256": "526c6bbc2ea93c3c81649d95fb66ff0f3ded1c0bce5e632cfc56f322f8f367fc",
+   "size": 7780
+  },
   "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin01_libc_call_sizes.so": {
    "sha256": "8a5e655031906d33c0c2f6f6a6ae0d01419d6e004f125e2631c3ed07cd72196c",
    "size": 4716
@@ -1992,6 +2424,26 @@
   "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin18_detector_traps.so": {
    "sha256": "a0c86a0ea6dd0bde0bf0e583ac70a037bf06f955081401dfd530b1309282358e",
    "size": 3528
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin19_detector_traps2.so": {
+   "sha256": "a73080e44afe5be61773ef1dd24e0c38dad62e89147ab1720362d2efc738222e",
+   "size": 6004
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin20_engine_traps.so": {
+   "sha256": "d2255c8938b206a7a8d66e422074c6c4eddc64d8276d99ef4507bedc631f6acb",
+   "size": 5720
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin21_gcc_stack_clash.so": {
+   "sha256": "37ecbe00601e251507337fb9835a01219a11d7c594679750a1facd9176c2f4df",
+   "size": 2656
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin22_return_traps.so": {
+   "sha256": "36f19625cd75421297791e4582f2351fcb1a3c3d086f3739e9f4bb08deeeba50",
+   "size": 8444
+  },
+  "stripped/zig/linux-armhf-gnu/plain-O2/binary__bin23_string_traps.so": {
+   "sha256": "f7130cb5ea240e17810a41e144ccac2713a9d133be7dc898d94f738bec7aa600",
+   "size": 6624
   },
   "stripped/zig/linux-i386-gnu/plain-O0/binary__bin01_libc_call_sizes.so": {
    "sha256": "7144bab63ec3410d7372c87151ed01b05b4b85bff25abb012a3ec3303e5a2ab6",
@@ -2061,6 +2513,26 @@
    "sha256": "6ff37bd66576b904c38b0f6dffdb2937c656c89640edd4e1fee9b35ee03d0b09",
    "size": 5064
   },
+  "stripped/zig/linux-i386-gnu/plain-O0/binary__bin19_detector_traps2.so": {
+   "sha256": "264a5989abfe5536e6ced777d1c9f7e35c781a73ed3b4e28a7f52b0cdcc142b4",
+   "size": 8624
+  },
+  "stripped/zig/linux-i386-gnu/plain-O0/binary__bin20_engine_traps.so": {
+   "sha256": "f9fea17a26bca9cd23c414082704347a5545b6affcd1bcfceb06a52d6569dad5",
+   "size": 7488
+  },
+  "stripped/zig/linux-i386-gnu/plain-O0/binary__bin21_gcc_stack_clash.so": {
+   "sha256": "4d93cc6153e0e1ff744c568220f18c6bb9409b6092290aad05e93d432c0c6e9f",
+   "size": 3208
+  },
+  "stripped/zig/linux-i386-gnu/plain-O0/binary__bin22_return_traps.so": {
+   "sha256": "9797cb394bd967139561f1b8542ddd8c4029baaa06526621696295b894c3ee93",
+   "size": 11920
+  },
+  "stripped/zig/linux-i386-gnu/plain-O0/binary__bin23_string_traps.so": {
+   "sha256": "e6f94aafcb4973d6152da270b3f657cec32f9484309d048caea3011d16ada26a",
+   "size": 9196
+  },
   "stripped/zig/linux-i386-gnu/plain-O2/binary__bin01_libc_call_sizes.so": {
    "sha256": "bf2ba0ff402c0bb58629349c881011bc0f057f6c2fe8bf324ae80594eddbc8a1",
    "size": 5844
@@ -2129,6 +2601,26 @@
    "sha256": "42bb759856a705c1add8acb5a6f995b2c4d6e62640d1dc7bc2972d293976eb60",
    "size": 4304
   },
+  "stripped/zig/linux-i386-gnu/plain-O2/binary__bin19_detector_traps2.so": {
+   "sha256": "58a187ff62e04dcc4e9b9849f58ada6ed1b956f70dda843acb205dc990dbe2b3",
+   "size": 7404
+  },
+  "stripped/zig/linux-i386-gnu/plain-O2/binary__bin20_engine_traps.so": {
+   "sha256": "f1f69e2800a27907a6e1af4f5a8f071ee61c5b165678f6ffd8a5d00e9cf87ea3",
+   "size": 6860
+  },
+  "stripped/zig/linux-i386-gnu/plain-O2/binary__bin21_gcc_stack_clash.so": {
+   "sha256": "7ae74950d8e05bbc1a745394bc98869836a7741d493e18ed52437c64db901e1e",
+   "size": 2968
+  },
+  "stripped/zig/linux-i386-gnu/plain-O2/binary__bin22_return_traps.so": {
+   "sha256": "c4456f9620e43971f0b40eed8fc69497a496f0b653ce31d0b3fe4792c882f0c7",
+   "size": 10304
+  },
+  "stripped/zig/linux-i386-gnu/plain-O2/binary__bin23_string_traps.so": {
+   "sha256": "a92652f8c6037da890e1df93b3f01a9f0c8d1f3b8e58d4cb6251628f24610f2d",
+   "size": 8408
+  },
   "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin01_libc_call_sizes.so": {
    "sha256": "d60bc4a63a183226911f6033e881e6b1ecfa6b818e6597c1a4d7fe579631a4f2",
    "size": 6968
@@ -2196,6 +2688,26 @@
   "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin18_detector_traps.so": {
    "sha256": "2700678874d8781153f21fec5b00e27aafeabb06ab2ddcb0f40e158208db7476",
    "size": 5896
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin19_detector_traps2.so": {
+   "sha256": "e09452e9908a8fa2a12b94d5651dbb0379ac095e6a2812e292644d31b9347e93",
+   "size": 9656
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin20_engine_traps.so": {
+   "sha256": "4d85711f8232f32c6f64a46c5d93f536e3e5484b749c3a723f6c77110398e4f2",
+   "size": 8384
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin21_gcc_stack_clash.so": {
+   "sha256": "755f700cc0c3c0dfbbd79c6464ba011a2bd236e3407092bbd6b3d1800a7a1f4f",
+   "size": 4080
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin22_return_traps.so": {
+   "sha256": "c874ffc303c09dda39dd1305906188048b3f9bb5bb06c66f9e2afab86fb8db3e",
+   "size": 12656
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin23_string_traps.so": {
+   "sha256": "b4b336da13203dc0da75f44a24a1167aeebdd769dc988e8e8ca2b6dad8ba2a22",
+   "size": 10008
   },
   "stripped/zig/linux-x86_64-gnu/plain-O0/c__cwe122_heap_buffer_overflow.so": {
    "sha256": "3ac1848450a462d7391917090044569620d0aa39d048b68117954b5630e13a50",
@@ -2312,6 +2824,26 @@
   "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin18_detector_traps.so": {
    "sha256": "78dd674de7698fc3c9dc5732fe218c8627e545f254072f20f46b6ac9c85185ff",
    "size": 5160
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin19_detector_traps2.so": {
+   "sha256": "f09066cd414ee35cfa83704bb5f365ab208a42c54b7e28c3f09475d3472ec266",
+   "size": 8656
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin20_engine_traps.so": {
+   "sha256": "5c68be66022ad4a78d643c3e3a5f21bee14026952e0e4fd8e49662d6e79e1b05",
+   "size": 7888
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin21_gcc_stack_clash.so": {
+   "sha256": "ff960fae5a1136995362c1c4d5631e94fcd21f5340d8da1d906bf316877e104f",
+   "size": 3984
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin22_return_traps.so": {
+   "sha256": "96a510cc2c1a435df5d6a58fd710ab8672ad6bef2b13abbcfedcef5934ee6b2e",
+   "size": 11696
+  },
+  "stripped/zig/linux-x86_64-gnu/plain-O2/binary__bin23_string_traps.so": {
+   "sha256": "c1820073f0d42a175a7e566d3c49c7dff98df9668a0a5f1019a1015f6a110cba",
+   "size": 9664
   },
   "stripped/zig/linux-x86_64-gnu/plain-O2/c__cwe122_heap_buffer_overflow.so": {
    "sha256": "a18948a4ef9ddbf37286446909a4fc30f6e2c92b8fad6f6eb9b46695135e76ed",
@@ -2433,6 +2965,26 @@
    "sha256": "5bfa3ed1043f0110b4289c1631e786ef33768a58bec6c0f81e9c8997d24ceafb",
    "size": 2244
   },
+  "stripped/zig/wasm32-wasi/plain-O0/binary__bin19_detector_traps2.wasm": {
+   "sha256": "d252f70561cde23a7a4757d7bd9b7779ec4d276930936757f92a803b1b9b14df",
+   "size": 4866
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/binary__bin20_engine_traps.wasm": {
+   "sha256": "68015489bf7dafc49bd8d23b86549588805a1bc66a4aebc3bfdb449e1a9908f2",
+   "size": 4162
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/binary__bin21_gcc_stack_clash.wasm": {
+   "sha256": "3a1f2a4d487b875406413cc8aae87da9d78085e87ba0228775e4481c6c4aa23c",
+   "size": 1571
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/binary__bin22_return_traps.wasm": {
+   "sha256": "7ee64b2ee0485498f8a814692fb03092d1ccd4eeb04c3f19ecfd3dfb2e06fa20",
+   "size": 6649
+  },
+  "stripped/zig/wasm32-wasi/plain-O0/binary__bin23_string_traps.wasm": {
+   "sha256": "a44964f3416c3d4f80a23c9f68720a4a54fda436dea42010383bffbaa6fe43fd",
+   "size": 5689
+  },
   "stripped/zig/wasm32-wasi/plain-O0/c__cwe122_heap_buffer_overflow.wasm": {
    "sha256": "b588aafbe644f84997b3accff2e281307a56889dfdcf9f5d0a6992842243a2c1",
    "size": 1703
@@ -2553,6 +3105,26 @@
    "sha256": "b83ad5a729481948ba73319e631a7b0c58fa8a53355ec3b02eb936221e3e2163",
    "size": 1280
   },
+  "stripped/zig/wasm32-wasi/plain-O2/binary__bin19_detector_traps2.wasm": {
+   "sha256": "dc13d3f16261cfb231178c4fc939e859a0fab3940f14ac8568c11cd3722dfe27",
+   "size": 2850
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/binary__bin20_engine_traps.wasm": {
+   "sha256": "c3834ea9b3f8ba5b610ddb934588deea7e7a25ac45ada886ce9cb9ae97de38b3",
+   "size": 3340
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/binary__bin21_gcc_stack_clash.wasm": {
+   "sha256": "b20a10e3f7f6279c150ff8707c3569cc3ab4a3cf9181ea0ffc9ef5a421c32dd9",
+   "size": 1052
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/binary__bin22_return_traps.wasm": {
+   "sha256": "66452ddbdd4be4cde10de088cda0887d34af8c380a9e685e0bd444a741bc9996",
+   "size": 4227
+  },
+  "stripped/zig/wasm32-wasi/plain-O2/binary__bin23_string_traps.wasm": {
+   "sha256": "f52f62e2cb7bdad6bea3be2887096aa40da305e5b1d2313e15c2ae49c5b3f64a",
+   "size": 3467
+  },
   "stripped/zig/wasm32-wasi/plain-O2/c__cwe122_heap_buffer_overflow.wasm": {
    "sha256": "4827179a0fe432263fd5325652dcc11a4fe1d70586532e8322d19e3a964c753f",
    "size": 547
@@ -2632,6 +3204,18 @@
   "stripped/zig/windows-x86_64-gnu/plain-O2/binary__bin18_detector_traps.dll": {
    "sha256": "3a6151e041f1d4008305ceb283e876c6865a5aa15d2585a486e77bcfdbcc7b3e",
    "size": 219136
+  },
+  "stripped/zig/windows-x86_64-gnu/plain-O2/binary__bin19_detector_traps2.dll": {
+   "sha256": "09d27d6b33c85d1832285d3348af4e99b9fad528987a6eda6ea67ae9c1db0b2b",
+   "size": 221696
+  },
+  "stripped/zig/windows-x86_64-gnu/plain-O2/binary__bin22_return_traps.dll": {
+   "sha256": "76aa1e948fb33873cdbf735af7984052f55fa02afc282103d439bb895a13779b",
+   "size": 223232
+  },
+  "stripped/zig/windows-x86_64-gnu/plain-O2/binary__bin23_string_traps.dll": {
+   "sha256": "f6b1ea40aa6bd05df83a11d370fa821c7eaa3dc8cceb9a5f739737d0904cf086",
+   "size": 222720
   }
  }
 }

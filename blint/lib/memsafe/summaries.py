@@ -69,9 +69,10 @@ from blint.lib.memsafe.effects import (
     _positions_readable,
     allocator_names,
     bare_name,
+    terminated_positions,
 )
-from blint.lib.memsafe.engine import analyze_function
-from blint.lib.memsafe.isa.model import InstructionKind
+from blint.lib.memsafe.engine import analyze_function, exported_function_addresses
+from blint.lib.memsafe.isa.model import InstructionKind, MemoryDirection
 from blint.lib.memsafe.isa.structured import decode_binary_function
 from blint.lib.memsafe.replay import _step_replay
 from blint.lib.memsafe.state import AbstractState, Pointer, RegionKind
@@ -79,6 +80,7 @@ from blint.lib.memsafe.transfer import (
     STACK_ARGUMENT_SLOTS,
     WRITES,
     TransferContext,
+    _read_value,
     _resolve_address,
     argument_layout,
     argument_reading,
@@ -89,6 +91,13 @@ from blint.lib.memsafe.transfer import (
 # The component iteration stops after this many rounds; on the bound
 # every member falls back to no summary.
 MAX_COMPONENT_ITERATIONS = 5
+
+# How far the search for the program's main function walks the direct
+# calls from the image entry point, and how many functions it looks at.
+ENTRY_CHAIN_DEPTH = 3
+ENTRY_CHAIN_FUNCTIONS = 32
+# The most bytes an entry routine without a symbol size is decoded for.
+ENTRY_ROUTINE_BYTES = 256
 
 
 @dataclass(frozen=True)
@@ -343,6 +352,12 @@ class FunctionSummaryProvider:
             returns_twice=summary.returns_twice,
             format=summary.format,
             writes_anywhere=True,
+            input_writes=summary.input_writes,
+            input_variadic_from=summary.input_variadic_from,
+            terminates=summary.terminates,
+            string_reads=summary.string_reads,
+            reads_params=summary.reads_params,
+            reads_extent=dict(summary.reads_extent),
         )
 
     def argument_widths(self, import_name: str, library: str = "") -> tuple[int, ...] | None:
@@ -386,6 +401,10 @@ class _Walk:
     # the edge that holds the zero: the object is absent there, so a
     # free need not run for it.
     guards: dict[int, tuple[int, str]] = field(default_factory=dict)
+    # A branch that compares one parameter's pristine value with a
+    # constant: (parameter, operator, signed, constant, width), the
+    # operator holding on the taken edge.
+    compare_guards: dict[int, tuple[int, str, bool, int, int]] = field(default_factory=dict)
     # The return register's content at each return instruction.
     returns: list[tuple[int, Any]] = field(default_factory=list)
     return_blocks: set[int] = field(default_factory=set)
@@ -423,6 +442,37 @@ class _Walk:
     # The allocation sites whose object a call may have freed or kept:
     # a pointer to one is no fresh allocation when it is returned.
     released_sites: set[Any] = field(default_factory=set)
+    # The parameter positions this function fills from a known input
+    # call (never from its own parameters, which its callers chose),
+    # the pointer cells it fills with the address of an input buffer,
+    # and the positions it reads as a C string.
+    input_writes: set[int] = field(default_factory=set)
+    input_deref: set[int] = field(default_factory=set)
+    # Per instruction address, the parameters a byte-wide zero store or
+    # a terminating call ends with a NUL there; ``terminates`` is the
+    # every-path meet of these events, the way the must-writes are met.
+    terminate_events: dict[int, set[int]] = field(default_factory=dict)
+    terminates: set[int] = field(default_factory=set)
+    string_reads: set[int] = field(default_factory=set)
+    reads_params: set[int] = field(default_factory=set)
+    reads_extent: dict[int, int] = field(default_factory=dict)
+    reads_unbounded: set[int] = field(default_factory=set)
+
+
+def _note_param_read(walk: _Walk, key: int, end: int | None) -> None:
+    """Record a read through parameter ``key`` up to byte ``end``, None for no bound."""
+    walk.reads_params.add(key)
+    if end is None:
+        walk.reads_unbounded.add(key)
+        walk.reads_extent.pop(key, None)
+    elif key not in walk.reads_unbounded:
+        walk.reads_extent[key] = max(walk.reads_extent.get(key, 0), end)
+
+
+def _note_param_unbounded(walk: _Walk, key: int) -> None:
+    """Record that parameter ``key`` may be read without bound, by a callee that need not read it."""
+    walk.reads_unbounded.add(key)
+    walk.reads_extent.pop(key, None)
 
 
 def _walk_function(fx: Any, targets: CallTargets, call_names: Mapping[int, str] | None) -> _Walk:
@@ -447,6 +497,7 @@ def _walk_function(fx: Any, targets: CallTargets, call_names: Mapping[int, str] 
                 ins = fx.instructions[index]
                 if ins.kind is InstructionKind.COND_BRANCH:
                     _collect_guard(state, ins, ctx, walk)
+                    _collect_compare_guard(state, ins, ctx, walk)
                 if ins.kind is InstructionKind.CALL and ins.target is not None and ins.target == ins.address + ins.size:
                     # ``call next`` only pushes its return address.
                     _step_replay(state, ins, fx, block, names)
@@ -463,6 +514,22 @@ def _walk_function(fx: Any, targets: CallTargets, call_names: Mapping[int, str] 
                 for mem in ins.memory:
                     if mem.direction in WRITES:
                         _collect_store(state, ins, mem, ctx, walk)
+                    if mem.direction in (MemoryDirection.READ, MemoryDirection.READ_WRITE):
+                        try:
+                            read_ptr = _resolve_address(state, mem, ctx)
+                        except Exception:
+                            read_ptr = None
+                        if (
+                            read_ptr is not None
+                            and read_ptr.region.kind is RegionKind.PARAM
+                            and isinstance(read_ptr.region.key, int)
+                        ):
+                            off = read_ptr.offset.signed_constant()
+                            _note_param_read(
+                                walk,
+                                read_ptr.region.key,
+                                off + int(mem.width) if off is not None and mem.width is not None else None,
+                            )
                 event = _step_replay(state, ins, fx, block, names)
                 if event == "return":
                     walk.return_blocks.add(block)
@@ -536,6 +603,28 @@ def _collect_returns(fx: Any, block: int, return_index: int, names: Mapping[int,
             ctx.in_entry_block = saved_entry_flag
         walk.returns.append((fx.instructions[return_index].address, state.registers.get(register)))
 
+# Library calls that read a NUL-terminated string at their first
+# pointer argument, by the import name the binary resolved the call
+# through. Used only to compose a summary fact for this function's
+# own parameter, never to judge this function by its name.
+_STRING_READERS = frozenset(
+    {
+        "strlen",
+        "strnlen",
+        "strcmp",
+        "strncmp",
+        "strchr",
+        "strrchr",
+        "strstr",
+        "strspn",
+        "strcspn",
+        "strpbrk",
+        "strtok",
+        "puts",
+    }
+)
+
+
 def _collect_call(
     state: AbstractState,
     ins: Any,
@@ -588,6 +677,26 @@ def _collect_call(
     pointers, values = _argument_readings(state, ctx, layout)
     summary = provider.summary_for(call) if provider is not None else None
     _release_heap_arguments(walk, summary, pointers)
+    # A library call that reads a C string (its import name is the
+    # evidence) reads this function's parameter at that position;
+    # a summarised callee's string-read fact composes the same way.
+    callee_name = bare_name(call.name)
+    if callee_name in _STRING_READERS and pointers:
+        ptr = pointers[0]
+        if ptr is not None and ptr.region.kind is RegionKind.PARAM and isinstance(ptr.region.key, int):
+            walk.string_reads.add(ptr.region.key)
+    if summary is not None:
+        for position in summary.string_reads:
+            if position < len(pointers):
+                ptr = pointers[position]
+                if (
+                    ptr is not None
+                    and ptr.region.kind is RegionKind.PARAM
+                    and isinstance(ptr.region.key, int)
+                ):
+                    walk.string_reads.add(ptr.region.key)
+    _compose_call_input(state, ctx, walk, summary, pointers, values, layout, ins)
+    _compose_call_reads(walk, provider, targets, call, summary, pointers, values)
     format_parameter = None
     if provider is not None and summary is not None and summary.format is not None and summary.writes_anywhere:
         # The gate kept the callee's memory effect conservative because
@@ -659,6 +768,136 @@ def _collect_call(
         walk.violation = walk.violation or "callee may write beyond its arguments"
     if is_tail and summary.returns.kind in ("allocation", "argument", "destination"):
         walk.tail_returns.append((ins.address, summary.returns, pointers))
+
+
+def _param_key(ptr: Pointer | None) -> int | None:
+    """The parameter position a pointer addresses the object of, if any."""
+    if ptr is not None and ptr.region.kind is RegionKind.PARAM and isinstance(ptr.region.key, int):
+        return ptr.region.key
+    return None
+
+
+def _compose_call_input(
+    state: AbstractState,
+    ctx: TransferContext,
+    walk: _Walk,
+    summary: CallSummary | None,
+    pointers: list[Pointer | None],
+    values: list[Any],
+    layout: list,
+    ins: Any,
+) -> None:
+    """Fold a callee's input and termination facts into this function's.
+
+    The facts hold whatever the callee's memory effect: a conservative
+    ``scanf`` still fills its outputs from input. A callee whose input
+    writes depend on another argument already holding input (``sscanf``)
+    counts only when that argument's bytes came from a known input call
+    here. A termination counts on every path only when the call is.
+    """
+    if summary is None:
+        return
+    positions = set(summary.input_writes)
+    positions.update(p for p, length in summary.writes.items() if length.from_input)
+    if summary.input_variadic_from is not None:
+        positions.update(range(summary.input_variadic_from, len(pointers)))
+    if positions and summary.input_requires is not None:
+        required = summary.input_requires
+        ptr = pointers[required] if required < len(pointers) else None
+        value = values[required] if required < len(values) else None
+        if isinstance(value, domain_value_type()) and value.points_to_input:
+            pass
+        elif ptr is None or not state.input_tag(ptr, 1)[1]:
+            positions = set()
+    for position in positions:
+        key = _param_key(pointers[position]) if position < len(pointers) else None
+        if key is not None:
+            walk.input_writes.add(key)
+    for position in summary.input_deref:
+        key = _param_key(pointers[position]) if position < len(pointers) else None
+        if key is not None:
+            walk.input_deref.add(key)
+    conditional = is_guarded(ins) or ins.kind is InstructionKind.COND_BRANCH
+    if not conditional:
+        for position in terminated_positions(summary, lambda at: _plain_argument(values, at)):
+            key = _param_key(pointers[position]) if position < len(pointers) else None
+            if key is not None:
+                walk.terminate_events.setdefault(ins.address, set()).add(key)
+
+
+def _plain_argument(values: list[Any], position: int) -> Any:
+    """The integer one argument holds at a call, None when it holds none."""
+    value = values[position] if position < len(values) else None
+    return value if isinstance(value, domain_value_type()) else None
+
+
+# The API roles whose argument a call writes and does not read: the
+# destination of a copy, an output pointer, a stream's buffer.
+_UNREAD_ROLES = frozenset({"destination", "output_pointer", "va_list", "descriptor", "stream"})
+# The destinations a call reads before it writes: the concatenations
+# find the end of the string already there.
+_READ_DESTINATIONS = frozenset({"strcat", "strncat", "strlcat", "wcscat", "wcsncat", "wcslcat"})
+
+
+def _compose_call_reads(
+    walk: _Walk,
+    provider: Any,
+    targets: CallTargets,
+    call: CallSite,
+    summary: CallSummary | None,
+    pointers: list[Pointer | None],
+    values: list[Any],
+) -> None:
+    """Fold the reads a callee makes through this function's parameters.
+
+    A local callee's summary says which of its parameters it reads and
+    how far; a library call reads through the arguments its table
+    names, except the ones written only, as far as a constant length
+    argument says when its entry names one. A callee nothing is known
+    about, and a variadic argument, may read without bound: the read
+    extent of that parameter is then unknown, but the call is no
+    evidence that the parameter is read at all, so ``reads_params``
+    does not grow.
+    """
+    keys = [(position, _param_key(ptr), ptr) for position, ptr in enumerate(pointers)]
+    keys = [(position, key, ptr) for position, key, ptr in keys if key is not None]
+    if not keys:
+        return
+    local = isinstance(provider, FunctionSummaryProvider) and targets.bound_function(call) is not None
+    entry = None
+    if not local:
+        api = provider._fallback if isinstance(provider, FunctionSummaryProvider) else provider
+        lookup = getattr(api, "entry_for", None)
+        entry = lookup(call) if lookup is not None else None
+    variadic_from = None
+    if entry is not None:
+        variadic_from = min(
+            (index for index, role in entry.roles.items() if role == "variadic"), default=None
+        )
+    for position, key, ptr in keys:
+        start = ptr.offset.signed_constant()
+        if local and summary is not None:
+            if position not in summary.reads_params:
+                continue
+            extent = summary.reads_extent.get(position)
+            _note_param_read(walk, key, start + extent if extent is not None and start is not None else None)
+            continue
+        if entry is None or (variadic_from is not None and position >= variadic_from):
+            _note_param_unbounded(walk, key)
+            continue
+        role = entry.roles.get(position)
+        if role is None:
+            # No argument of the callee sits at this position.
+            continue
+        if role in _UNREAD_ROLES and not (role == "destination" and entry.name in _READ_DESTINATIONS):
+            continue
+        length = None
+        for other, other_role in sorted(entry.roles.items()):
+            if other_role == "length" and other < len(values):
+                value = values[other]
+                length = value.as_constant() if isinstance(value, domain_value_type()) else None
+                break
+        _note_param_read(walk, key, start + length if length is not None and start is not None else None)
 
 
 def _release_heap_arguments(walk: _Walk, summary: CallSummary | None, pointers: list[Pointer | None]) -> None:
@@ -914,6 +1153,42 @@ def _collect_store(
     if kind is RegionKind.FRAME or kind is RegionKind.RODATA:
         return
     if kind is RegionKind.PARAM and isinstance(ptr.region.key, int):
+        # A store of an input-derived value fills the parameter from
+        # input; a store of zero terminates it. The stored value is
+        # the register the instruction reads outside its address
+        # operands, or an immediate.
+        address_regs = {
+            reg.family
+            for reg in (mem.base, mem.index, mem.offset_register)
+            if reg is not None
+        }
+        source_regs = [
+            reg
+            for reg in ins.regs_read
+            if not reg.implicit and reg.family not in address_regs
+        ]
+        stored_values = [
+            cell
+            for cell in (_read_value(state, reg, ctx) for reg in source_regs)
+            if isinstance(cell, domain_value_type())
+        ]
+        # Only bytes a known input call filled count: a value that is
+        # input because this function is exported is its callers' own.
+        stored_is_input = any(cell.from_input_call for cell in stored_values)
+        stored_is_zero = any(cell.as_constant() == 0 for cell in stored_values) or (
+            not source_regs and any(int(imm.value) == 0 for imm in ins.immediates)
+        )
+        if stored_is_input:
+            walk.input_writes.add(ptr.region.key)
+        # A NUL is a zero byte: a wider zero store clears a field, which
+        # ends no string, and a store some paths skip ends none on them.
+        if (
+            stored_is_zero
+            and mem.width == 1
+            and mem.count_register is None
+            and not (ins.conditional or ins.extras.condition is not None or ins.extras.in_it_block)
+        ):
+            walk.terminate_events.setdefault(ins.address, set()).add(ptr.region.key)
         offset = ptr.offset.as_constant()
         width = mem.width
         if offset is None or width is None or mem.count_register is not None:
@@ -986,6 +1261,48 @@ def _collect_guard(state: AbstractState, ins: Any, ctx: TransferContext, walk: _
     walk.guards[ins.address] = (param, zero_edge)
 
 
+_FLIPPED = {"<": ">", "<=": ">=", ">": "<", ">=": "<=", "==": "==", "!=": "!="}
+_NEGATED = {"<": ">=", "<=": ">", ">": "<=", ">=": "<", "==": "!=", "!=": "=="}
+
+
+def _collect_compare_guard(state: AbstractState, ins: Any, ctx: TransferContext, walk: _Walk) -> None:
+    """Record a branch that compares one parameter's pristine value with a constant.
+
+    The conditional terminations read these: a store that runs only
+    where ``n > 63`` holds terminates for the callers that pass such
+    an ``n``.
+    """
+    if ins.mnemonic in ("cbz", "cbnz") or ins.extras.in_it_block:
+        return
+    facts = _facts_usable(state.flags, state)
+    condition = _condition_of_branch(ins)
+    if facts is None or condition is None or facts.kind == "test":
+        return
+    op, signed = condition
+    if facts.right.is_constant:
+        compared, location, bound = facts.left, facts.left_loc, facts.right.as_constant()
+    elif facts.left.is_constant:
+        compared, location, bound, op = facts.right, facts.right_loc, facts.left.as_constant(), _FLIPPED[op]
+    else:
+        return
+    if bound is None:
+        return
+    # The value the comparison read, which a flag-setting subtraction
+    # may have overwritten in its register since; else the location.
+    param = _parameter_of(compared, ctx)
+    if param is None and location is not None:
+        if location.kind == "reg":
+            content = state.registers.get(location.family)
+        else:
+            content = state.frame_slots.get((location.offset, location.width))
+        if content is not None and content == compared:
+            param = _parameter_of(content, ctx)
+    if param is None:
+        return
+    width = facts.right.width if facts.right.is_constant else facts.left.width
+    walk.compare_guards[ins.address] = (param, op, signed, bound, width)
+
+
 def _parameter_of(content: Any, ctx: TransferContext) -> int | None:
     """The parameter a compared location names, when it names one."""
     if isinstance(content, Pointer):
@@ -1020,23 +1337,30 @@ def _join_writes(left: WriteLength | None, right: WriteLength) -> WriteLength:
     """
     if left is None:
         return right
+    # Input bytes on either write stay input bytes in the join: a
+    # caller reading the object afterwards may read either write.
+    from_input = left.from_input or right.from_input
     if left.offset is None or right.offset is None:
-        return WriteLength.unknown(offset=None, bound="at-most")
+        return WriteLength.unknown(offset=None, bound="at-most", from_input=from_input)
     if left.offset != right.offset:
-        return WriteLength.unknown(offset=None, bound="at-most")
+        return WriteLength.unknown(offset=None, bound="at-most", from_input=from_input)
     if left.is_unknown or right.is_unknown:
-        return WriteLength.unknown(offset=left.offset, bound="at-most")
+        return WriteLength.unknown(offset=left.offset, bound="at-most", from_input=from_input)
     if left.argument is not None and right.argument is not None:
         if left.argument == right.argument and left.plus == right.plus:
             bound = "exact" if left.bound == "exact" and right.bound == "exact" else "at-most"
-            return WriteLength.of_argument(left.argument, plus=left.plus, offset=left.offset, bound=bound)
-        return WriteLength.unknown(offset=left.offset, bound="at-most")
+            return WriteLength.of_argument(
+                left.argument, plus=left.plus, offset=left.offset, bound=bound, from_input=from_input
+            )
+        return WriteLength.unknown(offset=left.offset, bound="at-most", from_input=from_input)
     if left.argument is not None or right.argument is not None:
-        return WriteLength.unknown(offset=left.offset, bound="at-most")
+        return WriteLength.unknown(offset=left.offset, bound="at-most", from_input=from_input)
     if left.constant == right.constant:
         bound = "exact" if left.bound == "exact" and right.bound == "exact" else "at-most"
-        return WriteLength.of_constant(left.constant, offset=left.offset, bound=bound)
-    return WriteLength.unknown(offset=left.offset, bound="at-most")
+        return WriteLength.of_constant(
+            left.constant, offset=left.offset, bound=bound, from_input=from_input
+        )
+    return WriteLength.unknown(offset=left.offset, bound="at-most", from_input=from_input)
 
 
 # -- the free facts over paths ---------------------------------------------------
@@ -1161,7 +1485,13 @@ def _block_edge_facts(
     return out_must, out_may
 
 
-def _written_facts(fx: Any, walk: _Walk, param_count: int) -> set[int]:
+def _written_facts(
+    fx: Any,
+    walk: _Walk,
+    param_count: int,
+    events: Mapping[int, set[int]] | None = None,
+    assume: tuple[int, bool] | None = None,
+) -> set[int]:
     """The parameters the function writes on every path to a return point.
 
     The same meet the free facts run: a block passes its in-set through
@@ -1169,7 +1499,14 @@ def _written_facts(fx: Any, walk: _Walk, param_count: int) -> set[int]:
     points, because those are where the caller regains control. A
     length may call itself exact only for a parameter in this set: a
     write that some paths skip promises a bound, never an exact count.
+    ``events`` names another per-instruction event map to meet the
+    same way (the terminations). ``assume`` is a branch address and the
+    edge it takes, True for the taken one: the other edge out of that
+    branch is left out, so the meet runs over the paths where the
+    branch's condition holds that way.
     """
+    if events is None:
+        events = walk.write_events
     blocks = sorted(fx.entry_states)
     written_in: dict[int, set[int]] = {block: set(range(param_count)) for block in blocks}
     if 0 in written_in:
@@ -1179,10 +1516,12 @@ def _written_facts(fx: Any, walk: _Walk, param_count: int) -> set[int]:
         changed = False
         for block in blocks:
             for succ in fx.edge_states.get(block, {}):
+                if assume is not None and not _edge_allowed(fx, block, succ, assume):
+                    continue
                 out = set(written_in[block])
                 first, last = fx.blocks[block]
                 for index in range(first, last + 1):
-                    out |= walk.write_events.get(fx.instructions[index].address, set())
+                    out |= events.get(fx.instructions[index].address, set())
                 if edge_out.get((block, succ)) != out:
                     edge_out[(block, succ)] = out
                     changed = True
@@ -1204,9 +1543,43 @@ def _written_facts(fx: Any, walk: _Walk, param_count: int) -> set[int]:
         out = set(written_in[block])
         first, last = fx.blocks[block]
         for index in range(first, last + 1):
-            out |= walk.write_events.get(fx.instructions[index].address, set())
+            out |= events.get(fx.instructions[index].address, set())
         exact_everywhere &= out
     return exact_everywhere
+
+
+def _edge_allowed(fx: Any, block: int, succ: int, assume: tuple[int, bool]) -> bool:
+    """Whether an edge stays on the paths where the assumed branch goes its assumed way."""
+    address, taken = assume
+    last = fx.blocks[block][1]
+    if fx.instructions[last].address != address:
+        return True
+    kinds = {kind for dst, kind in fx.successors.get(block, ()) if dst == succ}
+    if len(kinds) != 1:
+        # A branch whose both edges land on one block decides nothing.
+        return True
+    return (kinds.pop() == "conditional") == taken
+
+
+def _conditional_terminations(
+    fx: Any, walk: _Walk, param_count: int, unconditional: set[int]
+) -> dict[int, tuple[int, str, bool, int, int]]:
+    """The terminations that hold on every path where one parameter test goes one way."""
+    if not walk.compare_guards:
+        return {}
+    candidates: set[int] = set()
+    for keys in walk.terminate_events.values():
+        candidates |= keys
+    candidates -= unconditional
+    out: dict[int, tuple[int, str, bool, int, int]] = {}
+    for address, (param, op, signed, bound, width) in sorted(walk.compare_guards.items()):
+        if not candidates - set(out):
+            break
+        for taken in (True, False):
+            held = _written_facts(fx, walk, param_count, walk.terminate_events, assume=(address, taken))
+            for position in sorted((held & candidates) - set(out)):
+                out[position] = (param, op if taken else _NEGATED[op], signed, bound, width)
+    return out
 
 
 # -- assembly --------------------------------------------------------------------
@@ -1250,6 +1623,9 @@ def _summary_of_analysis(
             if length.bound == "exact" and not length.is_unknown and position not in exact_everywhere:
                 length = replace(length, bound="at-most")
             writes[position] = length
+    terminates = (
+        _written_facts(fx, walk, param_count, walk.terminate_events) if walk.terminate_events else set()
+    )
     summary = CallSummary(
         writes=writes,
         frees=frozenset(must),
@@ -1260,8 +1636,20 @@ def _summary_of_analysis(
         format=walk.format,
         writes_anywhere=walk.anywhere is not None,
         clobbers_callee_saved=analysis.clobbered_callee_saved,
+        input_writes=frozenset(walk.input_writes),
+        input_deref=frozenset(walk.input_deref),
+        terminates=frozenset(terminates),
+        terminates_when=_conditional_terminations(fx, walk, param_count, terminates),
+        string_reads=frozenset(walk.string_reads),
+        reads_params=frozenset(walk.reads_params),
+        reads_extent={k: v for k, v in walk.reads_extent.items() if k not in walk.reads_unbounded},
     )
     if not _summary_says_anything(summary):
+        if _summary_has_input_facts(summary):
+            # Kept for the facts its callers' input flags and the string
+            # rules read, but accounted the way a summary without them
+            # is: those facts move no state of any caller.
+            return summary, "no narrowing fact"
         return None, "no narrowing fact"
     return summary, "summarised"
 
@@ -1286,6 +1674,41 @@ def _summary_says_anything(summary: CallSummary) -> bool:
     )
 
 
+def _summary_has_input_facts(summary: CallSummary) -> bool:
+    """Whether a summary carries the input, termination or string-read facts."""
+    return bool(
+        summary.returns.from_input
+        or summary.input_writes
+        or summary.input_deref
+        or summary.terminates
+        or summary.terminates_when
+        or summary.string_reads
+    )
+
+
+def _summary_shape(summary: CallSummary | None) -> tuple | None:
+    """The part of a summary that moves its callers' states.
+
+    The component iteration settles on this, so the input, termination
+    and read facts never cost a round; they settle in rounds of their
+    own afterwards.
+    """
+    if summary is None or not _summary_says_anything(summary):
+        return None
+    return (
+        tuple(sorted((p, replace(w, from_input=False)) for p, w in summary.writes.items())),
+        summary.frees,
+        summary.may_frees,
+        replace(summary.returns, from_input=False),
+        summary.never_returns,
+        summary.writes_only_arguments,
+        summary.returns_twice,
+        summary.format,
+        summary.writes_anywhere,
+        summary.clobbers_callee_saved,
+    )
+
+
 def _return_spec(walk: _Walk) -> tuple[ReturnSpec, None]:
     """What the function returns, read off its returns and joined.
 
@@ -1297,10 +1720,16 @@ def _return_spec(walk: _Walk) -> tuple[ReturnSpec, None]:
     caller-saved clobber emptied the register. A function whose
     returns disagree beyond NULL keeps it unknown too.
     """
+    # A plain return value derived from input on any path makes the
+    # caller's return value from input on that path (a may-fact).
+    returns_input = any(
+        isinstance(content, domain_value_type()) and content.from_input_call
+        for _address, content in walk.returns
+    ) or any(spec.from_input for _site, spec, _pointers in walk.tail_returns)
     if walk.falls_off:
         # A path that runs off the end returns whatever its register
         # holds wherever it comes back.
-        return ReturnSpec(), None
+        return ReturnSpec(from_input=returns_input), None
     allocations: list[tuple[str, bool]] = []
     arguments: set[int] = set()
     null_return = False
@@ -1320,7 +1749,7 @@ def _return_spec(walk: _Walk) -> tuple[ReturnSpec, None]:
             ):
                 arguments.add(held.region.key)
             else:
-                return ReturnSpec(), None
+                return ReturnSpec(from_input=returns_input), None
     for _address, content in walk.returns:
         if isinstance(content, Pointer):
             kind = content.region.kind
@@ -1335,13 +1764,13 @@ def _return_spec(walk: _Walk) -> tuple[ReturnSpec, None]:
                 # so it holds only for the start of the object.
                 arguments.add(content.region.key)
             else:
-                return ReturnSpec(), None
+                return ReturnSpec(from_input=returns_input), None
         elif content is not None and content.is_constant and content.as_constant() == 0:
             null_return = True
         else:
-            return ReturnSpec(), None
+            return ReturnSpec(from_input=returns_input), None
     if arguments and allocations:
-        return ReturnSpec(), None
+        return ReturnSpec(from_input=returns_input), None
     if allocations:
         families = {family for family, _may in allocations}
         family = next(iter(families)) if len(families) == 1 else ""
@@ -1350,10 +1779,10 @@ def _return_spec(walk: _Walk) -> tuple[ReturnSpec, None]:
     if len(arguments) == 1:
         return ReturnSpec.argument(next(iter(arguments)), may_null=null_return), None
     if len(arguments) > 1:
-        return ReturnSpec(), None
+        return ReturnSpec(from_input=returns_input), None
     # Every path returns NULL, or the register holds some other value:
     # the effect step has no kind for either, so it stays unknown.
-    return ReturnSpec(), None
+    return ReturnSpec(from_input=returns_input), None
 
 
 def _never_returns(fx: Any, walk: _Walk) -> bool:
@@ -1413,6 +1842,7 @@ def analyze_binary(
     import_lookup: Mapping[int, Any] | None = None,
     memory: Any | None = None,
     max_steps: int = 0,
+    find_program_entry: bool = True,
 ) -> BinaryAnalysis:
     """Analyse every function of one binary, bottom-up, with summaries.
 
@@ -1424,6 +1854,11 @@ def analyze_binary(
     engine runs under, so each function's analysis already sees the
     summaries of its callees. Nothing here reaches blint's metadata
     output; the CLI does not run this pass.
+
+    ``find_program_entry`` looks for the program's main function first
+    (``program_entry_function``), whose argument count and vectors are
+    then input; the search analyses the entry chain with this pass and
+    turns itself off there.
     """
     from blint.lib.call_names import call_name_lookup
     from blint.lib.disassembler import cfg_memory_view
@@ -1435,12 +1870,26 @@ def analyze_binary(
         return BinaryAnalysis(arch=arch_target)
     sizes = {fn.address: fn.size for fn in function_list}
     names = {fn.address: fn.name for fn in function_list}
+    exported = exported_function_addresses(parsed_obj)
     targets = CallTargets.from_binary(parsed_obj, sizes)
     fallback = ApiSummaryProvider.for_binary(parsed_obj)
     import_lookup = import_lookup if import_lookup is not None else call_name_lookup(parsed_obj)
     memory = memory if memory is not None else cfg_memory_view(parsed_obj)
     out = BinaryAnalysis(arch=arch_target)
     graph = _call_graph(parsed_obj, function_list, targets, arch_target)
+    program_entry = None
+    if find_program_entry:
+        program_entry = program_entry_function(
+            parsed_obj,
+            arch_target=arch_target,
+            function_list=function_list,
+            graph=graph,
+            call_names=call_names,
+            debug_info=debug_info,
+            cfi=cfi,
+            import_lookup=import_lookup,
+            memory=memory,
+        )
     components = _strongly_connected(graph, set(sizes))
     out.components = len(components)
     out.largest_component = max((len(component) for component in components), default=0)
@@ -1468,7 +1917,9 @@ def analyze_binary(
                 memory=memory,
                 sizes=sizes,
                 names=names,
+                exported=exported,
                 recursive=len(component) > 1 or component[0] in graph.get(component[0], ()),
+                program_entry=program_entry,
             ),
         )
         steps_taken += sum(
@@ -1492,7 +1943,9 @@ def _analyse_component(
     memory: Any | None,
     sizes: Mapping[int, int],
     names: Mapping[int, str],
+    exported: frozenset[int] = frozenset(),
     recursive: bool = True,
+    program_entry: int | None = None,
 ) -> int:
     """Summarise one component, iterating it to its fixpoint.
 
@@ -1509,7 +1962,15 @@ def _analyse_component(
     outside = {address: summary for address, summary in out.summaries.items() if address not in members}
     previous: dict[int, CallSummary | None] = {}
     analyses: dict[int, FunctionAnalysis] = {}
-    for iteration in range(1, MAX_COMPONENT_ITERATIONS + 1):
+    # The round whose summaries first agreed with the round before in
+    # the part that moves states. The input facts then settle in rounds
+    # of their own, which neither count as iterations nor move a state.
+    settled_at: int | None = None
+    iteration = 0
+    while True:
+        iteration += 1
+        if settled_at is None and iteration > MAX_COMPONENT_ITERATIONS:
+            break
         provider = FunctionSummaryProvider(targets, {**outside, **previous}, fallback)
         current: dict[int, CallSummary | None] = {}
         statuses: dict[int, str] = {}
@@ -1527,18 +1988,28 @@ def _analyse_component(
                 import_lookup=import_lookup,
                 memory=memory,
                 name=names.get(address),
+                params_from_input=address in exported,
+            program_entry=address == program_entry,
             )
             analyses[address] = analysis
             summary, reason = _summary_of_analysis(analysis, targets, call_names)
             current[address] = summary
             statuses[address] = reason
-        if current == previous or not recursive:
+        if settled_at is None and (
+            not recursive
+            or {a: _summary_shape(v) for a, v in current.items()}
+            == {a: _summary_shape(v) for a, v in previous.items()}
+        ):
+            settled_at = iteration
+        if settled_at is not None and (
+            current == previous or not recursive or iteration - settled_at >= MAX_COMPONENT_ITERATIONS
+        ):
             for address in sorted(component):
                 if current[address] is not None:
                     out.summaries[address] = current[address]
                 out.summary_status[address] = statuses[address]
                 out.analyses[address] = analyses[address]
-            return iteration
+            return settled_at
         previous = current
     # The bound: no member keeps a summary, and every member's analysis
     # runs again under the provider without the component's summaries.
@@ -1557,6 +2028,8 @@ def _analyse_component(
             import_lookup=import_lookup,
             memory=memory,
             name=names.get(address),
+            params_from_input=address in exported,
+            program_entry=address == program_entry,
         )
         out.analyses[address] = analysis
         # The decision is the bound's, whatever the last round produced.
@@ -1578,6 +2051,8 @@ def _analyse_one(
     import_lookup: Mapping[int, Any] | None,
     memory: Any | None,
     name: str | None,
+    params_from_input: bool = False,
+    program_entry: bool = False,
 ) -> FunctionAnalysis:
     """One function analysed under one provider."""
     return analyze_function(
@@ -1592,7 +2067,259 @@ def _analyse_one(
         import_lookup=import_lookup,
         summary_provider=provider,
         memory=memory,
+        params_from_input=params_from_input,
+        program_entry=program_entry,
     )
+
+
+# The C runtime routines that take the program's main function as their
+# first argument (glibc, musl, bionic and uClibc spell them so).
+_START_MAIN_ROUTINES = frozenset({"libc_start_main", "uClibc_main"})
+
+
+def _plain_routine_name(name: str | None) -> str:
+    """A routine name without its library, version or leading underscores."""
+    if not name:
+        return ""
+    return name.rsplit("::", 1)[-1].split("@", 1)[0].lstrip("_")
+
+
+def _entry_routine(parsed_obj: Any, address: int, function_list: list[LocalFunction]) -> LocalFunction | None:
+    """The function at the image entry point, sized from the next symbol when it has no size."""
+    for fn in function_list:
+        if fn.address == address:
+            return fn
+    following = [fn.address for fn in function_list if fn.address > address]
+    size = min([*following, address + ENTRY_ROUTINE_BYTES]) - address
+    return LocalFunction(address, size, "") if size > 0 else None
+
+
+def _observed_call_name(analysis: FunctionAnalysis, observation: Any, import_lookup: Mapping[int, Any], names: Mapping[int, str]) -> str:
+    """The name a call observation's target goes by: the driver's, a local function's, or the import slot's."""
+    if observation.call_name:
+        return observation.call_name
+    if observation.call_target is not None and observation.call_target in names:
+        return names[observation.call_target]
+    fx = analysis.fixed_point
+    for ins in getattr(fx, "instructions", None) or ():
+        if ins.address != observation.address:
+            continue
+        for mem in ins.memory:
+            if mem.direction is MemoryDirection.READ and mem.pc_relative_address is not None:
+                imported = import_lookup.get(mem.pc_relative_address)
+                if imported is not None:
+                    return str(getattr(imported, "name", imported) or "")
+        break
+    return ""
+
+
+def _code_address(reading: Any, arch_target: str) -> int | None:
+    """The address an argument reading names: a constant, or a pointer formed from one."""
+    address: int | None = None
+    if isinstance(reading, Pointer):
+        offset = reading.offset.as_constant()
+        if reading.region.kind is RegionKind.DATA and isinstance(reading.region.key, int) and offset is not None:
+            address = reading.region.key + offset
+    elif hasattr(reading, "as_constant"):
+        address = reading.as_constant()
+    if address is not None and arch_target.startswith(("arm", "thumb")) and not arch_target.startswith("arm64"):
+        # A Thumb function's address carries bit 0.
+        address &= ~1
+    return address
+
+
+def _loaded_code_address(parsed_obj: Any, analysis: FunctionAnalysis, observation: Any, arch_target: str) -> int | None:
+    """The address a call's first argument register was loaded with from a pointer slot.
+
+    A position-independent start routine loads ``main`` out of a GOT
+    slot (``adrp x0, slot; ldr x0, [x0, #lo]``); the slot's dynamic
+    relocation, or its bytes in the file, name the address.
+    """
+    from blint.lib.memsafe.replay import state_before
+    from blint.lib.memsafe.transfer import _destinations
+
+    fx = analysis.fixed_point
+    if fx is None:
+        return None
+    registers = fx.ctx.convention.integer_argument_registers
+    family = registers[0] if registers else None
+    index = fx.index_of.get(observation.address)
+    block = fx.block_of(observation.address)
+    if index is None or block is None:
+        return None
+    first = fx.blocks[block][0]
+    for position in range(index - 1, first - 1, -1):
+        ins = fx.instructions[position]
+        if family is None:
+            # The stack-passing conventions push the arguments last to
+            # first, so the push nearest the call is the first one.
+            if not ins.mnemonic.startswith("push"):
+                continue
+        elif not any(dest.family == family for dest in _destinations(ins)):
+            continue
+        reads = [
+            mem
+            for mem in ins.memory
+            if mem.direction is MemoryDirection.READ
+            and not (mem.base is not None and mem.base.family == fx.ctx.sp_family)
+        ]
+        state = state_before(fx, ins.address)
+        if len(reads) != 1 or state is None:
+            return None
+        slot = _resolve_address(state, reads[0], fx.ctx)
+        offset = slot.offset.signed_constant()
+        if slot.region.kind is not RegionKind.DATA or not isinstance(slot.region.key, int) or offset is None:
+            return None
+        width = fx.ctx.ptr_width
+        address = (slot.region.key + offset) & ((1 << width) - 1)
+        return _code_address(_constant_reading(_slot_word(parsed_obj, address, width)), arch_target)
+    return None
+
+
+def _slot_word(parsed_obj: Any, address: int, width: int) -> int | None:
+    """The address a pointer slot holds once the loader has relocated it."""
+    with contextlib.suppress(Exception):
+        for relocation in parsed_obj.dynamic_relocations:
+            if relocation.address != address:
+                continue
+            if relocation.has_symbol and relocation.symbol.value:
+                return int(relocation.symbol.value)
+            if relocation.addend:
+                return int(relocation.addend)
+    with contextlib.suppress(Exception):
+        content = bytes(parsed_obj.get_content_from_virtual_address(address, width // 8))
+        if len(content) == width // 8:
+            little = parsed_obj.header.identity_data == parsed_obj.header.ELF_DATA.LSB
+            return int.from_bytes(content, "little" if little else "big")
+    return None
+
+
+def _constant_reading(value: int | None) -> Any:
+    """A constant reading for ``_code_address``, None when nothing is known."""
+    from blint.lib.memsafe.domain import constant
+
+    return constant(value, 64) if value is not None else None
+
+
+def _first_argument_value(analysis: FunctionAnalysis, observation: Any) -> Any:
+    """The integer a call's first argument holds, with its input flags.
+
+    The observation's own reading turns an integer into the pointer it
+    would be as a destination, which drops the flags; a register
+    argument is read from the call's state instead.
+    """
+    fx = analysis.fixed_point
+    registers = fx.ctx.convention.integer_argument_registers if fx is not None else ()
+    if registers:
+        return observation.state.read_register(registers[0])
+    return observation.arguments.get(0)
+
+
+def program_entry_function(
+    parsed_obj: Any,
+    *,
+    arch_target: str,
+    function_list: list[LocalFunction],
+    graph: Mapping[int, set[int]],
+    call_names: Mapping[int, str] | None,
+    debug_info: Any | None,
+    cfi: Any | None,
+    import_lookup: Mapping[int, Any] | None,
+    memory: Any | None,
+) -> int | None:
+    """The address of the program's main function, from the binary's evidence.
+
+    Mach-O names it in the ``LC_MAIN`` load command. On ELF the C
+    runtime's start routine (``__libc_start_main`` and its kin) takes
+    it as its first argument, so the calls the entry routine and its
+    direct callees make are analysed and that argument read. A PE
+    executable's runtime reads the argument count through
+    ``__p___argc``; the local call whose first argument is that count
+    is the main function. A function's own name never decides it, and
+    a shared library or DLL has no main function.
+    """
+    import lief
+
+    sizes = {fn.address: fn.size for fn in function_list}
+    with contextlib.suppress(Exception):
+        if isinstance(parsed_obj, lief.MachO.Binary):
+            if not parsed_obj.has_main_command:
+                return None
+            address = int(parsed_obj.imagebase) + int(parsed_obj.main_command.entrypoint)
+            return address if address in sizes else None
+    entry: int | None = None
+    with contextlib.suppress(Exception):
+        if isinstance(parsed_obj, lief.PE.Binary):
+            if parsed_obj.header.has_characteristic(lief.PE.Header.CHARACTERISTICS.DLL):
+                return None
+            entry = int(parsed_obj.optional_header.imagebase) + int(
+                parsed_obj.optional_header.addressof_entrypoint
+            )
+        elif isinstance(parsed_obj, lief.ELF.Binary):
+            entry = int(parsed_obj.header.entrypoint)
+            if parsed_obj.header.machine_type == lief.ELF.ARCH.ARM:
+                entry &= ~1
+    if not entry:
+        return None
+    routine = _entry_routine(parsed_obj, entry, function_list)
+    if routine is None:
+        return None
+    chain = [routine]
+    seen = {routine.address}
+    frontier = sorted(graph.get(routine.address, ())) if routine.address in graph else sorted(
+        _call_graph(parsed_obj, [routine], CallTargets.from_binary(parsed_obj, sizes), arch_target).get(
+            routine.address, ()
+        )
+    )
+    by_address = {fn.address: fn for fn in function_list}
+    for _depth in range(ENTRY_CHAIN_DEPTH):
+        following: list[int] = []
+        for address in frontier:
+            if address in seen or address not in by_address or len(chain) >= ENTRY_CHAIN_FUNCTIONS:
+                continue
+            seen.add(address)
+            chain.append(by_address[address])
+            following.extend(sorted(graph.get(address, ())))
+        frontier = following
+    lookup = dict(import_lookup or {})
+    names = {fn.address: fn.name for fn in function_list if fn.name}
+    found: int | None = None
+    with contextlib.suppress(Exception):
+        chain_out = analyze_binary(
+            parsed_obj,
+            arch_target=arch_target,
+            functions=chain,
+            call_names=call_names,
+            debug_info=debug_info,
+            cfi=cfi,
+            import_lookup=import_lookup,
+            memory=memory,
+            find_program_entry=False,
+        )
+        pe = isinstance(parsed_obj, lief.PE.Binary)
+        for fn in chain:
+            analysis = chain_out.analyses.get(fn.address)
+            if analysis is None:
+                continue
+            for observation in analysis.observations:
+                if pe:
+                    target = observation.call_target
+                    count = _first_argument_value(analysis, observation)
+                    if target in sizes and getattr(count, "from_input_call", False):
+                        found = target
+                        break
+                    continue
+                name = _plain_routine_name(_observed_call_name(analysis, observation, lookup, names))
+                if name in _START_MAIN_ROUTINES:
+                    address = _code_address(observation.arguments.get(0), arch_target)
+                    if address not in sizes:
+                        address = _loaded_code_address(parsed_obj, analysis, observation, arch_target)
+                    if address in sizes:
+                        found = address
+                        break
+            if found is not None:
+                break
+    return found
 
 
 def _elf_functions(parsed_obj: Any) -> list[LocalFunction]:

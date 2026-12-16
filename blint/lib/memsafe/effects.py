@@ -62,7 +62,7 @@ apply.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Protocol, runtime_checkable
 
@@ -72,9 +72,11 @@ from blint.lib.abi import (
     decorated_argument_bytes,
 )
 from blint.lib.memsafe import domain
+from blint.lib.memsafe.domain import Value, with_input_flags
 from blint.lib.memsafe.state import (
     AbstractState,
     Pointer,
+    Region,
     RegionKind,
     constant,
     unknown,
@@ -133,20 +135,40 @@ class WriteLength:
     constant: int | None = None
     offset: int | None = 0
     bound: str = "exact"
+    # True when the bytes written come from a known input source, so a
+    # copy of them, or a load from the object written, carries the
+    # input flag: the API table's ``input`` fact for a library call,
+    # or a callee that fills its argument from such a source.
+    from_input: bool = False
 
     @classmethod
-    def unknown(cls, offset: int | None = 0, bound: str = "exact") -> WriteLength:
-        return cls(offset=offset, bound=bound)
+    def unknown(
+        cls, offset: int | None = 0, bound: str = "exact", *, from_input: bool = False
+    ) -> WriteLength:
+        return cls(offset=offset, bound=bound, from_input=from_input)
 
     @classmethod
     def of_argument(
-        cls, position: int, plus: int = 0, offset: int | None = 0, bound: str = "exact"
+        cls,
+        position: int,
+        plus: int = 0,
+        offset: int | None = 0,
+        bound: str = "exact",
+        *,
+        from_input: bool = False,
     ) -> WriteLength:
-        return cls(argument=position, plus=plus, offset=offset, bound=bound)
+        return cls(argument=position, plus=plus, offset=offset, bound=bound, from_input=from_input)
 
     @classmethod
-    def of_constant(cls, value: int, offset: int | None = 0, bound: str = "exact") -> WriteLength:
-        return cls(constant=value, offset=offset, bound=bound)
+    def of_constant(
+        cls,
+        value: int,
+        offset: int | None = 0,
+        bound: str = "exact",
+        *,
+        from_input: bool = False,
+    ) -> WriteLength:
+        return cls(constant=value, offset=offset, bound=bound, from_input=from_input)
 
     @property
     def is_unknown(self) -> bool:
@@ -172,6 +194,14 @@ class ReturnSpec:
     argument_position: int | None = None
     family: str = ""
     may_null: bool = False
+    # True when the returned plain value derives from a known input
+    # call on some path: the callee returns bytes a ``read`` filled.
+    # A value that is input only because the callee is exported does
+    # not count; its callers in this binary chose that value.
+    from_input: bool = False
+    # True when the returned value is the address of a cell holding
+    # input, the way ``__p___argc`` returns the argument count's.
+    points_to_input: bool = False
 
     @classmethod
     def allocation(cls, family: str = "", may_null: bool = False) -> ReturnSpec:
@@ -222,6 +252,43 @@ class CallSummary:
     writes: Mapping[int, WriteLength] = field(default_factory=dict)
     frees: frozenset[int] = frozenset()
     may_frees: frozenset[int] = frozenset()
+    # Argument positions the callee fills from a known input source,
+    # the variadic output pointers from ``input_variadic_from`` when
+    # it names one, and the positions it always leaves terminated.
+    input_writes: frozenset[int] = frozenset()
+    input_variadic_from: int | None = None
+    # The argument position whose bytes must already hold input for
+    # the input writes to count: ``sscanf`` converts the string it is
+    # given, which is input only when that string is. None means the
+    # writes are input whatever the other arguments hold.
+    input_requires: int | None = None
+    # Argument positions holding the address of a pointer cell the
+    # callee fills with the address of a buffer it read input into
+    # (``getline``'s ``char **lineptr``).
+    input_deref: frozenset[int] = frozenset()
+    # Argument positions the callee leaves NUL-terminated on every path
+    # back to its caller: a byte-wide zero store, or a terminating
+    # callee, that no path to a return skips.
+    terminates: frozenset[int] = frozenset()
+    # Argument positions the callee terminates on every path where one
+    # of its integer arguments meets a condition the callee tests:
+    # position -> (argument, operator, signed, constant, width), read
+    # as "terminated when argument <operator> constant holds for the
+    # argument's low ``width`` bits". ``terminated_positions`` decides
+    # it at a call site.
+    terminates_when: Mapping[int, tuple[int, str, bool, int, int]] = field(default_factory=dict)
+    # Argument positions the callee reads as a C string: a local
+    # function that passes one to strlen or its kin, so its callers
+    # can tell a string use from a binary read of the same bytes.
+    string_reads: frozenset[int] = frozenset()
+    # Argument positions whose object the callee reads through (a
+    # load through the parameter pointer), so its callers can tell
+    # a callee that reads a buffer from one that only writes it.
+    reads_params: frozenset[int] = frozenset()
+    # Per read position, the furthest byte offset (plus width) the
+    # callee provably reads through it, when every such load has a
+    # constant offset; absent means the extent is unbounded.
+    reads_extent: Mapping[int, int] = field(default_factory=dict)
     returns: ReturnSpec = field(default_factory=ReturnSpec)
     never_returns: bool = False
     writes_only_arguments: bool = False
@@ -295,6 +362,28 @@ class CallEffect:
     returns: bool = True
 
 
+def terminated_positions(
+    summary: CallSummary, value_of: Callable[[int], Value | None]
+) -> set[int]:
+    """The argument positions a call to ``summary``'s callee leaves terminated.
+
+    The unconditional positions always count. A conditional one counts
+    when the call's own argument proves the callee's condition:
+    ``value_of(position)`` gives the integer an argument holds at the
+    call, or None when it is not known.
+    """
+    out = set(summary.terminates)
+    for position, (argument, op, signed, bound, width) in summary.terminates_when.items():
+        value = value_of(argument)
+        if value is None or value.width < width:
+            continue
+        if value.width > width:
+            value = domain.truncate(value, width)
+        if domain.compare(value, op, domain.constant(bound, width), signed=signed) is True:
+            out.add(position)
+    return out
+
+
 def bare_name(name: str | None) -> str | None:
     """A call target's plain name, without spelling decorations."""
     if not name:
@@ -338,6 +427,20 @@ def call_effect(
     # its destination) is read before the clobber: the argument
     # registers are caller-saved, and the clobber would empty them.
     return_pointer = _returned_argument(summary, layout, state, ctx)
+    # The buffers a known input source fills, and every argument
+    # buffer already holding input bytes, read before the clobber:
+    # the write through the first keeps the flag on its destination,
+    # and a copy out of the second carries the flag to its own.
+    input_sources, sources_call = _input_sources(state, ctx, layout)
+    input_positions, input_call = _input_positions(summary, layout, state, ctx)
+    input_pointers: dict[int, Pointer | None] = {
+        position: _argument_pointer_at(state, ctx, layout, position)
+        for position in sorted(input_positions)
+    }
+    deref_pointers = [
+        _argument_pointer_at(state, ctx, layout, position)
+        for position in sorted(summary.input_deref if summary is not None else ())
+    ]
     if summary is None or not summary.narrows_memory or not _positions_readable(summary, layout):
         state.clobber_caller_saved(
             convention.caller_saved,
@@ -352,6 +455,13 @@ def call_effect(
                 state.forget_frame()
             _drop_violated_callee_saved(state, summary, ctx)
             _apply_return(state, summary, call.address, ctx, return_pointer)
+            for position, ptr in input_pointers.items():
+                if ptr is not None:
+                    offset = summary.writes[position].offset if position in summary.writes else 0
+                    written = _write_pointer(ptr, offset)
+                    if written is not None:
+                        state.mark_input(written, call=input_call)
+            _mark_deref(state, ctx, deref_pointers)
             return CallEffect(state=state, returns=not summary.never_returns)
         if bare_name(call.name) in allocator_names():
             state.write_register(convention.integer_return_registers[0], state.allocate(call.address))
@@ -361,20 +471,22 @@ def call_effect(
     # as a may-free: the object's contents go, the way an unbounded
     # write through it would forget them, but nothing marks it freed;
     # the detectors read that fact from the summary itself.
-    bounded: list[tuple[Pointer, int]] = []
+    bounded: list[tuple[Pointer, int, int]] = []
     bounded_positions: set[int] = set()
     unbounded: set[int] = set(summary.may_frees)
+    write_pointers: dict[int, Pointer | None] = {}
     for position, length in sorted(summary.writes.items()):
         if position in unbounded or position >= len(layout):
             continue
         count = _length_bytes(length, state, ctx, layout)
         ptr, _value = argument_reading(state, ctx, layout[position])
         ptr = _write_pointer(ptr, length.offset)
+        write_pointers[position] = ptr
         if count is None or ptr is None:
             unbounded.add(position)
         elif count:
             # A count of zero writes nothing, and the object stays whole.
-            bounded.append((ptr, count))
+            bounded.append((ptr, count, position))
             bounded_positions.add(position)
     for position in (*summary.frees, *summary.may_frees):
         if position >= len(layout) or layout[position] is None:
@@ -392,8 +504,27 @@ def call_effect(
         bounded_arguments=frozenset(bounded_positions),
         stack_argument_pointers=_stack_argument_pointers(state, ctx, layout),
     )
-    for ptr, count in bounded:
-        state.store_through(ptr, count, unknown(count * 8))
+    for ptr, count, position in bounded:
+        from_input = position in input_positions
+        state.store_through(
+            ptr, count, unknown(count * 8, from_input=from_input, from_input_call=from_input and input_call)
+        )
+        if not from_input and input_sources and not _is_self_copy(ptr, input_sources):
+            # A copy out of a buffer that holds input: the destination
+            # bytes are input bytes, whatever wrote them.
+            state.mark_input(ptr, count, call=sources_call)
+    for position in sorted(unbounded & input_positions):
+        ptr = input_pointers.get(position)
+        if ptr is not None:
+            offset = summary.writes[position].offset if position in summary.writes else 0
+            written = _write_pointer(ptr, offset)
+            if written is not None:
+                state.mark_input(written, call=input_call)
+    for position in sorted(unbounded - input_positions):
+        ptr = write_pointers.get(position)
+        if ptr is not None and input_sources and not _is_self_copy(ptr, input_sources):
+            state.mark_input(ptr, call=sources_call)
+    _mark_deref(state, ctx, deref_pointers)
     _settle_callee_pop(state, call, convention, ctx)
     _drop_violated_callee_saved(state, summary, ctx)
     _apply_return(state, summary, call.address, ctx, return_pointer)
@@ -620,6 +751,93 @@ def _length_bytes(
     return count
 
 
+def _input_positions(
+    summary: CallSummary | None, layout: list, state: AbstractState, ctx: TransferContext
+) -> tuple[set[int], bool]:
+    """The argument positions a call fills with input, and whether a known input call filled them.
+
+    A summary that names an ``input_requires`` position fills them only
+    when that argument's bytes already hold input, and passes on what
+    kind of input it was.
+    """
+    if summary is None:
+        return set(), False
+    positions = {p for p in summary.input_writes if 0 <= p < len(layout)}
+    positions.update(
+        p for p, length in summary.writes.items() if length.from_input and 0 <= p < len(layout)
+    )
+    if summary.input_variadic_from is not None:
+        positions.update(range(summary.input_variadic_from, len(layout)))
+    if not positions:
+        return set(), False
+    if summary.input_requires is None:
+        return positions, True
+    required = summary.input_requires
+    if not 0 <= required < len(layout) or layout[required] is None:
+        return set(), False
+    ptr, value = argument_reading(state, ctx, layout[required])
+    if isinstance(value, Value) and value.points_to_input:
+        return positions, True
+    if ptr is None:
+        return set(), False
+    found, call, _deref = state.input_tag(ptr, 1)
+    return (positions, call) if found else (set(), False)
+
+
+def _input_sources(
+    state: AbstractState, ctx: TransferContext, layout: list
+) -> tuple[list[Pointer], bool]:
+    """The argument buffers that already hold input, and whether a known input call filled any.
+
+    A copy out of one of them carries the input to its destination. An
+    argument holding the address of an input buffer (a getline line, an
+    argv string) counts too; it names no buffer the state tracks.
+    """
+    sources: list[Pointer] = []
+    call = False
+    for slot in layout:
+        if slot is None:
+            continue
+        ptr, value = argument_reading(state, ctx, slot)
+        if ptr is not None:
+            found, from_call, _deref = state.input_tag(ptr, 1)
+            if found:
+                sources.append(ptr)
+                call = call or from_call
+        elif isinstance(value, Value) and value.points_to_input:
+            sources.append(Pointer(Region(RegionKind.UNKNOWN), value))
+            call = True
+    return sources, call
+
+
+def _mark_deref(state: AbstractState, ctx: TransferContext, pointers: list[Pointer | None]) -> None:
+    """Mark the pointer cells a call filled with the address of an input buffer."""
+    for ptr in pointers:
+        if ptr is not None:
+            state.mark_input(ptr, ctx.ptr_width // 8, call=True, deref=True)
+
+
+def _argument_pointer_at(
+    state: AbstractState, ctx: TransferContext, layout: list, position: int
+) -> Pointer | None:
+    """The pointer one argument position holds, before any clobber."""
+    if not 0 <= position < len(layout) or layout[position] is None:
+        return None
+    slot = layout[position]
+    if slot[0] == "reg":
+        return state.read_pointer(slot[1])
+    ptr, _value = argument_reading(state, ctx, slot)
+    return ptr
+
+
+def _is_self_copy(ptr: Pointer, sources: list[Pointer]) -> bool:
+    """Whether ``ptr`` is the very buffer a copy reads from."""
+    return any(
+        ptr.region == source.region and ptr.offset.as_constant() == source.offset.as_constant()
+        for source in sources
+    )
+
+
 def _apply_return(
     state: AbstractState,
     summary: CallSummary,
@@ -634,6 +852,20 @@ def _apply_return(
         # A callee that may return NULL instead leaves the register
         # unknown: the pointer alone would claim it is never NULL.
         state.write_register(ctx.convention.integer_return_registers[0], return_pointer)
+    elif summary.returns.from_input or summary.returns.points_to_input:
+        # The flags ride on whatever the clobber left, a cell or none,
+        # so the register's shape stays what the summary alone gives.
+        family = ctx.convention.integer_return_registers[0]
+        flags: dict[str, bool] = {}
+        if summary.returns.from_input:
+            flags.update(from_input=True, from_input_call=True)
+        if summary.returns.points_to_input:
+            flags["points_to_input"] = True
+        cell = state.registers.get(family)
+        if cell is None:
+            state.note_absent_input(family, flags)
+        elif isinstance(cell, Value):
+            state.write_register(family, with_input_flags(cell, flags))
 
 
 __all__ = [
@@ -648,4 +880,5 @@ __all__ = [
     "allocator_names",
     "bare_name",
     "call_effect",
+    "terminated_positions",
 ]

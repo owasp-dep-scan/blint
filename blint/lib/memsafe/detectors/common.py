@@ -220,12 +220,22 @@ def alloc_sizes(ctx: FunctionContext) -> dict[int, int]:
                 size = entry.returns.size
                 if size is not None and size.argument is not None:
                     position = size.argument
-            if position is None:
+            if position is None and not (
+                entry is not None and entry.name == "calloc"
+            ):
                 continue
-            value = value_at(readings(ctx, observation), position)
+            value = value_at(readings(ctx, observation), position) if position is not None else None
             amount = const_value(value)
             if amount is not None and amount >= 0:
                 sizes[observation.address] = amount
+            elif entry.name == "calloc":
+                # calloc(count, size): the object is count*size
+                # bytes when both are constant.
+                read = readings(ctx, observation)
+                count = const_value(value_at(read, 0))
+                each = const_value(value_at(read, 1))
+                if count is not None and each is not None and count >= 0 and each >= 0:
+                    sizes[observation.address] = count * each
     try:
         object.__setattr__(ctx, "_alloc_sizes", sizes)
     except Exception:
@@ -336,9 +346,24 @@ def last_writer(ctx: FunctionContext, before: int, family: str | None) -> int | 
         return None
     for index in range(stop - 1, -1, -1):
         ins = fx.instructions[index]
-        if any(reg.family == family and not reg.implicit for reg in ins.regs_written):
+        if any(
+            reg.family == family and (not reg.implicit or _implicit_result(ins, family))
+            for reg in ins.regs_written
+        ):
             return ins.address
     return None
+
+
+# x86 instructions whose results land in implicit registers: the
+# quotient and remainder of ``div``/``idiv`` (rax, rdx), the wide
+# product of one-operand ``mul``/``imul`` and the sign extensions into
+# rdx. Their implicit writes define the value; flags and the stack
+# pointer of other instructions stay out.
+_IMPLICIT_RESULT_PREFIXES = ("div", "idiv", "mul", "imul", "cqo", "cdq", "cwd", "cltd", "cqto")
+
+
+def _implicit_result(ins: Any, family: str) -> bool:
+    return family in ("rax", "rdx") and ins.mnemonic.startswith(_IMPLICIT_RESULT_PREFIXES)
 
 
 def argument_family(ctx: FunctionContext, observation: Any, position: int) -> str | None:

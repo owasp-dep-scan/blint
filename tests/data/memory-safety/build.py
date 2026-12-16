@@ -89,6 +89,17 @@ TARGETS = [
     # BIN17_THUMB picks the IT-block asm forms in bin17.
     {"toolchain": "gcc", "name": "linux-armhf-gnu", "args": ["-DBIN17_THUMB"],
      "format": "elf", "arch": "arm", "ext": ".so", "link": "shared"},
+    # GCC x86-64 and AArch64 builds with -fstack-clash-protection, the
+    # default of Ubuntu's and Fedora's GCC. The probe loop it puts in
+    # front of every variable-length allocation moves the stack pointer
+    # by a different amount on each iteration, which a rule reading the
+    # stack pointer at the allocation alone mistakes for a leak.
+    {"toolchain": "gcc", "name": "linux-x86_64-gnu", "cc": ["x86_64-linux-gnu-gcc"],
+     "cxx": ["x86_64-linux-gnu-g++"], "args": ["-fstack-clash-protection"],
+     "format": "elf", "arch": "x86_64", "ext": ".so", "link": "shared"},
+    {"toolchain": "gcc", "name": "linux-aarch64-gnu", "cc": ["aarch64-linux-gnu-gcc"],
+     "cxx": ["aarch64-linux-gnu-g++"], "args": ["-fstack-clash-protection"],
+     "format": "elf", "arch": "aarch64", "ext": ".so", "link": "shared"},
     {"toolchain": "zig", "name": "windows-x86_64-gnu", "args": ["-target", "x86_64-windows-gnu", "-gdwarf-4"],
      "format": "pe", "arch": "x86_64", "ext": ".dll", "link": "shared"},
     {"toolchain": "zig", "name": "wasm32-wasi", "args": ["-target", "wasm32-wasi"],
@@ -104,6 +115,7 @@ CORE = "core"  # every fixture except the C++ ones
 ALL = "all"
 BINARY = "binary"  # only the src/binary fixtures except the C++ one
 BIN17 = ["binary__bin17_arch_i386_arm32"]
+STACK_CLASH = ["binary__bin21_gcc_stack_clash"]
 
 # What is committed: per target and optimisation level, the fixtures built.
 # The C++ fixtures link libc++ statically on ELF and carry the mingw runtime
@@ -121,6 +133,9 @@ EVERY_FORMAT = [
     "binary__bin08_cpp_families",
     "binary__bin14_api_summaries",
     "binary__bin18_detector_traps",
+    "binary__bin19_detector_traps2",
+    "binary__bin22_return_traps",
+    "binary__bin23_string_traps",
 ]
 COMMITTED: dict[str, dict[str, str | list[str]]] = {
     "linux-x86_64-gnu": {"O0": CORE, "O2": ALL},
@@ -130,6 +145,8 @@ COMMITTED: dict[str, dict[str, str | list[str]]] = {
     # The gcc Thumb-2 build of the armhf target carries the bin17
     # forms the ARM-state zig build cannot show.
     "gcc/linux-armhf-gnu": {"O0": BIN17, "O2": BIN17},
+    "gcc/linux-x86_64-gnu": {"O0": STACK_CLASH, "O2": STACK_CLASH},
+    "gcc/linux-aarch64-gnu": {"O0": STACK_CLASH, "O2": STACK_CLASH},
     "wasm32-wasi": {"O0": ALL, "O2": ALL},
     "macos-arm64": {"O0": EVERY_FORMAT, "O2": ALL},
     "windows-x86_64-gnu": {"O2": EVERY_FORMAT},
@@ -189,7 +206,7 @@ def build_jobs(
                 rel = Path(target["toolchain"]) / target["name"] / f"{PROFILE}-{opt}" / (fid + target["ext"])
                 binary = out / "bin" / rel
                 base = (
-                    list(tc["cxx"] if is_cxx else tc["cc"])
+                    list(target.get("cxx", tc["cxx"]) if is_cxx else target.get("cc", tc["cc"]))
                     + target["args"]
                     + tc["common"]
                     + [f"-{opt}"]

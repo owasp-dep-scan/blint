@@ -41,16 +41,22 @@ offset, or a register holding its address names the same slot.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, replace
 from enum import Enum
 from typing import TYPE_CHECKING, Union
 
 from blint.lib.memsafe.domain import (
+    INPUT_FLAGS,
     Comparison,
     Value,
+    ValueKind,
     constant,
+    input_flags,
     narrow_by_condition,
+    sign_bit_pattern,
     unknown,
+    with_input_flags,
+    without_input_flags,
 )
 from blint.lib.memsafe.domain import (
     join as domain_join,
@@ -169,6 +175,45 @@ class CompareFacts:
     operation: str = "sub"
 
 
+def _shape_eq(left: object, right: object) -> bool:
+    """Equality of two state contents with every input flag left out."""
+    if left is right or left == right:
+        return True
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, Value):
+        return without_input_flags(left) == without_input_flags(right)
+    if isinstance(left, Pointer):
+        return left.region == right.region and _shape_eq(left.offset, right.offset)
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(_shape_eq(left[key], right[key]) for key in left)
+    if isinstance(left, CompareFacts):
+        return all(_shape_eq(getattr(left, f.name), getattr(right, f.name)) for f in fields(left))
+    return False
+
+
+def _merge_cell_flags(mine: object, theirs: object) -> object:
+    """``mine`` with the input flags ``theirs`` carries added, shape kept."""
+    if isinstance(mine, Value):
+        if isinstance(theirs, Pointer):
+            theirs = theirs.offset
+        return with_input_flags(mine, input_flags(theirs))
+    if isinstance(mine, Pointer) and isinstance(theirs, Pointer) and mine.region == theirs.region:
+        offset = with_input_flags(mine.offset, input_flags(theirs.offset))
+        return mine if offset is mine.offset else Pointer(mine.region, offset)
+    if isinstance(mine, CompareFacts) and isinstance(theirs, CompareFacts):
+        left = _merge_cell_flags(mine.left, theirs.left)
+        right = _merge_cell_flags(mine.right, theirs.right)
+        if left is mine.left and right is mine.right:
+            return mine
+        return replace(mine, left=left, right=right)
+    return mine
+
+
+def _signed_offset(value: int, width: int) -> int:
+    return sign_bit_pattern(value, width)
+
+
 def sp_offset_at_entry(width: int = PTR_WIDTH) -> Value:
     """The frame offset of the stack pointer at function entry."""
     return constant(0, width)
@@ -234,6 +279,8 @@ class AbstractState:
         "frame",
         "frame_slots",
         "heap_slots",
+        "input_regions",
+        "input_registers",
         "low_views",
         "ptr_width",
         "registers",
@@ -260,6 +307,25 @@ class AbstractState:
         # Keyed by absolute address and width.
         self.data_slots: dict[tuple[int, int], StateValue] = {}
         self.heap_slots: dict[tuple[int, int, int], StateValue] = {}
+        # (region, start, end, call, deref) byte ranges that may hold
+        # input: bytes a call the API table marks as reading from
+        # outside the process filled (``call`` set), the contents of an
+        # exported function's parameter object, or bytes a store of an
+        # input value wrote. ``deref`` marks a pointer cell a call such
+        # as ``getline`` filled with the address of its input buffer.
+        # ``start`` or ``end`` None is an open end. A load from a
+        # covered range reads as a value from input, whatever width the
+        # slot it lands in was stored at. The marks are a may-fact: a
+        # join unites them, only a store that must overwrite bytes
+        # takes those bytes back out, and none of it takes part in the
+        # shape the fixed point settles (see :meth:`same_shape`).
+        self.input_regions: frozenset[tuple[Region, int | None, int | None, bool, bool]] = frozenset()
+        # (family, flag) pairs for a register with no cell whose
+        # unknown contents may still carry the input flag ``flag``: a
+        # call that returns input into a register the clobber left
+        # empty, or a join that dropped a flagged cell. The pair goes
+        # as soon as the family is written.
+        self.input_registers: frozenset[tuple[str, str]] = frozenset()
         self.sp_frame_offset: Value = sp_offset_at_entry(ptr_width)
         self.flags: CompareFacts | None = None
         # The frame offsets whose address may have left the function,
@@ -287,6 +353,8 @@ class AbstractState:
         clone.frame_slots = dict(self.frame_slots)
         clone.data_slots = dict(self.data_slots)
         clone.heap_slots = dict(self.heap_slots)
+        clone.input_regions = self.input_regions
+        clone.input_registers = self.input_registers
         clone.sp_frame_offset = self.sp_frame_offset
         clone.flags = self.flags
         clone.escaped_frame = self.escaped_frame
@@ -303,6 +371,8 @@ class AbstractState:
         self.frame_slots = dict(other.frame_slots)
         self.data_slots = dict(other.data_slots)
         self.heap_slots = dict(other.heap_slots)
+        self.input_regions = other.input_regions
+        self.input_registers = other.input_registers
         self.sp_frame_offset = other.sp_frame_offset
         self.flags = other.flags
         self.escaped_frame = other.escaped_frame
@@ -321,12 +391,75 @@ class AbstractState:
             and self.frame_slots == other.frame_slots
             and self.data_slots == other.data_slots
             and self.heap_slots == other.heap_slots
+            and self.input_regions == other.input_regions
+            and self.input_registers == other.input_registers
             and self.sp_frame_offset == other.sp_frame_offset
             and self.flags == other.flags
             and self.escaped_frame == other.escaped_frame
             and self.summary_sites == other.summary_sites
             and self.spill_slots == other.spill_slots
         )
+
+    def same_shape(self, other: AbstractState) -> bool:
+        """Equality with every input flag and input mark left out.
+
+        The fixed point settles on this: the input facts are a may-fact
+        that rides on the states without deciding how many times a
+        block runs, when a loop head widens, or what any value is. The
+        driver settles them in a pass of its own once the shape holds.
+        """
+        if self == other:
+            return True
+        return (
+            self.ptr_width == other.ptr_width
+            and _shape_eq(self.registers, other.registers)
+            and _shape_eq(self.low_views, other.low_views)
+            and _shape_eq(self.frame_slots, other.frame_slots)
+            and _shape_eq(self.data_slots, other.data_slots)
+            and _shape_eq(self.heap_slots, other.heap_slots)
+            and _shape_eq(self.sp_frame_offset, other.sp_frame_offset)
+            and _shape_eq(self.flags, other.flags)
+            and self.escaped_frame == other.escaped_frame
+            and self.summary_sites == other.summary_sites
+            and self.spill_slots == other.spill_slots
+        )
+
+    def with_input_from(self, other: AbstractState) -> AbstractState:
+        """This state with ``other``'s input flags and marks added.
+
+        Every value keeps its shape and identity unless a flag is new;
+        a cell ``other`` holds and this state lacks adds nothing but its
+        flags. The driver's flag pass uses it to grow the input facts
+        of a settled state without moving anything else.
+        """
+        out = self.copy()
+        registers = set(out.input_registers)
+        for family, cell in other.registers.items():
+            mine = out.registers.get(family)
+            if mine is None:
+                registers.update((family, name) for name, on in input_flags(cell).items() if on)
+            else:
+                out.registers[family] = _merge_cell_flags(mine, cell)
+        for family, name in other.input_registers:
+            mine = out.registers.get(family)
+            if mine is None:
+                registers.add((family, name))
+            else:
+                out.registers[family] = _merge_cell_flags(mine, unknown(mine.width if isinstance(mine, Value) else self.ptr_width, **{name: True}))
+        out.input_registers = frozenset(registers)
+        for family, view in other.low_views.items():
+            if family in out.low_views:
+                out.low_views[family] = _merge_cell_flags(out.low_views[family], view)
+        for name in ("frame_slots", "data_slots", "heap_slots"):
+            mine_map = getattr(out, name)
+            for key, cell in getattr(other, name).items():
+                if key in mine_map:
+                    mine_map[key] = _merge_cell_flags(mine_map[key], cell)
+        out.sp_frame_offset = _merge_cell_flags(out.sp_frame_offset, other.sp_frame_offset)
+        if out.flags is not None and other.flags is not None and _shape_eq(out.flags, other.flags):
+            out.flags = _merge_cell_flags(out.flags, other.flags)
+        out.input_regions = out.input_regions | other.input_regions
+        return out
 
     def __repr__(self) -> str:  # pragma: no cover - debugging aid
         regs = ", ".join(f"{name}={content.desc()}" for name, content in sorted(self.registers.items()))
@@ -341,6 +474,7 @@ class AbstractState:
             joined = join_values(self.registers.get(family), other.registers.get(family), self.ptr_width)
             if joined is not None:
                 out.registers[family] = joined
+        out.input_registers = self._joined_input_registers(other, out)
         for family in set(self.low_views) & set(other.low_views):
             left, right = self.low_views[family], other.low_views[family]
             if left.width == right.width:
@@ -348,8 +482,16 @@ class AbstractState:
         out.frame_slots = _join_slot_maps(self.frame_slots, other.frame_slots, self.ptr_width)
         out.data_slots = _join_slot_maps(self.data_slots, other.data_slots, self.ptr_width)
         out.heap_slots = _join_slot_maps(self.heap_slots, other.heap_slots, self.ptr_width)
+        out.input_regions = self.input_regions | other.input_regions
         out.sp_frame_offset = domain_join(self.sp_frame_offset, other.sp_frame_offset)
-        out.flags = self.flags if self.flags == other.flags else None
+        # Facts that differ only in their input flags are the same
+        # comparison; the flags themselves ride along.
+        if self.flags == other.flags:
+            out.flags = self.flags
+        elif self.flags is not None and other.flags is not None and _shape_eq(self.flags, other.flags):
+            out.flags = _merge_cell_flags(self.flags, other.flags)
+        else:
+            out.flags = None
         out.escaped_frame = self.escaped_frame | other.escaped_frame
         out.summary_sites = self.summary_sites | other.summary_sites
         # A spill slot both paths agree on is a bound on both; one only
@@ -364,9 +506,11 @@ class AbstractState:
             widened = widen_values(self.registers.get(family), other.registers.get(family), self.ptr_width)
             if widened is not None:
                 out.registers[family] = widened
+        out.input_registers = self._joined_input_registers(other, out)
         out.frame_slots = _widen_slot_maps(self.frame_slots, other.frame_slots, self.ptr_width)
         out.data_slots = _widen_slot_maps(self.data_slots, other.data_slots, self.ptr_width)
         out.heap_slots = _widen_slot_maps(self.heap_slots, other.heap_slots, self.ptr_width)
+        out.input_regions = self.input_regions | other.input_regions
         out.sp_frame_offset = domain_widen(self.sp_frame_offset, other.sp_frame_offset)
         out.flags = None
         out.escaped_frame = self.escaped_frame | other.escaped_frame
@@ -389,7 +533,7 @@ class AbstractState:
         """
         content = self.registers.get(family)
         if content is None:
-            return unknown(width)
+            return unknown(width, **self.absent_input_flags(family))
         if isinstance(content, Pointer):
             return unknown(width, from_param=content.region.kind is RegionKind.PARAM)
         if content.width == width:
@@ -405,7 +549,45 @@ class AbstractState:
             from_param=content.from_param,
             from_input=content.from_input,
             param_source=content.param_source,
+            from_input_call=content.from_input_call,
+            points_to_input=content.points_to_input,
         )
+
+    def absent_input_flags(self, family: str) -> dict[str, bool]:
+        """The input flags of a register with no cell, as keywords."""
+        out = dict.fromkeys(INPUT_FLAGS, False)
+        for name, flag in self.input_registers:
+            if name == family:
+                out[flag] = True
+        return out
+
+    def note_absent_input(self, family: str, flags: dict[str, bool]) -> None:
+        """Record input flags for a register that keeps no cell."""
+        new = {(family, name) for name, on in flags.items() if on}
+        if new and family not in self.registers:
+            self.input_registers = self.input_registers | new
+
+    def _joined_input_registers(self, other: AbstractState, out: AbstractState) -> frozenset[tuple[str, str]]:
+        """The absent-register flags a join or widening keeps.
+
+        A family the result keeps no cell for carries every flag either
+        side had for it, as a cell or as an absent-register flag.
+        """
+        if not (self.input_registers or other.input_registers) and not any(
+            isinstance(cell, Value) and (cell.from_input or cell.points_to_input)
+            for state in (self, other)
+            for family, cell in state.registers.items()
+            if family not in out.registers
+        ):
+            return frozenset()
+        kept: set[tuple[str, str]] = set()
+        for state in (self, other):
+            kept.update(entry for entry in state.input_registers if entry[0] not in out.registers)
+            for family, cell in state.registers.items():
+                if family in out.registers:
+                    continue
+                kept.update((family, name) for name, on in input_flags(cell).items() if on)
+        return frozenset(kept)
 
     def read_register(self, family: str, width: int | None = None) -> Value:
         """The integer reading of a register family, unknown when unset.
@@ -418,7 +600,9 @@ class AbstractState:
         if width is None:
             width = self.ptr_width
         content = self.registers.get(family)
-        if content is None or isinstance(content, Pointer):
+        if content is None:
+            return unknown(width, **self.absent_input_flags(family))
+        if isinstance(content, Pointer):
             return unknown(width)
         if content.width == width:
             return content
@@ -435,6 +619,11 @@ class AbstractState:
         """A full-family write."""
         self.registers[family] = content
         self.low_views.pop(family, None)
+        if self.input_registers:
+            self._drop_absent_input(family)
+
+    def _drop_absent_input(self, family: str) -> None:
+        self.input_registers = frozenset(entry for entry in self.input_registers if entry[0] != family)
 
     def merge_partial_write(
         self,
@@ -454,7 +643,13 @@ class AbstractState:
         self.low_views.pop(family, None)
         old = self.registers.get(family)
         if old is None or isinstance(old, Pointer):
-            self.registers[family] = unknown(total_width)
+            flags = input_flags(piece)
+            if old is None:
+                for name, on in self.absent_input_flags(family).items():
+                    flags[name] |= on
+            if self.input_registers:
+                self._drop_absent_input(family)
+            self.registers[family] = unknown(total_width, **flags)
             return
         old_constant = old.as_constant()
         piece_constant = piece.as_constant()
@@ -462,7 +657,7 @@ class AbstractState:
             self.registers[family] = unknown(
                 total_width,
                 from_param=old.from_param or piece.from_param,
-                from_input=old.from_input or piece.from_input,
+                **input_flags(old, piece),
             )
             return
         mask = (1 << bits) - 1
@@ -516,9 +711,183 @@ class AbstractState:
         cells = [*self.registers.values(), *self.frame_slots.values(), *self.data_slots.values(), *self.heap_slots.values()]
         return any(isinstance(cell, Pointer) and cell.region == region for cell in cells)
 
+    # -- input-filled ranges ---------------------------------------------------
+
+    # The widest offset span a bounded unknown offset may mark or test
+    # as one range; anything wider is no bound on where it lands.
+    _RANGE_LIMIT = 1 << 16
+
+    def _offset_span(self, ptr: Pointer) -> tuple[int, int] | None:
+        """The lowest and highest offset ``ptr`` may hold, signed, when bounded."""
+        value = ptr.offset
+        width = value.width
+        if value.kind is ValueKind.SET:
+            offsets = [_signed_offset(element, width) for element in value.elements]
+            low, high = min(offsets), max(offsets)
+        elif value.kind is ValueKind.INTERVAL:
+            reading = value.signed_reading()
+            if reading is None:
+                return None
+            low, high = reading[0], reading[1]
+        else:
+            return None
+        if high - low > self._RANGE_LIMIT:
+            return None
+        return low, high
+
+    def _object_span(self, ptr: Pointer, anchor: int | None) -> tuple[int, int] | None:
+        """The frame object an access at an unknown offset stays inside.
+
+        ``anchor`` is the constant part of the address, the start of the
+        array an indexed access walks; the recovered layout bounds the
+        object it lies in. An access is taken to stay inside its object:
+        the overflow the checks report is not the flow the input flag
+        follows.
+        """
+        if ptr.region.kind is not RegionKind.FRAME or anchor is None or self.frame is None:
+            return None
+        bound, _source = self.frame.bound_for(anchor)
+        if bound is None or bound <= 0:
+            return None
+        return anchor, anchor + bound
+
+    def _range_of(
+        self, ptr: Pointer, width: int | None, anchor: int | None = None
+    ) -> tuple[int | None, int | None] | None:
+        """The byte range an access through ``ptr`` may touch.
+
+        ``width`` None runs to the end of the object: the frame object's
+        recovered bound, else an open end. None means the access may
+        land anywhere in its region.
+        """
+        offset = ptr.offset.signed_constant()
+        if offset is not None:
+            if width is not None:
+                return offset, offset + max(width, 1)
+            span = self._object_span(ptr, offset)
+            return (offset, span[1]) if span is not None else (offset, None)
+        span = self._offset_span(ptr)
+        if span is not None:
+            return span[0], span[1] + max(width or 1, 1)
+        return self._object_span(ptr, anchor)
+
+    def mark_input(
+        self,
+        ptr: Pointer,
+        width: int | None = None,
+        *,
+        call: bool = False,
+        deref: bool = False,
+        anchor: int | None = None,
+    ) -> None:
+        """Mark the bytes at ``ptr`` as bytes that may hold input.
+
+        ``width`` None marks to the end of the object. ``call`` says a
+        known input call filled them; ``deref`` marks a pointer cell
+        whose target holds input instead of the bytes themselves.
+        """
+        if ptr.region.kind in (RegionKind.UNKNOWN, RegionKind.RODATA):
+            # An unknown pointer names no object a later load could be
+            # matched against, and read-only bytes never change.
+            return
+        span = self._range_of(ptr, width, anchor)
+        start, end = span if span is not None else (None, None)
+        entry = (ptr.region, start, end, call, deref)
+        if entry not in self.input_regions:
+            self.input_regions = self.input_regions | {entry}
+
+    def input_tag(
+        self, ptr: Pointer, width: int = 1, anchor: int | None = None
+    ) -> tuple[bool, bool, bool]:
+        """What a load of ``width`` bytes at ``ptr`` may read.
+
+        The answer is three flags: some input bytes, some bytes a known
+        input call filled, and a pointer cell whose target holds input.
+        """
+        if not self.input_regions or ptr.region.kind in (RegionKind.UNKNOWN, RegionKind.RODATA):
+            return False, False, False
+        span = self._range_of(ptr, width, anchor)
+        found = call_found = deref_found = False
+        for region, start, end, call, deref in self.input_regions:
+            if region != ptr.region:
+                continue
+            if span is not None:
+                low, high = span
+                if start is not None and high is not None and high <= start:
+                    continue
+                if end is not None and low is not None and low >= end:
+                    continue
+            if deref:
+                deref_found = True
+            else:
+                found = True
+                call_found = call_found or call
+        return found, call_found, deref_found
+
+    def input_covers(self, ptr: Pointer, width: int = 1) -> bool:
+        """Whether a load of ``width`` bytes at ``ptr`` may read input bytes."""
+        return self.input_tag(ptr, width)[0]
+
+    def input_load_flags(self, ptr: Pointer, width: int, anchor: int | None = None) -> dict[str, bool]:
+        """The input flags a load of ``width`` bytes at ``ptr`` gives its value."""
+        found, call, deref = self.input_tag(ptr, width, anchor)
+        return {"from_input": found, "from_input_call": call, "points_to_input": deref}
+
+    def _clear_input_overlapping(self, ptr: Pointer, width: int | None) -> None:
+        """Take out the input bytes a store must overwrite.
+
+        Only a store of known width at a known offset must overwrite
+        anything; the bytes of a range it does not cover stay marked.
+        A store that may land anywhere overwrites nothing for certain,
+        so the may-fact keeps every mark.
+        """
+        if not self.input_regions or width is None:
+            return
+        offset = ptr.offset.signed_constant()
+        if offset is None:
+            return
+        low, high = offset, offset + width
+        kept = set()
+        changed = False
+        for entry in self.input_regions:
+            region, start, end, call, deref = entry
+            if (
+                region != ptr.region
+                or (start is not None and high <= start)
+                or (end is not None and low >= end)
+            ):
+                kept.add(entry)
+                continue
+            changed = True
+            if start is None or start < low:
+                kept.add((region, start, low, call, deref))
+            if end is None or end > high:
+                kept.add((region, high, end, call, deref))
+        if changed:
+            self.input_regions = frozenset(kept)
+
+    def _clip_frame_input_below(self, limit: int) -> None:
+        """Drop the frame input bytes below ``limit``: a callee's dead frame."""
+        if not self.input_regions:
+            return
+        kept = set()
+        for entry in self.input_regions:
+            region, start, end, call, deref = entry
+            if region.kind is not RegionKind.FRAME:
+                kept.add(entry)
+                continue
+            if end is not None and end <= limit:
+                continue
+            if start is None or start < limit:
+                entry = (region, limit, end, call, deref)
+            kept.add(entry)
+        self.input_regions = frozenset(kept)
+
     # -- stores and aliasing -------------------------------------------------
 
-    def store_through(self, ptr: Pointer, width: int, content: StateValue) -> None:
+    def store_through(
+        self, ptr: Pointer, width: int, content: StateValue, anchor: int | None = None
+    ) -> None:
         """A store through a pointer, narrowed by the aliasing rules.
 
         A read-only string changes nothing tracked. A parameter's object
@@ -529,6 +898,11 @@ class AbstractState:
         store at one empties that whole area, the frame below the stack
         pointer included. An unknown region may reach any heap or data
         slot and the live frame.
+
+        The input marks follow the bytes: the store takes out the input
+        bytes it must overwrite, and a stored input value marks the
+        bytes it lands on (``anchor``, the constant part of an indexed
+        address, bounds where an unknown offset may land).
         """
         kind = ptr.region.kind
         offset = ptr.offset.as_constant()
@@ -540,6 +914,12 @@ class AbstractState:
             self._escape_frame(content)
         if kind is RegionKind.RODATA:
             return
+        self._clear_input_overlapping(ptr, width)
+        if isinstance(content, Value) and (content.from_input or content.points_to_input):
+            if content.from_input:
+                self.mark_input(ptr, width, call=content.from_input_call, anchor=anchor)
+            if content.points_to_input:
+                self.mark_input(ptr, width, deref=True, anchor=anchor)
         if kind is RegionKind.PARAM:
             self.data_slots.clear()
             return
@@ -555,17 +935,29 @@ class AbstractState:
         else:
             self.write_heap_slot(ptr.region.key, offset, width, content)
 
-    def load_through(self, ptr: Pointer, width: int) -> StateValue:
-        """A load through a pointer, matching the store rules."""
+    def load_through(self, ptr: Pointer, width: int, anchor: int | None = None) -> StateValue:
+        """A load through a pointer, matching the store rules.
+
+        The value read is the one the store rules give, with the input
+        flags of the bytes it covers added; nothing else about it moves.
+        """
         kind = ptr.region.kind
         offset = ptr.offset.as_constant()
+        exact = None
         if kind is RegionKind.DATA and offset is not None:
-            return self.read_data_slot(ptr.region.key + offset, width)
-        if kind is RegionKind.HEAP and offset is not None:
-            return self.read_heap_slot(ptr.region.key, offset, width)
-        if kind is RegionKind.FRAME and offset is not None:
-            return self.read_frame_slot(offset, width)
-        return unknown(width * 8)
+            exact = self.read_data_slot(ptr.region.key + offset, width)
+        elif kind is RegionKind.HEAP and offset is not None:
+            exact = self.read_heap_slot(ptr.region.key, offset, width)
+        elif kind is RegionKind.FRAME and offset is not None:
+            exact = self.read_frame_slot(offset, width)
+        result = exact if exact is not None else unknown(width * 8)
+        if not self.input_regions or not isinstance(result, Value):
+            return result
+        if result.from_param and result.param_source is not None:
+            # A spilled argument keeps its own cell: it must still equal
+            # the pristine parameter, or it stops naming that object.
+            return result
+        return with_input_flags(result, self.input_load_flags(ptr, width, anchor))
 
     def frame_pointers_read(self, ptr: Pointer, width: int | None) -> list[Pointer]:
         """The frame pointers held in the frame slots a read may cover.
@@ -939,6 +1331,12 @@ class AbstractState:
             self.frame_slots.clear()
         else:
             self._drop_frame_below(sp[1] + home_area_bytes)
+            # The callee's own frame below the stack pointer is dead
+            # once it returns; the input bytes there go with it. A call
+            # that may write a live object leaves its marks alone: they
+            # are a may-fact, and the callee may have left them as they
+            # were.
+            self._clip_frame_input_below(sp[1] + home_area_bytes)
         self.flags = None
 
     # -- branch narrowing ----------------------------------------------------

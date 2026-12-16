@@ -297,6 +297,11 @@
      0,
      "pp"
     ],
+    "dlopen": [
+     2,
+     0,
+     "pv"
+    ],
     "dlsym": [
      2,
      0,
@@ -341,6 +346,11 @@
      2,
      1,
      "vv"
+    ],
+    "fdopen": [
+     2,
+     0,
+     "vp"
     ],
     "fdopendir": [
      1,
@@ -462,15 +472,30 @@
      0,
      "p"
     ],
+    "getchar": [
+     0,
+     0,
+     ""
+    ],
     "getcwd": [
      2,
      0,
      "pv"
     ],
+    "getdelim": [
+     4,
+     0,
+     "ppvp"
+    ],
     "getenv": [
      1,
      0,
      "p"
+    ],
+    "getline": [
+     3,
+     0,
+     "ppp"
     ],
     "getopt": [
      3,
@@ -767,10 +792,25 @@
      0,
      "p"
     ],
+    "pclose": [
+     1,
+     0,
+     "p"
+    ],
+    "popen": [
+     2,
+     0,
+     "pp"
+    ],
     "posix_memalign": [
      3,
      0,
      "pvv"
+    ],
+    "pread": [
+     4,
+     0,
+     "vpvv"
     ],
     "printf": [
      1,
@@ -1664,6 +1704,7 @@
     "g_realloc",
     "g_strdup",
     "lstat$INODE64",
+    "pread64",
     "stat$INODE64",
     "syslog$DARWIN_EXTSN",
     "xpc_date_create_from_current"
@@ -1786,6 +1827,11 @@
      1,
      "pvp"
     ],
+    "__fread_chk": [
+     5,
+     0,
+     "pvvvp"
+    ],
     "__getcwd_chk": [
      3,
      0,
@@ -1795,6 +1841,16 @@
      2,
      0,
      "pv"
+    ],
+    "__pread64_chk": [
+     5,
+     0,
+     "vpvvv"
+    ],
+    "__pread_chk": [
+     5,
+     0,
+     "vpvvv"
     ],
     "__printf_chk": [
      2,
@@ -1820,6 +1876,11 @@
      5,
      0,
      "vpvvv"
+    ],
+    "__recvfrom_chk": [
+     7,
+     0,
+     "vpvvvpp"
     ],
     "__sigsetjmp": [
      2,
@@ -2021,6 +2082,11 @@
      0,
      "pp"
     ],
+    "dlopen": [
+     2,
+     0,
+     "pv"
+    ],
     "dlsym": [
      2,
      0,
@@ -2070,6 +2136,11 @@
      2,
      1,
      "vv"
+    ],
+    "fdopen": [
+     2,
+     0,
+     "vp"
     ],
     "fdopendir": [
      1,
@@ -2206,15 +2277,30 @@
      0,
      "p"
     ],
+    "getchar": [
+     0,
+     0,
+     ""
+    ],
     "getcwd": [
      2,
      0,
      "pv"
     ],
+    "getdelim": [
+     4,
+     0,
+     "ppvp"
+    ],
     "getenv": [
      1,
      0,
      "p"
+    ],
+    "getline": [
+     3,
+     0,
+     "ppp"
     ],
     "getopt": [
      3,
@@ -2506,10 +2592,30 @@
      0,
      "p"
     ],
+    "pclose": [
+     1,
+     0,
+     "p"
+    ],
+    "popen": [
+     2,
+     0,
+     "pp"
+    ],
     "posix_memalign": [
      3,
      0,
      "pvv"
+    ],
+    "pread": [
+     4,
+     0,
+     "vpvv"
+    ],
+    "pread64": [
+     4,
+     0,
+     "vpvv"
     ],
     "printf": [
      1,
@@ -3412,6 +3518,7 @@
     "__fxstat",
     "__fxstat64",
     "__getf2",
+    "__isoc23_fscanf",
     "__isoc23_scanf",
     "__isoc23_sscanf",
     "__isoc23_strtol",
@@ -4688,6 +4795,11 @@
      0,
      "p"
     ],
+    "fdopen": [
+     2,
+     0,
+     "vp"
+    ],
     "fflush": [
      1,
      0,
@@ -4777,6 +4889,11 @@
      1,
      0,
      "p"
+    ],
+    "getchar": [
+     0,
+     0,
+     ""
     ],
     "getcwd": [
      2,
@@ -5528,6 +5645,8 @@
     "g_malloc0",
     "g_realloc",
     "g_strdup",
+    "pclose",
+    "popen",
     "syslog",
     "syslog$DARWIN_EXTSN",
     "unsetenv"
@@ -6790,6 +6909,11 @@
      0,
      "p"
     ],
+    "getchar": [
+     0,
+     0,
+     ""
+    ],
     "getcwd": [
      2,
      0,
@@ -7574,6 +7698,11 @@
      0,
      "pp"
     ],
+    "dlopen": [
+     2,
+     0,
+     "pv"
+    ],
     "dlsym": [
      2,
      0,
@@ -7623,6 +7752,11 @@
      2,
      1,
      "vv"
+    ],
+    "fdopen": [
+     2,
+     0,
+     "vp"
     ],
     "fdopendir": [
      1,
@@ -7749,15 +7883,30 @@
      0,
      "p"
     ],
+    "getchar": [
+     0,
+     0,
+     ""
+    ],
     "getcwd": [
      2,
      0,
      "pv"
     ],
+    "getdelim": [
+     4,
+     0,
+     "ppvp"
+    ],
     "getenv": [
      1,
      0,
      "p"
+    ],
+    "getline": [
+     3,
+     0,
+     "ppp"
     ],
     "getopt": [
      3,
@@ -8029,10 +8178,25 @@
      0,
      "p"
     ],
+    "pclose": [
+     1,
+     0,
+     "p"
+    ],
+    "popen": [
+     2,
+     0,
+     "pp"
+    ],
     "posix_memalign": [
      3,
      0,
      "pvv"
+    ],
+    "pread": [
+     4,
+     0,
+     "vpvv"
     ],
     "printf": [
      1,
@@ -8965,6 +9129,7 @@
     "lstat$INODE64",
     "mmap64",
     "open64",
+    "pread64",
     "pthread_cond_timedwait_relative_np",
     "stat$INODE64",
     "stat64",
@@ -10333,6 +10498,11 @@
      0,
      "p"
     ],
+    "getchar": [
+     0,
+     0,
+     ""
+    ],
     "getcwd": [
      2,
      0,
@@ -11012,6 +11182,11 @@
      1,
      0,
      "p"
+    ],
+    "getchar": [
+     0,
+     0,
+     ""
     ],
     "getenv": [
      1,

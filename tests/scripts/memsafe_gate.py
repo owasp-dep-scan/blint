@@ -8,7 +8,9 @@ corpus, scores the findings with the corpus scorer, and compares
 them with the committed baseline
 (``tests/data/memory-safety/gate-baseline.json``).
 
-It exits non-zero on any negative-control hit, on a default-on
+It exits non-zero on any negative-control hit by a default-on rule
+(or by any rule when no baseline is given), on a rise in a disabled
+rule's negative-control hits over its baseline, on a default-on
 rule's precision falling below 90%, on a fall in labels found, on a
 rise in findings beyond the labels they found, or on a rise in functions not
 assessed, cell by cell. Reviews
@@ -272,7 +274,10 @@ def gate(paths, index_path: Path, root: Path, cells: dict, baseline: dict | None
             f"  {rule_id}: labels {summary['labels_found']}, findings {split_findings}, "
             f"precision {precision:.2%}, negative hits {summary['negatives']}"
         )
-        if summary["negatives"]:
+        # A default-on rule may never touch a negative control. A rule
+        # that ships disabled carries its measured hits in the baseline,
+        # and the per-cell comparison below fails it when they rise.
+        if summary["negatives"] and (default_on or baseline is None):
             failures.append(f"{rule_id}: {summary['negatives']} negative-control hit(s)")
         if default_on and split_findings and precision < PRECISION_FLOOR:
             failures.append(

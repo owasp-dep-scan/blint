@@ -161,6 +161,16 @@ class TransferContext:
     # ARM32 read their constants through. None leaves every pool load
     # at its conservative reading.
     memory: Any | None = None
+    # Set for a function the binary exports: its parameters and the
+    # contents of the objects they point to come from outside the
+    # process, so entry values and parameter-object loads carry the
+    # input flag. False for a local function, whose parameters are
+    # only what its callers in this binary pass.
+    params_from_input: bool = False
+    # Set for the program's entry function (``main``), found from the
+    # binary's own start-up evidence: its argument count is input, and
+    # the argument and environment vectors point at input strings.
+    program_entry: bool = False
 
     @property
     def ptr_width(self) -> int:
@@ -196,9 +206,38 @@ Handler = Callable[[AbstractState, Instruction, TransferContext, StepOutcome], b
 STACK_ARGUMENT_SLOTS = 8
 
 
-def parameter_value(position: int, width: int = PTR_WIDTH) -> domain.Value:
+def parameter_value(
+    position: int, width: int = PTR_WIDTH, *, from_input: bool = False, from_input_call: bool = False
+) -> domain.Value:
     """The pristine value of integer parameter ``position``."""
-    return domain.parameter(width, position)
+    return domain.parameter(width, position, from_input=from_input, from_input_call=from_input_call)
+
+
+# The vector positions of a program entry function: argv and envp hold
+# the addresses of strings the outside world chose, not values it chose.
+ENTRY_VECTOR_POSITIONS = (1, 2)
+
+
+def _parameter_input(ctx: TransferContext, position: int) -> dict[str, bool]:
+    """The input flags parameter ``position`` enters the function with."""
+    if ctx.program_entry:
+        if position == 0:
+            return {"from_input": True, "from_input_call": True}
+        if position in ENTRY_VECTOR_POSITIONS:
+            # The vector's own address is the loader's choice; what it
+            # points to is input, and _mark_parameter_object marks it.
+            return {"from_input": ctx.params_from_input, "from_input_call": False}
+    return {"from_input": ctx.params_from_input, "from_input_call": False}
+
+
+def _mark_parameter_object(state: AbstractState, ctx: TransferContext, position: int) -> None:
+    """Mark what an input parameter points to as input bytes."""
+    pointer = Pointer(Region(RegionKind.PARAM, position), domain.constant(0, ctx.ptr_width))
+    if ctx.program_entry and position in ENTRY_VECTOR_POSITIONS:
+        # Each vector cell holds the address of an input string.
+        state.mark_input(pointer, deref=True, call=True)
+    elif ctx.params_from_input:
+        state.mark_input(pointer)
 
 
 def entry_state(ctx: TransferContext) -> AbstractState:
@@ -214,9 +253,21 @@ def entry_state(ctx: TransferContext) -> AbstractState:
     width = ctx.ptr_width
     state = AbstractState(frame=ctx.frame, ptr_width=width)
     for position, family in enumerate(ctx.convention.integer_argument_registers):
-        value = parameter_value(position, width)
+        value = parameter_value(position, width, **_parameter_input(ctx, position))
         state.write_register(family, value)
         ctx.parameters[position] = value
+        # The bytes the parameter points to were chosen by the outside
+        # caller too, so loads through it are input.
+        _mark_parameter_object(state, ctx, position)
+    if ctx.params_from_input and ctx.arch not in ("i386", "arm32"):
+        # The parameters past the argument registers sit in the
+        # caller's outgoing area above the entry stack pointer (past
+        # the return address on x86-64, past the home area on Win64).
+        first = width // 8 if ctx.arch == "x86_64" else 0
+        state.mark_input(
+            Pointer(Region(RegionKind.FRAME), domain.constant(first, width)),
+            STACK_ARGUMENT_SLOTS * (width // 8) + ctx.convention.stack.home_area_bytes,
+        )
     if ctx.arch in ("i386", "arm32"):
         entry_sp_bytes = 0 if ctx.convention.link_register is not None else width // 8
         first = ctx.convention.stack.first_offset
@@ -224,10 +275,11 @@ def entry_state(ctx: TransferContext) -> AbstractState:
         named = len(ctx.convention.integer_argument_registers)
         for position in range(named, STACK_ARGUMENT_SLOTS):
             offset = entry_sp_bytes + first + slot * (position - named)
-            value = parameter_value(position, width)
+            value = parameter_value(position, width, **_parameter_input(ctx, position))
             state.write_frame_slot(offset, slot, value)
             state.record_spill(offset, slot)
             ctx.parameters[position] = value
+            _mark_parameter_object(state, ctx, position)
         # Each integer callee-saved register holds a cell at entry, so
         # the returns' comparison sees a register the function never
         # touched as the one that came in, and one a save-and-restore
@@ -378,7 +430,7 @@ def argument_reading(
             )
         if content.param_source is not None:
             pristine = ctx.parameters.get(content.param_source)
-            if pristine is not None and content == pristine:
+            if pristine is not None and domain.without_input_flags(content) == domain.without_input_flags(pristine):
                 return (
                     Pointer(
                         Region(RegionKind.PARAM, content.param_source),
@@ -608,7 +660,7 @@ def _write_family(
         # integer; its cell stays at the pointer width every join and
         # call clobber uses.
         _escape_frame_pointer(state, content)
-        state.write_register(family, domain.unknown(ctx.ptr_width))
+        state.write_register(family, domain.unknown(ctx.ptr_width, **_content_flags(content)))
         return
     if reg.width == ctx.ptr_width:
         if isinstance(content, domain.Value):
@@ -638,6 +690,8 @@ def _extended(content: domain.Value, width: int, signed: bool) -> domain.Value:
         flags = {
             "from_param": content.from_param,
             "from_input": content.from_input,
+            "from_input_call": content.from_input_call,
+            "points_to_input": content.points_to_input,
             "param_source": content.param_source,
         }
         if signed:
@@ -691,7 +745,7 @@ def promote_base(state: AbstractState, family: str, ctx: TransferContext) -> Poi
     if isinstance(content, domain.Value):
         if content.param_source is not None:
             pristine = ctx.parameters.get(content.param_source)
-            if pristine is not None and content == pristine:
+            if pristine is not None and domain.without_input_flags(content) == domain.without_input_flags(pristine):
                 return Pointer(
                     Region(RegionKind.PARAM, content.param_source),
                     domain.constant(0, ctx.ptr_width),
@@ -805,7 +859,8 @@ def _address(state: AbstractState, mem: MemoryAccess, ctx: TransferContext, *, a
 def _is_pristine_parameter(value: StateValue | None, ctx: TransferContext) -> bool:
     if not isinstance(value, domain.Value) or value.param_source is None:
         return False
-    return ctx.parameters.get(value.param_source) == value
+    pristine = ctx.parameters.get(value.param_source)
+    return pristine is not None and domain.without_input_flags(pristine) == domain.without_input_flags(value)
 
 
 def _resolve_address(state: AbstractState, mem: MemoryAccess, ctx: TransferContext) -> Pointer:
@@ -827,23 +882,93 @@ def _load_content(state: AbstractState, mem: MemoryAccess, ctx: TransferContext,
     """
     size = width or mem.width or 8
     pointer = _resolve_address(state, mem, ctx)
-    loaded = state.load_through(pointer, size)
+    loaded = state.load_through(pointer, size, _address_anchor(state, mem, ctx))
     if isinstance(loaded, Pointer) and size * 8 == ctx.ptr_width:
         return loaded
+    # A load through the address of an input buffer (a getline line, an
+    # argv string) reads input bytes, whatever the engine knows of the
+    # buffer itself.
+    through = _through_input_flags(state, mem, ctx)
     if isinstance(loaded, domain.Value) and loaded.is_unknown:
         word = _mapped_word(pointer, size, ctx)
         if word is not None:
-            return _fit(word, size * 8, mem.signed)
+            return domain.with_input_flags(
+                _fit(word, size * 8, mem.signed), domain.input_flags(loaded, through)
+            )
+    if through is not None and isinstance(loaded, domain.Value):
+        loaded = domain.with_input_flags(loaded, domain.input_flags(through))
     if state.frame_pointers_read(pointer, None if _whole_extent(mem) else size):
         # Part of a frame pointer, or one the read cannot return whole.
         state.escape_unknown()
     if isinstance(loaded, Pointer):
-        return domain.unknown(size * 8)
+        return domain.unknown(size * 8, **domain.input_flags(through))
     return _fit(loaded, size * 8, mem.signed)
 
 
+def _address_anchor(state: AbstractState, mem: MemoryAccess, ctx: TransferContext) -> int | None:
+    """The frame offset an indexed access starts from, when it has one.
+
+    ``[rbp - 0x30 + rax*4]`` walks the array at ``rbp - 0x30``: the
+    input marks of a store or load whose index the engine cannot bound
+    stay inside the frame object that start lies in.
+    """
+    if mem.index is None and mem.offset_register is None:
+        return None
+    if mem.base is None or mem.base.width != ctx.ptr_width:
+        return None
+    base = _sp_pointer(state) if _is_sp(mem.base.family, ctx) else state.registers.get(mem.base.family)
+    if not isinstance(base, Pointer) or base.region.kind is not RegionKind.FRAME:
+        return None
+    offset = base.offset.signed_constant()
+    if offset is None:
+        return None
+    return offset + mem.displacement
+
+
+def _with_through(loaded: StateValue, through: domain.Value | None) -> StateValue:
+    """A loaded value with the flags of a load through a pointer to input."""
+    if through is not None and isinstance(loaded, domain.Value):
+        return domain.with_input_flags(loaded, domain.input_flags(through))
+    return loaded
+
+
+def _through_input_flags(state: AbstractState, mem: MemoryAccess, ctx: TransferContext) -> domain.Value | None:
+    """A flag carrier for a load through a pointer to input, else None."""
+    for reg in (mem.base, mem.index):
+        if reg is None or _is_sp(reg.family, ctx):
+            continue
+        content = state.registers.get(reg.family)
+        if content is None:
+            # A register the call clobber emptied keeps its input flags
+            # aside, as the address a ``__p___argc`` returns does.
+            pointing = state.absent_input_flags(reg.family)["points_to_input"]
+        else:
+            pointing = isinstance(content, domain.Value) and content.points_to_input
+        if pointing:
+            return domain.unknown(8, from_input=True, from_input_call=True)
+    return None
+
+
+def _content_flags(content: StateValue | None) -> dict[str, bool]:
+    """The input flags of a register's content; none for a pointer.
+
+    A pointer's address is the engine's own object naming, not bytes
+    read from outside, even when its offset derives from input (a VLA
+    sized by an input count): storing it marks no input bytes, and
+    reading it narrower gives no input value.
+    """
+    if isinstance(content, Pointer):
+        return domain.input_flags(None)
+    return domain.input_flags(content)
+
+
 def _store_through(
-    state: AbstractState, pointer: Pointer, size: int, content: StateValue, ctx: TransferContext
+    state: AbstractState,
+    pointer: Pointer,
+    size: int,
+    content: StateValue,
+    ctx: TransferContext,
+    anchor: int | None = None,
 ) -> None:
     """A store of one value or pointer at ``size`` bytes.
 
@@ -854,8 +979,8 @@ def _store_through(
         content = _fit(content, size * 8, False)
     elif size * 8 != ctx.ptr_width:
         _escape_frame_pointer(state, content)
-        content = domain.unknown(size * 8)
-    state.store_through(pointer, size, content)
+        content = domain.unknown(size * 8, **_content_flags(content))
+    state.store_through(pointer, size, content, anchor)
 
 
 def _note_spill(
@@ -883,7 +1008,7 @@ def _note_spill(
     if (
         pristine is not None
         and isinstance(content, domain.Value)
-        and content == pristine
+        and domain.without_input_flags(content) == domain.without_input_flags(pristine)
         and content.param_source == pristine.param_source
     ):
         state.record_spill(offset, size)
@@ -897,9 +1022,13 @@ def _store_content(state: AbstractState, mem: MemoryAccess, content: StateValue,
     """
     pointer = _resolve_address(state, mem, ctx)
     if _whole_extent(mem):
-        state.store_through(Pointer(pointer.region, domain.unknown(ctx.ptr_width)), mem.width or 1, domain.unknown(8))
+        state.store_through(
+            Pointer(pointer.region, domain.unknown(ctx.ptr_width)),
+            mem.width or 1,
+            domain.unknown(8, **_content_flags(content)),
+        )
         return
-    _store_through(state, pointer, mem.width, content, ctx)
+    _store_through(state, pointer, mem.width, content, ctx, _address_anchor(state, mem, ctx))
 
 
 def _apply_writebacks(state: AbstractState, mem: MemoryAccess, ctx: TransferContext) -> None:
@@ -944,15 +1073,32 @@ def _fallback(state: AbstractState, ins: Instruction, ctx: TransferContext) -> N
     where the engine cannot follow it, so it escapes.
     """
     address = _address_families(ins)
+    # The unmodelled result keeps the input flags of what it read: an
+    # instruction the engine does not model (a rotate, a byte swap,
+    # ``inc``) still computes from those bytes. The flags are all it
+    # keeps; the value stays the unknown it always was.
+    flags = dict.fromkeys(domain.INPUT_FLAGS, False)
     for reg in _non_flag_reads(ins):
         if reg.family not in address and not _is_sp(reg.family, ctx):
             _escape_frame_pointer(state, state.registers.get(reg.family))
+            read = _content_flags(state.registers.get(reg.family))
+            if reg.family not in state.registers:
+                read = state.absent_input_flags(reg.family)
+            for name, on in read.items():
+                flags[name] |= on
+    if state.flags is not None and any(_is_flags(reg) for reg in ins.regs_read):
+        for name, on in domain.input_flags(state.flags.left, state.flags.right).items():
+            flags[name] |= on
     for mem in _memory_reads(ins):
         pointer = _resolve_address(state, mem, ctx)
         if state.frame_pointers_read(pointer, None if _whole_extent(mem) else mem.width):
             state.escape_unknown()
+        width = None if _whole_extent(mem) else mem.width
+        for name, on in state.input_load_flags(pointer, width or 1, _address_anchor(state, mem, ctx)).items():
+            flags[name] |= on
+    flags["points_to_input"] = False
     for mem in _memory_writes(ins):
-        _store_content(state, mem, domain.unknown((mem.width or 8) * 8), ctx)
+        _store_content(state, mem, domain.unknown((mem.width or 8) * 8, **flags), ctx)
     for mem in ins.memory:
         _apply_writebacks(state, mem, ctx)
     bases = _writeback_bases(ins)
@@ -964,7 +1110,7 @@ def _fallback(state: AbstractState, ins: Instruction, ctx: TransferContext) -> N
                 # pointer it held leaves the engine's view, and the
                 # stores that follow through it reach the same object.
                 _escape_frame_pointer(state, state.registers.get(reg.family))
-            _write_family(state, reg, domain.unknown(reg.width), ctx)
+            _write_family(state, reg, domain.unknown(reg.width, **flags), ctx)
     if ins.kind is InstructionKind.RETURN and not bases and ctx.arch in ("x86_64", "i386"):
         state.sp_frame_offset = domain.add(
             state.sp_frame_offset, domain.constant(ctx.ptr_width // 8, ctx.ptr_width)
@@ -1162,6 +1308,8 @@ def _strip_source(value: domain.Value) -> domain.Value:
         signed_bounds=value.signed_bounds,
         from_param=value.from_param,
         from_input=value.from_input,
+        from_input_call=value.from_input_call,
+        points_to_input=value.points_to_input,
     )
 
 
@@ -1183,7 +1331,7 @@ def _combine(left: StateValue, right: StateValue, subtract: bool, width: int = P
         if isinstance(left, domain.Value) and not subtract:
             # An integer plus a pointer addresses the pointer's region.
             return Pointer(right.region, domain.add(right.offset, _at_width(left, width)))
-        return domain.unknown(width)
+        return domain.unknown(width, **_merge_true(_content_flags(left), _content_flags(right)))
     right = _at_width(right, width)
     if isinstance(left, Pointer):
         offset = domain.sub(left.offset, right) if subtract else domain.add(left.offset, right)
@@ -1192,7 +1340,7 @@ def _combine(left: StateValue, right: StateValue, subtract: bool, width: int = P
         delta = right.as_constant()
         region = Region(RegionKind.PARAM, left.param_source)
         if delta is None:
-            return Pointer(region, domain.unknown(width))
+            return Pointer(region, domain.unknown(width, **domain.input_flags(right)))
         return Pointer(region, domain.constant(-delta if subtract else delta, width))
     total = domain.sub(left, right) if subtract else domain.add(left, right)
     if total.is_unknown and (left.param_source is not None or right.param_source is not None):
@@ -1230,7 +1378,7 @@ def _arithmetic(
     if not isinstance(left, domain.Value) or not isinstance(right, domain.Value):
         _escape_frame_pointer(state, left)
         _escape_frame_pointer(state, right)
-        return domain.unknown(width)
+        return domain.unknown(width, **_merge_true(_content_flags(left), _content_flags(right)))
     left, right = _at_width(left, width), _at_width(right, width)
     total = domain.sub(left, right) if subtract else domain.add(left, right)
     return _strip_source(total)
@@ -1247,17 +1395,22 @@ def _bitwise(
     if not isinstance(left, domain.Value) or not isinstance(right, domain.Value):
         _escape_frame_pointer(state, left)
         _escape_frame_pointer(state, right)
-        return domain.unknown(width)
+        return domain.unknown(width, **_merge_true(_content_flags(left), _content_flags(right)))
     left, right = _at_width(left, width), _at_width(right, width)
     if operation == "and":
         total = domain.bitwise_and(left, right)
     elif operation == "or":
         total = domain.bitwise_or(left, right)
     elif left.is_constant and right.is_constant:
-        total = domain.constant(left.as_constant() ^ right.as_constant(), width)
+        total = domain.constant(left.as_constant() ^ right.as_constant(), width, **domain.input_flags(left, right))
     else:
-        total = domain.unknown(width)
+        total = domain.unknown(width, **domain.input_flags(left, right))
     return _strip_source(total)
+
+
+def _merge_true(first: dict[str, bool], second: dict[str, bool]) -> dict[str, bool]:
+    """The union of two flag dictionaries."""
+    return {name: first.get(name, False) or second.get(name, False) for name in set(first) | set(second)}
 
 
 def _shift(operation: str, value: domain.Value, bits: int) -> domain.Value:
@@ -1356,7 +1509,13 @@ def _x86_lea(state: AbstractState, ins: Instruction, ctx: TransferContext, outco
     address = _address(state, ins.address_operand, ctx, as_integer=True)
     if dest.width != ctx.ptr_width and isinstance(address, Pointer):
         _escape_frame_pointer(state, address)
-        address = domain.unknown(dest.width)
+        flags = _content_flags(address)
+        if address.region.kind is RegionKind.PARAM and isinstance(address.region.key, int):
+            # The narrow sum of an input parameter is still input.
+            pristine = ctx.parameters.get(address.region.key)
+            if pristine is not None:
+                flags = _merge_true(flags, domain.input_flags(pristine))
+        address = domain.unknown(dest.width, **flags)
     _write_family(state, dest, address, ctx)
     return True
 
@@ -1585,15 +1744,35 @@ def _x86_leave(state: AbstractState, ins: Instruction, ctx: TransferContext, out
     return True
 
 
+def _merged_flags(values: list) -> dict:
+    """The may-flags the operands of a conditional pick carry together.
+
+    A conditional move picks between its operands, so the result
+    derives from input (or a parameter) exactly when an operand it
+    may pick does.
+    """
+    # Only the input flags cross: these handlers wrote a plain unknown
+    # before, and a parameter flag on their result would change
+    # settled states beyond the new flag.
+    flags = dict.fromkeys(domain.INPUT_FLAGS, False)
+    for value in values:
+        flags = _merge_true(flags, _content_flags(value))
+    return flags
+
+
 def _x86_conditional_result(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
     """setcc and cmovcc: the condition picks, so the destination is unknown."""
     destinations = _destinations(ins)
     if not destinations or _memory_writes(ins):
         return False
-    for reg in _data_reads(ins):
-        _data_value(state, reg, ctx)
+    picked = [_data_value(state, reg, ctx) for reg in _data_reads(ins)]
+    if ins.mnemonic.startswith("cmov"):
+        picked.extend(_data_value(state, reg, ctx) for reg in destinations)
+    if state.flags is not None:
+        picked.extend(v for v in (state.flags.left, state.flags.right) if v is not None)
+    flags = _merged_flags(picked)
     for reg in destinations:
-        _write_family(state, reg, domain.unknown(reg.width), ctx)
+        _write_family(state, reg, domain.unknown(reg.width, **flags), ctx)
     return True
 
 
@@ -1825,6 +2004,7 @@ def _aarch64_load_store(state: AbstractState, ins: Instruction, ctx: TransferCon
     mem = ins.memory[0]
     if mem.width is None or mem.count_register is not None:
         return False
+    anchor = _address_anchor(state, mem, ctx)
     if mem.direction in WRITES:
         pointer = _resolve_address(state, mem, ctx)
         parts = 2 if ins.mnemonic in ("stp", "stnp") else 1
@@ -1834,17 +2014,18 @@ def _aarch64_load_store(state: AbstractState, ins: Instruction, ctx: TransferCon
             part = Pointer(pointer.region, domain.add(pointer.offset, domain.constant(position * size, ctx.ptr_width)))
             if source is not None:
                 _note_spill(state, part, size, source, ctx)
-            _store_through(state, part, size, content, ctx)
+            _store_through(state, part, size, content, ctx, anchor)
     else:
         destinations = _destinations(ins)
         if not destinations:
             return False
         size = mem.width // len(destinations)
         pointer = _resolve_address(state, mem, ctx)
+        through = _through_input_flags(state, mem, ctx)
         loads = []
         for position, dest in enumerate(destinations):
             part = Pointer(pointer.region, domain.add(pointer.offset, domain.constant(position * size, ctx.ptr_width)))
-            loaded = state.load_through(part, size)
+            loaded = _with_through(state.load_through(part, size, anchor), through)
             if isinstance(loaded, Pointer) and size * 8 == ctx.ptr_width and dest.width == ctx.ptr_width:
                 loads.append((dest, loaded))
                 continue
@@ -1854,7 +2035,7 @@ def _aarch64_load_store(state: AbstractState, ins: Instruction, ctx: TransferCon
             if isinstance(loaded, domain.Value):
                 loads.append((dest, _fit(_fit(loaded, size * 8, False), dest.width, mem.signed)))
             else:
-                loads.append((dest, domain.unknown(dest.width)))
+                loads.append((dest, domain.unknown(dest.width, **domain.input_flags(through))))
         for dest, content in loads:
             _write_family(state, dest, content, ctx)
     _apply_writebacks(state, mem, ctx)
@@ -1906,10 +2087,12 @@ def _aarch64_unknown_result(state: AbstractState, ins: Instruction, ctx: Transfe
     destinations = _destinations(ins)
     if not destinations or ins.memory:
         return False
-    for reg in _data_reads(ins):
-        _data_value(state, reg, ctx)
+    picked = [_data_value(state, reg, ctx) for reg in _data_reads(ins)]
+    if state.flags is not None:
+        picked.extend(v for v in (state.flags.left, state.flags.right) if v is not None)
+    flags = _merged_flags(picked)
     for reg in destinations:
-        _write_family(state, reg, domain.unknown(reg.width), ctx)
+        _write_family(state, reg, domain.unknown(reg.width, **flags), ctx)
     return True
 
 
@@ -2411,6 +2594,8 @@ def _arm32_load_store(state: AbstractState, ins: Instruction, ctx: TransferConte
     if mem.width is None or mem.count_register is not None:
         return False
     pair = _base_of(ins) in ("ldrd", "strd")
+    anchor = _address_anchor(state, mem, ctx)
+    through = None if mem.direction in WRITES else _through_input_flags(state, mem, ctx)
     if mem.direction in WRITES:
         pointer = _resolve_address(state, mem, ctx)
         sources = _stored_sources(state, ins, mem, pair, ctx)
@@ -2421,7 +2606,7 @@ def _arm32_load_store(state: AbstractState, ins: Instruction, ctx: TransferConte
             )
             if source is not None:
                 _note_spill(state, part, size, source, ctx)
-            _store_through(state, part, size, content, ctx)
+            _store_through(state, part, size, content, ctx, anchor)
     else:
         destinations = _destinations(ins)
         if not destinations:
@@ -2439,14 +2624,16 @@ def _arm32_load_store(state: AbstractState, ins: Instruction, ctx: TransferConte
             if pool is not None:
                 loads.append((dest, pool))
                 continue
-            loaded = state.load_through(part, size)
+            loaded = _with_through(state.load_through(part, size, anchor), through)
             if isinstance(loaded, Pointer) and size * 8 == ctx.ptr_width and dest.width == ctx.ptr_width:
                 loads.append((dest, loaded))
                 continue
             if isinstance(loaded, domain.Value) and loaded.is_unknown:
                 word = _mapped_word(part, size, ctx)
                 if word is not None:
-                    loads.append((dest, _fit(word, dest.width, mem.signed)))
+                    loads.append(
+                        (dest, domain.with_input_flags(_fit(word, dest.width, mem.signed), domain.input_flags(loaded)))
+                    )
                     continue
             if state.frame_pointers_read(part, size):
                 # Part of a frame pointer, or one a vector register holds.
@@ -2454,7 +2641,7 @@ def _arm32_load_store(state: AbstractState, ins: Instruction, ctx: TransferConte
             if isinstance(loaded, domain.Value):
                 loads.append((dest, _fit(_fit(loaded, size * 8, False), dest.width, mem.signed)))
             else:
-                loads.append((dest, domain.unknown(dest.width)))
+                loads.append((dest, domain.unknown(dest.width, **domain.input_flags(through))))
         for dest, content in loads:
             _write_family(state, dest, content, ctx)
     _apply_writebacks(state, mem, ctx)
@@ -2611,6 +2798,7 @@ def _arm32_block(state: AbstractState, ins: Instruction, ctx: TransferContext, o
     size = 4
     destinations = [dest for dest in _destinations(ins) if dest.family != "pc"]
     sources = _block_store_sources(state, ins, mem, count, ctx)
+    through = None if mem.direction in WRITES else _through_input_flags(state, mem, ctx)
     if mem.direction in WRITES:
         pointer = _resolve_address(state, mem, ctx)
         for position, (source, content) in enumerate(sources):
@@ -2634,7 +2822,7 @@ def _arm32_block(state: AbstractState, ins: Instruction, ctx: TransferContext, o
                 if state.frame_pointers_read(part, size):
                     state.escape_unknown()
                 continue
-            loaded = state.load_through(part, size)
+            loaded = _with_through(state.load_through(part, size), through)
             if isinstance(loaded, Pointer) and size * 8 == ctx.ptr_width and dest.width == ctx.ptr_width:
                 _write_family(state, dest, loaded, ctx)
                 continue
@@ -2643,7 +2831,7 @@ def _arm32_block(state: AbstractState, ins: Instruction, ctx: TransferContext, o
             if isinstance(loaded, domain.Value):
                 _write_family(state, dest, _fit(_fit(loaded, size * 8, False), dest.width, mem.signed), ctx)
             else:
-                _write_family(state, dest, domain.unknown(dest.width), ctx)
+                _write_family(state, dest, domain.unknown(dest.width, **domain.input_flags(through)), ctx)
     _apply_writebacks(state, mem, ctx)
     return True
 

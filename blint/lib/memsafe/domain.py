@@ -72,6 +72,15 @@ class Value:
     from_param: bool = False
     from_input: bool = False
     param_source: int | None = None
+    # ``from_input_call`` narrows ``from_input`` to bytes a known input
+    # call filled (``read``, ``recv``, a scanf output), as opposed to a
+    # value that is input only because an exported function received
+    # it: a summary hands only the first kind on to its callers.
+    from_input_call: bool = False
+    # Set on a value the engine read from a cell a call such as
+    # ``getline`` filled with the address of a buffer it read input
+    # into: a load through it reads input bytes.
+    points_to_input: bool = False
 
     def __post_init__(self) -> None:
         if self.kind is ValueKind.SET:
@@ -208,14 +217,18 @@ def unknown(
     from_param: bool = False,
     from_input: bool = False,
     param_source: int | None = None,
+    from_input_call: bool = False,
+    points_to_input: bool = False,
 ) -> Value:
     """The top value of a width."""
     return Value(
         ValueKind.UNKNOWN,
         width,
         from_param=from_param,
-        from_input=from_input,
+        from_input=from_input or from_input_call,
         param_source=param_source,
+        from_input_call=from_input_call,
+        points_to_input=points_to_input,
     )
 
 
@@ -255,9 +268,25 @@ def interval(
     )
 
 
-def parameter(width: int, index: int) -> Value:
-    """The value of one integer parameter: unknown, and derived from it."""
-    return Value(ValueKind.UNKNOWN, width, from_param=True, param_source=index)
+def parameter(
+    width: int, index: int, *, from_input: bool = False, from_input_call: bool = False
+) -> Value:
+    """The value of one integer parameter: unknown, and derived from it.
+
+    ``from_input`` marks a parameter of an exported function, whose
+    caller sits outside the process and may hand it any value.
+    ``from_input_call`` marks a parameter whose value the process read
+    from outside itself, such as the program entry's argument count; it
+    implies ``from_input``.
+    """
+    return Value(
+        ValueKind.UNKNOWN,
+        width,
+        from_param=True,
+        from_input=from_input or from_input_call,
+        from_input_call=from_input_call,
+        param_source=index,
+    )
 
 
 def unsigned_max(width: int) -> int:
@@ -306,6 +335,8 @@ def _flags_merge(*values: Value) -> dict[str, bool | int | None]:
         "from_param": any(value.from_param for value in values),
         "from_input": any(value.from_input for value in values),
         "param_source": sources.pop() if len(sources) == 1 else None,
+        "from_input_call": any(value.from_input_call for value in values),
+        "points_to_input": any(value.points_to_input for value in values),
     }
 
 
@@ -314,7 +345,55 @@ def _flags_keep(value: Value) -> dict[str, bool | int | None]:
         "from_param": value.from_param,
         "from_input": value.from_input,
         "param_source": value.param_source,
+        "from_input_call": value.from_input_call,
+        "points_to_input": value.points_to_input,
     }
+
+
+INPUT_FLAGS = ("from_input", "from_input_call", "points_to_input")
+
+
+def input_flags(*values: object) -> dict[str, bool]:
+    """The input flags any of ``values`` carries, as constructor keywords.
+
+    Anything that is not a Value contributes nothing, so a caller can
+    pass a register's content, a pointer or None alike.
+    """
+    out = dict.fromkeys(INPUT_FLAGS, False)
+    for value in values:
+        if isinstance(value, Value):
+            out["from_input"] |= value.from_input
+            out["from_input_call"] |= value.from_input_call
+            out["points_to_input"] |= value.points_to_input
+    return out
+
+
+def has_input_flags(value: object) -> bool:
+    """Whether ``value`` is a Value carrying any input flag."""
+    return isinstance(value, Value) and (
+        value.from_input or value.from_input_call or value.points_to_input
+    )
+
+
+def with_input_flags(value: Value, flags: dict[str, bool]) -> Value:
+    """``value`` with the given input flags added; itself when none are new."""
+    if not any(flags.values()):
+        return value
+    if all(getattr(value, name) or not flags.get(name) for name in INPUT_FLAGS):
+        return value
+    return replace(
+        value,
+        from_input=value.from_input or flags.get("from_input", False) or flags.get("from_input_call", False),
+        from_input_call=value.from_input_call or flags.get("from_input_call", False),
+        points_to_input=value.points_to_input or flags.get("points_to_input", False),
+    )
+
+
+def without_input_flags(value: Value) -> Value:
+    """``value`` with every input flag cleared, for flag-blind comparisons."""
+    if not (value.from_input or value.from_input_call or value.points_to_input):
+        return value
+    return replace(value, from_input=False, from_input_call=False, points_to_input=False)
 
 
 def _arithmetic_flags(*values: Value) -> dict[str, bool | int | None]:
