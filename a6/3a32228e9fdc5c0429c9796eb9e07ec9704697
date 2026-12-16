@@ -1,0 +1,26 @@
+docs/MEMORY_SAFETY.md
+  s_ed4a3ade3f6350::t_cc4f4335a562a5 396-397
+  s_ed4a3ade3f6350::t_168ec0c433385a 282-288
+  s_ed4a3ade3f6350::t_a6f0eb6bd82f58 270-276,368-395,398-405
+  s_ed4a3ade3f6350::t_5ff3cc2590e7dc 99-101
+  s_ed4a3ade3f6350::t_2959583c23a2ed 406
+docs/METADATA.md
+  s_ed4a3ade3f6350::t_168ec0c433385a 890-900
+  s_ed4a3ade3f6350::t_3d4ef4ac3d4f64 901-906,908-915
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a63a32228e9fdc5c0429c9796eb9e07ec9704697",
+  "prompts": {},
+  "sessions": {
+    "s_ed4a3ade3f6350": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_98bf5655-791f-41e8-915b-cee2641158b2",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
