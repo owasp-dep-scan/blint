@@ -1,0 +1,27 @@
+blint/lib/sbom.py
+  s_c70c1416b4a44f::t_ffa57812d76b34 1955-1957,1959-1962,1965
+tests/test_crypto_cbom.py
+  s_c70c1416b4a44f::t_751bd715186008 298-345
+  s_c70c1416b4a44f::t_fc4d72a79dfaa2 28
+blint/lib/crypto_cbom.py
+  s_c70c1416b4a44f::t_cf937f2c4498d3 22
+  s_c70c1416b4a44f::t_0c171b2af726ab 445-511,517-522,526-531,543-650
+  s_c70c1416b4a44f::t_7e3311b428fd9a 512-516,523-525,532-542
+  s_c70c1416b4a44f::t_ce7509293db74d 31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "48928cbe35d3b06c7f3828cf39f8495830a0c288",
+  "prompts": {},
+  "sessions": {
+    "s_c70c1416b4a44f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_d64b234b-ed4c-45ea-a998-e7ff8603e5d9",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
