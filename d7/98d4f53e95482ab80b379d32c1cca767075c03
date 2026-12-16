@@ -1,0 +1,21 @@
+tests/test_crypto_cbom.py
+  s_c70c1416b4a44f::t_91383a80b073ce 287,292-330
+  s_c70c1416b4a44f::t_5ac545e0bb3713 32
+  s_c70c1416b4a44f::t_b4aee25fa959ae 288-291
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d798d4f53e95482ab80b379d32c1cca767075c03",
+  "prompts": {},
+  "sessions": {
+    "s_c70c1416b4a44f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_d64b234b-ed4c-45ea-a998-e7ff8603e5d9",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
