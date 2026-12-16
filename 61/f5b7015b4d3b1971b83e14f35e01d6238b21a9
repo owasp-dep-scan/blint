@@ -1,0 +1,22 @@
+docs/MEMORY_SAFETY.md
+  s_ed4a3ade3f6350::t_86da5e8f86e952 265
+  s_ed4a3ade3f6350::t_656bae130ba36f 226-228,231-232,235-236,240-242,246-251,260,267
+tests/data/memory-safety/gate-baseline.json
+  s_ed4a3ade3f6350::t_5a7644897d89fe 1286-1288,1299-1301,1572-1574,1585-1587,1598-1600,1611-1613,7318-7320,7331-7333,7656-7659,7669-7672,7682-7685,7695-7698,9008-9010,9021-9023,9034-9036,9047-9049,10386-10388,10399-10401,11426-11428,11439-11441,12050-12052,12063-12065,12778-12780,12791-12793,14104-14106,14117-14119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "61f5b7015b4d3b1971b83e14f35e01d6238b21a9",
+  "prompts": {},
+  "sessions": {
+    "s_ed4a3ade3f6350": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_98bf5655-791f-41e8-915b-cee2641158b2",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
