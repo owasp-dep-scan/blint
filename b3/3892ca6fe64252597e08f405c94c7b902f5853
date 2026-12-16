@@ -1,0 +1,23 @@
+blint/lib/disassembler.py
+  s_c70c1416b4a44f::t_549c67c4be532b 4100-4104
+  s_c70c1416b4a44f::t_8f6a948c531f0b 663
+  s_c70c1416b4a44f::t_5e736c1638ca63 589,596-597,603-606,608-609
+  s_c70c1416b4a44f::t_fb2a0933be83a3 625-635,638-642,648-650,654-662,664-669
+  s_c70c1416b4a44f::t_285fb16e0d066a 670-671
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b33892ca6fe64252597e08f405c94c7b902f5853",
+  "prompts": {},
+  "sessions": {
+    "s_c70c1416b4a44f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_d64b234b-ed4c-45ea-a998-e7ff8603e5d9",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
