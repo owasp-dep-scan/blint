@@ -1,0 +1,25 @@
+tests/test_crypto_block.py
+  s_c70c1416b4a44f::t_8253783d0a519d 116-131
+blint/lib/crypto_algorithms.py
+  s_c70c1416b4a44f::t_e8c46f3cc8a1d6 457-460
+blint/lib/binary.py
+  s_c70c1416b4a44f::t_4651c75c18a3db 1342-1352
+tests/test_apk_signature.py
+  s_c70c1416b4a44f::t_9bd2c6b4603fae 210-213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a9ad39d608e89c15d85443dbeab5e70e947b0f09",
+  "prompts": {},
+  "sessions": {
+    "s_c70c1416b4a44f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_d64b234b-ed4c-45ea-a998-e7ff8603e5d9",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
