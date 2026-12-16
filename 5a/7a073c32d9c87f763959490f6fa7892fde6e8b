@@ -1,0 +1,21 @@
+tests/test_memsafe_platform.py
+  s_ed4a3ade3f6350::t_a7caef3ec199d9 616-643
+blint/lib/disassembler.py
+  s_ed4a3ade3f6350::t_635629e7ccc739 4055-4058
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5a7a073c32d9c87f763959490f6fa7892fde6e8b",
+  "prompts": {},
+  "sessions": {
+    "s_ed4a3ade3f6350": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_98bf5655-791f-41e8-915b-cee2641158b2",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
