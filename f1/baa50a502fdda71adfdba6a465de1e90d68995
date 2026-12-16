@@ -1,0 +1,32 @@
+blint/lib/sbom.py
+  s_c70c1416b4a44f::t_3d77c440cd10da 1982
+  s_c70c1416b4a44f::t_7f9fa7bfe56e22 428-444
+tests/test_apk_signature.py
+  s_c70c1416b4a44f::t_9bbdccad60126c 197-204
+tests/test_crypto_block.py
+  s_c70c1416b4a44f::t_6ad5efcb344178 81
+blint/lib/crypto_cbom.py
+  s_c70c1416b4a44f::t_31879949ecc022 507-532
+  s_c70c1416b4a44f::t_78496a3af211a6 571,579-580
+  s_c70c1416b4a44f::t_5ea0c66e4b2b88 626-632
+tests/test_crypto_cbom.py
+  s_c70c1416b4a44f::t_300d0466c7003c 311-329,333
+  s_c70c1416b4a44f::t_9b85386c1ba9bf 22,32-38
+  s_c70c1416b4a44f::t_8614e389565212 39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f1baa50a502fdda71adfdba6a465de1e90d68995",
+  "prompts": {},
+  "sessions": {
+    "s_c70c1416b4a44f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_d64b234b-ed4c-45ea-a998-e7ff8603e5d9",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
