@@ -1,0 +1,21 @@
+blint/lib/binary_pe.py
+  s_c70c1416b4a44f::t_38a644c81ba0dd 1291-1302
+tests/test_crypto_block.py
+  s_c70c1416b4a44f::t_cd2ec869cd2f7d 132-154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "aac3c84b99843c68d7d2f5887cd92400cfea98f8",
+  "prompts": {},
+  "sessions": {
+    "s_c70c1416b4a44f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_d64b234b-ed4c-45ea-a998-e7ff8603e5d9",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
