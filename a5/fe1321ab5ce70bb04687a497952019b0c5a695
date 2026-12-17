@@ -1,0 +1,29 @@
+blint/lib/crypto_algorithms.py
+  s_c70c1416b4a44f::t_1962966e861d44 314-318
+  s_c70c1416b4a44f::t_916680a4cd499f 102-103
+  s_c70c1416b4a44f::t_d31c69e6681543 144-151
+  s_c70c1416b4a44f::t_061748a0980af3 43-46,66-85,89-101
+  s_c70c1416b4a44f::t_52b3c3b4b0d0fa 160-165
+tests/test_crypto_cbom.py
+  s_c70c1416b4a44f::t_e7d712431d8899 207-273
+blint/data/crypto/symbol_algorithms.yml
+  s_c70c1416b4a44f::t_1080aaeafff377 301-304,307-308,313-314,319-324
+  s_c70c1416b4a44f::t_19796d452cc775 289,291,293,295,297,299
+  s_c70c1416b4a44f::t_7a71b799dfc2b6 361-363
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a5fe1321ab5ce70bb04687a497952019b0c5a695",
+  "prompts": {},
+  "sessions": {
+    "s_c70c1416b4a44f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_d64b234b-ed4c-45ea-a998-e7ff8603e5d9",
+        "model": "GLM-5.3"
+      },
+      "human_author": null
+    }
+  }
+}

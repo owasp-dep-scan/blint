@@ -1,0 +1,34 @@
+blint/lib/memsafe/isa/decode.py
+  s_c70c1416b4a44f::t_042619d5961a9c 294,307-308
+  s_c70c1416b4a44f::t_a823d70abe2f6c 584,601-602,604-605
+  s_c70c1416b4a44f::t_54503ab1b2e816 41,49,77-78,158-164,256-257
+blint/lib/memsafe/isa/s390x_parser.py
+  s_c70c1416b4a44f::t_104088f883dc1b 1-349
+blint/lib/memsafe/isa/s390x_tables.py
+  s_c70c1416b4a44f::t_104088f883dc1b 1-176
+  s_c70c1416b4a44f::t_12a6c3ce9ace6a 177-179
+  s_c70c1416b4a44f::t_a326dbd20a9175 180-200
+blint/lib/memsafe/isa/structured.py
+  s_c70c1416b4a44f::t_a823d70abe2f6c 290,307-308,310-311
+  s_c70c1416b4a44f::t_c37d975f96abbe 463-466
+blint/lib/memsafe/isa/structured_s390x.py
+  s_c70c1416b4a44f::t_16003f1a62482b 1-277
+tests/test_memsafe_isa_expected_s390x.py
+  s_c70c1416b4a44f::t_f4cb3591130d77 1-361
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9e130a65bd332b2426f1ee24e3443b649bba6622",
+  "prompts": {},
+  "sessions": {
+    "s_c70c1416b4a44f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_d64b234b-ed4c-45ea-a998-e7ff8603e5d9",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}

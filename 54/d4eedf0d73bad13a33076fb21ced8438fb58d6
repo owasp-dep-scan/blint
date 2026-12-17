@@ -1,0 +1,43 @@
+blint/lib/sbom.py
+  s_c70c1416b4a44f::t_f64c014e44314f 459-464
+  s_c70c1416b4a44f::t_aa41a98c6c29aa 1949-1958
+blint/lib/crypto_algorithms.py
+  s_c70c1416b4a44f::t_ab0c5631f3c7b7 179-184,189
+  s_c70c1416b4a44f::t_5d1b7303d43756 296-325,331-334,342-354
+blint/lib/crypto_cbom.py
+  s_c70c1416b4a44f::t_db500a78641459 313,316-317
+  s_c70c1416b4a44f::t_6c89a4d6408a73 41,195,238
+  s_c70c1416b4a44f::t_def86e741ec713 43,186,229
+  s_c70c1416b4a44f::t_00a5bda0a694be 87-91,97-105
+  s_c70c1416b4a44f::t_05c74b236630af 22,40
+  s_c70c1416b4a44f::t_6ddcc74090babc 276,305,308
+  s_c70c1416b4a44f::t_76eb6f754a08e8 289-301,306-307
+  s_c70c1416b4a44f::t_bde020712b39bb 280-288,302-304,309-312,314-315,318
+  s_c70c1416b4a44f::t_372a322d35a476 150
+  s_c70c1416b4a44f::t_170d0bb301003e 1-21,23-39,42,44-86,92-96,106-108,116,118-120,125-149,151-185,187-194,196-228,230-237,239-275,277-279
+  s_c70c1416b4a44f::t_69f98e953ee511 109-115,117,121-124
+tests/test_crypto_cbom.py
+  s_c70c1416b4a44f::t_208f127a2eceb1 1-141,144-145,147-158,160-188,190-191,194-195,197-204,210-272
+  s_c70c1416b4a44f::t_197dcc083b2c0c 192
+  s_c70c1416b4a44f::t_aee3c019185cea 193,196,205-209
+  s_c70c1416b4a44f::t_88edb8386334f8 189
+  s_c70c1416b4a44f::t_67bd1c476aca97 142-143,146,159
+blint/data/crypto/symbol_algorithms.yml
+  s_c70c1416b4a44f::t_aee28cb57ce6f3 25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "54d4eedf0d73bad13a33076fb21ced8438fb58d6",
+  "prompts": {},
+  "sessions": {
+    "s_c70c1416b4a44f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_d64b234b-ed4c-45ea-a998-e7ff8603e5d9",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}

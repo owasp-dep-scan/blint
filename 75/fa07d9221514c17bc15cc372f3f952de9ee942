@@ -1,0 +1,20 @@
+tests/test_crypto_block.py
+  s_c70c1416b4a44f::t_965c85279b131e 59-60,62-63
+  s_c70c1416b4a44f::t_8ea70807545cbe 1-58,61,64-115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "75fa07d9221514c17bc15cc372f3f952de9ee942",
+  "prompts": {},
+  "sessions": {
+    "s_c70c1416b4a44f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_d64b234b-ed4c-45ea-a998-e7ff8603e5d9",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}

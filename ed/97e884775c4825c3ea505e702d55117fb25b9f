@@ -1,0 +1,29 @@
+blint/data/crypto/libraries.yml
+  s_c70c1416b4a44f::t_8277c507057d86 105-109,114,131-136,142,144-146,149-150,159-163,190-195
+  s_c70c1416b4a44f::t_197dbdf5aaf46b 44,49-52,55-57,67-68,71-72,78
+  s_c70c1416b4a44f::t_6049f3f890e04d 18-22,79-80,91
+tests/data/crypto/inventory/wolfssl-unstripped-static.json
+  s_c70c1416b4a44f::t_1072925a33610f 1-85
+tests/data/crypto/inventory/openssl-stripped-libcrypto.json
+  s_c70c1416b4a44f::t_2bf4f0eea805aa 1-92
+tests/data/crypto/inventory/zlib-stripped-negative.json
+  s_c70c1416b4a44f::t_d41618e5853a70 1-57
+tests/test_crypto_inventory.py
+  s_c70c1416b4a44f::t_4dba2e61308beb 17,157-160,163-167,178-190,270-291,297-330,334-336
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ed97e884775c4825c3ea505e702d55117fb25b9f",
+  "prompts": {},
+  "sessions": {
+    "s_c70c1416b4a44f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_d64b234b-ed4c-45ea-a998-e7ff8603e5d9",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}

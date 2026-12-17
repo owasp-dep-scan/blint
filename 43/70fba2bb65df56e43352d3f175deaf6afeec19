@@ -1,0 +1,60 @@
+blint/lib/memsafe/isa/mips_parser.py
+  s_c70c1416b4a44f::t_c5be270ba2448b 261
+  s_c70c1416b4a44f::t_6a4280b7bd9973 254-260,262-269
+blint/lib/memsafe/isa/riscv_parser.py
+  s_c70c1416b4a44f::t_70b68283856949 405-419
+blint/lib/memsafe/isa/aarch64_tables.py
+  s_c70c1416b4a44f::t_1d27457ccec461 638-659,677,679-682
+  s_c70c1416b4a44f::t_716d33504a0385 666-668,678
+  s_c70c1416b4a44f::t_53b11122e7860b 866-867
+  s_c70c1416b4a44f::t_d8e49016655876 599-604
+  s_c70c1416b4a44f::t_522e7216ff6931 634-637,660-665,669-676
+blint/lib/memsafe/isa/riscv_tables.py
+  s_c70c1416b4a44f::t_780d789a527b38 737-757,761-771,782-812
+  s_c70c1416b4a44f::t_cddd224fdce410 16-19
+  s_c70c1416b4a44f::t_d8b2adb83f58f7 772-781
+  s_c70c1416b4a44f::t_49b98a7ebb706d 813
+blint/lib/memsafe/isa/structured_riscv.py
+  s_c70c1416b4a44f::t_2a187e0c34a106 234
+blint/lib/memsafe/isa/x86_tables.py
+  s_c70c1416b4a44f::t_9a2e2b63c02788 595
+  s_c70c1416b4a44f::t_3adc536d8be1d1 1003,1066,1093-1102,1110-1139
+  s_c70c1416b4a44f::t_61cc8f286e0195 307-311
+  s_c70c1416b4a44f::t_7736e2b13a29d1 1045-1047,1049,1055
+  s_c70c1416b4a44f::t_294d749e9adacd 932-933,942,946,960,972-1002
+  s_c70c1416b4a44f::t_b965aceafa08ae 961-971
+  s_c70c1416b4a44f::t_6d46bafb0c88fe 1106-1109
+  s_c70c1416b4a44f::t_97bcf105777133 1037-1041,1048,1050-1054,1056-1065
+  s_c70c1416b4a44f::t_a124082ac58058 930-931,943-945,947-959
+blint/lib/memsafe/isa/x86_parser.py
+  s_c70c1416b4a44f::t_59dc54a56ccf12 398-402
+  s_c70c1416b4a44f::t_fa3ddfbaf004c9 1328-1331
+  s_c70c1416b4a44f::t_7c82a1a03ff9dc 1336-1339
+  s_c70c1416b4a44f::t_52daece19df387 1229-1231,1233,1235
+  s_c70c1416b4a44f::t_7fa0b14b6da71f 1232,1234
+blint/lib/memsafe/isa/arm32_tables.py
+  s_c70c1416b4a44f::t_8bb3696c96745e 555-565,569-574
+  s_c70c1416b4a44f::t_c92ec556b40473 575
+blint/lib/memsafe/isa/mips_tables.py
+  s_c70c1416b4a44f::t_6a4280b7bd9973 383-390
+  s_c70c1416b4a44f::t_c75dc9fc90daf3 275-276
+blint/lib/memsafe/isa/structured_mips.py
+  s_c70c1416b4a44f::t_84a75986e5f9e0 189-191,202-204
+  s_c70c1416b4a44f::t_2258b708e98da5 192-201
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4370fba2bb65df56e43352d3f175deaf6afeec19",
+  "prompts": {},
+  "sessions": {
+    "s_c70c1416b4a44f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_d64b234b-ed4c-45ea-a998-e7ff8603e5d9",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}

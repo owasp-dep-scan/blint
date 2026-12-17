@@ -1,0 +1,21 @@
+tests/test_apk_signature.py
+  s_c70c1416b4a44f::t_a6d09a9af7db9d 194
+blint/lib/apk_signature.py
+  s_c70c1416b4a44f::t_912681d8963944 205,210
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "82d12bedecbc06c539b7993e54d70f4fb67f1e85",
+  "prompts": {},
+  "sessions": {
+    "s_c70c1416b4a44f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_d64b234b-ed4c-45ea-a998-e7ff8603e5d9",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}

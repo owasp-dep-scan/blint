@@ -1,0 +1,25 @@
+blint/lib/sbom.py
+  s_4103536ba0bfe0::t_a6c0016581ff73 140-141,172-174
+tests/test_sbom_scan_paths.py
+  s_4103536ba0bfe0::t_a6c0016581ff73 78-100
+tests/test_utils_archive.py
+  s_4103536ba0bfe0::t_33354140abee0d 150-151
+docs/CRYPTO.md
+  s_4103536ba0bfe0::t_54dea7d7656c74 163-165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c836b41a9361498af65f9acfa4beec0655fb0dd4",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}

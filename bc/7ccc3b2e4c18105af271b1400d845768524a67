@@ -1,0 +1,27 @@
+tests/test_memsafe_heap008_objc.py
+  s_4103536ba0bfe0::t_80e8a505b49f67 1-55
+blint/lib/memsafe/detectors/fd_rules.py
+  s_4103536ba0bfe0::t_e20acb18540800 513-548,591
+tests/data/memory-safety/objc/leak_release.m
+  s_4103536ba0bfe0::t_fe4dc7ff74ca13 1-26
+tests/data/memory-safety/objc/leak_release_arc.m
+  s_4103536ba0bfe0::t_fe4dc7ff74ca13 1-10
+blint/data/memsafe/apis.yml
+  s_4103536ba0bfe0::t_db13b309f25c74 5885-5920
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bc7ccc3b2e4c18105af271b1400d845768524a67",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}

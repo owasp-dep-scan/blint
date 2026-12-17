@@ -1,0 +1,41 @@
+tests/test_kernel_signature.py
+  s_c70c1416b4a44f::t_197dcc083b2c0c 1-376
+  s_c70c1416b4a44f::t_b5e2947d4b126b 377-392
+blint/lib/kernel_signature.py
+  s_c70c1416b4a44f::t_67bd1c476aca97 336-337,495-497,559-560
+  s_c70c1416b4a44f::t_ba84c8c5930e58 333-335
+  s_c70c1416b4a44f::t_c9db9ee3e8ab32 338-340,492-494
+  s_c70c1416b4a44f::t_33e84501f556dd 498-500,556-558
+  s_c70c1416b4a44f::t_e63eeba138d867 561-563
+  s_c70c1416b4a44f::t_f7a62a04282400 1-332,341-491,501-555,564-654
+blint/lib/crypto_algorithms.py
+  s_c70c1416b4a44f::t_fcca7f41f54353 353-378,392-396,400-406
+  s_c70c1416b4a44f::t_3391f8ef35abfe 450-456
+  s_c70c1416b4a44f::t_150da4c99d069f 399
+  s_c70c1416b4a44f::t_6ea0cb38b3a4ac 379-391
+  s_c70c1416b4a44f::t_d353fa1fdc4344 397-398
+  s_c70c1416b4a44f::t_eb5ae85d0b5c49 345-346
+blint/lib/crypto_signatures.py
+  s_c70c1416b4a44f::t_7508838f94925d 1-553,555
+  s_c70c1416b4a44f::t_b605079b02a164 554
+  s_c70c1416b4a44f::t_6cfff2856234d9 556-558
+  s_c70c1416b4a44f::t_a8b8f1140aff01 559-561
+tests/test_crypto_signatures.py
+  s_c70c1416b4a44f::t_c3912a5a44fdf0 1-436
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f35353aba6a44fde71ab2de1d484e8008e7f6202",
+  "prompts": {},
+  "sessions": {
+    "s_c70c1416b4a44f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_d64b234b-ed4c-45ea-a998-e7ff8603e5d9",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}

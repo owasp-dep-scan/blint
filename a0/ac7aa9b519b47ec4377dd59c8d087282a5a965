@@ -1,0 +1,54 @@
+blint/lib/crypto_algorithms.py
+  s_c70c1416b4a44f::t_c02d0b2369fd46 28,93
+  s_c70c1416b4a44f::t_02c4d4c335c23a 1-27,29-92,94-104,112-230,234-315
+  s_c70c1416b4a44f::t_ce2cae584703af 105-111
+  s_c70c1416b4a44f::t_799e7eba5ef590 231-233
+blint/data/crypto/algorithm_registry.json
+  s_c70c1416b4a44f::t_a23f380068d044 4-19,30-34,46-50,54-74,104-106,112-115,121-124,128-130,136-139,142-159,163-165,171-174,179-181,185-207,209-212,216-230,232-234,243-247,256-260,278-295,308-316,318-322,327-330,335-337,342-345,350-363
+  s_c70c1416b4a44f::t_0fd7e3dc42992f 1-3,20-29,35-45,51-53,75-103,107-111,116-120,125-127,131-135,140-141,160-162,166-170,175-178,182-184,208,213-215,231,235-242,248-255,261-277,296-307,317,323-326,331-334,338-341,346-349,364-367
+blint/lib/binary.py
+  s_c70c1416b4a44f::t_d637b5b28e0cdc 1669-1678
+blint/data/crypto/libraries.yml
+  s_c70c1416b4a44f::t_da6ff6b83c89df 126
+  s_c70c1416b4a44f::t_381f7a4525ae82 1-125,127-175
+blint/data/crypto/symbol_algorithms.yml
+  s_c70c1416b4a44f::t_77d2174d35236c 89-93
+  s_c70c1416b4a44f::t_1d79f97f24d5b2 97,99,101-102,122-126
+  s_c70c1416b4a44f::t_9bfb2d342d9ad6 33,36,121,138-139,183-184,225
+  s_c70c1416b4a44f::t_51bca9ddb7ee8d 55-56,59,62
+  s_c70c1416b4a44f::t_e2d720baae8323 320-324,326-331
+  s_c70c1416b4a44f::t_a23f380068d044 268-269
+  s_c70c1416b4a44f::t_1591e911933d6a 1-32,34-35,37-54,57-58,60-61,63-88,94-96,98,100,103-120,127-137,140-182,185-224,226-267,270-319,325,332-337
+blint/lib/go_pclntab.py
+  s_c70c1416b4a44f::t_d3e9066507bbc8 1-57,59,62-63,67,71-95
+  s_c70c1416b4a44f::t_ed0fb068043d32 68,70
+  s_c70c1416b4a44f::t_30f9e383d61291 58,60-61,64-66,69
+blint/lib/crypto_inventory.py
+  s_c70c1416b4a44f::t_f074c013f1f2c7 1-691
+tests/test_crypto_inventory.py
+  s_3a1c600159f7de::t_7f18fa534cbcb6 1-263
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a0ac7aa9b519b47ec4377dd59c8d087282a5a965",
+  "prompts": {},
+  "sessions": {
+    "s_3a1c600159f7de": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_2c2d26db-ffd1-4269-bc69-db64106d3d2f",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    },
+    "s_c70c1416b4a44f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_d64b234b-ed4c-45ea-a998-e7ff8603e5d9",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
