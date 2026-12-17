@@ -184,6 +184,16 @@ def lookup_ppc64_structured_register(
             return RegisterUse(
                 name=reg.name, family=reg.family, width=reg.width, implicit=implicit
             )
+    if name.startswith("vsp") and name[3:].isdigit():
+        # The MMA pair operands (``xxaes128encp``, ``xxgfmul128gcm``) print
+        # the base VSR of the even-odd pair they name (``vsp4`` is VSRs 4
+        # and 5, the pair LLVM's table calls ``VSRp2``); the model records
+        # that base register.
+        reg = make_ppc64_vsr(name[3:])
+        if reg is not None:
+            return RegisterUse(
+                name=reg.name, family=reg.family, width=reg.width, implicit=implicit
+            )
     for make in (make_ppc64_gpr, make_ppc64_fpr, make_ppc64_vr, make_ppc64_vsr):
         reg = make(name)
         if reg is not None:
@@ -216,6 +226,13 @@ class Ppc64Spec:
     # An absolute branch (``ba``, ``bla``, ``bta``): the printed operand is
     # the target address, not an offset from the instruction.
     absolute: bool = False
+    # ``memory_incomplete`` marks ``darn``: LLVM gives the field naming the
+    # random-number source a memory operand shape the fork cannot
+    # decompose, and the model records no byte access for an instruction
+    # that only writes its target register (Power ISA 3.0B, darn). The
+    # structured builder takes the flag and fills from the operands
+    # instead of refusing, the way the s390x CPACF forms do.
+    memory_incomplete: bool = False
 
 
 def _ld(
@@ -827,6 +844,15 @@ PPC64_SPECS: dict[str, Ppc64Spec] = {
     "xxsel": Ppc64Spec(pattern="dst_3src", reg_class="vsr"),
     "xxsldwi": Ppc64Spec(pattern="dst_2src_imm", reg_class="vsr"),
     "xxpermdi": Ppc64Spec(pattern="dst_2src_imm", reg_class="vsr"),
+    # The Power ISA 3.1 VSX cryptography forms. xxeval evaluates the
+    # immediate's function over three registers; the other two run AES and
+    # the GHASH field multiplication over the even-odd VSR pairs, whose
+    # operands print their base VSRs. The encoded function field of the
+    # two XXS forms prints nowhere while the fork carries it as a 0
+    # immediate, which HIDDEN_RAW_FIELDS supplies to the text parser.
+    "xxeval": Ppc64Spec(pattern="dst_3src_imm", reg_class="vsr"),
+    "xxaes128encp": Ppc64Spec(pattern="dst_src_src", reg_class="vsr"),
+    "xxgfmul128gcm": Ppc64Spec(pattern="dst_src_src", reg_class="vsr"),
     # Altivec / VMX instructions
     "vmr": Ppc64Spec(pattern="dst_src", reg_class="vr"),
     **{
@@ -848,6 +874,26 @@ PPC64_SPECS: dict[str, Ppc64Spec] = {
     "vslw": Ppc64Spec(pattern="dst_src_src", reg_class="vr"),
     "vmrghb": Ppc64Spec(pattern="dst_src_src", reg_class="vr"),
     "vperm": Ppc64Spec(pattern="dst_3src", reg_class="vr"),
+    # Power ISA cryptography instructions. The AES cipher and S-box forms
+    # (the AES category), the SHA-2 message schedule forms, the polynomial
+    # multiplies and vpermxor read their source vectors and write the
+    # result into the first register; the vshasigma forms carry the
+    # message/round flag and the shift as two immediates. darn delivers a
+    # random number into a general register and reads nothing, and is not
+    # a branch; its memory_incomplete flag is described at the dataclass.
+    "vcipher": Ppc64Spec(pattern="dst_src_src", reg_class="vr"),
+    "vcipherlast": Ppc64Spec(pattern="dst_src_src", reg_class="vr"),
+    "vncipher": Ppc64Spec(pattern="dst_src_src", reg_class="vr"),
+    "vncipherlast": Ppc64Spec(pattern="dst_src_src", reg_class="vr"),
+    "vsbox": Ppc64Spec(pattern="dst_src", reg_class="vr"),
+    "vshasigmaw": Ppc64Spec(pattern="dst_src_2imm", reg_class="vr"),
+    "vshasigmad": Ppc64Spec(pattern="dst_src_2imm", reg_class="vr"),
+    "vpmsumb": Ppc64Spec(pattern="dst_src_src", reg_class="vr"),
+    "vpmsumh": Ppc64Spec(pattern="dst_src_src", reg_class="vr"),
+    "vpmsumw": Ppc64Spec(pattern="dst_src_src", reg_class="vr"),
+    "vpmsumd": Ppc64Spec(pattern="dst_src_src", reg_class="vr"),
+    "vpermxor": Ppc64Spec(pattern="dst_3src", reg_class="vr"),
+    "darn": Ppc64Spec(pattern="dst_imm", memory_incomplete=True),
     # Barriers & NOP
     "nop": Ppc64Spec(pattern="none"),
     "sync": Ppc64Spec(pattern="none"),
@@ -955,4 +1001,8 @@ HIDDEN_RAW_FIELDS: dict[str, tuple[int, ...]] = {
     "mfxer": (1,),
     "mtxer": (1,),
     "mtcr": (255,),
+    # The encoded function field of the two XXS cryptography forms prints
+    # nowhere and the fork carries it as a 0 immediate operand.
+    "xxaes128encp": (0,),
+    "xxgfmul128gcm": (0,),
 }

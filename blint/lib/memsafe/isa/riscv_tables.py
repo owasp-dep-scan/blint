@@ -13,6 +13,10 @@ def _build_riscv_registers() -> dict[str, tuple[str, int]]:
     for idx in range(32):
         regs[f"x{idx}"] = (f"x{idx}", 64)
         regs[f"f{idx}"] = (f"f{idx}", 64)
+        # The vector register file the vector crypto extensions use. A
+        # register's width follows VLEN, which the binary does not state, so
+        # it is recorded as 0 (unknown) rather than guessed.
+        regs[f"v{idx}"] = (f"v{idx}", 0)
 
     int_abi = {
         "zero": "x0",
@@ -434,7 +438,9 @@ def lookup_riscv_register(token: str) -> RegisterUse | None:
     return RegisterUse(name=key, family=family, width=width)
 
 
-def lookup_riscv_structured_register(asm_name: str, *, implicit: bool = False) -> RegisterUse | None:
+def lookup_riscv_structured_register(
+    asm_name: str, *, implicit: bool = False
+) -> RegisterUse | None:
     """Map a register of nyxstone's structured result to the operand model.
 
     ``asm_name`` is the register spelling the instruction printer uses, the
@@ -730,8 +736,83 @@ def _build_riscv_semantics() -> dict[str, RiscvMnemonicSpec]:
         "bset",
         "czero.eqz",
         "czero.nez",
+        # Scalar cryptography: the AES-64 and SHA-512 round and key-schedule
+        # forms of Zkne/Zknd, and the vector-crypto three-register forms.
+        "aes64es",
+        "aes64esm",
+        "aes64ds",
+        "aes64dsm",
+        "aes64ks2",
+        "sha512sig0h",
+        "sha512sig0l",
+        "sha512sig1h",
+        "sha512sig1l",
+        "sha512sum0r",
+        "sha512sum1r",
+        "vsha2ms.vv",
+        "vsha2ch.vv",
+        "vsha2cl.vv",
+        "vsm3me.vv",
+        "vghsh.vv",
+        "vclmul.vv",
+        "vclmul.vx",
+        "vclmulh.vv",
+        "vclmulh.vx",
     ):
         specs[name] = RiscvMnemonicSpec(handler="alu_rrr")
+
+    # Scalar cryptography with a byte-select or round immediate, and the
+    # vector forms whose third operand is an immediate (AES key schedules,
+    # SM4 rounds, SM3 compression).
+    for name in (
+        "aes64ks1i",
+        "vaeskf1.vi",
+        "vaeskf2.vi",
+        "vsm4k.vi",
+        "vsm3c.vi",
+    ):
+        specs[name] = RiscvMnemonicSpec(handler="alu_rri")
+    # The RV32 byte-sliced forms take two sources and a byte select.
+    for name in (
+        "aes32esi",
+        "aes32esmi",
+        "aes32dsi",
+        "aes32dsmi",
+        "sm4ed",
+        "sm4ks",
+    ):
+        specs[name] = RiscvMnemonicSpec(handler="alu_rrri")
+
+    # Two-operand cryptography: the sigma permutations of Zknh and Zksh, the
+    # AES InvMixColumns step, and the vector forms whose operands are the
+    # state and the round key.
+    for name in (
+        "sha256sig0",
+        "sha256sig1",
+        "sha256sum0",
+        "sha256sum1",
+        "sha512sig0",
+        "sha512sig1",
+        "sha512sum0",
+        "sha512sum1",
+        "sm3p0",
+        "sm3p1",
+        "aes64im",
+        "brev8",
+        "vaesef.vv",
+        "vaesef.vs",
+        "vaesem.vv",
+        "vaesem.vs",
+        "vaesdf.vv",
+        "vaesdf.vs",
+        "vaesdm.vv",
+        "vaesdm.vs",
+        "vaesz.vs",
+        "vsm4r.vv",
+        "vsm4r.vs",
+        "vgmul.vv",
+    ):
+        specs[name] = RiscvMnemonicSpec(handler="rd_rs")
 
     # Integer ALU (3-operand reg-imm).
     for name in (
@@ -939,6 +1020,41 @@ def _build_riscv_semantics() -> dict[str, RiscvMnemonicSpec]:
 
 
 RISCV_SEMANTICS: dict[str, RiscvMnemonicSpec] = _build_riscv_semantics()
+
+# The vector cryptography forms whose destination group is also a source
+# (RISC-V Vector Cryptography specification): the AES and SM4 rounds and
+# vaesz take the state in vd, vaeskf2 and vsm3c the previous round key or
+# state, vgmul and vghsh the running hash, and the SHA-2 forms the working
+# variables or message words. vaeskf1, vsm4k, vsm3me and the carry-less
+# multiplies write vd from their sources alone.
+RISCV_VECTOR_DEST_READ: frozenset[str] = frozenset(
+    {
+        "vaesef.vv",
+        "vaesef.vs",
+        "vaesem.vv",
+        "vaesem.vs",
+        "vaesdf.vv",
+        "vaesdf.vs",
+        "vaesdm.vv",
+        "vaesdm.vs",
+        "vaesz.vs",
+        "vaeskf2.vi",
+        "vsm4r.vv",
+        "vsm4r.vs",
+        "vsm3c.vi",
+        "vgmul.vv",
+        "vghsh.vv",
+        "vsha2ms.vv",
+        "vsha2ch.vv",
+        "vsha2cl.vv",
+    }
+)
+
+# The vector forms the printer may end with the ``v0.t`` mask operand: the
+# Zvbc carry-less multiplies are the only maskable vector crypto forms.
+RISCV_VECTOR_MASKABLE: frozenset[str] = frozenset(
+    {"vclmul.vv", "vclmul.vx", "vclmulh.vv", "vclmulh.vx"}
+)
 
 
 def lookup_riscv_spec(mnemonic: str) -> RiscvMnemonicSpec | None:

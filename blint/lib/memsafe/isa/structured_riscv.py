@@ -231,7 +231,7 @@ def _build(sins: Any, *, spec: Any, mnemonic: str, operand_text: str) -> Instruc
             )
         )
 
-    elif handler in ("alu_rri", "rd_imm"):
+    elif handler in ("alu_rri", "rd_imm", "alu_rrri"):
         if not fork_imms:
             raise NotMapped(f"missing immediate operand for {mnemonic}")
         immediates.append(Immediate(fork_imms[0]))

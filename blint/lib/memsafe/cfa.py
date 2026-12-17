@@ -154,6 +154,11 @@ class Fde:
     initial_instructions: bytes
     instructions: bytes
     machine: str = ""
+    # Precomputed rows for a format whose unwind table is not a CFA
+    # program (Windows x64 UNWIND_INFO): when present the program is not
+    # run and these rows are the FDE's facts.
+    rows: tuple[CfaRow, ...] = ()
+    rows_end: int | None = None
 
 
 @dataclass(frozen=True)
@@ -1035,6 +1040,8 @@ class CallFrameInfo:
         return found
 
     def _run(self, fde: Fde) -> tuple[list[CfaRow], int]:
+        if fde.rows:
+            return list(fde.rows), fde.rows_end if fde.rows_end is not None else fde.end
         key = id(fde)
         if key not in self._runs:
             self._runs[key] = run_fde_bounded(fde)
@@ -1072,15 +1079,23 @@ class CallFrameInfo:
 
 
 def read_call_frame_info(parsed_obj: Any) -> CallFrameInfo:
-    """Every CFI fact of one parsed ELF.
+    """Every CFI fact of one parsed ELF, PE or Mach-O.
 
     An .eh_frame wins over .debug_frame: it is the section producers
     write for asynchronous unwinding, and where both exist they
     describe the same frames. The .ARM.exidx facts of an ARM32 binary
     ride beside them, for the functions the DWARF tables do not cover.
     The ELF class gives the address width and the ELF data encoding the
-    byte order every field is read in.
+    byte order every field is read in. A Windows x64 PE carries its
+    unwind data in .pdata/.xdata instead: the unwind opcodes there
+    describe the function's stack allocation and saved registers, which
+    becomes one row for the body preceded by a row at the function
+    entry.
     """
+    import lief
+
+    if isinstance(parsed_obj, lief.PE.Binary):
+        return CallFrameInfo(_pe_unwind_fdes(parsed_obj), [])
     address_size = _address_size(parsed_obj)
     machine = _machine(parsed_obj)
     byteorder = _byteorder(parsed_obj)
@@ -1090,11 +1105,147 @@ def read_call_frame_info(parsed_obj: Any) -> CallFrameInfo:
         if not data:
             continue
         base = _section_address(parsed_obj, name)
-        fdes = _parse_cfi_section(data, base, source, address_size, machine, byteorder)
-        if fdes:
-            break
+        parsed = _parse_cfi_section(data, base, source, address_size, machine, byteorder)
+        if not fdes:
+            fdes = parsed
+            continue
+        # A Go binary that links C through cgo carries both: .eh_frame for
+        # the C code and .debug_frame for the Go functions, which have no
+        # .eh_frame rows. A .debug_frame entry joins only where no
+        # .eh_frame entry already covers its range.
+        covered = sorted((fde.start, fde.end) for fde in fdes)
+        starts = [start for start, _end in covered]
+        extra = []
+        for fde in parsed:
+            position = bisect.bisect_right(starts, fde.start) - 1
+            overlaps = position >= 0 and covered[position][1] > fde.start
+            following = position + 1
+            if following < len(covered) and covered[following][0] < fde.end:
+                overlaps = True
+            if not overlaps:
+                extra.append(fde)
+        if extra:
+            fdes = sorted([*fdes, *extra], key=lambda item: (item.start, item.end))
     exidx = read_arm_exidx(parsed_obj) if machine == "ARM" else []
     return CallFrameInfo(fdes, exidx)
+
+
+# Windows x64 UNWIND_REG register numbers as DWARF register numbers
+# (the x86-64 psABI DWARF register assignment: rax 0, rdx 1, rcx 2,
+# rbx 3, rsi 4, rdi 5, rbp 6, rsp 7, r8-r15 8-15, xmm0-xmm15 17-32).
+_PE_X64_REGNUM = {
+    "RAX": 0, "RDX": 1, "RCX": 2, "RBX": 3, "RSI": 4, "RDI": 5, "RBP": 6, "RSP": 7,
+    "R8": 8, "R9": 9, "R10": 10, "R11": 11, "R12": 12, "R13": 13, "R14": 14, "R15": 15,
+    **{f"XMM{i}": 17 + i for i in range(16)},
+}
+_PE_X64_DWARF_RSP = 7
+
+
+def _pe_x64_rows(exc: Any, imagebase: int) -> Fde | None:
+    """The CfaRows one x64 RUNTIME_FUNCTION's UNWIND_INFO describes.
+
+    The unwind codes are the prologue operations in reverse order; sorted
+    by their code offset they describe the frame after the prologue: the
+    stack allocation and each pushed or saved register's slot. The rows
+    hold the entry state until the prologue ends and the settled state
+    from there on. The epilogue is not a code: the frame tracker skips
+    instructions whose stack delta is not the body's. ``SET_FPREG`` is
+    ignored because the CFA stays expressed through rsp, which the codes
+    also move. A machine-frame push or a chained entry names no frame this
+    reader can place and is skipped.
+    """
+    import lief
+
+    if not isinstance(exc, lief.PE.RuntimeFunctionX64):
+        return None
+    ui = getattr(exc, "unwind_info", None)
+    if ui is None:
+        return None
+    if getattr(ui, "chained", None):
+        return None
+    opcodes = [op for op in (getattr(ui, "opcodes", None) or []) if op is not None]
+    for op in opcodes:
+        if op.opcode.name in ("PUSH_MACHFRAME", "SPARE"):
+            return None
+    start = imagebase + int(exc.rva_start)
+    end = imagebase + int(exc.rva_end)
+    sp_delta = 0
+    saved: dict[int, int] = {}
+    rows: list[CfaRow] = []
+
+    def snapshot(address: int) -> CfaRow:
+        # CFA is the caller's stack pointer, entry rsp + 8: its offset
+        # from the current rsp is 8 - sp_delta. Saved slots are recorded
+        # from the CFA, as CfaRow and the DWARF programs do.
+        return CfaRow(
+            address=address,
+            cfa=CfaRule(register=_PE_X64_DWARF_RSP, offset=8 - sp_delta),
+            saved=dict(saved),
+        )
+
+    rows.append(snapshot(start))
+    for op in sorted(opcodes, key=lambda item: item.position):
+        name = op.opcode.name
+        if name == "PUSH_NONVOL":
+            reg = _PE_X64_REGNUM.get(str(op.reg.name).upper() if op.reg is not None else "")
+            sp_delta -= 8
+            if reg is not None:
+                saved[reg] = sp_delta - 8
+        elif name in ("ALLOC_SMALL", "ALLOC_LARGE"):
+            sp_delta -= int(getattr(op, "size", 0) or 0)
+        elif name in (
+            "SAVE_NONVOL",
+            "SAVE_NONVOL_FAR",
+            "SAVE_XMM128",
+            "SAVE_XMM128_FAR",
+        ):
+            reg = _PE_X64_REGNUM.get(str(op.reg.name).upper() if op.reg is not None else "")
+            if reg is not None:
+                saved[reg] = sp_delta + int(getattr(op, "offset", 0) or 0) - 8
+        elif name == "SET_FPREG":
+            continue
+    body_address = start + int(getattr(ui, "sizeof_prologue", 0) or 0)
+    if body_address > start:
+        rows.append(snapshot(body_address))
+    return Fde(
+        start=start,
+        end=end,
+        source="pe_unwind",
+        cie_version=1,
+        code_alignment=1,
+        data_alignment=1,
+        ra_column=16,
+        address_size=8,
+        initial_instructions=b"",
+        instructions=b"",
+        machine="X86_64",
+        rows=tuple(rows),
+        rows_end=end,
+    )
+
+
+def _pe_unwind_fdes(parsed_obj: Any) -> list[Fde]:
+    """The .pdata/.xdata frames of a Windows x64 image."""
+    import lief
+
+    try:
+        machine = parsed_obj.header.machine
+        if machine != lief.PE.Header.MACHINE_TYPES.AMD64:
+            return []
+        imagebase = int(parsed_obj.optional_header.imagebase)
+        exceptions = list(parsed_obj.exceptions)
+    except Exception:
+        return []
+    fdes: list[Fde] = []
+    for exc in exceptions:
+        try:
+            fde = _pe_x64_rows(exc, imagebase)
+        except Exception:
+            fde = None
+        if fde is not None:
+            fdes.append(fde)
+    fdes.sort(key=lambda item: (item.start, item.end))
+    return fdes
 
 
 def _section_bytes(parsed_obj: Any, name: str) -> bytes | None:

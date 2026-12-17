@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from blint.lib.memsafe.detectors import common
 from blint.lib.memsafe.detectors.heap_rules import _free_like, _genuine_pointer
+from blint.lib.memsafe.effects import CallSite
 from blint.lib.memsafe.model import Confidence, Severity, TraceRole
 from blint.lib.memsafe.registry import FunctionContext
 from blint.lib.memsafe.state import Pointer, RegionKind
@@ -24,6 +25,33 @@ from blint.lib.memsafe.state import Pointer, RegionKind
 ALLOC_PREFIXES = common.ALLOC_PREFIXES
 DEALLOC_PREFIXES = common.DEALLOC_PREFIXES
 mangled_family = common.mangled_family
+
+
+def _table_entry(ctx, observation):
+    """The API table entry a call reaches: its import, or its selector's entry.
+
+    A selector stub (``objc_msgSend$alloc``) is a function the linker
+    synthesised in the binary, not an import, so only the selector names
+    the contract.
+    """
+    entry = common.api_entry(ctx, observation.address)
+    if entry is not None:
+        return entry
+    provider = ctx.summary_provider
+    provider = getattr(provider, "_fallback", provider)
+    lookup = getattr(provider, "selector_entry", None)
+    if lookup is None:
+        return None
+    name, library = common.import_of(ctx, observation.address)
+    return lookup(
+        CallSite(
+            address=observation.address,
+            target=observation.call_target,
+            name=observation.call_name,
+            import_name=name,
+            import_library=library,
+        )
+    )
 
 
 def _raw_name(ctx, observation) -> str | None:
@@ -40,7 +68,7 @@ def _callee_readings(ctx, callee_analysis, observation):
     if fx is None:
         return {}
     transfer_ctx = fx.ctx
-    layout = argument_layout(transfer_ctx, None)
+    layout = argument_layout(transfer_ctx, None, callee_name=_raw_name(ctx, observation))
     out = {}
     for position, slot in enumerate(layout):
         if slot is None:
@@ -52,7 +80,7 @@ def _callee_readings(ctx, callee_analysis, observation):
 def _alloc_family(ctx, observation):
     """The family of the allocation one call returns, when evidence names it."""
     raw = _raw_name(ctx, observation)
-    entry = common.api_entry(ctx, observation.address)
+    entry = _table_entry(ctx, observation)
     if entry is not None and entry.returns.kind == "allocation":
         return ("api", entry.returns.family)
     mangled = mangled_family(raw, ALLOC_PREFIXES)
@@ -95,20 +123,28 @@ def _alloc_family(ctx, observation):
 
 def _alloc_family_at_site(ctx, site):
     """The family of the allocation made at one call site in a callee."""
-    analysis = ctx.analysis
-    # The site lives in the callee; find its observation there.
-    for candidate in ctx.analyses.values():
-        for observation in candidate.observations:
-            if observation.address == site:
-                return _alloc_family_in(ctx, candidate, observation)
-    _ = analysis
-    return None
+    provider = ctx.summary_provider
+    index = getattr(provider, "_alloc_site_index", None)
+    if index is None:
+        index = {}
+        for candidate in ctx.analyses.values():
+            for observation in candidate.observations or []:
+                index.setdefault(observation.address, (candidate, observation))
+        if provider is not None:
+            try:
+                object.__setattr__(provider, "_alloc_site_index", index)
+            except Exception:
+                pass
+    found = index.get(site)
+    if found is None:
+        return None
+    return _alloc_family_in(ctx, found[0], found[1])
 
 
 def _alloc_family_in(ctx, owner_analysis, observation):
     """The family of one call's allocation, whatever function it sits in."""
     raw = _raw_name(ctx, observation)
-    entry = common.api_entry(ctx, observation.address)
+    entry = _table_entry(ctx, observation)
     if entry is not None and entry.returns.kind == "allocation":
         return ("api", entry.returns.family)
     mangled = mangled_family(raw, ALLOC_PREFIXES)
@@ -125,7 +161,7 @@ def _alloc_family_in(ctx, owner_analysis, observation):
 
 def _dealloc_family(ctx, observation):
     """The family a deallocation call releases, when evidence names it."""
-    entry = common.api_entry(ctx, observation.address)
+    entry = _table_entry(ctx, observation)
     if entry is not None and entry.deallocation is not None:
         return ("api", entry.deallocation.family)
     raw = _raw_name(ctx, observation)
@@ -143,7 +179,7 @@ def _dealloc_family(ctx, observation):
         return None
     families: set[tuple] = set()
     for inner in analysis.observations:
-        inner_entry = common.api_entry(ctx, inner.address)
+        inner_entry = _table_entry(ctx, inner)
         inner_family = None
         if inner_entry is not None and inner_entry.deallocation is not None:
             inner_family = ("api", inner_entry.deallocation.family)

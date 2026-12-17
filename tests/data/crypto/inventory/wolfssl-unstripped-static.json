@@ -1,0 +1,85 @@
+{
+  "binary": "gcc/linux-x86_64-gnu/wolfssl/plain-O2/libwolfssl.a (unstripped, archive members merged, section strings with a 5-character minimum)",
+  "expected": [
+    {
+      "evidence": [
+        {
+          "detail": "banner symbol 'wolfSSL_get_ciphers' is present",
+          "kind": "banner-symbol",
+          "source": "symbols",
+          "strength": "strong"
+        },
+        {
+          "detail": "banner symbol 'wolfSSL_lib_version' is present",
+          "kind": "banner-symbol",
+          "source": "symbols",
+          "strength": "strong"
+        },
+        {
+          "detail": "1 symbol(s) under the prefix 'wc_'",
+          "kind": "symbol-prefix",
+          "source": "symbols",
+          "strength": "weak"
+        },
+        {
+          "detail": "3 symbol(s) under the prefix 'wolfSSL_'",
+          "kind": "symbol-prefix",
+          "source": "symbols",
+          "strength": "weak"
+        },
+        {
+          "detail": "string '5.9.4' matched the version returned by 'wolfSSL_lib_version'",
+          "kind": "version-string",
+          "source": "strings",
+          "strength": "strong"
+        }
+      ],
+      "fips": null,
+      "name": "wolfssl",
+      "purl": "pkg:generic/wolfssl@5.9.4",
+      "version": "5.9.4"
+    }
+  ],
+  "metadata": {
+    "dynamic_entries": [],
+    "dynamic_symbols": [
+      {
+        "is_exported": true,
+        "is_imported": false,
+        "name": "wolfSSL_lib_version"
+      },
+      {
+        "is_exported": true,
+        "is_imported": false,
+        "name": "wolfSSL_get_ciphers"
+      },
+      {
+        "is_exported": true,
+        "is_imported": false,
+        "name": "wc_AesGcmEncrypt"
+      },
+      {
+        "is_exported": true,
+        "is_imported": false,
+        "name": "wolfSSL_new"
+      }
+    ],
+    "strings": [
+      {
+        "entropy": 0.5,
+        "secret_type": "",
+        "value": "5.9.4"
+      },
+      {
+        "entropy": 0.5,
+        "secret_type": "",
+        "value": "wolfSSL_lib_version"
+      },
+      {
+        "entropy": 0.5,
+        "secret_type": "",
+        "value": "wc_AesGcmEncrypt"
+      }
+    ]
+  }
+}

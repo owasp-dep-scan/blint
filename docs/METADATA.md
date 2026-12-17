@@ -54,6 +54,22 @@ At the highest level, the JSON output contains attributes that identify the bina
 
 ---
 
+## The cryptography block
+
+`metadata["crypto"]` records the cryptography the binary carries: the
+crypto libraries it was built against with their versions and FIPS
+modules, the algorithms its symbol, import, package-path and string
+names state, the cryptography interfaces it uses without naming what
+runs, and the signatures the file itself carries (Authenticode,
+Mach-O code directories, APK signing schemes, MSIX, kernel module
+signatures and the .NET strong name). Every record carries the
+evidence it was read from, and nothing the evidence did not show is
+filled in. The full field reference, the data files behind it and the
+`blint sbom` cryptographic-asset emission are described in
+[CRYPTO.md](./CRYPTO.md).
+
+---
+
 ## Format-Specific Attributes
 
 blint provides detailed information specific to each binary format, normalized where possible.
@@ -631,7 +647,7 @@ Symbols are names for locations in memory, typically corresponding to functions 
 Each symbol entry contains details like its `name`, `type` (`FUNC` or `OBJECT`), `binding` (`GLOBAL`, `LOCAL`, `WEAK`), and whether it is `is_imported` or `is_exported`.
 
 - **`name`** is the demangled form where one exists, which is what a reader wants to see.
-- **`raw_name`** is the linkage name, present only when demangling changed it. This is the name that appears in another object's export table, so it is the only key that matches a C++ or Rust symbol across binaries. It is what [symbol attribution](#symbol-attribution) and version-aware database lookups match on.
+- **`raw_name`** is the linkage name, present only when demangling changed it (ELF and Mach-O symbol entries). This is the name that appears in another object's export table, so it is the only key that matches a C++ or Rust symbol across binaries. It is what [symbol attribution](#symbol-attribution) and version-aware database lookups match on.
 - **`version`** is the symbol version node the symbol binds to, such as `GLIBC_2.28`. See [`abi_analysis`](#abi_analysis).
 
 ### Function Lists: `functions`, `ctor_functions`, `dtor_functions`
@@ -659,7 +675,7 @@ Recovered function starts for binaries whose symbol tables are stripped or incom
   - Each entry carries `name` (the real symbol name when one exists, `sub_<address>` otherwise), `address`, `size` and `source`. Addresses already claimed by a symbol bucket enrich the existing entry with the exact unwind size when its size was unknown.
 - **`function_discovery`**: summary of the merge; `sources` (per-source counts) and `merged_count` (addresses that were genuinely new, i.e. not claimed by any symbol bucket).
 
-Entries whose addresses already appear in the symbol-driven buckets never replace or duplicate them; only genuinely new addresses are appended to `functions` (with `"discovered": true`, `size` 0). Call-site promotion (see the disassembly docs) records its additions in `discovered_functions` with `source: "callsite"`.
+Entries whose addresses already appear in the symbol-driven buckets never replace or duplicate them; only genuinely new addresses are appended to `functions` (with `"discovered": true`, `size` 0). Call-site promotion, the prologue scan and PE `.pdata` gap discovery (see the disassembly docs) record their additions in `discovered_functions` with `source: "callsite"`, `"prologue"` and `"pdata-gap"`.
 
 On ELF, `function_extent` records the size reconciliation that follows the merge (see `docs/DISASSEMBLE.md`, "Function extents"): `sizes_rejected` (impossible sizes dropped), `sizes_corrected` (sizes replaced by a higher-precedence source) and `entries_checked`. The first two are also surfaced in `analysis_coverage.functions`.
 
@@ -878,6 +894,90 @@ Companion to `go_dependencies`: the Go build's own description of itself, parsed
 - The key is present on every binary parsed by the ELF/PE/Mach-O readers, `{}` for non-Go binaries (observed `{}` on `/bin/ls`), so an empty object means "not a Go binary or no readable buildinfo", not "Go with no build settings". On PE the blob (magic, version, framed modinfo) is located by searching the whole `.data` section, since the modinfo string can be larger than the text window used by the fallback; `go_dependencies` and `build` settings are also recovered from that full-section blob read.
 
 ---
+
+### `languages`, `language_checks`, `cross_language_calls` and `bundled_allocators`
+
+These four fields record the language facts of a native binary without
+changing `build_info.language`, which keeps its existing values.
+
+`languages` has four maps. `functions` counts the attributed functions per
+language (`C`, `C++`, `Objective-C`, `Objective-C++`, `Rust`, `Go`, `Swift`,
+`Zig`, `D`, `Nim`, `Mojo`, `.NET` and `unknown`), `code_bytes` sums their
+sizes, `evidence_counts` counts the evidence each attribution read (`dwarf`,
+`pclntab`, `mangling`, `runtime marker`, `producer`, `none`), and `markers`
+lists the runtime marker symbols, sections or producer records found (for
+example `rust-runtime` with `rust_eh_personality` or `__rust_alloc`,
+`swift-sections` with `__swift5_types`, `wasm-producers` with `Rust`, or
+`dotnet` for a managed assembly).
+
+Evidence is read strongest first. The compile unit's `DW_AT_language` comes
+first when `--debug-info` read the DWARF; every code of the DWARF 5 table
+and the dwarfstd.org registry that names a listed language is mapped (the
+C and C++ dialect codes, `DW_LANG_Zig`, `DW_LANG_Mojo`, `DW_LANG_Nim`,
+`DW_LANG_C_sharp` as `.NET`, and the vendor `DW_LANG_Rust_old`), and a unit
+whose producer is `zig <version>` is Zig, because Zig's LLVM backend writes
+`DW_LANG_C99`. Assembly and unlisted codes leave the decision to the next
+source. Go's pclntab comes next; it survives stripping and is read for every
+table version (go1.2, go1.16, go1.18 and go1.20 headers) in either byte
+order. Symbol mangling follows, read from the linkage name (the Mach-O and
+PE metadata keep only demangled names, so the parsed object's own symbols
+supply it) after the one leading underscore Mach-O and 32-bit x86 PE add to
+C-level names is removed: Itanium `_Z` with a valid encoding start, MSVC
+`?`, Rust legacy (an exact `_ZN...17h<hash>E` nested name with nothing
+after the `E` but an LLVM suffix) and v0 `_R`, Swift `$s`, `_T0` and `_Tt`
+class names, D `_D` names the D grammar accepts, Nim 2
+`<name>__<module>_u<n>`, and Zig module paths. Runtime markers come next,
+then a WASM producers section that names one language for the module's
+still unknown functions. A function with no evidence is counted as
+`unknown`, never as C; a stripped WASM module whose producers section is
+gone stays `unknown`.
+
+`language_checks` is present only when the binary carries Rust or Go code
+with facts to report. Its `rust` object is present when disassembly resolved
+at least one Rust panic call: `overflow_checks` and `bounds_checks` state
+whether the code calls the `core::panicking::panic_const_*_overflow` family
+and `panic_bounds_check` / `slice_index_*_fail`, with
+`overflow_panic_functions` and `bounds_panic_functions` naming up to eight
+of the resolved call targets and `evidence` fixed to `calls`. A defined or
+exported panic symbol that no call reaches does not count, and without a
+listing the Rust block is absent rather than inferred from symbols. Its `go`
+object states for each of `race`, `msan` and `asan` both `build_setting`
+(true when the build info records `-race=true`, `-msan=true` or
+`-asan=true`, read through `go_formulation`) and `runtime_function`
+(whether `runtime.racefuncenter`, `runtime.msanread` or `runtime.asanread`
+is named by the symbol tables or the Go pclntab), plus `cgo_enabled` from
+the build settings.
+
+`cross_language_calls` is a list present only when disassembly produced a
+listing with a crossing. Each entry has `caller` (the caller's demangled or
+pclntab name), `caller_language`, `callee`, `callee_language`, `address`
+(the call instruction) and, for a Go call through cgo, `via`
+(`cgo (<runtime function>)`) with the reached C wrapper in `callee`; an
+older cgo marker form also carries `c_function`. The list is computed from
+the disassembled call targets: a branch that lands inside the caller is not
+a call, and a register-carried target the disassembler only guessed is not
+used (a rip-relative slot is). A callee counts when it is C, C++,
+Objective-C or Zig (the libc a zig-linked binary carries is Zig code, which
+keeps no checks in release builds); a callee defined in the binary counts
+only when its own evidence names one of these, so a statically linked C
+function without debug information or mangling is not a crossing. An
+imported callee is classified from its linkage name (`raw_name` on the
+imported symbol entry), so a Swift stdlib import such as
+`$ss5ErrorP5_codeSivgTj` is Swift even though the Mach-O metadata shows it
+demangled, and a language runtime's own entry points (`swift_allocError`,
+`__rust_alloc`) belong to that language rather than to C. A stripped binary
+names less, and with no usable listing the field is omitted rather than
+guessed.
+
+`bundled_allocators` is a list, present only when a bundled allocator's
+symbol or string evidence was found. Each entry has `name` (Scudo,
+hardened_malloc, PartitionAlloc, mimalloc, jemalloc, tcmalloc), `evidence`
+(`symbols` or `strings`, the latter weak), up to eight `symbols` and up to
+four `strings` that matched. A symbol matches when its name, without the
+format's underscore, a library prefix or an ELF version, is one of the
+allocator's own function names (`mi_malloc`, `je_mallocx`, `tc_new`, ...)
+or carries its C++ namespace or the `_rjem_` prefix of tikv-jemallocator;
+a name that merely contains one (`semi_free`) does not.
 
 ## Derived and Analytical Attributes
 

@@ -619,6 +619,167 @@ ARM64EC = CallingConvention(
 ARM64EC_CALL_CHECKER_REGISTER = "x9"
 ARM64EC_CALL_CHECKER_PRESERVED = frozenset({f"x{i}" for i in range(9)} | {"x15"} | {f"v{i}" for i in range(8)})
 
+# -- Swift's calling convention -------------------------------------------------
+
+# Swift's calling convention (the Swift ABI document "Calling Convention
+# Summary") keeps the platform's C argument registers and stack rules,
+# returns up to four integer and four vector values in registers, and
+# gives three registers a fixed role: on x86-64 r13 holds self (the
+# context), r12 the error result and r14 the async context; on arm64 x20,
+# x21 and x22. Self and the async context stay callee-saved. The error
+# register is an in/out value: the caller zeroes it before a throwing
+# call and the callee leaves the thrown error there, so a call does not
+# preserve it.
+SWIFT_X86_64 = CallingConvention(
+    name="swift-x86_64",
+    integer_argument_registers=("rdi", "rsi", "rdx", "rcx", "r8", "r9"),
+    stack=StackRule(first_offset=0, slot_size=8),
+    integer_return_registers=("rax", "rdx", "rcx", "r8"),
+    float_argument_registers=tuple(f"xmm{i}" for i in range(8)),
+    float_return_registers=("xmm0", "xmm1", "xmm2", "xmm3"),
+    caller_saved=frozenset(
+        {"rax", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10", "r11", "r12"}
+        | {f"xmm{i}" for i in range(16)}
+    ),
+    callee_saved=frozenset({"rbx", "rbp", "rsp", "r13", "r14", "r15"}),
+    stack_pointer="rsp",
+    frame_pointer="rbp",
+    link_register=None,
+    stack_alignment=16,
+    variadic=VariadicRule.AS_NAMED,
+    notes=(
+        "Evidence: a Swift function attributed from its Swift symbol or Swift sections.",
+        "r13 holds self and r14 the async context, both callee-saved; r12 carries the thrown error back from a call.",
+        "AL holds the count of vector registers used at a variadic call.",
+    ),
+)
+
+SWIFT_ARM64 = CallingConvention(
+    name="swift-arm64",
+    integer_argument_registers=tuple(f"x{i}" for i in range(8)),
+    stack=StackRule(first_offset=0, slot_size=8),
+    integer_return_registers=("x0", "x1", "x2", "x3"),
+    float_argument_registers=tuple(f"v{i}" for i in range(8)),
+    float_return_registers=("v0", "v1", "v2", "v3"),
+    caller_saved=_AAPCS64_CALLER_SAVED | {"x21"},
+    callee_saved=_AAPCS64_CALLEE_SAVED - {"x21"},
+    stack_pointer="sp",
+    frame_pointer="x29",
+    link_register="x30",
+    stack_alignment=16,
+    indirect_result_register="x8",
+    variadic=VariadicRule.STACK,
+    notes=(
+        "Evidence: a Swift function attributed from its Swift symbol or Swift sections.",
+        "x20 holds self and x22 the async context, both callee-saved; x21 carries the thrown error back from a call.",
+        "Every variadic argument is passed on the stack, floats included.",
+    ),
+)
+
+# -- Go's two ABIs ----------------------------------------------------------------
+
+# The Go compiler, "Register-based calling convention" (the ABIInternal
+# design note in the Go runtime's internal ABI spec, go.dev/ref/internal-abi).
+# Go 1.17 and later compile every function written in Go with ABIInternal;
+# assembly and the wrappers the toolchain emits for ABI0 compatibility (the
+# ``.abi0`` suffix its naming carries) pass everything on the stack. R14
+# (amd64) and R28 (arm64) hold the current goroutine pointer ``g`` for the
+# whole run: the runtime treats them as invariant, so a call leaves them as
+# they came. The frame pointer (RBP, X29) is preserved too; every other
+# general register is scratch across a call. The nine integer registers
+# carry results as well as arguments.
+GO_ABIINTERNAL_AMD64 = CallingConvention(
+    name="go-abiinternal-amd64",
+    integer_argument_registers=("rax", "rbx", "rcx", "rdi", "rsi", "r8", "r9", "r10", "r11"),
+    stack=StackRule(first_offset=0, slot_size=8),
+    integer_return_registers=("rax", "rbx", "rcx", "rdi", "rsi", "r8", "r9", "r10", "r11"),
+    float_argument_registers=tuple(f"xmm{i}" for i in range(15)),
+    float_return_registers=("xmm0", "xmm1"),
+    caller_saved=frozenset(
+        {"rax", "rbx", "rcx", "rdi", "rsi", "r8", "r9", "r10", "r11", "r12", "r13"}
+        | {f"xmm{i}" for i in range(15)}
+    ),
+    callee_saved=frozenset({"rsp", "rbp", "r14", "r15"}),
+    stack_pointer="rsp",
+    frame_pointer="rbp",
+    link_register=None,
+    stack_alignment=8,
+    variadic=VariadicRule.AS_NAMED,
+    notes=(
+        "Evidence: the function's own Go code: the pclntab names it, and neither an .abi0 symbol suffix nor the pclntab's ABI0 marks (the assembly flag, the wrapper funcID, a cgo call shim) say it is the stack-based copy. Never an architecture-level guess.",
+        "R14 holds the goroutine pointer g, R15 is runtime-reserved and RBP is the frame pointer; all three survive calls.",
+        "The stack-guard prologue compares rsp with g.stackguard0 and calls runtime.morestack_noctxt when the frame does not fit; that branch is the runtime growing the stack, not a defect path.",
+    ),
+)
+
+GO_ABIINTERNAL_ARM64 = CallingConvention(
+    name="go-abiinternal-arm64",
+    integer_argument_registers=tuple(f"x{i}" for i in range(16)),
+    stack=StackRule(first_offset=0, slot_size=8),
+    integer_return_registers=tuple(f"x{i}" for i in range(16)),
+    float_argument_registers=tuple(f"v{i}" for i in range(16)),
+    float_return_registers=("v0", "v1"),
+    caller_saved=frozenset(
+        {f"x{i}" for i in range(18)}
+        | {f"x{i}" for i in (19, 20, 21, 22, 23, 24, 25, 26, 27, 30)}
+        | {f"v{i}" for i in range(32)}
+    ),
+    callee_saved=frozenset({"sp", "x28", "x29"}),
+    stack_pointer="sp",
+    frame_pointer="x29",
+    link_register="x30",
+    stack_alignment=16,
+    variadic=VariadicRule.AS_NAMED,
+    notes=(
+        "Evidence: the function's own Go code: the pclntab names it, and neither an .abi0 symbol suffix nor the pclntab's ABI0 marks (the assembly flag, the wrapper funcID, a cgo call shim) say it is the stack-based copy. Never an architecture-level guess.",
+        "X28 holds the goroutine pointer g; X29 is the frame pointer; both survive calls.",
+        "The stack-guard prologue compares sp with g.stackguard0 and calls runtime.morestack_noctxt when the frame does not fit.",
+    ),
+)
+
+# ABI0: everything passes on the stack and results come back there; the
+# register lists stay empty so an argument position can never be read from
+# a register the ABI does not use.
+GO_ABI0_AMD64 = CallingConvention(
+    name="go-abi0-amd64",
+    integer_argument_registers=(),
+    stack=StackRule(first_offset=0, slot_size=8),
+    integer_return_registers=("rax",),
+    caller_saved=frozenset(
+        {"rax", "rbx", "rcx", "rdi", "rsi", "r8", "r9", "r10", "r11", "r12", "r13"}
+        | {f"xmm{i}" for i in range(15)}
+    ),
+    callee_saved=frozenset({"rsp", "rbp", "r14", "r15"}),
+    stack_pointer="rsp",
+    frame_pointer="rbp",
+    link_register=None,
+    stack_alignment=8,
+    notes=(
+        "Evidence: the .abi0 suffix the Go toolchain gives its stack-based compatibility wrappers, or in a stripped or PE build the pclntab's ABI0 marks for the function (the assembly flag, the wrapper record).",
+        "Results sit on the stack, not in registers; the return register is listed so a result value the code reads back stays modelled.",
+    ),
+)
+
+GO_ABI0_ARM64 = CallingConvention(
+    name="go-abi0-arm64",
+    integer_argument_registers=(),
+    stack=StackRule(first_offset=0, slot_size=8),
+    integer_return_registers=("x0",),
+    caller_saved=frozenset(
+        {f"x{i}" for i in range(18)}
+        | {f"x{i}" for i in (19, 20, 21, 22, 23, 24, 25, 26, 27, 29, 30)}
+        | {f"v{i}" for i in range(32)}
+    ),
+    callee_saved=frozenset({"sp", "x28", "x29"}),
+    stack_pointer="sp",
+    frame_pointer="x29",
+    link_register="x30",
+    stack_alignment=16,
+    notes=(
+        "Evidence: the .abi0 suffix the Go toolchain gives its stack-based compatibility wrappers, or in a stripped or PE build the pclntab's ABI0 marks for the function (the assembly flag, the wrapper record).",
+    ),
+)
+
 CONVENTIONS: tuple[CallingConvention, ...] = (
     SYSV_X86_64,
     WIN64,
@@ -635,6 +796,12 @@ CONVENTIONS: tuple[CallingConvention, ...] = (
     MIPS_N64,
     PPC64_ELFV2,
     ARM64EC,
+    SWIFT_X86_64,
+    SWIFT_ARM64,
+    GO_ABIINTERNAL_AMD64,
+    GO_ABIINTERNAL_ARM64,
+    GO_ABI0_AMD64,
+    GO_ABI0_ARM64,
 )
 
 BY_NAME: dict[str, CallingConvention] = {record.name: record for record in CONVENTIONS}

@@ -75,6 +75,29 @@ def test_a_path_outside_the_scan_root_is_left_alone(tmp_path):
     assert component.properties[0].value == outside
 
 
+def test_occurrence_locations_are_made_relative(tmp_path):
+    from blint.cyclonedx.spec import Component, ComponentEvidence, Occurrence, Type
+
+    scan = tmp_path / "scan"
+    component = Component(
+        type=Type.cryptographic_asset,
+        name="SHA-256",
+        evidence=ComponentEvidence(
+            occurrences=[
+                Occurrence(location=str(scan / "bin" / "m")),
+                Occurrence(location=str(scan / "lib" / "libfoo.a") + "(sha.o)"),
+                Occurrence(location=str(tmp_path / "elsewhere" / "x")),
+            ]
+        ),
+    )
+    relativize_scan_paths([component], [str(scan)])
+    assert [o.location for o in component.evidence.occurrences] == [
+        "bin/m",
+        "lib/libfoo.a(sha.o)",
+        str(tmp_path / "elsewhere" / "x"),
+    ]
+
+
 def test_elf_file_symbols_stay_out_of_the_bom(tmp_path):
     result = sbom(str(PLAIN_ELF), deep=True)
     symbols = []

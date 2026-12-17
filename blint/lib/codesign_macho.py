@@ -28,6 +28,7 @@ or memoryviews ever escape this module.
 import hashlib
 import plistlib
 import struct
+from xml.parsers.expat import ExpatError
 
 SUPERBLOB_MAGIC = 0xFADE0CC0
 SUPERBLOB_HEADER_LEN = 12
@@ -698,7 +699,7 @@ def _parse_entitlements_payload(payload: bytes, kind: str) -> dict:
             parsed = plistlib.loads(bytes(payload))
         else:
             return _parse_der_entitlements(bytes(payload))
-    except (plistlib.InvalidFileException, _Asn1Error, ValueError, IndexError) as e:
+    except (plistlib.InvalidFileException, ExpatError, _Asn1Error, ValueError, IndexError) as e:
         return {"decode_error": f"{kind}_{type(e).__name__}"}
     result = _plist_to_plain(parsed)
     return result if isinstance(result, dict) else {"__root__": result}

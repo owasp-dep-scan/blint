@@ -50,7 +50,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from blint.lib.abi import CallingConvention
+from blint.lib.abi import CallingConvention, VariadicRule, variadic_named_parameters
 from blint.lib.memsafe import domain
 from blint.lib.memsafe.frames import FrameLayout
 from blint.lib.memsafe.isa.arm32_tables import split_arm32_mnemonic
@@ -147,6 +147,11 @@ class TransferContext:
     # The function's recovered frame layout, shared by every state of
     # the analysis; the escape rules read its objects.
     frame: FrameLayout | None = None
+    # The address range the caller knows the function occupies, when
+    # its size is not exact. A branch whose target falls past the
+    # decoded listing but inside this range is a continuation the
+    # disassembly window cut off, not a tail call out of the function.
+    function_span: tuple[int, int] | None = None
     # Where a call's summary comes from, when a summary layer is in
     # use. None, the engine's own default, gives every call the
     # conservative effect.
@@ -171,6 +176,14 @@ class TransferContext:
     # binary's own start-up evidence: its argument count is input, and
     # the argument and environment vectors point at input strings.
     program_entry: bool = False
+    # Set for a Windows driver dispatch routine (the IRP_MJ_* handlers
+    # driver_ioctl finds): the second parameter is the IRP, whose input
+    # buffer, user buffer and lengths the driver reads as input.
+    driver_irp: bool = False
+    # Objective-C selector-ref slots, by address, to the address of the
+    # selector string each holds: a load of such a slot names the
+    # selector, so objc_msgSend's selector argument resolves to it.
+    objc_selector_refs: dict[int, int] | None = None
 
     @property
     def ptr_width(self) -> int:
@@ -287,11 +300,131 @@ def entry_state(ctx: TransferContext) -> AbstractState:
         for family in sorted(ctx.convention.callee_saved):
             if family != ctx.convention.stack_pointer and not family.startswith("q"):
                 state.write_register(family, domain.unknown(width))
+    if ctx.driver_irp:
+        _seed_driver_irp(state, ctx)
     return state
 
 
+# The IRP fields a driver dispatch routine reads from an IOCTL request, at
+# the offsets WDK wdm.h defines for the 64-bit (x64 and ARM64) and 32-bit
+# (x86) layouts: _IRP.AssociatedIrp.SystemBuffer, _IRP.UserBuffer,
+# _IRP.Tail.Overlay.CurrentStackLocation, and in the _IO_STACK_LOCATION
+# Parameters.DeviceIoControl union OutputBufferLength, InputBufferLength,
+# IoControlCode and Type3InputBuffer. The IRP's own fields come from
+# _IRP in wdm.h; the stack-location fields from _IO_STACK_LOCATION in
+# wdm.h. The DeviceIoControl members after OutputBufferLength carry
+# POINTER_ALIGNMENT, which is DECLSPEC_ALIGN(8) on _WIN64 and empty on x86,
+# so on 64-bit targets Parameters starts at 0x8 and each member takes an
+# eight-byte slot (0x8, 0x10, 0x18, 0x20), and on x86 Parameters starts at
+# 0x4 and the members follow at four-byte steps (0x4, 0x8, 0xC, 0x10).
+_IRP_INPUT_OFFSETS = {
+    8: {
+        "stack_location": 0xB8,
+        "system_buffer": 0x18,
+        "user_buffer": 0x70,
+        "output_length": 0x08,
+        "input_length": 0x10,
+        "ioctl_code": 0x18,
+        "type3_input": 0x20,
+    },
+    4: {
+        "stack_location": 0x60,
+        "system_buffer": 0x0C,
+        "user_buffer": 0x3C,
+        "output_length": 0x04,
+        "input_length": 0x08,
+        "ioctl_code": 0x0C,
+        "type3_input": 0x10,
+    },
+}
+_DRIVER_IRP_DATA_BASE = 0x7FFF_FFFF_0000
+_DRIVER_IRP_STACK_BASE = 0x7FFF_FFFE_0000
+_DRIVER_IRP_BUFFER_BASES = {
+    "system_buffer": 0x7FFF_FFFF_1000,
+    "user_buffer": 0x7FFF_FFFF_2000,
+    "type3_input": 0x7FFF_FFFF_3000,
+}
+
+
+def _mark_buffer_region(state: AbstractState, key: int, width: int) -> Pointer:
+    """A synthetic data object whose bytes read as input."""
+    pointer = Pointer(Region(RegionKind.DATA, key), domain.constant(0, width))
+    # An open-ended input range covers every load through the pointer.
+    state.mark_input(pointer, None)
+    return pointer
+
+
+def _seed_driver_irp(state: AbstractState, ctx: TransferContext) -> None:
+    """Seed the IRP parameter's input fields for a driver dispatch routine.
+
+    The second integer argument is the IRP. The engine keeps the IRP in
+    a synthetic data region: SystemBuffer and UserBuffer hold pointers to
+    synthetic input regions (the bytes the request carries), the stack
+    location pointer names a region whose DeviceIoControl fields hold
+    the two lengths and the control code as input bytes, and
+    Type3InputBuffer likewise points to an input region. Loads through
+    the buffer pointers then read input bytes, so a finding inside the
+    handler traces back to the request rather than looking like clean
+    code.
+    """
+    registers = ctx.convention.integer_argument_registers
+    width = ctx.ptr_width
+    ptr_size = width // 8
+    offsets = _IRP_INPUT_OFFSETS.get(ptr_size)
+    if offsets is None:
+        return
+    base = _DRIVER_IRP_DATA_BASE
+    stack = _DRIVER_IRP_STACK_BASE
+    irp_pointer = Pointer(Region(RegionKind.DATA, base), domain.constant(0, width))
+    if len(registers) >= 2:
+        state.write_register(registers[1], irp_pointer)
+    elif ctx.arch in ("i386", "arm32"):
+        # The stack-passing conventions put the second argument in the
+        # frame slot the entry state filled from the caller's outgoing area.
+        named = len(registers)
+        entry_sp_bytes = 0 if ctx.convention.link_register is not None else width // 8
+        offset = (
+            entry_sp_bytes
+            + ctx.convention.stack.first_offset
+            + ctx.convention.stack.slot_size * (1 - named)
+        )
+        state.write_frame_slot(offset, ptr_size, irp_pointer)
+    else:
+        return
+    for name in ("system_buffer", "user_buffer"):
+        state.write_data_slot(
+            base + offsets[name],
+            ptr_size,
+            _mark_buffer_region(state, _DRIVER_IRP_BUFFER_BASES[name], width),
+        )
+    state.write_data_slot(
+        base + offsets["stack_location"],
+        ptr_size,
+        Pointer(Region(RegionKind.DATA, stack), domain.constant(0, width)),
+    )
+    for name in ("output_length", "input_length", "ioctl_code"):
+        slot = Pointer(
+            Region(RegionKind.DATA, stack), domain.constant(offsets[name], width)
+        )
+        state.mark_input(slot, 4)
+        state.write_data_slot(
+            stack + offsets[name],
+            4,
+            domain.unknown(32, from_input=True),
+        )
+    state.write_data_slot(
+        stack + offsets["type3_input"],
+        ptr_size,
+        _mark_buffer_region(state, _DRIVER_IRP_BUFFER_BASES["type3_input"], width),
+    )
+
+
 def argument_layout(
-    ctx: TransferContext, widths: tuple[int, ...] | list[int] | None = None, *, tail: bool = False
+    ctx: TransferContext,
+    widths: tuple[int, ...] | list[int] | None = None,
+    *,
+    tail: bool = False,
+    callee_name: str | None = None,
 ) -> list[tuple[str, Any] | None]:
     """Where each argument position lives at a call site.
 
@@ -301,8 +434,9 @@ def argument_layout(
     slot the caller filled, and ``None`` for a position the layout
     cannot place, which every reader takes as the conservative answer.
 
-    The 64-bit targets keep the register positions alone, as they
-    always have: a stack position there stays out of the list.
+    The 64-bit System V and AAPCS64 targets keep the register positions
+    alone, as they always have: a stack position there stays out of the
+    list. Win64 lists its stack positions after the four registers.
 
     On i386 and ARM32, ``widths`` names the byte width of each integer
     argument of a prototype the API table describes, and the positions
@@ -318,6 +452,40 @@ def argument_layout(
     """
     registers = ctx.convention.integer_argument_registers
     if ctx.arch not in ("i386", "arm32"):
+        if not registers:
+            # Go's ABI0 wrappers pass every argument on the stack even on
+            # the 64-bit targets; the register list is empty by design.
+            slot_size = ctx.convention.stack.slot_size
+            first = ctx.convention.stack.first_offset
+            if tail:
+                first += ctx.ptr_width // 8
+            return [("stack", first + slot_size * position) for position in range(STACK_ARGUMENT_SLOTS)]
+        if ctx.convention.variadic is VariadicRule.STACK and callee_name:
+            named = variadic_named_parameters(callee_name)
+            if named is not None:
+                named = min(named, len(registers))
+                layout: list[tuple[str, Any] | None] = [
+                    ("reg", family) for family in registers[:named]
+                ]
+                slot_size = ctx.convention.stack.slot_size
+                first = ctx.convention.stack.first_offset
+                for position in range(named, STACK_ARGUMENT_SLOTS):
+                    layout.append(("stack", first + slot_size * (position - named)))
+                return layout
+        if ctx.convention.name == "win64":
+            # Win64 passes the fifth and later arguments in the caller's
+            # outgoing area, above the 32-byte home area the callee owns
+            # (first_offset 0x20 at the call). A tail jump leaves the
+            # function's own return address at the stack pointer, so the
+            # slots sit one word higher there.
+            slot_size = ctx.convention.stack.slot_size
+            first = ctx.convention.stack.first_offset
+            if tail:
+                first += ctx.ptr_width // 8
+            win64: list[tuple[str, Any] | None] = [("reg", family) for family in registers]
+            for position in range(len(registers), STACK_ARGUMENT_SLOTS):
+                win64.append(("stack", first + slot_size * (position - len(registers))))
+            return win64
         return [("reg", family) for family in registers]
     if widths is None:
         widths = (4,) * STACK_ARGUMENT_SLOTS
@@ -882,6 +1050,11 @@ def _load_content(state: AbstractState, mem: MemoryAccess, ctx: TransferContext,
     """
     size = width or mem.width or 8
     pointer = _resolve_address(state, mem, ctx)
+    if ctx.objc_selector_refs:
+        slot = _data_address_of(pointer)
+        string_va = ctx.objc_selector_refs.get(slot) if slot is not None else None
+        if string_va is not None:
+            return Pointer(Region(RegionKind.DATA, string_va), domain.constant(0, ctx.ptr_width))
     loaded = state.load_through(pointer, size, _address_anchor(state, mem, ctx))
     if isinstance(loaded, Pointer) and size * 8 == ctx.ptr_width:
         return loaded
@@ -903,6 +1076,17 @@ def _load_content(state: AbstractState, mem: MemoryAccess, ctx: TransferContext,
     if isinstance(loaded, Pointer):
         return domain.unknown(size * 8, **domain.input_flags(through))
     return _fit(loaded, size * 8, mem.signed)
+
+
+def _data_address_of(pointer: Pointer) -> int | None:
+    """The absolute address of a pointer into the data region, when constant."""
+    if pointer.region.kind is not RegionKind.DATA:
+        return None
+    key = pointer.region.key
+    offset = pointer.offset.as_constant()
+    if isinstance(key, int) and offset is not None:
+        return key + offset
+    return None
 
 
 def _address_anchor(state: AbstractState, mem: MemoryAccess, ctx: TransferContext) -> int | None:
@@ -1521,7 +1705,11 @@ def _x86_lea(state: AbstractState, ins: Instruction, ctx: TransferContext, outco
 
 
 def _x86_addsub(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
-    """add and sub on a register destination."""
+    """add, sub and their one-step forms on a register destination."""
+    if ctx.arch == "i386" and ins.mnemonic in ("inc", "dec"):
+        # The i386 builds keep the recorded fallback for their one-step
+        # pointer adjustments; the x86-64 forms are modelled.
+        return False
     destinations = _destinations(ins)
     if not destinations or _memory_writes(ins):
         return False
@@ -1531,7 +1719,10 @@ def _x86_addsub(state: AbstractState, ins: Instruction, ctx: TransferContext, ou
         _write_family(state, dest, domain.constant(0, dest.width), ctx)
         return True
     right: StateValue
-    if ins.immediates:
+    subtract = ins.mnemonic in ("sub", "dec")
+    if ins.mnemonic in ("inc", "dec"):
+        right = domain.constant(1, dest.width)
+    elif ins.immediates:
         right = domain.constant(ins.immediates[-1].value, dest.width)
     elif ins.memory:
         right = _load_content(state, ins.memory[0], ctx)
@@ -1542,7 +1733,7 @@ def _x86_addsub(state: AbstractState, ins: Instruction, ctx: TransferContext, ou
         right = _read_content(state, source, ctx)
     left = _read_content(state, dest, ctx)
     _write_family(
-        state, dest, _arithmetic(state, left, right, ins.mnemonic == "sub", dest.width, ctx.ptr_width), ctx
+        state, dest, _arithmetic(state, left, right, subtract, dest.width, ctx.ptr_width), ctx
     )
     return True
 
@@ -1804,6 +1995,8 @@ _X86_HANDLERS: dict[str, Handler] = {
     "lea": _x86_lea,
     "add": _x86_addsub,
     "sub": _x86_addsub,
+    "inc": _x86_addsub,
+    "dec": _x86_addsub,
     "and": _x86_logic,
     "or": _x86_logic,
     "xor": _x86_logic,
@@ -2021,6 +2214,18 @@ def _aarch64_load_store(state: AbstractState, ins: Instruction, ctx: TransferCon
             return False
         size = mem.width // len(destinations)
         pointer = _resolve_address(state, mem, ctx)
+        if ctx.objc_selector_refs and len(destinations) == 1 and size * 8 == ctx.ptr_width:
+            slot = _data_address_of(pointer)
+            string_va = ctx.objc_selector_refs.get(slot) if slot is not None else None
+            if string_va is not None:
+                _write_family(
+                    state,
+                    destinations[0],
+                    Pointer(Region(RegionKind.DATA, string_va), domain.constant(0, ctx.ptr_width)),
+                    ctx,
+                )
+                _apply_writebacks(state, mem, ctx)
+                return True
         through = _through_input_flags(state, mem, ctx)
         loads = []
         for position, dest in enumerate(destinations):

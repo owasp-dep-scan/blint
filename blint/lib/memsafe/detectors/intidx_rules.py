@@ -29,25 +29,75 @@ from blint.lib.memsafe.transfer import _resolve_address
 _STACK_LIMIT = 1 << 20
 
 
+def _metadata_address(value) -> int | None:
+    """An address from metadata, which stores ints or hexadecimal strings."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.strip():
+        try:
+            return int(value.strip(), 16)
+        except ValueError:
+            return None
+    return None
+
+
+def _exported_function_starts(ctx) -> set[int]:
+    """Function starts the binary exports, the strongest real-definition evidence."""
+    starts: set[int] = set()
+    for bucket in ("functions", "exports", "symtab_symbols", "dynamic_symbols"):
+        for entry in ctx.metadata.get(bucket) or ():
+            if not isinstance(entry, dict):
+                continue
+            address = _metadata_address(
+                entry.get("address") or entry.get("rva_start") or entry.get("value")
+            )
+            if address is None:
+                continue
+            flags = str(entry.get("flags") or "")
+            if entry.get("is_exported") or "EXPORTED" in flags.upper():
+                starts.add(address)
+    return starts
+
+
 def _is_fragment(ctx) -> bool:
     """Whether this function starts strictly inside another known function.
 
     The disassembler sometimes carves a mid-function branch target
     out as a ``sub_`` entry; its entry state (fresh parameters at a
     point that is really mid-flight) proves nothing, so the
-    range-based rules stay silent there.
+    range-based rules stay silent there. An overlapping range that
+    itself spans several exported functions is a size derived from a
+    gap (Mach-O compact unwind omits leaf functions), not a containing
+    function, so it does not make the nested exported function a
+    fragment. A named local symbol inside a coherent containing
+    function stays a fragment.
     """
     start = ctx.function.start
+    exported = _exported_function_starts(ctx)
     for entry in ctx.metadata.get("functions") or ():
         if not isinstance(entry, dict):
             continue
-        try:
-            other = int(str(entry.get("address")), 16)
-            size = int(entry.get("size") or 0)
-        except (TypeError, ValueError):
+        other = _metadata_address(entry.get("address"))
+        size = entry.get("size")
+        if other is None or not isinstance(size, int) or size <= 0:
             continue
-        if other < start < other + size:
-            return True
+        end = other + size
+        if not (other < start < end):
+            continue
+        # A coherent function range contains its own export at most and
+        # no other exported function start inside it. An unwind-gap
+        # size that swallows a whole run of exported functions is not a
+        # containing function.
+        contained_exports = {
+            address
+            for address in exported
+            if other <= address < end and address not in (other, start)
+        }
+        if contained_exports or (start in exported and other not in exported):
+            continue
+        return True
     return False
 
 
@@ -512,11 +562,53 @@ def _walk_accesses(ctx):
             _step_replay(state, ins, fx, block, fx.call_names)
 
 
-def _object_span(ctx, ptr, low):
+def _computed_frame_pointer(ins, ctx) -> bool:
+    """Whether the instruction's access goes through a computed address.
+
+    A direct ``[rsp + N]``/``[rbp - N]`` access names a stack slot the
+    compiler laid out; an access through another register addresses
+    whatever address the code computed in it.
+    """
+    sp = ctx.analysis.fixed_point.ctx.convention.stack_pointer if ctx.analysis and ctx.analysis.fixed_point else ""
+    fp = ctx.frame.fp[0] if ctx.frame and ctx.frame.fp else None
+    for mem in ins.memory:
+        if mem.base is not None and not mem.base.implicit and mem.base.family not in (sp, fp):
+            return True
+        if mem.index is not None or mem.offset_register is not None:
+            return True
+    return False
+
+
+def _object_span(ctx, ptr, low, *, computed: bool = False, width: int | None = None):
     """(object_start, total_bytes, verified) for an access range starting at ``low``."""
     if ptr.region.kind is RegionKind.FRAME:
         offset = low
         verified = ctx.frame.verified_object_containing(offset) if ctx.frame else None
+        if (
+            verified is None
+            and computed
+            and ctx.frame is not None
+            and ctx.frame.dwarf_locals
+            and offset < 0
+            and width is not None
+            and width <= ctx.frame.pointer_bytes
+        ):
+            # A scalar-width computed pointer into the local area that
+            # lies outside every listed local: the nearest verified local
+            # below it is the object the address stepped past (an
+            # unsafe.Add or a pointer arithmetic offset folded into a
+            # lea). A wide vector store is the compiler initialising an
+            # unnamed stack temporary, not a scalar out-of-bounds access.
+            below = [
+                obj
+                for obj in ctx.frame.objects
+                if obj.extent is not None
+                and obj.name is not None
+                and obj.start + obj.extent <= offset
+            ]
+            if below:
+                near = max(below, key=lambda obj: (obj.start + obj.extent, obj.start))
+                return near.start, near.extent, True
         piece = _frame_piece(ctx, offset)
         if piece is None:
             return None
@@ -562,7 +654,9 @@ def detect_idx_001(ctx: FunctionContext):
         if span is None:
             continue
         low, high = span
-        obj = _object_span(ctx, ptr, low)
+        obj = _object_span(
+            ctx, ptr, low, computed=_computed_frame_pointer(ins, ctx), width=width
+        )
         if obj is None:
             continue
         start, total, verified = obj

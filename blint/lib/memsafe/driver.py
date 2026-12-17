@@ -420,7 +420,9 @@ def analyze_cfg(
         )
     analysis.blocks = len(blocks)
     if analysis.converged:
-        unresolved = _unresolved_indirect_jump(blocks, instructions, successors, in_states, call_names, ctx.arch)
+        unresolved = _unresolved_indirect_jump(
+            blocks, instructions, successors, in_states, call_names, ctx.arch, ctx.import_names
+        )
         if unresolved is not None:
             # The jump may land on the blocks no path reached, a table
             # the CFG could not read: their states, and every join they
@@ -637,12 +639,15 @@ def _unresolved_indirect_jump(
     reached: Mapping[int, AbstractState],
     call_names: Mapping[int, str] | None,
     arch: str | None = None,
+    import_names: Mapping[int, str] | None = None,
 ) -> int | None:
     """An indirect jump that may land inside the function, when there is one.
 
     The walk ends a path at an indirect jump with no resolved targets
-    and no named slot, as a tail call. That holds only when the jump
-    leaves the function. Where some block of the function is reached by
+    and no named slot, as a tail call. A jump whose register the context's
+    ``import_names`` names (a slot loaded into a register and copied to the
+    one the jump reads) is a tail call into that import. That holds only
+    when the jump leaves the function. Where some block of the function is reached by
     no path, the jump may be a table the CFG could not read whose
     targets are those blocks, and the address of the first such jump
     on a reached block is returned. Alignment padding between functions
@@ -658,6 +663,7 @@ def _unresolved_indirect_jump(
         if (
             leaves_through_jump(ins, successors.get(block, ()))
             and _resolve_call_name(ins, call_names, arch) is None
+            and not (import_names or {}).get(ins.address)
         ):
             return ins.address
     return None
@@ -677,6 +683,32 @@ def _edge_states_differ(previous: Mapping[int, AbstractState], current: Mapping[
     if set(previous) != set(current):
         return True
     return any(not previous[key].same_shape(current[key]) for key in current)
+
+
+def _branch_leaves_function(
+    ins: Instruction,
+    call_names: Mapping[int, str] | None,
+    function_addresses: Mapping[int, int],
+    ctx: TransferContext,
+) -> bool:
+    """Whether a jump or conditional branch target lies outside the function.
+
+    A target the listing does not contain is a tail call, except when
+    the caller knows a wider span for a function whose disassembly
+    window stopped early: inside that span the branch continues code
+    the listing cut off, and no call observation belongs there.
+    """
+    target = ins.target
+    if target is None or target in function_addresses:
+        return False
+    span = ctx.function_span
+    if span is not None and span[0] <= target < span[1]:
+        name = _resolve_call_name(ins, call_names, ctx.arch)
+        if name is None:
+            name = ctx.import_names.get(ins.address)
+        if name is None:
+            return False
+    return True
 
 
 def _walk_block(
@@ -714,11 +746,15 @@ def _walk_block(
             continue
         tail_call = (
             ins.kind is InstructionKind.JUMP
-            and ins.target is not None
-            and ins.target not in function_addresses
+            and _branch_leaves_function(ins, call_names, function_addresses, ctx)
         ) or leaves_through_jump(ins, successor_edges(block))
         if tail_call or ins.kind in (InstructionKind.CALL, InstructionKind.INDIRECT_CALL):
             call_name = _resolve_call_name(ins, call_names, ctx.arch)
+            if call_name is None:
+                # The walk that filled the context named a call whose
+                # callee reached the engine through a loaded GOT slot;
+                # the observation and the detectors read the same name.
+                call_name = ctx.import_names.get(ins.address)
             _record_observation(analysis, _observe(ins, call_name, state, ctx))
             if tail_call:
                 analysis.return_states[ins.address] = state.copy()
@@ -747,10 +783,12 @@ def _walk_block(
             analysis.unmodelled[outcome.unmodelled] += 1
         if ins.kind is InstructionKind.COND_BRANCH:
             branch_states = _narrow_for_branch(state, ins, ctx)
-            if ins.target is not None and ins.target not in function_addresses:
+            if _branch_leaves_function(ins, call_names, function_addresses, ctx):
                 # A conditional tail jump calls on its taken edge, and
                 # the path goes on along the fall-through.
                 call_name = _resolve_call_name(ins, call_names, ctx.arch)
+                if call_name is None:
+                    call_name = ctx.import_names.get(ins.address)
                 _record_observation(analysis, _observe(ins, call_name, branch_states[0], ctx))
                 analysis.return_states[ins.address] = branch_states[0].copy()
         elif ins.kind is InstructionKind.RETURN:
@@ -851,7 +889,7 @@ def _argument_readings(
     lookup = getattr(ctx.summary_provider, "argument_widths", None)
     if lookup is not None and import_name:
         widths = lookup(import_name, import_library)
-    layout = argument_layout(ctx, widths, tail=tail)
+    layout = argument_layout(ctx, widths, tail=tail, callee_name=import_name)
     readings: dict[int, object] = {}
     for position, slot in enumerate(layout):
         if slot is None:

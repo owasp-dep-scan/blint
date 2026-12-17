@@ -133,6 +133,9 @@ class Subprogram:
     ranges: list[tuple[int, int]] = field(default_factory=list)
     frame_base: FrameLocation | None = None
     dwarf_version: int = 0
+    # The position of the compile unit this subprogram was read from in
+    # DebugInfo.compile_units, which carries the unit's DW_AT_language.
+    compile_unit_index: int | None = None
 
 
 @dataclass

@@ -510,6 +510,52 @@ def _binary_callees(ctx: FunctionContext):
     return result
 
 
+def _result_consumed(fx, block: int, start: int, ret_family, seen: set[int]) -> bool:
+    """Whether the return register is read before it is overwritten.
+
+    The scan starts at instruction index ``start`` of ``block`` and follows
+    the block's successors, so a result that lives in the return register
+    across a branch is consumed by the code on either side of it. Where the
+    return register is also the first argument register (arm64), a call or
+    tail jump with the register untouched receives the result as its
+    argument: swift_slowDealloc, objc_release and objc_msgSend$dealloc take
+    the allocation that way.
+    """
+    first_argument = ret_family in fx.ctx.convention.integer_argument_registers[:1]
+    pending = [(block, start)]
+    while pending:
+        block, start = pending.pop()
+        _first, last = fx.blocks[block]
+        settled = False
+        for index in range(start, last + 1):
+            ins = fx.instructions[index]
+            if any(reg.family == ret_family and not reg.implicit for reg in ins.regs_read):
+                return True
+            if any(reg.family == ret_family and not reg.implicit for reg in ins.regs_written):
+                settled = True
+                break
+            if ins.kind in (InstructionKind.CALL, InstructionKind.INDIRECT_CALL):
+                if first_argument:
+                    return True
+                settled = True
+                break
+        if settled:
+            continue
+        final = fx.instructions[last]
+        if final.kind is InstructionKind.RETURN:
+            continue
+        successors = fx.successors.get(block, ())
+        if not successors:
+            if first_argument and final.kind in (InstructionKind.JUMP, InstructionKind.INDIRECT_JUMP):
+                return True
+            continue
+        for destination, _kind in successors:
+            if destination not in seen:
+                seen.add(destination)
+                pending.append((destination, fx.blocks[destination][0]))
+    return False
+
+
 def detect_heap_008(ctx: FunctionContext):
     """HEAP-008: a discarded allocation result, or a leaked allocation."""
     findings = []
@@ -552,23 +598,7 @@ def detect_heap_008(ctx: FunctionContext):
         if block is None:
             continue
         stop = fx.index_of[observation.address]
-        _first, last = fx.blocks[block]
-        discarded = True
-        for index in range(stop + 1, last + 1):
-            ins = fx.instructions[index]
-            if any(
-                reg.family == ret_family and not reg.implicit for reg in ins.regs_read
-            ):
-                discarded = False
-                break
-            if any(
-                reg.family == ret_family and not reg.implicit for reg in ins.regs_written
-            ):
-                break
-            if ins.kind in (InstructionKind.CALL, InstructionKind.INDIRECT_CALL):
-                discarded = True
-                break
-        if not discarded:
+        if _result_consumed(fx, block, stop + 1, ret_family, set()):
             continue
         trace = common.make_trace(
             ctx,

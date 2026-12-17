@@ -251,6 +251,22 @@ def parse_mips(
         regs_read.append(r0)
         regs_written.append(r1)
 
+    elif pat in ("mtc2_imm", "mfc2_imm"):
+        # A COP2 transfer whose unit is named by a selector immediate
+        # (the Octeon crypto units). The general register moves in or out;
+        # the selector is recorded as an immediate.
+        if len(ops) != 2:
+            return _fail(f"expected 2 operands for {mnemonic}")
+        reg = _reg(ops[0])
+        imm = parse_signed_int(ops[1])
+        if reg is None or imm is None:
+            return _fail(f"invalid operands for {mnemonic}")
+        if pat == "mtc2_imm":
+            regs_read.append(reg)
+        else:
+            regs_written.append(reg)
+        immediates.append(Immediate(imm))
+
     elif pat == "dst_imm":
         if len(ops) != 2:
             return _fail(f"expected 2 operands for {mnemonic}")

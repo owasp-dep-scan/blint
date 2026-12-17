@@ -1,0 +1,86 @@
+{
+  "binary": "gcc/linux-x86_64-gnu/openssl-3.5/plain-O2/libcrypto.so (stripped)",
+  "expected": [
+    {
+      "evidence": [
+        {
+          "detail": "SONAME entry 'libcrypto.so.3' names the library",
+          "kind": "dependency",
+          "source": "dynamic_entries",
+          "strength": "strong"
+        },
+        {
+          "detail": "1 symbol(s) under the prefix 'EVP_'",
+          "kind": "symbol-prefix",
+          "source": "symbols",
+          "strength": "weak"
+        },
+        {
+          "detail": "1 symbol(s) under the prefix 'OSSL_'",
+          "kind": "symbol-prefix",
+          "source": "symbols",
+          "strength": "weak"
+        },
+        {
+          "detail": "1 symbol(s) under the prefix 'X509_'",
+          "kind": "symbol-prefix",
+          "source": "symbols",
+          "strength": "weak"
+        },
+        {
+          "detail": "string 'OpenSSL 3.5.4 30 Sep 2025' matched the version pattern",
+          "kind": "version-string",
+          "source": "strings",
+          "strength": "strong"
+        }
+      ],
+      "fips": null,
+      "name": "openssl",
+      "purl": "pkg:generic/openssl@3.5.4",
+      "version": "3.5.4"
+    }
+  ],
+  "metadata": {
+    "dynamic_entries": [
+      {
+        "name": "libcrypto.so.3",
+        "tag": "SONAME",
+        "value": 125355
+      },
+      {
+        "name": "libc.so.6",
+        "tag": "NEEDED",
+        "value": 125345
+      }
+    ],
+    "dynamic_symbols": [
+      {
+        "is_exported": true,
+        "is_imported": false,
+        "name": "EVP_aes_256_gcm"
+      },
+      {
+        "is_exported": true,
+        "is_imported": false,
+        "name": "OSSL_PROVIDER_load"
+      },
+      {
+        "is_exported": true,
+        "is_imported": false,
+        "name": "X509_new"
+      }
+    ],
+    "strings": [
+      {
+        "entropy": 0.5,
+        "secret_type": "",
+        "value": "OpenSSL 3.5.4 30 Sep 2025"
+      },
+      {
+        "entropy": 0.5,
+        "secret_type": "",
+        "value": "ecdsa-with-SHA256"
+      }
+    ]
+  }
+}

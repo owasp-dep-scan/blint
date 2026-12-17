@@ -38,6 +38,7 @@ from blint.lib.memsafe.isa.riscv_parser import (
     parse_riscv_memory,
     parse_riscv_sequence,
 )
+from blint.lib.memsafe.isa.s390x_parser import parse_s390x, parse_s390x_memory
 from blint.lib.memsafe.isa.x86_parser import (
     apply_x86_prefix_records,
     parse_x86,
@@ -45,8 +46,16 @@ from blint.lib.memsafe.isa.x86_parser import (
 )
 
 SUPPORTED_ISAS = frozenset(
-    {"x86_64", "i386", "aarch64", "arm32", "riscv64", "mips32", "mips64", "ppc64le"}
+    {"x86_64", "i386", "aarch64", "arm32", "riscv64", "mips32", "mips64", "ppc64le", "s390x"}
 )
+
+# The architectures whose operand model covers ordinary code well enough to
+# build a block graph from. The s390x table covers the CPACF instructions
+# and a handful of the forms around them, so about half the instructions of
+# a GCC build stay not parsed; each one would end a block with no
+# successor, leaving a straight-line function as disconnected blocks. Its
+# functions record cfg_not_modelled instead.
+CFG_MODELLED_ISAS = SUPPORTED_ISAS - {"s390x"}
 
 
 def normalize_arch(arch_or_triple: str) -> str | None:
@@ -73,6 +82,8 @@ def normalize_arch(arch_or_triple: str) -> str | None:
         return "mips32"
     if head in ("ppc64le", "powerpc64le"):
         return "ppc64le"
+    if head in ("s390x", "s390", "systemz"):
+        return "s390x"
     return None
 
 
@@ -147,6 +158,13 @@ def parse_instruction(
         )
     if norm == "ppc64le":
         return parse_ppc64(
+            assembly,
+            address=address,
+            size=effective_size or 4,
+            raw_bytes=bytes(raw_bytes),
+        )
+    if norm == "s390x":
+        return parse_s390x(
             assembly,
             address=address,
             size=effective_size or 4,
@@ -243,6 +261,8 @@ def parse_memory_operand(
         mem = parse_mips_memory(operand_text, reg_width=reg_width)
     elif norm == "ppc64le":
         mem = parse_ppc64_memory(operand_text)
+    elif norm == "s390x":
+        mem = parse_s390x_memory(operand_text)
     if mem is None:
         return None
     return (
@@ -279,6 +299,7 @@ def _nyxstone_triple_for(arch_target: str, mode: str | None = None) -> tuple[str
         _is_arm32_target,
         _merge_features,
         _to_nyxstone_triple,
+        decode_cpu_for_arch,
     )
 
     head, sep, rest = (arch_target or "").strip().partition("-")
@@ -289,10 +310,10 @@ def _nyxstone_triple_for(arch_target: str, mode: str | None = None) -> tuple[str
     if _is_arm32_target(nyx_triple):
         arm_t, thumb_t = _arm32_mode_triples(nyx_triple)
         nyx_triple = thumb_t if mode == "thumb" else arm_t
-    elif norm == "ppc64le":
-        cpu = "pwr8"
     elif norm in _MIPS_DEFAULT_CPU:
         cpu = _MIPS_DEFAULT_CPU[norm]
+    else:
+        cpu = decode_cpu_for_arch(nyx_triple)
     features = _merge_features(_default_disassembly_features(nyx_triple), "")
     return nyx_triple, cpu, features
 
@@ -338,14 +359,62 @@ def _data_record(data: bytes, *, address: int, arch: str, mode: str | None) -> I
     )
 
 
-def _decode_prefix(instance: Any, byte_data: bytes, address: int) -> list:
-    """The longest prefix of ``byte_data`` nyxstone decodes, as nyxstone records."""
+def _arm32_pre_v8_instance(triple: str, cpu: str, features: str) -> Any:
+    """The ARM32 instance without the ARMv8 features, or None off ARM32.
+
+    ARMv8 AArch32 dropped swp/swpb and the generic coprocessor transfers,
+    so the decode features that admit the ARMv8 Crypto Extension fail
+    those ARMv7 words; the prefix decode retries such a word here.
+    """
+    from blint.lib.disassembler import ARM32_PRE_V8_FEATURES, _is_arm32_target, _merge_features
+
+    if not _is_arm32_target(triple):
+        return None
+    try:
+        return _nyxstone_instance(triple, cpu, _merge_features(features, ARM32_PRE_V8_FEATURES))
+    except ValueError:
+        return None
+
+
+def _decode_prefix(
+    instance: Any,
+    byte_data: bytes,
+    address: int,
+    *,
+    fallback: Any = None,
+    structured: bool = False,
+) -> list:
+    """The longest prefix of ``byte_data`` nyxstone decodes, as nyxstone records.
+
+    With ``fallback``, a word the main instance rejects gets one try with
+    it, and the decode carries on past the word when that succeeds.
+    """
     from blint.lib.disassembler import _longest_decodable_prefix, _try_disassemble
 
-    byte_list = list(byte_data)
-    decoded = _try_disassemble(instance, byte_list, address)
-    if decoded is None:
-        decoded = _longest_decodable_prefix(instance, byte_list, address)
+    decoded: list = []
+    offset = 0
+    while offset < len(byte_data):
+        rest = list(byte_data[offset:])
+        chunk = _try_disassemble(instance, rest, address + offset, structured=structured)
+        if chunk is None:
+            chunk = _longest_decodable_prefix(
+                instance, rest, address + offset, structured=structured
+            )
+        decoded.extend(chunk)
+        offset += sum(len(ins.bytes) for ins in chunk)
+        if offset >= len(byte_data) or fallback is None:
+            break
+        older = _try_disassemble(
+            fallback,
+            list(byte_data[offset : offset + 4]),
+            address + offset,
+            1,
+            structured=structured,
+        )
+        if not older:
+            break
+        decoded.extend(older)
+        offset += sum(len(ins.bytes) for ins in older)
     return decoded
 
 
@@ -516,7 +585,12 @@ def decode_function_bytes(
     if norm == "ppc64le" and not stop_at_undecodable:
         decoded, runs = _decode_ppc64_runs(instance, byte_data, address)
     else:
-        decoded = _decode_prefix(instance, byte_data, address)
+        decoded = _decode_prefix(
+            instance,
+            byte_data,
+            address,
+            fallback=_arm32_pre_v8_instance(nyx_triple, cpu or default_cpu, merged_feats),
+        )
         consumed = sum(len(ins.bytes) for ins in decoded)
         if consumed < len(byte_data) and not stop_at_undecodable:
             runs = [(consumed, len(byte_data))]
@@ -568,6 +642,7 @@ def decode_binary_function(
         _arm32_mode_at,
         _arm32_section_for_address,
         _is_arm32_target,
+        decode_cpu_for_arch,
         mips_cpu_from_elf,
     )
 
@@ -584,8 +659,11 @@ def decode_binary_function(
         norm = normalize_arch(arch_target)
         cpu = ""
         if norm in ("mips32", "mips64"):
-            # The ISA level in e_flags; decode_function_bytes falls back to r2.
+            # The ISA level, or the Octeon machine value, in e_flags;
+            # decode_function_bytes falls back to r2.
             cpu = mips_cpu_from_elf(parsed_obj)
+        elif norm == "s390x" or norm == "ppc64le":
+            cpu = decode_cpu_for_arch(arch_target)
         return decode_function_bytes(
             byte_data,
             address=aligned,

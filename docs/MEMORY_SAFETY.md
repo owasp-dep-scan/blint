@@ -96,8 +96,9 @@ A finding is a defect the machine code proves. It has:
 - `trace`: at least one step. A finding without a trace is rejected when it is
   built and never reaches the output. Each step has `address`,
   `function_start`, `function_name` and `function_shape` (set for a step in a
-  function other than the finding's), `role` and `instruction` (the
-  disassembly text).
+  function other than the finding's), `role`, `instruction` (the disassembly
+  text), and `caller`/`callee` on a `crossing` step naming the safe-language
+  caller and the C or C++ callee.
 - `finding_id` and `fingerprint`.
 
 ### Trace roles
@@ -115,6 +116,7 @@ A finding is a defect the machine code proves. It has:
 | `index` | where an index value comes from |
 | `format` | where a format string comes from |
 | `input` | a value from a known input source, such as `read` or a parameter of an exported function |
+| `crossing` | the call where memory-safe code crosses into C or C++ (Rust `extern "C"`, Go cgo through `crosscall2` or `runtime.cgocall`, Swift calling C) |
 
 `source`, `index`, `format` and `input` exist because the copy, index,
 format-string and integer rules have steps that none of the other roles
@@ -172,7 +174,7 @@ parts of the binary the rules were run over and which they could not be.
 | `binary` | The same object as in a finding, with the slice for a universal Mach-O. Every slice of a universal binary gets its own record: the primary is analysed from the top-level metadata, every other slice from its own `slice_disassembly` block under its own architecture, and the slices share the one per-binary budget in fat-index order (primary first), so a slice the budget did not reach has its functions recorded as `budget-exhausted` rather than dropped. A hybrid ARM64EC or ARM64X image keeps its own architecture name; its functions decode per code range as one of the modelled instruction sets. |
 | `functions_known` | Functions blint found: those with an address in `functions`, `discovered_functions` and the constructor, destructor, exception and unwind lists. |
 | `functions_analysed` | Functions the selected rules ran over to the end. With no rule selected that is every function that was disassembled and within budget, and `rules_run` is empty; read `rules_run` before taking a high number as a clean result. |
-| `not_assessed` | One entry per thing not analysed: `scope` (`function` or `binary`), `reason`, `address` and `name` for a function, and `detail`. |
+| `not_assessed` | One entry per thing not analysed: `scope` (`function`, `binary` or `rule`), `reason`, `address` and `name` for a function, the rule id as `name` for a rule, and `detail`. A `rule` entry says a selected rule was not run on this binary at all; it is not counted in `not_assessed_counts`. |
 | `not_assessed_counts` | Entries per reason. Every reason is present, with 0 when unused. |
 | `complete` | True when `not_assessed` is empty. |
 | `rules_run` | The ids of the rules run on this binary. Empty when no rule was selected or the binary was not assessed. |
@@ -183,7 +185,10 @@ Reasons:
 | Reason | Meaning |
 | ------ | ------- |
 | `unknown-architecture` | The binary has no instruction model, or no selected rule claims this architecture. One binary-level entry, no analysed functions, when the whole binary has no model; one entry per function when only the selected rules do not claim it. This covers every architecture outside `MODELLED_ARCHITECTURES` (x86-64, AArch64, i386 and ARM32), WebAssembly, managed .NET images and Dalvik files. ARM64EC and ARM64X images keep their own architecture name but are analysed per function: each function decodes as one of the modelled instruction sets through its code range. No architecture borrows another's model, and a rule that does not claim an architecture is recorded as not assessed for that rule, never silently clean. |
-| `not-disassembled` | A function that was found but not disassembled, or, as one binary-level entry, a binary with no disassembly (nyxstone missing, a FairPlay-encrypted slice, or a universal Mach-O slice that was not disassembled: an encrypted or unparseable slice, or a file parsed without `--disassemble`). |
+| `not-disassembled` | A function that was found but not disassembled, or, as one binary-level entry, a binary with no disassembly (nyxstone missing, or a universal Mach-O slice that was not disassembled: an unparseable slice, or a file parsed without `--disassemble`). A single encrypted Mach-O slice records every known function with `encrypted-text` instead. |
+| `encrypted-text` | A Mach-O slice whose `LC_ENCRYPTION_INFO` or `LC_ENCRYPTION_INFO_64` has `cryptid` not zero (App Store FairPlay encryption). Its text is never decoded; every function the metadata knows is listed with this reason and a detail naming the `cryptid`. |
+| `abi-not-modelled` | The function's language has its own calling convention and this architecture's convention is not in `blint.lib.abi`. A Go function on an architecture without a Go ABI record, or a Swift function on one without the Swift convention, is recorded here rather than read under the C convention. |
+| `platform-not-claimed` | No selected rule claims the binary's format or platform. The rule registry records per-format and per-platform claims beside the per-architecture ones; a format or platform a rule does not claim is not assessed for that rule, never silently clean. Each selected rule that does not claim the platform also gets one `rule` entry with this reason. |
 | `no-cfg` | The function has no control-flow graph. |
 | `budget-exhausted` | A work limit was reached. |
 | `decoder-disagreement` | Two decoders disagree on the function's instructions. Nothing produces it yet; it is for a cross-check between decoders. |
@@ -218,32 +223,32 @@ the engine pass itself runs on all four modelled architectures.
 
 | Rule | CWE | Confidence | Default | Precision (subset gate) |
 | ---- | --- | ---------- | ------- | ----------------------- |
-| `BLINT-MS-COPY-001` | 121, 122, 787 | high | on | 100% (72 findings) |
-| `BLINT-MS-COPY-002` | 121, 787 | high | on | 100% (38 findings) |
-| `BLINT-MS-COPY-003` | 120 | medium | off | 78% (80 findings) |
+| `BLINT-MS-COPY-001` | 121, 122, 787 | high | on | 100% (76 findings) |
+| `BLINT-MS-COPY-002` | 121, 787 | high | on | 100% (40 findings) |
+| `BLINT-MS-COPY-003` | 120 | medium | off | 80% (92 findings) |
 | `BLINT-MS-COPY-004` | 805 | medium | off | 50% (32 findings) |
 | `BLINT-MS-STR-001` | 131 | high | on | 100% (50 findings) |
-| `BLINT-MS-STR-002` | 170 | medium | off | 83% (24 findings); no precision-arm findings to hand-read |
-| `BLINT-MS-SIZE-001` | 467 | medium | off | 100% (1 finding); labelled shapes are inlined |
+| `BLINT-MS-STR-002` | 170 | medium | off | 83% (24 findings) |
+| `BLINT-MS-SIZE-001` | 467 | medium | off | 100% (1 findings) |
 | `BLINT-MS-COPY-005` | 475 | high | on | 100% (44 findings) |
 | `BLINT-MS-RET-001` | 787 | high | on | 100% (34 findings) |
-| `BLINT-MS-RET-002` | 252 | medium | on | 100% (22 findings) |
-| `BLINT-MS-UNINIT-002` | 457 | medium | on | 100% (8 findings) |
+| `BLINT-MS-RET-002` | 252 | medium | on | 100% (24 findings) |
+| `BLINT-MS-UNINIT-002` | 457 | medium | on | 100% (10 findings) |
 | `BLINT-MS-NULL-002` | 690 | medium | on | 100% (52 findings) |
 | `BLINT-MS-NULL-003` | 253 | high | on | 100% (10 findings) |
 | `BLINT-MS-FMT-002` | 685 | low | off | 62% (16 findings) |
-| `BLINT-MS-STACK-002` | 562, 825 | high | off | 49% (122 findings) |
-| `BLINT-MS-STACK-003` | 770 | high | on | 95% (42 findings) |
-| `BLINT-MS-UNINIT-001` | 457, 908 | low | off | 6% (164 findings) |
+| `BLINT-MS-STACK-002` | 562, 825 | high | off | 59% (102 findings) |
+| `BLINT-MS-STACK-003` | 770 | high | on | 95% (44 findings) |
+| `BLINT-MS-UNINIT-001` | 457, 908 | low | off | 2% (517 findings) |
 | `BLINT-MS-FD-001` | 416, 415 | high | off | 56% (36 findings) |
 | `BLINT-MS-FD-002` | 672, 1341 | medium | off | 91% (22 findings) |
 | `BLINT-MS-HEAP-007` | 416, 415 | medium | off | 33% (30 findings) |
-| `BLINT-MS-HEAP-008` | 401 | high/low | off | 8% (48 findings) |
-| `BLINT-MS-IDX-003` | 122, 787, 125 | high | on | 100% (8 findings) |
-| `BLINT-MS-IDX-004` | 129, 839 | medium | off | 3% (964 findings) |
-| `BLINT-MS-INT-004` | 789 | medium | off | 26% (70 findings) |
-| `BLINT-MS-PTR-001` | 822 | low | off | 33% (24 findings) |
-| `BLINT-MS-PTR-002` | 469 | medium | off | 60% (20 findings) |
+| `BLINT-MS-HEAP-008` | 401 | high/low | off | 8% (52 findings) |
+| `BLINT-MS-IDX-003` | 122, 787, 125 | high | on | 100% (10 findings) |
+| `BLINT-MS-IDX-004` | 129, 839 | medium | off | 2% (1599 findings) |
+| `BLINT-MS-INT-004` | 789 | medium | off | 27% (88 findings) |
+| `BLINT-MS-PTR-001` | 822 | low | off | 11% (94 findings) |
+| `BLINT-MS-PTR-002` | 469 | medium | off | 50% (24 findings) |
 | `BLINT-MS-API-001` | 242 | low (info) | on (review) | counted apart |
 | `BLINT-MS-API-002` | 676 | low (info) | on (review) | counted apart |
 | `BLINT-MS-HEAP-001` | 416 | high | off | 71% (62 findings) |
@@ -252,19 +257,263 @@ the engine pass itself runs on all four modelled architectures.
 | `BLINT-MS-HEAP-004` | 761 | high | on | 100% (10 findings) |
 | `BLINT-MS-HEAP-005` | 762 | high | on | 100% (42 findings) |
 | `BLINT-MS-HEAP-006` | 401 | medium | off | 75% (16 findings) |
-| `BLINT-MS-NULL-001` | 690 | medium | off | 21% (58 findings) |
+| `BLINT-MS-NULL-001` | 690 | medium | off | 19% (62 findings) |
 | `BLINT-MS-FMT-001` | 134 | medium | off | 100% (124 findings) |
 | `BLINT-MS-INT-001` | 190, 680 | medium | off | 75% (8 findings, x86_64 only) |
 | `BLINT-MS-INT-002` | 195 | medium | off | 100% (8 findings) |
 | `BLINT-MS-INT-003` | 197 | medium | off | 100% (6 findings) |
-| `BLINT-MS-IDX-001` | 129, 787, 125 | medium | off | 100% (13 findings, x86_64 only) |
+| `BLINT-MS-IDX-001` | 129, 787, 125 | medium | off | 88% (16 findings, x86_64 only) |
 | `BLINT-MS-IDX-002` | 193 | low | off | no findings on the subset (x86_64 only) |
-| `BLINT-MS-STACK-001` | 789, 770 | medium | off | 67% (18 findings) |
+| `BLINT-MS-STACK-001` | 789, 770 | medium | off | 67% (24 findings) |
+
+Rules also claim binary formats beside architectures (`formats` on the
+registry entry: `elf`, `pe`, `macho`, `wasm`, `dex`). Every production rule
+registers `elf`, `pe` and `macho`, the formats its tier-1 corpus and platform
+tables measured; WebAssembly and Dalvik binaries have no native instruction
+model and are recorded with `unknown-architecture` before a rule runs. A
+binary whose format no selected rule claims records its functions with
+`platform-not-claimed` rather than clean, the same way an unclaimed
+architecture records `unknown-architecture`.
+
+The format alone does not say which platform's contracts a binary was built
+for, so the registry also keys claims by platform (`platforms` on the
+registry entry): `elf-linux`, `elf-android`, `pe-windows` and `macho-apple`.
+An ELF file is `elf-android` when blint reads Android targeting from it
+(`.note.android.ident` or bionic's `/system/bin/linker` interpreter) and
+`elf-linux` otherwise. A default-on rule claims only the platforms it has a
+measured precision on: `elf-linux`, `pe-windows` and `macho-apple`. Android
+has no precision arm, so on an Android ELF every default-on rule is recorded
+as a `rule` entry with `platform-not-claimed` and the detail `no measured
+precision on elf-android`, and a function no selected rule claims there is
+recorded with the same reason. Rules off by default claim every platform,
+since they are only run when asked for.
+
+### Memory-safe languages and platform contracts
+
+Every function is attributed to a language from evidence, never from its
+name or its file name: the compile unit's `DW_AT_language`, Go's pclntab,
+symbol mangling, runtime markers and sections, a WASM module's producers
+section, with `unknown` for a function no evidence names. The attribution is
+reported in the metadata under `languages` (see [METADATA.md](./METADATA.md))
+and is read by the runner for memory-safe code and for calling conventions.
+A managed `.NET` assembly is recorded with its `dotnet` marker; its IL method
+bodies stay outside the native function list, so no native function is
+attributed to `.NET` from an empty symbol table.
+
+Code attributed to Rust, Go or Swift is still analysed, but a finding inside
+it is reported only when one of two things holds. Either the defect involves a
+crossing from the memory-safe side into C or C++ (the sink is a C function
+reached through it, or the C side writes through a pointer the safe side
+passed), or it is a raw-pointer store or load that the language's own check
+did not cover: no dominating bounds-check branch to the language's panic or
+trap function (`panic_bounds_check`, Go's `runtime.panic*` family, Swift's
+`_assertionFailure` or `brk`/`ud2`) reaches the access. Findings in C or C++
+code linked into a Rust or Go binary are reported like any other C code. The
+suppressed findings are listed under `suppressed` in the output file with the
+rule, address, function, language and reason; they are never silently
+dropped. When the defect is reached from the memory-safe side, the trace
+carries a `crossing` step naming the caller, the callee, the call instruction
+and its address; a cgo call records the C wrapper `runtime.cgocall` or
+`crosscall2` reaches.
+
+Several limits keep that suppression from hiding C defects. A symbol name
+prefix such as `rust_` or `swift_` never marks a function as memory-safe
+code; only DWARF, Go's pclntab or the language's mangling does. The panic
+functions that count as a language check are the bounds-check panics only,
+and a call to one is recognised through its GOT relocation as well as a
+direct call. A check suppresses a store only when its branch dominates the
+store, branches to a bounds-check panic, and compares a value that shares
+its source with the store's index. Across a call, the Swift error register
+(`x21` on arm64, `r12` on x86-64) is not preserved, and neither are the
+Swift and Go ABIInternal return registers. When a binary has both
+`.eh_frame` and `.debug_frame` (Go code in a cgo binary), the `.debug_frame`
+FDEs are read too, so Go functions get their frame records.
+
+The engine knows the calling convention of the function it analyses or
+records it as `abi-not-modelled`. Go functions use ABIInternal (integer
+arguments in `rax, rbx, rcx, rdi, rsi, r8, r9, r10, r11` on amd64 and
+`x0`-`x15` on arm64, with `r14`/`x28` holding the goroutine pointer) except
+the stack-based `.abi0` wrappers; Swift functions use the Swift convention
+that keeps `self` in `r13`/`x20` and the error result in `r12`/`x21`; Rust
+uses the C ABI. RISC-V 64 has no engine model yet, so its builds record the
+binary-level `unknown-architecture` reason rather than borrowing another
+model.
+
+Platform runtimes and families are part of the API table and the engine:
+
+- **Windows.** `__security_check_cookie`, `__security_init_cookie` and
+  `__GSHandlerCheck` are modelled, with `__report_gsfailure` and
+  `__report_rangecheckfailure` terminating the failure path rather than a
+  defect path. The x64 `.pdata`/`.xdata` unwind codes give the frame's stack
+  allocation and saved-register slots for frame recovery. The CRT and UCRT
+  allocation families are separate families in the table:
+  `malloc`/`free` from `msvcrt.dll` and the UCRT,
+  `_aligned_malloc`/`_aligned_free`, `HeapAlloc`/`HeapFree`,
+  `LocalAlloc`/`LocalFree`, `GlobalAlloc`/`GlobalFree`,
+  `VirtualAlloc`/`VirtualFree`, `CoTaskMemAlloc`/`CoTaskMemFree` and
+  `SysAllocString`/`SysFreeString`. `LocalAlloc` and `GlobalAlloc` share
+  the `local` family, because Microsoft's "Global and Local Functions" page
+  says the two sets are the same on 32-bit and 64-bit Windows and either
+  free releases either allocation. `LocalFree` and `GlobalFree` accept NULL
+  (the `LocalFree` page says a NULL handle is ignored), so an unchecked
+  `LocalFree(LocalAlloc(...))` is not a NULL defect. The heap rules and
+  `BLINT-MS-HEAP-005` read a release as a free when its family is one of the
+  heap families: `malloc`, `new`, `new_array`, `heap`, `aligned_malloc`,
+  `cotaskmem`, `glib`, `local`, `olestring` (BSTR), `virtual`, `swift` and
+  `objc`. `VirtualFree` frees only with `MEM_RELEASE` (0x8000) as its third
+  argument; `MEM_DECOMMIT` keeps the reservation and is not a free. So a
+  `HeapAlloc` block passed to `LocalFree`, a `LocalAlloc` block passed to
+  `HeapFree` and a BSTR passed to `LocalFree` are `HEAP-005`, and a second
+  `LocalFree` or `VirtualFree(p, 0, MEM_RELEASE)` of the same block is
+  `HEAP-002`. The Windows system DLL entries
+  (kernel32, ntdll, ole32, oleaut32, ws2_32) are the `win32` family, which
+  every PE reads, so they apply to a binary that links its C runtime
+  statically (MSVC `/MT`) or links none. An import call through a register
+  the slot was loaded into keeps its name after an earlier call when the
+  register is one the binary's convention preserves (`mov rbx, [rip+slot]`
+  followed by two `call rbx`; on Windows x64 `rdi` and `rsi` too), through a
+  register copy, and in a tail jump that reads the slot (`jmp [rip+slot]`).
+  The MSVC and mingw CRTs compile `sprintf`, `snprintf`, `vsprintf`,
+  `vsnprintf` and `sscanf` as local wrappers around the UCRT's
+  `__stdio_common_vsprintf` and `__stdio_common_vsscanf`. A local function
+  that passes its own buffer, count (or `(size_t)-1`), format and va_list
+  straight to one of those, or that calls such a wrapper with its own
+  buffer, count and format and a va_list over its own variadic arguments, or
+  that calls the entry point itself with such a va_list (mingw-w64's
+  `snprintf` and `sscanf`), is read as the library function it stands for, so its callers get the same
+  copy, overlap and format checks as an imported `sprintf`. Where a call to
+  a local function is not one of those shapes, `BLINT-MS-COPY-002` also
+  reads the callee's own summary: a write bounded by an argument length
+  larger than the destination is reported at the call. MSVC gives a leaf
+  function no `.pdata` entry, and a DLL without exports or symbols then
+  names no start for it. Code in the gaps between `.pdata` extents that
+  follows `int3` (x64) or `udf #0` (ARM64) padding and ends in a return or
+  jump is discovered as a function (listed in `discovered_functions` with
+  source `pdata-gap`); an `int3` inside a
+  function after a call that does not return does not split it. MSVC ARM64
+  shrink-wraps functions into contiguous `.pdata` entries whose later
+  fragments have no prolog of their own (a packed `PACKED_FRAGMENT` entry,
+  or unpacked prolog codes that reach `end_c` before `end`); a fragment that
+  starts where the previous entry ends is joined to it, marked
+  `fragment_of` in the `exceptions` metadata, and the first entry gets a
+  `function_length` covering the whole function. The `_s` secure CRT functions
+  carry their destination-size argument as a write limit, so a length above
+  it reads as a refused call rather than a write; the copy rules do not
+  read the `_s` names yet, so no `_s` call produces a copy finding. The IRP
+  fields of a Windows driver dispatch routine
+  (`AssociatedIrp.SystemBuffer` at `0x18` on x64/ARM64 and `0x0C` on x86,
+  `UserBuffer` at `0x70`/`0x3C`, `Tail.Overlay.CurrentStackLocation` at
+  `0xB8`/`0x60`, and in the stack location `OutputBufferLength`,
+  `InputBufferLength`, `IoControlCode` and `Type3InputBuffer` at `0x08`,
+  `0x10`, `0x18` and `0x20` on x64/ARM64 and at `0x04`, `0x08`, `0x0C` and
+  `0x10` on x86) are input sources, per WDK `wdm.h`. The stack-location
+  members after the first carry `POINTER_ALIGNMENT`, which is eight bytes
+  on 64-bit Windows, and the x86 structure is packed to four bytes.
+- **Apple.** arm64e authenticated stubs in `__auth_stubs` (and their
+  pointers in `__auth_got`) resolve to the same import names as plain stubs
+  and, like `__stubs` and `__stub_helper`, are linker trampolines that are
+  never listed or analysed as functions. The compact unwind table ends with
+  a sentinel entry one byte past the end of `__text`; it is not a function
+  either, and the last real function ends at the end of `__text`. A path
+  through a block that ends in a trap with no successor (the `brk #0xc471`
+  an arm64e epilogue reaches when authentication fails, `ud2`, `brk` after
+  a call that does not return) ends there and is not counted as a dropped
+  path, so the authenticated tail `b _free` after `autibsp`, `eor`, `tbz`
+  and `brk` is read like the arm64 tail branch,
+  and the operand model decodes the PAC forms (`pacibsp`, `autibsp`,
+  `retab`, `blraa`, `blraaz`, `braa`, `braaz`, `pacda`, `autda`, `paciza`)
+  with their target registers. Objective-C message sends resolve selectors
+  from `__objc_selrefs`: sends through `objc_msgSend` and the linker's
+  `objc_msgSend$<selector>` stubs to `alloc`, `copy`, `release`, `dealloc`
+  and `autorelease` take those selector contracts. `release` drops one
+  reference and is not a deallocation, because manual reference counting
+  releases a pointer once per `retain` and the object stays valid while
+  another reference holds it; only `dealloc` frees. An unknown selector and
+  `objc_msgSend_stret` stay conservative, and `objc_msgSendSuper2` only
+  summarises allocation selectors because its first argument is the
+  `objc_super` structure. The Swift runtime allocation calls
+  `swift_allocObject` and `swift_slowAlloc` and the deallocation
+  `swift_slowDealloc` carry their own `swift` family, and an Objective-C
+  `alloc` and `dealloc` the `objc` family, so either paired with `free` is
+  `HEAP-005` and a second `swift_slowDealloc` is `HEAP-002`; the allocations never
+  return NULL, because `swift_slowAlloc` crashes when the allocator fails.
+  `swift_retain` and `swift_release` change the reference count and are
+  conservative calls, not allocations or deallocations. A Mach-O slice with
+  `LC_ENCRYPTION_INFO` or `LC_ENCRYPTION_INFO_64` `cryptid` not zero is not
+  decoded; every known function is listed as `encrypted-text`. The other
+  slices of a universal file are decoded and analysed under their own
+  architectures whether the encrypted slice is the primary one or not.
+- **Android.** bionic's FORTIFY variants are in the table with the object-size
+  argument positions bionic's `bits/fortify` headers declare, which differ
+  from glibc's for `__fgets_chk` (stream at 2, object size at 3) and
+  `__fread_chk` (stream at 3, object size at 4); the rest of the exported
+  `_chk` family (`__write_chk`, `__pwrite_chk`, `__readlinkat_chk`,
+  `__sendto_chk`, `__poll_chk`, `__ppoll_chk`, `__memchr_chk`,
+  `__memrchr_chk`, `__strrchr_chk`, `__stpcpy_chk`, `__stpncpy_chk`,
+  `__mempcpy_chk`, `__strlcpy_chk`, `__strlcat_chk`, `__FD_SET_chk`,
+  `__FD_CLR_chk`, `__FD_ISSET_chk`) is recorded with its own positions and
+  citations. Scudo is bionic's allocator from Android 11 and stays in the
+  `malloc` family.
 
 Precision is the gate's per-rule precision over the committed subset (both
 stripped states, every build), excluding the two API reviews, which are
 counted apart everywhere. A rule that is off by default says why in its
 `precision_note` in the output file.
+
+#### Per-platform claims and measured precision
+
+The default-on rules claim x86-64 and AArch64 on Linux, on the Windows PE
+(mingw and MSVC) and on macOS (arm64, arm64e and x86-64) tier-1 builds at
+both optimisation levels, plain and stripped. Every finding those builds
+produced matched a labelled line, with no negative-control hit.
+The counts below are the findings from both strip states and both levels; a
+rule with no finding there is marked `no findings`. The 13 hand-read Linux,
+Windows, macOS, Rust and Go precision arms listed in
+`310-327-329-precision-review.md` produced no finding for any enabled rule.
+The corpus holds no Android precision arm, because its README notes that
+F-Droid and Termux publish stripped libraries without separate symbols. The
+Android column is what the default-on rules found on the tier-1 Android
+builds when run there; without a precision arm the default-on rules do not claim
+`elf-android`, and an Android binary records each of them as not assessed
+with `platform-not-claimed`.
+Rules off by default are not default-on on any platform; their precision in
+the table above is the Linux subset measurement.
+
+| Rule | Windows PE | macOS | Android | Precision arms |
+| ---- | ---------- | ----- | ------- | -------------- |
+| `BLINT-MS-COPY-001` | 100% (18) | 100% (36) | 100% (16) | no findings |
+| `BLINT-MS-COPY-002` | 100% (32) | 100% (36) | 100% (24) | no findings |
+| `BLINT-MS-COPY-005` | 100% (4) | 100% (24) | 100% (16) | no findings |
+| `BLINT-MS-STR-001` | 100% (6) | 100% (12) | 100% (8) | no findings |
+| `BLINT-MS-RET-001` | no findings | 100% (12) | 100% (8) | no findings |
+| `BLINT-MS-RET-002` | 100% (8) | 100% (12) | 100% (8) | no findings |
+| `BLINT-MS-UNINIT-002` | no findings | 100% (12) | 100% (8) | no findings |
+| `BLINT-MS-NULL-002` | 100% (16) | 100% (12) | 100% (8) | no findings |
+| `BLINT-MS-NULL-003` | no findings | 100% (12) | 100% (8) | no findings |
+| `BLINT-MS-STACK-003` | 100% (16) | 100% (12) | 100% (8) | no findings |
+| `BLINT-MS-IDX-003` | 100% (12) | 100% (6) | 100% (4) | no findings |
+| `BLINT-MS-HEAP-002` | no findings | no findings | no findings | no findings |
+| `BLINT-MS-HEAP-004` | 100% (10) | 100% (6) | 100% (4) | no findings |
+| `BLINT-MS-HEAP-005` | no findings | 100% (36) | 100% (24) | no findings |
+| `BLINT-MS-API-001` | counted apart | counted apart | counted apart | counted apart |
+| `BLINT-MS-API-002` | counted apart | counted apart | counted apart | counted apart |
+
+`ARM32` and `i386` are modelled by the engine but are not claimed by the
+default-on rules, so the Android armv7 and Windows i386 tier-1 builds are
+recorded as `unknown-architecture` rather than silently clean. The platform
+parity test (`tests/test_memsafe_platform_parity.py`, corpus checkout only)
+compares each platform's findings with the Linux build of the same fixture
+and names every difference with its reason. The ones left are differences in
+the binaries, not in the detectors: operator new and delete linked as local
+code over `malloc` and `free` (MSVC and mingw), constant-size copies the
+compiler inlined, C library calls that mingw links as local routines, the
+MSVC `/MT` builds where the whole C runtime is local code with no import
+name or symbol, MSVC `/Od` format literals in writable `.data`, a store that
+the MSVC line table attributes to the next line, accesses the Linux build
+optimised away, and the Mach-O and PE direct binding of the `bin06` helper
+call that ELF interposition leaves unresolved. Leaf functions without
+`.pdata`, shrink-wrapped ARM64 `.pdata` fragments and the CRT stdio
+wrappers no longer cause differences.
 
 ### Copies: COPY-001 to COPY-004
 

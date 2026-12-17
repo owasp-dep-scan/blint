@@ -14,7 +14,10 @@ register for, and the XER summary-overflow read of the fixed-point
 compares and record forms.
 
 The invalid ``bcctr`` encodings (BO bit 2 clear) are refused through the
-fork's ``unpredictable`` mark.
+fork's ``unpredictable`` mark. ``darn`` builds over the fork's
+``memory_incomplete`` mark instead of refusing on it: LLVM gives the
+field naming its random-number source a memory operand shape the fork
+cannot decompose, and the instruction only writes its target register.
 """
 
 from __future__ import annotations
@@ -88,6 +91,11 @@ def build_ppc64(sins: Any, *, arch: str) -> Instruction:
         build=build,
         mnemonic=mnemonic,
         operand_text=operand_text,
+        # darn carries the fork's memory_incomplete mark: LLVM gives the
+        # field naming its random-number source a memory operand shape
+        # the fork cannot decompose, and the table records no byte access
+        # for an instruction that only writes its target register.
+        memory_incomplete=spec.memory_incomplete,
     )
 
 

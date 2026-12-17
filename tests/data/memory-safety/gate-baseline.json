@@ -78,7 +78,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -104,7 +104,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -182,7 +182,7 @@
    "labels_missed": 128,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 109
   },
   {
@@ -208,7 +208,7 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 165
   },
   {
@@ -247,7 +247,7 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 87
   },
   {
@@ -260,8 +260,60 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 87
+  },
+  {
+   "rule": "BLINT-MS-API-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-API-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-API-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-API-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
   },
   {
    "rule": "BLINT-MS-API-001",
@@ -274,7 +326,7 @@
    "findings": 0,
    "negative_hits": 0,
    "not_assessed": 31,
-   "reviews": 22
+   "reviews": 31
   },
   {
    "rule": "BLINT-MS-API-001",
@@ -287,7 +339,7 @@
    "findings": 0,
    "negative_hits": 0,
    "not_assessed": 31,
-   "reviews": 22
+   "reviews": 31
   },
   {
    "rule": "BLINT-MS-API-001",
@@ -416,7 +468,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -442,7 +494,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -520,7 +572,7 @@
    "labels_missed": 128,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 109
   },
   {
@@ -546,7 +598,7 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 165
   },
   {
@@ -585,7 +637,7 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 87
   },
   {
@@ -598,8 +650,60 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 87
+  },
+  {
+   "rule": "BLINT-MS-API-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-API-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-API-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-API-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
   },
   {
    "rule": "BLINT-MS-API-002",
@@ -612,7 +716,7 @@
    "findings": 0,
    "negative_hits": 0,
    "not_assessed": 31,
-   "reviews": 22
+   "reviews": 31
   },
   {
    "rule": "BLINT-MS-API-002",
@@ -625,7 +729,7 @@
    "findings": 0,
    "negative_hits": 0,
    "not_assessed": 31,
-   "reviews": 22
+   "reviews": 31
   },
   {
    "rule": "BLINT-MS-API-002",
@@ -754,7 +858,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -780,7 +884,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -858,7 +962,7 @@
    "labels_missed": 122,
    "findings": 6,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -884,7 +988,7 @@
    "labels_missed": 99,
    "findings": 5,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -923,7 +1027,7 @@
    "labels_missed": 97,
    "findings": 7,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -936,7 +1040,59 @@
    "labels_missed": 97,
    "findings": 7,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-COPY-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-COPY-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-COPY-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-COPY-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -1092,7 +1248,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -1118,7 +1274,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -1196,7 +1352,7 @@
    "labels_missed": 125,
    "findings": 3,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -1222,7 +1378,7 @@
    "labels_missed": 101,
    "findings": 3,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -1261,7 +1417,7 @@
    "labels_missed": 101,
    "findings": 3,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -1274,7 +1430,59 @@
    "labels_missed": 101,
    "findings": 3,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-COPY-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-COPY-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-COPY-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-COPY-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -1283,9 +1491,9 @@
    "arch": "x86_64",
    "opt": "O2",
    "stripped": false,
-   "labels_found": 1,
-   "labels_missed": 49,
-   "findings": 1,
+   "labels_found": 3,
+   "labels_missed": 47,
+   "findings": 3,
    "negative_hits": 0,
    "not_assessed": 31,
    "reviews": 0
@@ -1296,9 +1504,9 @@
    "arch": "x86_64",
    "opt": "O2",
    "stripped": true,
-   "labels_found": 1,
-   "labels_missed": 49,
-   "findings": 1,
+   "labels_found": 3,
+   "labels_missed": 47,
+   "findings": 3,
    "negative_hits": 0,
    "not_assessed": 31,
    "reviews": 0
@@ -1430,7 +1638,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -1456,7 +1664,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -1534,7 +1742,7 @@
    "labels_missed": 123,
    "findings": 7,
    "negative_hits": 2,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -1560,7 +1768,7 @@
    "labels_missed": 99,
    "findings": 7,
    "negative_hits": 2,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -1569,9 +1777,9 @@
    "arch": "arm64",
    "opt": "O0",
    "stripped": false,
-   "labels_found": 4,
-   "labels_missed": 53,
-   "findings": 4,
+   "labels_found": 5,
+   "labels_missed": 52,
+   "findings": 5,
    "negative_hits": 0,
    "not_assessed": 0,
    "reviews": 0
@@ -1582,9 +1790,9 @@
    "arch": "arm64",
    "opt": "O0",
    "stripped": true,
-   "labels_found": 4,
-   "labels_missed": 53,
-   "findings": 4,
+   "labels_found": 5,
+   "labels_missed": 52,
+   "findings": 5,
    "negative_hits": 0,
    "not_assessed": 0,
    "reviews": 0
@@ -1595,11 +1803,11 @@
    "arch": "arm64",
    "opt": "O2",
    "stripped": false,
-   "labels_found": 4,
-   "labels_missed": 100,
-   "findings": 5,
+   "labels_found": 5,
+   "labels_missed": 99,
+   "findings": 6,
    "negative_hits": 1,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -1608,11 +1816,63 @@
    "arch": "arm64",
    "opt": "O2",
    "stripped": true,
-   "labels_found": 4,
-   "labels_missed": 100,
-   "findings": 5,
+   "labels_found": 5,
+   "labels_missed": 99,
+   "findings": 6,
    "negative_hits": 1,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-COPY-003",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-COPY-003",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-COPY-003",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-COPY-003",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -1621,9 +1881,9 @@
    "arch": "x86_64",
    "opt": "O2",
    "stripped": false,
-   "labels_found": 3,
-   "labels_missed": 47,
-   "findings": 4,
+   "labels_found": 4,
+   "labels_missed": 46,
+   "findings": 5,
    "negative_hits": 1,
    "not_assessed": 31,
    "reviews": 0
@@ -1634,9 +1894,9 @@
    "arch": "x86_64",
    "opt": "O2",
    "stripped": true,
-   "labels_found": 3,
-   "labels_missed": 47,
-   "findings": 4,
+   "labels_found": 4,
+   "labels_missed": 46,
+   "findings": 5,
    "negative_hits": 1,
    "not_assessed": 31,
    "reviews": 0
@@ -1768,7 +2028,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -1794,7 +2054,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -1872,7 +2132,7 @@
    "labels_missed": 126,
    "findings": 5,
    "negative_hits": 2,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -1898,7 +2158,7 @@
    "labels_missed": 103,
    "findings": 1,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -1937,7 +2197,7 @@
    "labels_missed": 103,
    "findings": 1,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -1950,7 +2210,59 @@
    "labels_missed": 103,
    "findings": 1,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-COPY-004",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-COPY-004",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-COPY-004",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-COPY-004",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -2106,7 +2418,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -2132,7 +2444,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -2210,7 +2522,7 @@
    "labels_missed": 124,
    "findings": 4,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -2236,7 +2548,7 @@
    "labels_missed": 100,
    "findings": 4,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -2275,7 +2587,7 @@
    "labels_missed": 100,
    "findings": 4,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -2288,7 +2600,59 @@
    "labels_missed": 100,
    "findings": 4,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-COPY-005",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-COPY-005",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-COPY-005",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-COPY-005",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -2444,7 +2808,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -2470,7 +2834,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -2548,7 +2912,7 @@
    "labels_missed": 126,
    "findings": 3,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -2574,7 +2938,7 @@
    "labels_missed": 102,
    "findings": 4,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -2613,7 +2977,7 @@
    "labels_missed": 102,
    "findings": 4,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -2626,7 +2990,59 @@
    "labels_missed": 102,
    "findings": 4,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-FD-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-FD-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-FD-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-FD-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -2782,7 +3198,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -2808,7 +3224,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -2886,7 +3302,7 @@
    "labels_missed": 126,
    "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -2912,7 +3328,7 @@
    "labels_missed": 102,
    "findings": 3,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -2951,7 +3367,7 @@
    "labels_missed": 102,
    "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -2964,7 +3380,59 @@
    "labels_missed": 102,
    "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-FD-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-FD-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-FD-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-FD-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -3120,7 +3588,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -3146,7 +3614,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -3224,7 +3692,7 @@
    "labels_missed": 117,
    "findings": 11,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -3250,7 +3718,7 @@
    "labels_missed": 93,
    "findings": 11,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -3289,7 +3757,7 @@
    "labels_missed": 92,
    "findings": 12,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -3302,7 +3770,59 @@
    "labels_missed": 92,
    "findings": 12,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-FMT-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-FMT-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-FMT-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-FMT-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -3311,9 +3831,9 @@
    "arch": "x86_64",
    "opt": "O2",
    "stripped": false,
-   "labels_found": 0,
-   "labels_missed": 50,
-   "findings": 0,
+   "labels_found": 4,
+   "labels_missed": 46,
+   "findings": 4,
    "negative_hits": 0,
    "not_assessed": 31,
    "reviews": 0
@@ -3324,9 +3844,9 @@
    "arch": "x86_64",
    "opt": "O2",
    "stripped": true,
-   "labels_found": 0,
-   "labels_missed": 50,
-   "findings": 0,
+   "labels_found": 4,
+   "labels_missed": 46,
+   "findings": 4,
    "negative_hits": 0,
    "not_assessed": 31,
    "reviews": 0
@@ -3458,7 +3978,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -3484,7 +4004,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -3562,7 +4082,7 @@
    "labels_missed": 127,
    "findings": 1,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -3588,7 +4108,7 @@
    "labels_missed": 103,
    "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -3627,7 +4147,7 @@
    "labels_missed": 103,
    "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -3640,7 +4160,59 @@
    "labels_missed": 103,
    "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-FMT-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-FMT-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-FMT-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-FMT-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -3796,7 +4368,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -3822,7 +4394,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -3900,7 +4472,7 @@
    "labels_missed": 124,
    "findings": 4,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -3926,7 +4498,7 @@
    "labels_missed": 100,
    "findings": 7,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -3965,7 +4537,7 @@
    "labels_missed": 100,
    "findings": 7,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -3978,7 +4550,59 @@
    "labels_missed": 100,
    "findings": 7,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -4134,7 +4758,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -4160,7 +4784,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -4238,7 +4862,7 @@
    "labels_missed": 126,
    "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -4264,7 +4888,7 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -4303,7 +4927,7 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -4316,7 +4940,59 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -4472,7 +5148,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -4498,7 +5174,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -4576,7 +5252,7 @@
    "labels_missed": 122,
    "findings": 6,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -4602,7 +5278,7 @@
    "labels_missed": 98,
    "findings": 10,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -4639,9 +5315,9 @@
    "stripped": false,
    "labels_found": 6,
    "labels_missed": 98,
-   "findings": 9,
+   "findings": 10,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -4652,9 +5328,61 @@
    "stripped": true,
    "labels_found": 6,
    "labels_missed": 98,
-   "findings": 9,
+   "findings": 10,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-003",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-003",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-003",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-003",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -4810,7 +5538,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -4836,7 +5564,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -4914,7 +5642,7 @@
    "labels_missed": 126,
    "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -4940,7 +5668,7 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -4979,7 +5707,7 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -4992,7 +5720,59 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-004",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-004",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-004",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-004",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -5148,7 +5928,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -5174,7 +5954,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -5252,7 +6032,7 @@
    "labels_missed": 126,
    "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -5278,7 +6058,7 @@
    "labels_missed": 98,
    "findings": 6,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -5317,7 +6097,7 @@
    "labels_missed": 98,
    "findings": 6,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -5330,7 +6110,59 @@
    "labels_missed": 98,
    "findings": 6,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-005",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-005",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-005",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-005",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -5486,7 +6318,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -5512,7 +6344,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -5590,7 +6422,7 @@
    "labels_missed": 126,
    "findings": 3,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -5616,7 +6448,7 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -5655,7 +6487,7 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -5668,7 +6500,59 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-006",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-006",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-006",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-006",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -5824,7 +6708,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -5850,7 +6734,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -5928,7 +6812,7 @@
    "labels_missed": 127,
    "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -5954,7 +6838,7 @@
    "labels_missed": 103,
    "findings": 4,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -5993,7 +6877,7 @@
    "labels_missed": 103,
    "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -6006,7 +6890,59 @@
    "labels_missed": 103,
    "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-007",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-007",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-007",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-007",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -6121,7 +7057,7 @@
    "stripped": false,
    "labels_found": 0,
    "labels_missed": 98,
-   "findings": 4,
+   "findings": 2,
    "negative_hits": 0,
    "not_assessed": 0,
    "reviews": 0
@@ -6134,7 +7070,7 @@
    "stripped": true,
    "labels_found": 0,
    "labels_missed": 98,
-   "findings": 4,
+   "findings": 2,
    "negative_hits": 0,
    "not_assessed": 0,
    "reviews": 0
@@ -6162,7 +7098,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -6188,7 +7124,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -6266,7 +7202,7 @@
    "labels_missed": 127,
    "findings": 3,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -6292,7 +7228,7 @@
    "labels_missed": 104,
    "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -6329,9 +7265,9 @@
    "stripped": false,
    "labels_found": 0,
    "labels_missed": 104,
-   "findings": 6,
+   "findings": 3,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -6342,9 +7278,61 @@
    "stripped": true,
    "labels_found": 0,
    "labels_missed": 104,
-   "findings": 6,
+   "findings": 3,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-008",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-008",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-008",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-HEAP-008",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -6500,7 +7488,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -6526,7 +7514,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -6604,7 +7592,7 @@
    "labels_missed": 126,
    "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -6630,7 +7618,7 @@
    "labels_missed": 101,
    "findings": 3,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -6669,7 +7657,7 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -6682,7 +7670,59 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-IDX-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-IDX-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-IDX-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-IDX-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -6838,7 +7878,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -6864,7 +7904,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -6942,7 +7982,7 @@
    "labels_missed": 128,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -6968,7 +8008,7 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -7007,7 +8047,7 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -7020,7 +8060,59 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-IDX-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-IDX-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-IDX-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-IDX-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -7176,7 +8268,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -7202,7 +8294,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -7280,7 +8372,7 @@
    "labels_missed": 126,
    "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -7306,7 +8398,7 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -7315,9 +8407,9 @@
    "arch": "arm64",
    "opt": "O0",
    "stripped": false,
-   "labels_found": 0,
-   "labels_missed": 57,
-   "findings": 0,
+   "labels_found": 1,
+   "labels_missed": 56,
+   "findings": 1,
    "negative_hits": 0,
    "not_assessed": 0,
    "reviews": 0
@@ -7328,9 +8420,9 @@
    "arch": "arm64",
    "opt": "O0",
    "stripped": true,
-   "labels_found": 0,
-   "labels_missed": 57,
-   "findings": 0,
+   "labels_found": 1,
+   "labels_missed": 56,
+   "findings": 1,
    "negative_hits": 0,
    "not_assessed": 0,
    "reviews": 0
@@ -7345,7 +8437,7 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -7358,7 +8450,59 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-IDX-003",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-IDX-003",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-IDX-003",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-IDX-003",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -7514,7 +8658,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -7540,7 +8684,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -7618,7 +8762,7 @@
    "labels_missed": 125,
    "findings": 12,
    "negative_hits": 3,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -7644,7 +8788,7 @@
    "labels_missed": 102,
    "findings": 12,
    "negative_hits": 2,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -7653,10 +8797,10 @@
    "arch": "arm64",
    "opt": "O0",
    "stripped": false,
-   "labels_found": 1,
-   "labels_missed": 56,
-   "findings": 1,
-   "negative_hits": 0,
+   "labels_found": 2,
+   "labels_missed": 55,
+   "findings": 3,
+   "negative_hits": 1,
    "not_assessed": 0,
    "reviews": 0
   },
@@ -7666,10 +8810,10 @@
    "arch": "arm64",
    "opt": "O0",
    "stripped": true,
-   "labels_found": 1,
-   "labels_missed": 56,
-   "findings": 1,
-   "negative_hits": 0,
+   "labels_found": 2,
+   "labels_missed": 55,
+   "findings": 3,
+   "negative_hits": 1,
    "not_assessed": 0,
    "reviews": 0
   },
@@ -7679,11 +8823,11 @@
    "arch": "arm64",
    "opt": "O2",
    "stripped": false,
-   "labels_found": 1,
-   "labels_missed": 103,
-   "findings": 15,
-   "negative_hits": 1,
-   "not_assessed": 1,
+   "labels_found": 2,
+   "labels_missed": 102,
+   "findings": 23,
+   "negative_hits": 5,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -7692,11 +8836,63 @@
    "arch": "arm64",
    "opt": "O2",
    "stripped": true,
-   "labels_found": 1,
-   "labels_missed": 103,
-   "findings": 15,
-   "negative_hits": 1,
-   "not_assessed": 1,
+   "labels_found": 2,
+   "labels_missed": 102,
+   "findings": 23,
+   "negative_hits": 5,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-IDX-004",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-IDX-004",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-IDX-004",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-IDX-004",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -7852,7 +9048,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -7878,7 +9074,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -7956,7 +9152,7 @@
    "labels_missed": 126,
    "findings": 3,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -7982,7 +9178,7 @@
    "labels_missed": 103,
    "findings": 1,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -8021,7 +9217,7 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -8034,7 +9230,59 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-INT-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-INT-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-INT-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-INT-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -8190,7 +9438,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -8216,7 +9464,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -8294,7 +9542,7 @@
    "labels_missed": 127,
    "findings": 1,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -8320,7 +9568,7 @@
    "labels_missed": 103,
    "findings": 1,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -8359,7 +9607,7 @@
    "labels_missed": 103,
    "findings": 1,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -8372,7 +9620,59 @@
    "labels_missed": 103,
    "findings": 1,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-INT-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-INT-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-INT-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-INT-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -8528,7 +9828,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -8554,7 +9854,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -8632,7 +9932,7 @@
    "labels_missed": 127,
    "findings": 1,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -8658,7 +9958,7 @@
    "labels_missed": 103,
    "findings": 1,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -8697,7 +9997,7 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -8710,7 +10010,59 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-INT-003",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-INT-003",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-INT-003",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-INT-003",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -8866,7 +10218,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -8892,7 +10244,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -8970,7 +10322,7 @@
    "labels_missed": 126,
    "findings": 6,
    "negative_hits": 1,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -8996,7 +10348,7 @@
    "labels_missed": 102,
    "findings": 9,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -9005,9 +10357,9 @@
    "arch": "arm64",
    "opt": "O0",
    "stripped": false,
-   "labels_found": 0,
-   "labels_missed": 57,
-   "findings": 1,
+   "labels_found": 1,
+   "labels_missed": 56,
+   "findings": 4,
    "negative_hits": 0,
    "not_assessed": 0,
    "reviews": 0
@@ -9018,9 +10370,9 @@
    "arch": "arm64",
    "opt": "O0",
    "stripped": true,
-   "labels_found": 0,
-   "labels_missed": 57,
-   "findings": 1,
+   "labels_found": 1,
+   "labels_missed": 56,
+   "findings": 4,
    "negative_hits": 0,
    "not_assessed": 0,
    "reviews": 0
@@ -9031,11 +10383,11 @@
    "arch": "arm64",
    "opt": "O2",
    "stripped": false,
-   "labels_found": 0,
-   "labels_missed": 104,
-   "findings": 4,
+   "labels_found": 2,
+   "labels_missed": 102,
+   "findings": 8,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -9044,11 +10396,63 @@
    "arch": "arm64",
    "opt": "O2",
    "stripped": true,
-   "labels_found": 0,
-   "labels_missed": 104,
-   "findings": 4,
+   "labels_found": 2,
+   "labels_missed": 102,
+   "findings": 8,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-INT-004",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-INT-004",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-INT-004",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-INT-004",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -9204,7 +10608,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -9230,7 +10634,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -9308,7 +10712,7 @@
    "labels_missed": 126,
    "findings": 4,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -9334,7 +10738,7 @@
    "labels_missed": 104,
    "findings": 6,
    "negative_hits": 1,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -9373,7 +10777,7 @@
    "labels_missed": 104,
    "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -9386,7 +10790,59 @@
    "labels_missed": 104,
    "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-NULL-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-NULL-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-NULL-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-NULL-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -9542,7 +10998,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -9568,7 +11024,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -9646,7 +11102,7 @@
    "labels_missed": 124,
    "findings": 4,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -9672,7 +11128,7 @@
    "labels_missed": 100,
    "findings": 4,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -9711,7 +11167,7 @@
    "labels_missed": 100,
    "findings": 4,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -9724,7 +11180,59 @@
    "labels_missed": 100,
    "findings": 4,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-NULL-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-NULL-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-NULL-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-NULL-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -9880,7 +11388,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -9906,7 +11414,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -9984,7 +11492,7 @@
    "labels_missed": 127,
    "findings": 1,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -10010,7 +11518,7 @@
    "labels_missed": 103,
    "findings": 1,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -10049,7 +11557,7 @@
    "labels_missed": 103,
    "findings": 1,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -10062,7 +11570,59 @@
    "labels_missed": 103,
    "findings": 1,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-NULL-003",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-NULL-003",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-NULL-003",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-NULL-003",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -10218,7 +11778,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -10244,7 +11804,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -10322,7 +11882,7 @@
    "labels_missed": 127,
    "findings": 3,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -10348,7 +11908,7 @@
    "labels_missed": 103,
    "findings": 1,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -10383,11 +11943,11 @@
    "arch": "arm64",
    "opt": "O2",
    "stripped": false,
-   "labels_found": 0,
-   "labels_missed": 104,
-   "findings": 1,
+   "labels_found": 1,
+   "labels_missed": 103,
+   "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -10396,11 +11956,63 @@
    "arch": "arm64",
    "opt": "O2",
    "stripped": true,
-   "labels_found": 0,
-   "labels_missed": 104,
-   "findings": 1,
+   "labels_found": 1,
+   "labels_missed": 103,
+   "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-PTR-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-PTR-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-PTR-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-PTR-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -10556,7 +12168,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -10582,7 +12194,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -10660,7 +12272,7 @@
    "labels_missed": 127,
    "findings": 5,
    "negative_hits": 3,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -10686,7 +12298,7 @@
    "labels_missed": 103,
    "findings": 1,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -10725,7 +12337,7 @@
    "labels_missed": 103,
    "findings": 1,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -10738,7 +12350,59 @@
    "labels_missed": 103,
    "findings": 1,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-PTR-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-PTR-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-PTR-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-PTR-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -10894,7 +12558,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -10920,7 +12584,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -10998,7 +12662,7 @@
    "labels_missed": 125,
    "findings": 3,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -11024,7 +12688,7 @@
    "labels_missed": 101,
    "findings": 3,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -11063,7 +12727,7 @@
    "labels_missed": 101,
    "findings": 3,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -11076,7 +12740,59 @@
    "labels_missed": 101,
    "findings": 3,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-RET-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-RET-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-RET-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-RET-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -11085,9 +12801,9 @@
    "arch": "x86_64",
    "opt": "O2",
    "stripped": false,
-   "labels_found": 0,
-   "labels_missed": 50,
-   "findings": 0,
+   "labels_found": 1,
+   "labels_missed": 49,
+   "findings": 1,
    "negative_hits": 0,
    "not_assessed": 31,
    "reviews": 0
@@ -11098,9 +12814,9 @@
    "arch": "x86_64",
    "opt": "O2",
    "stripped": true,
-   "labels_found": 0,
-   "labels_missed": 50,
-   "findings": 0,
+   "labels_found": 1,
+   "labels_missed": 49,
+   "findings": 1,
    "negative_hits": 0,
    "not_assessed": 31,
    "reviews": 0
@@ -11232,7 +12948,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -11258,7 +12974,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -11336,7 +13052,7 @@
    "labels_missed": 126,
    "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -11362,7 +13078,7 @@
    "labels_missed": 102,
    "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -11401,7 +13117,7 @@
    "labels_missed": 102,
    "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -11414,7 +13130,59 @@
    "labels_missed": 102,
    "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-RET-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-RET-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-RET-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-RET-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -11423,9 +13191,9 @@
    "arch": "x86_64",
    "opt": "O2",
    "stripped": false,
-   "labels_found": 0,
-   "labels_missed": 50,
-   "findings": 0,
+   "labels_found": 1,
+   "labels_missed": 49,
+   "findings": 1,
    "negative_hits": 0,
    "not_assessed": 31,
    "reviews": 0
@@ -11436,9 +13204,9 @@
    "arch": "x86_64",
    "opt": "O2",
    "stripped": true,
-   "labels_found": 0,
-   "labels_missed": 50,
-   "findings": 0,
+   "labels_found": 1,
+   "labels_missed": 49,
+   "findings": 1,
    "negative_hits": 0,
    "not_assessed": 31,
    "reviews": 0
@@ -11570,7 +13338,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -11596,7 +13364,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -11674,7 +13442,7 @@
    "labels_missed": 128,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -11700,7 +13468,7 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -11739,7 +13507,7 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -11752,7 +13520,59 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-SIZE-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-SIZE-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-SIZE-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-SIZE-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -11908,7 +13728,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -11934,7 +13754,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -12012,7 +13832,7 @@
    "labels_missed": 126,
    "findings": 3,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -12038,7 +13858,7 @@
    "labels_missed": 102,
    "findings": 3,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -12047,9 +13867,9 @@
    "arch": "arm64",
    "opt": "O0",
    "stripped": false,
-   "labels_found": 0,
-   "labels_missed": 57,
-   "findings": 0,
+   "labels_found": 2,
+   "labels_missed": 55,
+   "findings": 3,
    "negative_hits": 0,
    "not_assessed": 0,
    "reviews": 0
@@ -12060,9 +13880,9 @@
    "arch": "arm64",
    "opt": "O0",
    "stripped": true,
-   "labels_found": 0,
-   "labels_missed": 57,
-   "findings": 0,
+   "labels_found": 2,
+   "labels_missed": 55,
+   "findings": 3,
    "negative_hits": 0,
    "not_assessed": 0,
    "reviews": 0
@@ -12077,7 +13897,7 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -12090,7 +13910,59 @@
    "labels_missed": 104,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-STACK-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-STACK-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-STACK-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-STACK-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -12179,8 +14051,8 @@
    "stripped": false,
    "labels_found": 6,
    "labels_missed": 122,
-   "findings": 11,
-   "negative_hits": 1,
+   "findings": 9,
+   "negative_hits": 0,
    "not_assessed": 0,
    "reviews": 0
   },
@@ -12192,8 +14064,8 @@
    "stripped": true,
    "labels_found": 6,
    "labels_missed": 122,
-   "findings": 11,
-   "negative_hits": 1,
+   "findings": 9,
+   "negative_hits": 0,
    "not_assessed": 0,
    "reviews": 0
   },
@@ -12205,7 +14077,7 @@
    "stripped": false,
    "labels_found": 6,
    "labels_missed": 92,
-   "findings": 16,
+   "findings": 8,
    "negative_hits": 0,
    "not_assessed": 0,
    "reviews": 0
@@ -12218,7 +14090,7 @@
    "stripped": true,
    "labels_found": 6,
    "labels_missed": 92,
-   "findings": 16,
+   "findings": 8,
    "negative_hits": 0,
    "not_assessed": 0,
    "reviews": 0
@@ -12246,7 +14118,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -12272,7 +14144,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -12350,7 +14222,7 @@
    "labels_missed": 121,
    "findings": 8,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -12376,7 +14248,7 @@
    "labels_missed": 100,
    "findings": 8,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -12387,7 +14259,7 @@
    "stripped": false,
    "labels_found": 1,
    "labels_missed": 56,
-   "findings": 3,
+   "findings": 2,
    "negative_hits": 0,
    "not_assessed": 0,
    "reviews": 0
@@ -12400,7 +14272,7 @@
    "stripped": true,
    "labels_found": 1,
    "labels_missed": 56,
-   "findings": 3,
+   "findings": 2,
    "negative_hits": 0,
    "not_assessed": 0,
    "reviews": 0
@@ -12413,9 +14285,9 @@
    "stripped": false,
    "labels_found": 6,
    "labels_missed": 98,
-   "findings": 10,
+   "findings": 8,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -12426,9 +14298,61 @@
    "stripped": true,
    "labels_found": 6,
    "labels_missed": 98,
-   "findings": 10,
+   "findings": 8,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-STACK-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-STACK-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-STACK-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-STACK-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -12584,7 +14508,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -12610,7 +14534,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -12688,7 +14612,7 @@
    "labels_missed": 124,
    "findings": 4,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -12714,7 +14638,7 @@
    "labels_missed": 100,
    "findings": 4,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -12753,7 +14677,7 @@
    "labels_missed": 101,
    "findings": 3,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -12766,7 +14690,59 @@
    "labels_missed": 101,
    "findings": 3,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-STACK-003",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-STACK-003",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-STACK-003",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-STACK-003",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -12775,9 +14751,9 @@
    "arch": "x86_64",
    "opt": "O2",
    "stripped": false,
-   "labels_found": 0,
-   "labels_missed": 50,
-   "findings": 0,
+   "labels_found": 1,
+   "labels_missed": 49,
+   "findings": 1,
    "negative_hits": 0,
    "not_assessed": 31,
    "reviews": 0
@@ -12788,9 +14764,9 @@
    "arch": "x86_64",
    "opt": "O2",
    "stripped": true,
-   "labels_found": 0,
-   "labels_missed": 50,
-   "findings": 0,
+   "labels_found": 1,
+   "labels_missed": 49,
+   "findings": 1,
    "negative_hits": 0,
    "not_assessed": 31,
    "reviews": 0
@@ -12922,7 +14898,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -12948,7 +14924,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -13026,7 +15002,7 @@
    "labels_missed": 123,
    "findings": 5,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -13052,7 +15028,7 @@
    "labels_missed": 100,
    "findings": 4,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -13091,7 +15067,7 @@
    "labels_missed": 100,
    "findings": 4,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -13104,7 +15080,59 @@
    "labels_missed": 100,
    "findings": 4,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-STR-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-STR-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-STR-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-STR-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -13260,7 +15288,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -13286,7 +15314,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -13364,7 +15392,7 @@
    "labels_missed": 126,
    "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -13390,7 +15418,7 @@
    "labels_missed": 102,
    "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -13429,7 +15457,7 @@
    "labels_missed": 102,
    "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -13442,7 +15470,59 @@
    "labels_missed": 102,
    "findings": 2,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-STR-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-STR-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-STR-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-STR-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -13544,8 +15624,8 @@
    "stripped": true,
    "labels_found": 1,
    "labels_missed": 127,
-   "findings": 5,
-   "negative_hits": 1,
+   "findings": 3,
+   "negative_hits": 0,
    "not_assessed": 0,
    "reviews": 0
   },
@@ -13598,7 +15678,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -13624,7 +15704,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -13700,9 +15780,9 @@
    "stripped": true,
    "labels_found": 1,
    "labels_missed": 127,
-   "findings": 10,
-   "negative_hits": 4,
-   "not_assessed": 1,
+   "findings": 4,
+   "negative_hits": 0,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -13726,9 +15806,9 @@
    "stripped": true,
    "labels_found": 1,
    "labels_missed": 103,
-   "findings": 15,
-   "negative_hits": 3,
-   "not_assessed": 17,
+   "findings": 11,
+   "negative_hits": 0,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -13752,8 +15832,8 @@
    "stripped": true,
    "labels_found": 0,
    "labels_missed": 57,
-   "findings": 2,
-   "negative_hits": 1,
+   "findings": 1,
+   "negative_hits": 0,
    "not_assessed": 0,
    "reviews": 0
   },
@@ -13767,7 +15847,7 @@
    "labels_missed": 103,
    "findings": 3,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -13780,7 +15860,59 @@
    "labels_missed": 103,
    "findings": 3,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-UNINIT-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-UNINIT-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-UNINIT-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-UNINIT-001",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {
@@ -13804,8 +15936,8 @@
    "stripped": true,
    "labels_found": 0,
    "labels_missed": 50,
-   "findings": 52,
-   "negative_hits": 3,
+   "findings": 49,
+   "negative_hits": 0,
    "not_assessed": 31,
    "reviews": 0
   },
@@ -13936,7 +16068,7 @@
    "labels_missed": 91,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -13962,7 +16094,7 @@
    "labels_missed": 82,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 429,
+   "not_assessed": 431,
    "reviews": 0
   },
   {
@@ -14040,7 +16172,7 @@
    "labels_missed": 127,
    "findings": 1,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 2,
    "reviews": 0
   },
   {
@@ -14066,7 +16198,7 @@
    "labels_missed": 103,
    "findings": 1,
    "negative_hits": 0,
-   "not_assessed": 17,
+   "not_assessed": 18,
    "reviews": 0
   },
   {
@@ -14101,11 +16233,11 @@
    "arch": "arm64",
    "opt": "O2",
    "stripped": false,
-   "labels_found": 0,
-   "labels_missed": 104,
-   "findings": 0,
+   "labels_found": 1,
+   "labels_missed": 103,
+   "findings": 1,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 0,
    "reviews": 0
   },
   {
@@ -14114,11 +16246,63 @@
    "arch": "arm64",
    "opt": "O2",
    "stripped": true,
+   "labels_found": 1,
+   "labels_missed": 103,
+   "findings": 1,
+   "negative_hits": 0,
+   "not_assessed": 0,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-UNINIT-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": false,
    "labels_found": 0,
-   "labels_missed": 104,
+   "labels_missed": 4,
    "findings": 0,
    "negative_hits": 0,
-   "not_assessed": 1,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-UNINIT-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O0",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 4,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 528,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-UNINIT-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": false,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
+   "reviews": 0
+  },
+  {
+   "rule": "BLINT-MS-UNINIT-002",
+   "format": "pe",
+   "arch": "i386",
+   "opt": "O2",
+   "stripped": true,
+   "labels_found": 0,
+   "labels_missed": 13,
+   "findings": 0,
+   "negative_hits": 0,
+   "not_assessed": 1120,
    "reviews": 0
   },
   {

@@ -169,6 +169,18 @@ def discover_macho_unwind_functions(parsed_obj) -> list[dict]:
                     results[function_offset] = 0
     except (struct.error, TypeError, ValueError):
         pass
+    if end_offset:
+        # Apple's linker writes the sentinel one byte past the end of the
+        # last function (an arm64e build whose __text ends at 0x558 carries
+        # 0x559); a bound one past a __TEXT section's end is that end.
+        with contextlib.suppress(AttributeError, TypeError, ValueError):
+            for section in parsed_obj.sections:
+                if getattr(section, "segment_name", "") != "__TEXT":
+                    continue
+                section_end = int(section.virtual_address) + int(section.size)
+                if text_vmaddr + end_offset - 1 == section_end:
+                    end_offset -= 1
+                    break
     return _offsets_to_entries(results, text_vmaddr, end_offset or None)
 
 

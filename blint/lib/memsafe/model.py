@@ -107,6 +107,11 @@ class TraceRole(str, Enum):
     INDEX = "index"
     FORMAT = "format"
     INPUT = "input"
+    # The call that crosses from Rust, Go or Swift into C or C++, with the
+    # caller, callee and address the crossing record holds. A trace that
+    # reaches the defect from the memory-safe side names this step, so the
+    # reader sees where the safe side hands the pointer over.
+    CROSSING = "crossing"
 
 
 class NotAssessedReason(str, Enum):
@@ -125,6 +130,9 @@ class NotAssessedReason(str, Enum):
     ANALYSIS_ERROR = "analysis-error"
     CROSSES_CODE_RANGE = "crosses-code-range"
     OUTSIDE_CODE_RANGE = "outside-code-range"
+    ABI_NOT_MODELLED = "abi-not-modelled"
+    ENCRYPTED_TEXT = "encrypted-text"
+    PLATFORM_NOT_CLAIMED = "platform-not-claimed"
 
 
 def _hex(value: int | None) -> str | None:
@@ -359,6 +367,10 @@ class TraceStep:
     instruction: str
     function_name: str | None = None
     function_shape: str | None = None
+    # The two sides of a crossing step, when the step is a cross-language
+    # call: the safe-language caller and the C or C++ callee.
+    caller: str | None = None
+    callee: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "address", _parse_address(self.address, "trace address"))
@@ -375,6 +387,8 @@ class TraceStep:
             )
         _optional_text(self.function_name, "trace function name")
         _optional_text(self.function_shape, "trace function shape")
+        _optional_text(self.caller, "trace crossing caller")
+        _optional_text(self.callee, "trace crossing callee")
 
     @property
     def offset(self) -> int:
@@ -389,6 +403,8 @@ class TraceStep:
             "function_shape": self.function_shape,
             "role": self.role.value,
             "instruction": self.instruction,
+            "caller": self.caller,
+            "callee": self.callee,
         }
 
     @classmethod
@@ -400,6 +416,8 @@ class TraceStep:
             instruction=data.get("instruction", ""),
             function_name=data.get("function_name"),
             function_shape=data.get("function_shape"),
+            caller=data.get("caller"),
+            callee=data.get("callee"),
         )
 
 
@@ -528,8 +546,11 @@ class Finding:
 class NotAssessed:
     """Something the analysis did not look at, and why.
 
-    ``scope`` is ``"function"`` for one function (``address`` is its start) or
-    ``"binary"`` for a binary or slice that was not analysed as a whole.
+    ``scope`` is ``"function"`` for one function (``address`` is its start),
+    ``"binary"`` for a binary or slice that was not analysed as a whole, or
+    ``"rule"`` for a selected rule that ran on none of the binary's
+    functions (``name`` is its rule id), such as a default-on rule on a
+    platform with no measured precision.
     """
 
     scope: str
@@ -539,9 +560,9 @@ class NotAssessed:
     detail: str | None = None
 
     def __post_init__(self) -> None:
-        if self.scope not in ("function", "binary"):
+        if self.scope not in ("function", "binary", "rule"):
             raise InvalidRecordError(
-                f"not-assessed scope must be function or binary: {self.scope!r}"
+                f"not-assessed scope must be function, binary or rule: {self.scope!r}"
             )
         object.__setattr__(
             self, "reason", _coerce_enum(NotAssessedReason, self.reason, "not-assessed reason")
@@ -553,7 +574,9 @@ class NotAssessed:
                 )
             object.__setattr__(self, "address", _parse_address(self.address, "function start"))
         elif self.address is not None:
-            raise InvalidRecordError("a binary-level entry has no address")
+            raise InvalidRecordError(f"a {self.scope}-level entry has no address")
+        if self.scope == "rule":
+            validate_rule_id(self.name)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -572,6 +595,53 @@ class NotAssessed:
             address=data.get("address"),
             name=data.get("name"),
             detail=data.get("detail"),
+        )
+
+
+@dataclass(frozen=True)
+class SuppressedFinding:
+    """A finding the safe-language gate held back, with its reason.
+
+    The engine ran and converged, and what it found is recorded here: a
+    quiet result must be tellable from a gated one by reading the report,
+    not by counting findings alone. ``language`` names the language whose
+    gate held the finding back, ``reason`` what the gate read.
+    """
+
+    rule_id: str
+    cwe: int
+    address: int
+    function_name: str
+    language: str
+    reason: str
+
+    def __post_init__(self) -> None:
+        validate_rule_id(self.rule_id)
+        _validate_cwe(self.cwe)
+        object.__setattr__(self, "address", _parse_address(self.address, "finding address"))
+        _require_text(self.function_name, "suppressed finding function")
+        _require_text(self.language, "suppressed finding language")
+        _require_text(self.reason, "suppressed finding reason")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rule_id": self.rule_id,
+            "cwe": self.cwe,
+            "address": _hex(self.address),
+            "function": self.function_name,
+            "language": self.language,
+            "reason": self.reason,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> SuppressedFinding:
+        return cls(
+            rule_id=data["rule_id"],
+            cwe=int(data["cwe"]),
+            address=data["address"],
+            function_name=data["function"],
+            language=data["language"],
+            reason=data["reason"],
         )
 
 
@@ -666,11 +736,13 @@ class CoverageRecord:
 
         A record holds either function entries or the one binary-level entry,
         never both, so the counts are of one kind: functions, or 1 for the
-        binary.
+        binary. Rule-level entries are listed in ``not_assessed`` and are
+        not counted here, so the counts stay a count of functions.
         """
         counts = {reason.value: 0 for reason in NotAssessedReason}
         for item in self.not_assessed:
-            counts[item.reason.value] += 1
+            if item.scope != "rule":
+                counts[item.reason.value] += 1
         return counts
 
     @property
@@ -773,11 +845,13 @@ class MemorySafetyReport:
     rules: tuple[RuleMetadata, ...] = ()
     min_confidence: Confidence = Confidence.MEDIUM
     findings_below_min_confidence: int = 0
+    suppressed: tuple[SuppressedFinding, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "findings", tuple(self.findings))
         object.__setattr__(self, "coverage", tuple(self.coverage))
         object.__setattr__(self, "rules", tuple(self.rules))
+        object.__setattr__(self, "suppressed", tuple(self.suppressed or ()))
         object.__setattr__(
             self, "min_confidence", _coerce_enum(Confidence, self.min_confidence, "confidence")
         )
@@ -792,6 +866,7 @@ class MemorySafetyReport:
             min_confidence=self.min_confidence,
             findings_below_min_confidence=self.findings_below_min_confidence
             + other.findings_below_min_confidence,
+            suppressed=(*self.suppressed, *other.suppressed),
         )
 
 

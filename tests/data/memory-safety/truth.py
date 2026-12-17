@@ -61,10 +61,33 @@ from build import HERE, TARGETS, llvm_tool  # pyrefly: ignore[missing-import]
 BIN = HERE / "bin"
 TRUTH = HERE / "truth"
 
+# The tier-1l language fixtures, whose binaries were copied from the
+# corpus's tier-1l builds (tools/build_lang.py built them; cargo and the Go
+# toolchain are not part of build.py). Each entry names the source the
+# markers are read from and the DWARF path suffix that picks the fixture's
+# own line-table rows out: the Go runtime's packages carry main.go files of
+# their own, so rows match on the module path the build recorded, not on
+# the basename alone.
+LANG_FIXTURES = {
+    "libffi_fixtures": ("rust/src/ffi_fixtures.rs", None),
+    "gofixtures": ("go/main.go", "example.com/gofixtures"),
+}
+
+# (binary path, toolchain, target, format, arch, profile, opt) of each
+# language build the subset carries.
+LANG_BUILDS = (
+    ("rust/x86_64-unknown-linux-gnu/debug/libffi_fixtures.so", "rust", "x86_64-unknown-linux-gnu", "elf", "x86_64", "debug", "O0"),
+    ("rust/x86_64-unknown-linux-gnu/release/libffi_fixtures.so", "rust", "x86_64-unknown-linux-gnu", "elf", "x86_64", "release", "O3"),
+    ("go/linux-amd64/default/gofixtures", "go", "linux-amd64", "elf", "x86_64", "default", "default"),
+    ("go/linux-amd64/noopt/gofixtures", "go", "linux-amd64", "elf", "x86_64", "noopt", "N"),
+)
+
 EXPECT_RE = re.compile(r"@expect\s+(?P<attrs>[^*/\n]+)")
 NOFINDING_RE = re.compile(r"@nofinding(?P<note>[^*/\n]*)")
 ROW_RE = re.compile(r"^0x([0-9a-f]+)\s+(\d+)\s+(\d+)\s+(\d+)\s")
 FILE_ENTRY_RE = re.compile(r"^file_names\[\s*(\d+)\]:")
+DIR_ENTRY_RE = re.compile(r'^\s*include_directories\[\s*(\d+)\s*\]\s*=\s*"(.*)"')
+DIR_INDEX_RE = re.compile(r"^\s*dir_index:\s*(\d+)")
 NAME_RE = re.compile(r'^\s*name:\s*"(.*)"')
 DIE_RE = re.compile(r"^0x[0-9a-f]+:\s+(\s*)(DW_TAG_\w+|NULL)")
 ATTR_RE = re.compile(r"^\s+(DW_AT_\w+)\s+\((.*)\)\s*$")
@@ -121,42 +144,97 @@ def debug_file(binary: Path, fmt: str) -> Path:
     return binary
 
 
-def line_rows(dbg: Path, source_name: str) -> list[tuple[int, int, bool]]:
+def line_rows(dbg: Path, source_name: str, source_hint: str | None = None) -> list[tuple[int, int, bool]]:
     """Rows (address, line, is_stmt) of the line table. Rows of other files
-    get line -1 and the end_sequence row line 0, so ranges stop there."""
+    get line -1 and the end_sequence row line 0, so ranges stop there.
+
+    ``source_hint`` narrows the match to files whose directory carries it,
+    which tells the fixture's own file from another package's file of the
+    same name (the Go runtime has main.go files of its own). The hint is
+    matched against the directory the file entry's dir_index names, so a
+    matching row keeps the line only when the file entry resolved to the
+    fixture's path."""
     out = subprocess.run([llvm_tool("llvm-dwarfdump"), "--debug-line", str(dbg)], capture_output=True, text=True).stdout
     rows: list[tuple[int, int, bool]] = []
     files: dict[int, str] = {}
-    current_file: int | None = None
+    dirs: dict[int, str] = {}
+    pending: tuple[int, str, int | None] | None = None
+
+    def flush_pending() -> None:
+        nonlocal pending
+        if pending is None:
+            return
+        index, name, dir_index = pending
+        pending = None
+        directory = dirs.get(dir_index if dir_index is not None else -1, "")
+        if source_hint is not None:
+            files[index] = f"{directory}/{name}" if directory else name
+        else:
+            files[index] = name
+
     for raw in out.splitlines():
         if raw.startswith("debug_line["):
+            flush_pending()
             files = {}
-            current_file = None
+            dirs = {}
+            continue
+        dir_entry = DIR_ENTRY_RE.match(raw)
+        if dir_entry:
+            dirs[int(dir_entry.group(1))] = dir_entry.group(2)
             continue
         m = FILE_ENTRY_RE.match(raw)
         if m:
-            current_file = int(m.group(1))
+            flush_pending()
+            pending = (int(m.group(1)), "", None)
             continue
-        if current_file is not None:
-            n = NAME_RE.match(raw)
-            if n:
-                files[current_file] = os.path.basename(n.group(1))
-                current_file = None
-                continue
+        dir_index_match = DIR_INDEX_RE.match(raw)
+        if dir_index_match and pending is not None:
+            # The dir_index line completes an entry the name line opened.
+            index, name, _old = pending
+            pending = (index, name, int(dir_index_match.group(1)))
+            continue
+        n = NAME_RE.match(raw)
+        if n and pending is not None:
+            index, _empty, dir_index = pending
+            pending = (index, os.path.basename(n.group(1)), dir_index)
+            continue
         r = ROW_RE.match(raw)
         if r:
+            flush_pending()
             addr, line, _col, fidx = int(r.group(1), 16), int(r.group(2)), int(r.group(3)), int(r.group(4))
             stmt = "is_stmt" in raw
             if "end_sequence" in raw:
                 rows.append((addr, 0, False))
-            elif files.get(fidx) == source_name:
-                rows.append((addr, line, stmt))
             else:
-                rows.append((addr, -1, stmt))
+                resolved = files.get(fidx, "")
+                if resolved == source_name or (
+                    source_hint is not None
+                    and os.path.basename(resolved) == source_name
+                    and source_hint in resolved
+                ):
+                    rows.append((addr, line, stmt))
+                else:
+                    rows.append((addr, -1, stmt))
+            continue
+        flush_pending()
+    flush_pending()
     return rows
 
 
-def debug_info(dbg: Path, source_name: str) -> tuple[list[dict], dict[int, list[tuple[int, int]]]]:
+def _call_file_matches(call_file: str | None, source_name: str, source_hint: str | None) -> bool:
+    """Whether an inlined call's DW_AT_call_file names the fixture's source.
+
+    The basename decides for the C fixtures. A hint-scoped fixture (the Go
+    fixture, whose basename the runtime's packages share) also asks that
+    the recorded path carry the module path the build gave the fixture."""
+    if not call_file:
+        return False
+    if os.path.basename(call_file) != source_name:
+        return False
+    return source_hint is None or source_hint in call_file
+
+
+def debug_info(dbg: Path, source_name: str, source_hint: str | None = None) -> tuple[list[dict], dict[int, list[tuple[int, int]]]]:
     """Concrete functions with an address range, from DW_TAG_subprogram DIEs,
     and the address ranges of calls the compiler inlined, keyed by the line
     of the call in the fixture (DW_TAG_inlined_subroutine with DW_AT_call_file
@@ -179,7 +257,9 @@ def debug_info(dbg: Path, source_name: str) -> tuple[list[dict], dict[int, list[
         if current["tag"] == "DW_TAG_subprogram" and current["name"]:
             for lo, hi in ranges:
                 funcs.append({"name": current["name"], "low": lo, "high": hi})
-        elif current["tag"] == "DW_TAG_inlined_subroutine" and current["call_line"] and current["call_file"] == source_name:
+        elif current["tag"] == "DW_TAG_inlined_subroutine" and current["call_line"] and _call_file_matches(
+            current["call_file"], source_name, source_hint
+        ):
             for lo, hi in ranges:
                 inlined[current["call_line"]].append((lo, hi))
 
@@ -227,7 +307,7 @@ def debug_info(dbg: Path, source_name: str) -> tuple[list[dict], dict[int, list[
         elif key == "DW_AT_call_line":
             current["call_line"] = int(val.split()[0], 0)
         elif key == "DW_AT_call_file":
-            current["call_file"] = os.path.basename(val.strip('"'))
+            current["call_file"] = val.strip('"')
     flush()
     funcs.sort(key=lambda f: f["low"])
     return funcs, inlined
@@ -257,10 +337,29 @@ def builds() -> list[dict]:
     by_name = {t["name"]: t for t in TARGETS}
     found = []
     for path in sorted(BIN.glob("*/*/*/*")):
-        target = by_name.get(path.parts[-3])
+        toolchain, name, build = path.parts[-4], path.parts[-3], path.parts[-2]
+        lang = LANG_FIXTURES.get(path.stem)
+        if lang is not None:
+            profile, _, opt = build.partition("-")
+            rel = path.relative_to(HERE).as_posix()
+            found.append(
+                {
+                    "binary": rel,
+                    "stripped": "stripped/" + rel[len("bin/"):],
+                    "toolchain": toolchain,
+                    "target": name,
+                    "format": "elf",
+                    "arch": "x86_64",
+                    "profile": profile,
+                    "opt": opt,
+                    "source": "src/lang/" + lang[0],
+                    "source_hint": lang[1],
+                }
+            )
+            continue
+        target = by_name.get(name)
         if target is None or path.suffix != target["ext"]:
             continue
-        toolchain, name, build = path.parts[-4], path.parts[-3], path.parts[-2]
         profile, _, opt = build.partition("-")
         rel = path.relative_to(HERE).as_posix()
         found.append(
@@ -283,8 +382,9 @@ def truth_for(entry: dict) -> dict:
     binary = HERE / entry["binary"]
     source = HERE / entry["source"]
     dbg = debug_file(binary, entry["format"])
-    rows = line_rows(dbg, source.name)
-    funcs, inlined = debug_info(dbg, source.name)
+    hint = entry.get("source_hint")
+    rows = line_rows(dbg, source.name, hint)
+    funcs, inlined = debug_info(dbg, source.name, hint)
     # A row covers the instructions from its address up to the next row at a
     # different address. Several rows can share one address: GCC's location
     # views and tail calls put the statements an instruction completes there,

@@ -14,7 +14,7 @@ from collections.abc import (  # noqa: F401
     Callable,
     Iterable,
 )
-from typing import (  # noqa: F401
+from typing import (
     Any,
 )
 
@@ -236,6 +236,11 @@ from blint.lib.import_attribution import (
 )
 from blint.lib.indicators import INFORMATIVE_STRING_CATALOGS
 from blint.lib.jni import attach_register_natives_tables
+from blint.lib.languages import (
+    add_cross_language_calls,
+    add_language_facts,
+    refresh_language_checks,
+)
 from blint.lib.macho_objc import parse_objc_metadata
 from blint.lib.pe_driver import refresh_driver_block_after_disassembly
 from blint.lib.pe_host_plugins import classify_host_plugins
@@ -1262,7 +1267,7 @@ def build_disassembly_callgraph_metadata(metadata: dict) -> dict:
     }
 
 
-def add_debug_info_metadata(metadata: dict, exe_file: str, parsed_obj, debug_dirs: list[str] | None) -> None:
+def add_debug_info_metadata(metadata: dict, exe_file: str, parsed_obj, debug_dirs: list[str] | None) -> Any:
     """Read the DWARF compile units into the metadata.
 
     Only callers that asked for debug information get here, so the key is
@@ -1270,17 +1275,25 @@ def add_debug_info_metadata(metadata: dict, exe_file: str, parsed_obj, debug_dir
     The list holds the language (name and raw code), the producer and the
     DWARF version of every compile unit; an empty list means the binary
     carries none. The reader records its own malformed-section errors, so
-    a damaged debug section costs nothing here.
+    a damaged debug section costs nothing here. The full read (not just
+    the units) also links every subprogram to its compile unit, which is
+    what the language breakdown needs to attribute functions from
+    ``DW_AT_language``; the returned debug info goes to that upgrade, and
+    None means the read produced nothing usable.
     """
+    info = None
     try:
         info = read_debug_info(
-            exe_file, lief_obj=parsed_obj, debug_dirs=debug_dirs or [], units_only=True
+            exe_file, lief_obj=parsed_obj, debug_dirs=debug_dirs or [], units_only=False
         )
+        metadata["compile_units"] = info.compile_units_as_dicts()
     except Exception as e:
         LOG.debug(f"Debug information not read for {exe_file}: {type(e).__name__}: {e}")
         metadata["compile_units"] = []
-        return
-    metadata["compile_units"] = info.compile_units_as_dicts()
+        return None
+    if info.status != "ok":
+        return None
+    return info
 
 
 def parse(
@@ -1312,6 +1325,10 @@ def parse(
     :return Metadata dict
     """
     metadata: dict = {"file_path": exe_file}
+    # Set on the native path only; the wasm path returns before the
+    # language facts exist, and the crossings and debug-info upgrade read
+    # this local rather than trusting a metadata key.
+    language_attribution = None
     try:
         if is_wasm_file(exe_file):
             metadata = parse_wasm_metadata(
@@ -1324,6 +1341,9 @@ def parse(
             metadata["import_dependencies"] = analyze_import_deps(metadata)
             metadata["llvm_target_tuple"] = construct_llvm_target_tuple(metadata)
             metadata = add_derived_attributes(metadata, None)
+            from blint.lib.languages import add_language_facts as _add_language_facts
+
+            _add_language_facts(metadata, None)
             if debug_info:
                 add_debug_info_metadata(metadata, exe_file, None, debug_dirs)
             return cleanup_dict_lief_errors(metadata)
@@ -1339,6 +1359,17 @@ def parse(
         else:
             parsed_obj = lief.parse(exe_file)
         if not parsed_obj:
+            # No format parser took the file, but the formats that append
+            # their signature to the bytes (a bare AppxSignature.p7x, an
+            # APK) read from the raw file alone, so the crypto block still
+            # runs here. A file that names nothing carries no block.
+            try:
+                from blint.lib.crypto_algorithms import build_crypto_block
+
+                if crypto_block := build_crypto_block(None, metadata):
+                    metadata["crypto"] = crypto_block
+            except Exception as e:
+                LOG.exception(f"Caught {type(e)}: {e} while building the crypto block for {exe_file}.")
             return metadata
         metadata["is_shared_library"] = is_shared_library(parsed_obj)
         # ELF Binary
@@ -1438,6 +1469,12 @@ def parse(
         metadata.pop(SDK_ATTRIBUTIONS_KEY, None)
         metadata["llvm_target_tuple"] = construct_llvm_target_tuple(metadata)
         metadata = add_derived_attributes(metadata, parsed_obj)
+        # The language breakdown, the Rust checks, Go's sanitizer settings
+        # and the bundled allocators: per-binary facts read from symbol
+        # evidence, the Go pclntab and the binary's own sections. The
+        # returned attribution stays out of the metadata; the crossing pass
+        # below and the debug-info upgrade reuse it.
+        language_attribution = add_language_facts(metadata, parsed_obj)
         # Section entropy and packing evidence are properties of the section
         # bytes, so they are collected for every native binary regardless of
         # whether disassembly is requested.
@@ -1494,6 +1531,13 @@ def parse(
                 f"Skipping disassembly of FairPlay-encrypted binary {exe_file}; "
                 "decrypt on-device (e.g. with a dump tool) before analysis."
             )
+            if isinstance(parsed_obj, lief.MachO.Binary) and metadata.get("is_universal"):
+                # Encryption is per slice: the primary slice being encrypted
+                # says nothing about the others, which are decoded (or given
+                # their own skip reason) exactly as when the primary is clean.
+                from blint.lib.code_slices import disassemble_universal_slices
+
+                disassemble_universal_slices(exe_file, metadata)
         elif disassemble and isinstance(
             parsed_obj, (lief.ELF.Binary, lief.PE.Binary, lief.MachO.Binary)
         ):
@@ -1563,6 +1607,10 @@ def parse(
                 apply_pe_chk_call_facts(metadata, parsed_obj, exe_file)
             if callgraph := build_disassembly_callgraph_metadata(metadata):
                 metadata["callgraph"] = callgraph
+            if language_attribution is not None:
+                # Cross-language calls need resolved call sites, which only
+                # the listing has; the field stays out otherwise.
+                add_cross_language_calls(metadata, language_attribution)
             if not hybrid_pe:
                 # String literals a binary assembles on its stack are invisible to
                 # section scanning, so this is the only channel that sees the device
@@ -1666,13 +1714,38 @@ def parse(
     # and cached, which is exactly what that key must never reach. Popping
     # again here covers the exception path.
     metadata.pop(SDK_ATTRIBUTIONS_KEY, None)
+    # The cryptography inventory reads the parsed metadata only, so it runs
+    # whether or not the image was disassembled. A failure leaves the block
+    # out rather than failing the parse.
+    try:
+        from blint.lib.crypto_algorithms import build_crypto_block
+
+        if crypto_block := build_crypto_block(parsed_obj, metadata):
+            metadata["crypto"] = crypto_block
+    except Exception as e:
+        # The readers are bounded and record their own states; a failure
+        # here leaves the block out rather than failing the parse.
+        LOG.exception(f"Caught {type(e)}: {e} while building the crypto block for {exe_file}.")
     # Toolchain provenance and coverage accounting run outside the guarded
     # block: they must summarize the run even when a parse step above failed,
     # and both are plain-metadata transforms that cannot raise.
     metadata["toolchain"] = infer_toolchain(metadata)
     metadata["analysis_coverage"] = _build_analysis_coverage(metadata, disassemble)
+    if language_attribution is not None:
+        # A listing exists only after the disassembly pass; the checks are
+        # read from calls, so recompute them here for a run that asked for
+        # disassembly without debug information as well.
+        refresh_language_checks(metadata, parsed_obj, language_attribution)
     if debug_info:
-        add_debug_info_metadata(metadata, exe_file, parsed_obj, debug_dirs)
+        debug = add_debug_info_metadata(metadata, exe_file, parsed_obj, debug_dirs)
+        if debug is not None and language_attribution is not None:
+            # The DWARF attribution is the strongest evidence a function's
+            # language can have, so the breakdown the symbol evidence built
+            # is replaced, not merged, and the crossings read again: a
+            # caller only the compile units name (a plain-C-named Rust
+            # function) crosses now.
+            language_attribution = add_language_facts(metadata, parsed_obj, debug_info=debug)
+            add_cross_language_calls(metadata, language_attribution)
     return cleanup_dict_lief_errors(metadata)
 
 

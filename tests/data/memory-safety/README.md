@@ -117,6 +117,89 @@ gives different code, most visibly in the Mach-O builds, and `--check` then
 reports the differences; rerun `truth.py` after such a rebuild. `wasm-ld` is
 taken from `PATH`, so check which one comes first there.
 
+## Auxiliary compiled fixtures
+
+Small directories outside `bin/` hold compiled fixtures for unit tests that
+are not part of the scored matrix:
+
+- `allocators/allocators.so` is built from `allocators.c` with
+  `zig cc -target x86_64-linux-gnu -O2 -shared -g0 -fno-sanitize=all -o
+  allocators.so allocators.c`. It defines one exported symbol for each bundled
+  allocator and one high-entropy marker string for `hardened_malloc`.
+- `driver/ioctl_driver.sys` is built from `ioctl_driver.c` with MSVC
+  19.44.35228 on the Windows VM by the corpus's `tools/build_driver_arm.py`,
+  the same source and toolchain as the `msvc-driver-ioctl` precision arm. It
+  is a native-subsystem x86-64 PE driver whose `DriverEntry` installs an
+  `IRP_MJ_DEVICE_CONTROL` dispatch routine that reads the request's input
+  buffer and lengths without bounds.
+- `objc/selectors.dylib` is built from `selectors.m` with Xcode clang as a
+  dynamic library linked against Foundation:
+  `xcrun clang -dynamiclib -O0 -framework Foundation -o selectors.dylib selectors.m`.
+  Its `__objc_selrefs` table holds the selector strings the Objective-C
+  contract test resolves.
+- `guard-after-access/named_mid_symbol.so` is built from
+  `named_mid_symbol.c` with `zig cc -target x86_64-linux-gnu -shared -g0 -o
+  named_mid_symbol.so named_mid_symbol.c`. Its non-function symbol
+  `mid_symbol` sits inside the coherent `outer` function extent.
+- `guard-after-access/guard_after_access.so` is built from
+  `guard_after_access.s` with `zig cc -target x86_64-linux-gnu -shared -g0 -o
+  guard_after_access.so guard_after_access.s`. One function has a raw access
+  before a panic branch in the same block and one has the panic branch before
+  the access, which exercises the safe-language dominator check.
+- `large-function/wide_branch.so` is built from `wide_branch.c` with
+  `zig cc -target x86_64-linux-gnu -O0 -shared -fno-sanitize=all -g0 -o
+  wide_branch.so wide_branch.c`. Its `wide_branch` symbol is 7703 bytes long
+  and its first branch targets an instruction past the first 4096 bytes, which
+  exercises the truncated-window span passed to the driver.
+- `objc/mrc_release.dylib` and `objc/runtime_families.dylib` are built
+  from `mrc_release.m` and `runtime_families.m` with Apple clang, manual
+  reference counting and selector stubs:
+  `xcrun clang -fno-objc-arc -fno-objc-convert-messages-to-runtime-calls
+  -fobjc-msgsend-selector-stubs -O1 -dynamiclib -framework Foundation`
+  (`runtime_families.dylib` also links `-L$SDK/usr/lib/swift -lswiftCore`).
+  The first holds balanced `-retain`/`-release` pairs that free nothing;
+  the second mixes Objective-C, Swift runtime and malloc allocations and
+  frees across families.
+- `driver/wdk_layout_driver_<arch>.sys` (x86_64, aarch64, i686) are built
+  from `wdk_layout_driver.c` with Homebrew clang 23.1.7 and lld-link 23.1.7:
+  `clang --target=<arch>-pc-windows-msvc -O1 -c wdk_layout_driver.c` and
+  `lld-link /driver /subsystem:native /entry:DriverEntry /nodefaultlib`.
+  The source declares IO_STACK_LOCATION the way wdm.h does, and its static
+  assertions pin the DeviceIoControl field offsets for each pointer width.
+- `pe-carriers/heap_carriers.dll` and `pe-carriers/win32_families.dll` are
+  built with the same clang and lld-link from `heap_carriers.c` and
+  `win32_families.c` against import libraries made from the `.def` files
+  beside them (`llvm-lib /def:<file> /machine:x64`):
+  `clang --target=x86_64-pc-windows-msvc -O1 -c <file>.c` and
+  `lld-link /dll /noentry /nodefaultlib <file>.obj <libs>`. They link no C
+  runtime, the shape of an MSVC `/MT` build or a CRT-free DLL. The first
+  calls HeapFree through a callee-saved register and through a register
+  copy; the second pairs and mismatches the Heap, Local, Global, Virtual and
+  BSTR allocation families.
+- `arm64e/pac_epilogue_arm64.dylib` and `arm64e/pac_epilogue_arm64e.dylib`
+  are built from `pac_epilogue.c` with
+  `xcrun clang -arch <arm64|arm64e> -O1 -fno-builtin -dynamiclib`. The
+  arm64e build ends its double-free function with the authenticated
+  epilogue and a tail branch to the free() entry in `__auth_stubs`.
+- `android/libcopy_overflow.so` is built from `copy_overflow.c` with the NDK
+  r27 clang (`aarch64-linux-android30-clang -O1 -fno-builtin -shared`), and
+  `android/libcopy_overflow_linux.so` is the same source built with Homebrew
+  clang 23.1.7 (`--target=aarch64-linux-gnu -fuse-ld=lld -O1 -fno-builtin
+  -nostdlib -shared`) against a stub `libc.so.6`. The pair checks that
+  Android ELF is not given the Linux rule claims.
+- `pe-pdata/bin09_msvc_x86_64_O2.dll` and
+  `pe-pdata/bin09_msvc_aarch64_O2.dll` are copies of the corpus's MSVC
+  `/O2 /MD` builds of `bin09_sizes_and_termination.c` from
+  `tools/build_msvc.py`. Each has a leaf function with no .pdata entry,
+  and the ARM64 one splits a function into contiguous .pdata fragments.
+- `pe-stdio/stdio_wrappers.dll` is built from `stdio_wrappers.c` with
+  Homebrew clang 23.1.7 and lld-link 23.1.7 against an import library made
+  from `ucrt_stdio.def` (`llvm-lib /def:ucrt_stdio.def /machine:x64`):
+  `clang --target=x86_64-pc-windows-msvc -O0 -c stdio_wrappers.c` and
+  `lld-link /dll /noentry /nodefaultlib stdio_wrappers.obj ucrt_stdio.lib`.
+  It writes out the UCRT header and mingw-w64 shapes of `sprintf` and
+  `snprintf` as local wrappers over `__stdio_common_vsprintf`.
+
 ## How truth is derived
 
 `truth.py` reads each unstripped build's line table and function ranges with

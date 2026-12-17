@@ -1,0 +1,494 @@
+# Symbol and import names that name an algorithm, and what they name.
+
+# Each rule is a regular expression matched against a symbol, import or Go
+# package name. A match names the algorithm outright: this is the strongest
+# evidence kind blint has, and it survives stripping in most real binaries
+# (the compiled function names carry the algorithm the source named).
+# Capture groups substitute into the identity: {keyLength} and {mode} come
+# from the groups named keyLength and mode, and a curve group fills
+# ellipticCurve.
+#
+# Citations: every family carries the header or manual the names come from,
+# because the mapping is a fact about each library's naming, not a guess.
+# Keep the list to names that are unambiguous: a prefix shared with another
+# library (nettle's `aes256_encrypt` reads like wolfSSL's `wc_AesEncrypt`)
+# needs the library identified first, which the inventory module checks.
+
+rules:
+  # OpenSSL, BoringSSL, AWS-LC and LibreSSL share the EVP and ENGINE names
+  # (openssl/evp.h, the EVP_CIPHER* and EVP_MD* families).
+  - citation: openssl/evp.h
+    libraries: [openssl, boringssl, aws-lc, libressl]
+    patterns:
+      - pattern: '^EVP_aes_(?P<keyLength>128|192|256)_(?P<mode>gcm|ccm|cbc|ecb|cfb1|cfb8|cfb128|ofb|ctr|xts)(?:_(?:de)?wrap)?$'
+        algorithm: AES-{keyLength}-{mode}
+      - pattern: '^EVP_aes_(?P<keyLength>128|192|256)_ocb$'
+        algorithm: AES-{keyLength}-OCB
+      - pattern: '^EVP_camellia_(?P<keyLength>128|192|256)_(?P<mode>gcm|cbc|ecb|cfb1|cfb8|cfb128|ofb|ctr)$'
+        algorithm: Camellia-{keyLength}-{mode}
+      - pattern: '^EVP_aria_(?P<keyLength>128|192|256)_(?P<mode>gcm|cbc|ecb|cfb1|cfb8|cfb128|ofb|ctr|ccm)$'
+        algorithm: ARIA-{keyLength}-{mode}
+      - pattern: '^EVP_sm4_(?P<mode>gcm|ccm|cbc|ecb|cfb1|cfb8|cfb128|ofb|ctr)$'
+        algorithm: SM4-{mode}
+      - pattern: '^EVP_des_(?P<mode>cbc|ecb|cfb|ofb)$'
+        algorithm: DES-{mode}
+      - pattern: '^EVP_des3_(?P<mode>cbc|ecb|cfb|ofb|ctr|wrap)$'
+        algorithm: DES-EDE3-{mode}
+      - pattern: '^EVP_rc4(?:_hmac_md5)?$'
+        algorithm: RC4
+      - pattern: '^EVP_bf_(?P<mode>cbc|ecb|cfb|ofb)$'
+        algorithm: Blowfish-{mode}
+      - pattern: '^EVP_chacha20$'
+        algorithm: ChaCha20
+      - pattern: '^EVP_chacha20_poly1305$'
+        algorithm: ChaCha20-Poly1305
+      - pattern: '^EVP_rc2_(?P<mode>cbc|ecb|cfb|ofb)$'
+        algorithm: RC2-{mode}
+      - pattern: '^EVP_seed_(?P<mode>cbc|ecb|cfb|ofb)$'
+        algorithm: SEED-{mode}
+      - pattern: '^EVP_cast5_(?P<mode>cbc|ecb|cfb|ofb)$'
+        algorithm: CAST-{mode}
+      - pattern: '^EVP_sha3_(?P<digestLength>224|256|384|512)$'
+        algorithm: SHA3-{digestLength}
+      - pattern: '^EVP_shake(?P<digestLength>128|256)$'
+        algorithm: SHAKE{digestLength}
+      - pattern: '^EVP_(?:md5|md5_sha1)$'
+        algorithm: MD5
+      - pattern: '^EVP_sha(?P<digestLength>1|224|256|384|512)$'
+        algorithm: SHA-{digestLength}
+      - pattern: '^EVP_sm3$'
+        algorithm: SM3
+      - pattern: '^EVP_streebog(?P<digestLength>256|512)$'
+        algorithm: Streebog-{digestLength}
+      - pattern: '^EVP_magma_(?P<mode>cbc|cfb|ctr)$'
+        algorithm: Magma-{mode}
+      - pattern: '^EVP_kuznyechik_(?P<mode>cbc|ecb|ctr|gcm)$'
+        algorithm: Kuznyechik-{mode}
+      - pattern: '^EVP_PKEY_Q_keygen$|^EVP_RSA_gen$|^EVP_EC_gen$'
+        family: other
+
+  # Raw and mid-level OpenSSL interfaces that name their algorithm.
+  - citation: openssl/aes.h, openssl/rsa.h, openssl/ec.h, openssl/hmac.h
+    libraries: [openssl, boringssl, aws-lc, libressl]
+    patterns:
+      - pattern: '^AES_(?:set_(?:en|de)crypt_key|encrypt|decrypt|ibi(?:en|de)crypt|cbc_encrypt|ctr128_encrypt)$'
+        algorithm: AES
+      - pattern: '^RSA_(?:public_encrypt|private_decrypt|sign|verify|generate_key|new)$'
+        algorithm: RSA
+      # An EC key serves ECDSA and ECDH alike; the asset is the key
+      # algorithm (id-ecPublicKey), as cdxgen names it, never a use.
+      - pattern: '^EC_KEY_(?:new|generate_key|set_group)$|^EC_GROUP_new(?:_by_curve_name)?$'
+        algorithm: EC
+      - pattern: '^Ed25519(?:_sign|_verify|_public_key_from_private)?$'
+        algorithm: Ed25519
+      - pattern: '^X25519(?:_public_key|_shared_key|_generate_key)?$'
+        algorithm: X25519
+      - pattern: '^HMAC(?:_CTX_new|_Init_ex|_Update|_Final)?$'
+        family: mac
+
+  # wolfSSL names algorithms through the wc_ prefix (wolfssl/wolfcrypt/*.h).
+  - citation: wolfssl/wolfcrypt headers (aes.h, sha.h, sha3.h, rsa.h, ecc.h, ed25519.h, chacha.h, poly1305.h, sm3.h, sm4.h, mlkem.h)
+    libraries: [wolfssl]
+    patterns:
+      - pattern: '^wc_AesGcm(?!SetIV).*'
+        algorithm: AES-GCM
+      - pattern: '^wc_AesCcm.*'
+        algorithm: AES-CCM
+      - pattern: '^wc_Aes(?:Encrypt|Decrypt|SetKey|SetIV|Free).*'
+        algorithm: AES
+      - pattern: '^wc_Aes(?P<keyLength>128|192|256).*'
+        algorithm: AES-{keyLength}
+      - pattern: '^wc_(?:Init)?Sha(?P<digestLength>256|512|384|224).*'
+        algorithm: SHA-{digestLength}
+      - pattern: '^wc_(?:Init)?Sha(?:Free|SizeOf|Update|Final|Hash)'
+        algorithm: SHA-1
+      - pattern: '^wc_InitSha3_(?P<digestLength>224|256|384|512)$'
+        algorithm: SHA3-{digestLength}
+      - pattern: '^wc_Md5(?:Free)?'
+        algorithm: MD5
+      - pattern: '^wc_Chacha(?:Process|SetKey|SetIV).*'
+        algorithm: ChaCha20
+      - pattern: '^wc_Poly1305(?:SetKey|Update|Final|Free).*'
+        algorithm: Poly1305
+      - pattern: '^wc_Rsa(?:Encrypt|Decrypt|SignHash|VerifyHash|PublicEncrypt|PrivateDecrypt|MakeRsaKey|FreeRsaKey).*'
+        algorithm: RSA
+      - pattern: '^wc_ecc_(?:sign_hash|verify_hash).*'
+        algorithm: ECDSA
+      - pattern: '^wc_ecc_shared_secret.*'
+        algorithm: ECDH
+      - pattern: '^wc_ecc_(?:make_key|free).*'
+        algorithm: EC
+      - pattern: '^wc_ed25519_(?:sign_msg|verify_msg|make_public|make_key|free).*'
+        algorithm: Ed25519
+      - pattern: '^wc_curve25519_(?:make_public|shared_secret|make_key|free).*'
+        algorithm: X25519
+      - pattern: '^wc_sm3.*'
+        algorithm: SM3
+      - pattern: '^wc_Sm4(?:SetKey|Encrypt|Decrypt|Cbc|Gcm).*'
+        algorithm: SM4
+      - pattern: '^wc_(?:mlkem|MLKEM|lmkem).*'
+        algorithm: ML-KEM
+      - pattern: '^wc_(?:dilithium|Dilithium).*'
+        algorithm: ML-DSA
+      - pattern: '^wc_(?:sphincs|Sphincs|SPHINCS).*'
+        algorithm: SLH-DSA
+
+  # Mbed TLS names through the mbedtls_ prefix (mbedtls/*.h).
+  - citation: mbedtls/aes.h, mbedtls/sha256.h, mbedtls/gcm.h, mbedtls/rsa.h, mbedtls/ecp.h, mbedtls/ecdsa.h, mbedtls/chachapoly.h, mbedtls/mlkem.h
+    libraries: [mbedtls]
+    patterns:
+      - pattern: '^mbedtls_aes_(?:init|free|setkey|encrypt|decrypt|crypt_cbc|crypt_ctr).*'
+        algorithm: AES
+      # mbedtls_gcm_setkey and mbedtls_ccm_setkey take the block cipher
+      # (AES, ARIA or Camellia) as an argument, so the mode names no cipher.
+      - pattern: '^mbedtls_gcm_(?:init|free|setkey|crypt_and_tag|starts|update|finish).*'
+        family: other
+      - pattern: '^mbedtls_ccm_(?:setkey|encrypt_and_tag|decrypt_and_tag|free).*'
+        family: other
+      - pattern: '^mbedtls_sha(?P<digestLength>1|256|512)_(?:init|starts|update|finish|free).*'
+        algorithm: SHA-{digestLength}
+      - pattern: '^mbedtls_sha3_(?P<digestLength>224|256|384|512).*'
+        algorithm: SHA3-{digestLength}
+      - pattern: '^mbedtls_md5.*'
+        algorithm: MD5
+      - pattern: '^mbedtls_chacha20_(?:init|free|setkey|update).*'
+        algorithm: ChaCha20
+      - pattern: '^mbedtls_chachapoly.*'
+        algorithm: ChaCha20-Poly1305
+      - pattern: '^mbedtls_poly1305.*'
+        algorithm: Poly1305
+      - pattern: '^mbedtls_rsa_(?:init|free|gen_key|public|private|rsa_(?:encrypt|decrypt|sign|verify)).*'
+        algorithm: RSA
+      - pattern: '^mbedtls_ecdsa_(?:write_signature|read_signature|sign|verify|genkey).*'
+        algorithm: ECDSA
+      - pattern: '^mbedtls_ecdh_(?:make_public|shared_secret|calc_secret|free).*'
+        algorithm: ECDH
+      - pattern: '^mbedtls_ecp_group_load.*'
+        algorithm: EC
+      - pattern: '^mbedtls_x25519.*'
+        algorithm: X25519
+      - pattern: '^mbedtls_ed25519.*'
+        algorithm: Ed25519
+      - pattern: '^mbedtls_mlkem.*'
+        algorithm: ML-KEM
+      - pattern: '^mbedtls_camellia.*'
+        algorithm: Camellia
+      - pattern: '^mbedtls_aria.*'
+        algorithm: ARIA
+      - pattern: '^mbedtls_des3_(?:set2key|set3key|crypt).*'
+        algorithm: 3DES
+      - pattern: '^mbedtls_des_(?:setkey|crypt).*'
+        algorithm: DES
+
+  # libsodium names every entry point with the algorithm (sodium/crypto_*.h).
+  - citation: sodium/crypto_aead_chacha20poly1305.h, crypto_hash_sha256.h, crypto_box.h, crypto_sign_ed25519.h, crypto_scalarmult_curve25519.h
+    libraries: [libsodium]
+    patterns:
+      - pattern: '^crypto_aead_chacha20poly1305(?:_ietf)?_(?:encrypt|decrypt|keygen|keybytes|noncebytes).*'
+        algorithm: ChaCha20-Poly1305
+      # XChaCha20 derives a subkey through HChaCha20 from a 192-bit nonce,
+      # a construction of its own with no OID (cdxgen lists it as a
+      # ChaCha20 variant in data/cryptography-defs.json and maps no OID).
+      - pattern: '^crypto_aead_xchacha20poly1305_ietf_.*'
+        algorithm: XChaCha20-Poly1305
+      - pattern: '^crypto_secretbox_xsalsa20poly1305.*|^crypto_stream_salsa20.*|^crypto_stream_xsalsa20.*'
+        algorithm: Salsa20
+      - pattern: '^crypto_stream_chacha20.*'
+        algorithm: ChaCha20
+      - pattern: '^crypto_hash_sha(?P<digestLength>256|512)_.*'
+        algorithm: SHA-{digestLength}
+      - pattern: '^crypto_hash_sha256.*'
+        algorithm: SHA-256
+      - pattern: '^crypto_generichash.*'
+        algorithm: BLAKE2b
+      - pattern: '^crypto_sign_ed25519.*|^crypto_sign_(?:keypair|detached|verify_detached|open|seed_keypair).*'
+        algorithm: Ed25519
+      - pattern: '^crypto_scalarmult_curve25519.*|^crypto_scalarmult_(?:base|bytes).*'
+        algorithm: X25519
+      - pattern: '^crypto_box_curve25519xchacha20poly1305.*|^crypto_box_(?:keypair|seal|easy|mac).*'
+        algorithm: X25519
+      - pattern: '^crypto_kx_.*'
+        algorithm: X25519
+      - pattern: '^crypto_secretstream_xchacha20poly1305.*'
+        algorithm: XChaCha20-Poly1305
+
+  # libgcrypt prefixes everything with gcry_ (gcrypt.h).
+  - citation: libgcrypt/gcrypt.h (GCRY_CIPHER_AES*, gcry_md_algos, gcry_pk_algos)
+    libraries: [libgcrypt]
+    patterns:
+      # Every libgcrypt entry point takes the algorithm as an argument
+      # (GCRY_CIPHER_*, GCRY_MD_*, an S-expression for gcry_pk_*), so the
+      # function names say which interface is used, not what runs.
+      - pattern: '^gcry_cipher_(?:open|encrypt|decrypt|setkey).*'
+        family: other
+      - pattern: '^gcry_md_(?:open|hash_buffer|enable).*'
+        family: other
+      - pattern: '^gcry_pk_(?:sign|verify|encrypt|decrypt|genkey).*'
+        family: other
+      - pattern: '^gcry_mpi_scan.*'
+        family: other
+
+  # Nettle's function names carry the algorithm and key size directly
+  # (nettle/aes.h, nettle/sha3.h, nettle/gcm.h, nettle/chacha.h).
+  - citation: nettle/aes.h, nettle/gcm.h, nettle/chacha-poly1305.h, nettle/sha3.h, nettle/eddsa.h
+    libraries: [nettle]
+    patterns:
+      # nettle exports every public function under the nettle_ prefix
+      # (nettle/aes.h maps aes128_encrypt to nettle_aes128_encrypt).
+      - pattern: '^nettle_aes(?P<keyLength>128|192|256)_(?:set_encrypt_key|set_decrypt_key|encrypt|decrypt|invert_key)$'
+        algorithm: AES-{keyLength}
+      - pattern: '^nettle_gcm_aes(?P<keyLength>128|192|256)_(?:set_key|set_iv|encrypt|decrypt|update|digest)$'
+        algorithm: AES-{keyLength}-GCM
+      - pattern: '^nettle_ccm_aes(?P<keyLength>128|192|256)_(?:set_key|set_nonce|encrypt|decrypt|update|digest)$'
+        algorithm: AES-{keyLength}-CCM
+      - pattern: '^nettle_sha(?P<digestLength>1|224|256|384|512)_(?:init|update|digest)$'
+        algorithm: SHA-{digestLength}
+      - pattern: '^nettle_sha3_(?P<digestLength>224|256|384|512)_(?:init|update|digest)$'
+        algorithm: SHA3-{digestLength}
+      - pattern: '^nettle_chacha_poly1305_(?:set_key|set_nonce|encrypt|decrypt|update|digest)$'
+        algorithm: ChaCha20-Poly1305
+      - pattern: '^nettle_chacha_(?:set_key|set_nonce|crypt)$'
+        algorithm: ChaCha20
+      - pattern: '^nettle_ed25519_sha512_(?:public_key|sign|verify)$'
+        algorithm: Ed25519
+
+  - citation: gnutls/gnutls.h (gnutls_digest_algorithm_t, gnutls_cipher_algorithm_t)
+    libraries: [gnutls]
+    patterns:
+      # The signature algorithm is an argument (gnutls_sign_algorithm_t).
+      - pattern: '^gnutls_privkey_sign_data.*|^gnutls_pubkey_verify_data.*'
+        family: other
+
+  # liboqs keeps the scheme name in every function (oqs/oqs.h, oqs/kem*.h,
+  # oqs/sig*.h), with the parameter set in the algorithm identifier strings.
+  - citation: liboqs/oqs.h (OQS_KEM_alg_ml_kem_768, OQS_SIG_alg_ml_dsa_65, OQS_SIG_alg_slh_dsa_* constants and their API)
+    libraries: [liboqs]
+    patterns:
+      # Kyber and Falcon are the round-3 submissions, not the FIPS 203
+      # ML-KEM and the draft FIPS 206 FN-DSA algorithms, so they keep their
+      # own names (OQS_KEM_kyber_768 is Kyber768, never ML-KEM-768). Neither
+      # has an OID cdxgen resolves, so the records stay in the crypto block
+      # and no CBOM asset is made from them.
+      - pattern: '^OQS_KEM_kyber_(?P<parameterSet>512|768|1024)(?:_|$)'
+        algorithm: Kyber{parameterSet}
+      - pattern: '^OQS_SIG_falcon_(?P<parameterSet>512|1024)(?:_|$)'
+        algorithm: Falcon-{parameterSet}
+      - pattern: '^OQS_SIG_falcon_padded_(?P<parameterSet>512|1024)(?:_|$)'
+        algorithm: Falcon-padded-{parameterSet}
+      # The pre-hash SLH-DSA sets (FIPS 205 section 10.2) liboqs names
+      # OQS_SIG_slh_dsa_<pre-hash>_prehash_<set>. FIPS 205 assigns an OID
+      # (2.16.840.1.101.3.4.3.35 to .46, the HashSLH-DSA names) to one
+      # pre-hash per set: SHA-256 for the SHA2-128 sets, SHA-512 for the
+      # SHA2-192 and SHA2-256 sets, SHAKE128 for SHAKE-128 and SHAKE256 for
+      # SHAKE-192 and SHAKE-256. The other pairings liboqs builds have no
+      # OID and keep a name that spells both halves.
+      - pattern: '^OQS_SIG_slh_dsa_sha2_256_prehash_sha2_(?P<parameterSet>128s|128f)(?:_|$)'
+        algorithm: HashSLH-DSA-SHA2-{parameterSet}-SHA256
+      - pattern: '^OQS_SIG_slh_dsa_sha2_512_prehash_sha2_(?P<parameterSet>192s|192f|256s|256f)(?:_|$)'
+        algorithm: HashSLH-DSA-SHA2-{parameterSet}-SHA512
+      - pattern: '^OQS_SIG_slh_dsa_shake_128_prehash_shake_(?P<parameterSet>128s|128f)(?:_|$)'
+        algorithm: HashSLH-DSA-SHAKE-{parameterSet}-SHAKE128
+      - pattern: '^OQS_SIG_slh_dsa_shake_256_prehash_shake_(?P<parameterSet>192s|192f|256s|256f)(?:_|$)'
+        algorithm: HashSLH-DSA-SHAKE-{parameterSet}-SHAKE256
+      - pattern: '^OQS_SIG_slh_dsa_(?!sha2_256_prehash_sha2_128[sf](?:_|$))(?!sha2_512_prehash_sha2_(?:192|256)[sf](?:_|$))(?!shake_128_prehash_shake_128[sf](?:_|$))(?!shake_256_prehash_shake_(?:192|256)[sf](?:_|$))(?P<prehash>sha2_224|sha2_256|sha2_384|sha2_512|sha2_512_224|sha2_512_256|sha3_224|sha3_256|sha3_384|sha3_512|shake_128|shake_256)_prehash_(?P<tree>sha2|shake)_(?P<parameterSet>128s|128f|192s|192f|256s|256f)(?:_|$)'
+        algorithm: HashSLH-DSA-{tree}-{parameterSet}-{prehash}
+      - pattern: '^OQS_KEM_ml_kem_(?P<parameterSet>512|768|1024)(?:_|$)'
+        algorithm: ML-KEM-{parameterSet}
+      - pattern: '^OQS_SIG_ml_dsa_(?P<parameterSet>44|65|87)(?:_|$)'
+        algorithm: ML-DSA-{parameterSet}
+      - pattern: '^OQS_SIG_slh_dsa_pure_sha2_(?P<parameterSet>128s|128f|192s|192f|256s|256f)(?:_|$)'
+        algorithm: SLH-DSA-SHA2-{parameterSet}
+      - pattern: '^OQS_SIG_slh_dsa_pure_shake_(?P<parameterSet>128s|128f|192s|192f|256s|256f)(?:_|$)'
+        algorithm: SLH-DSA-SHAKE-{parameterSet}
+      # liboqs numbers the HQC sets by NIST category (hqc_1 is HQC-128).
+      - pattern: '^OQS_KEM_hqc_1(?:_|$)'
+        algorithm: HQC-128
+      - pattern: '^OQS_KEM_hqc_3(?:_|$)'
+        algorithm: HQC-192
+      - pattern: '^OQS_KEM_hqc_5(?:_|$)'
+        algorithm: HQC-256
+
+  # Go: pclntab keeps package paths; these name the standard-library crypto
+  # packages. The fips140 tree is the Go Cryptographic Module (Go 1.24 and
+  # later); the older crypto/... paths still name the same packages.
+  - citation: golang/go src/crypto/* and src/crypto/internal/fips140/* (checked at go1.24.0)
+    libraries: [go]
+    patterns:
+      - pattern: '^crypto(?:/internal/fips140)?/mlkem.*(?P<parameterSet>768|1024).*'
+        algorithm: ML-KEM-{parameterSet}
+      # A function of a package that implements one algorithm puts that
+      # algorithm's code in the binary, the same claim a defined C symbol
+      # makes. The package boundary is the dot after the path, so
+      # crypto/aes does not match crypto/aes/gcm or another package.
+      - pattern: '^crypto/internal/fips140/aes/gcm\.'
+        algorithm: AES-GCM
+      - pattern: '^crypto/(?:internal/fips140/)?aes\.'
+        algorithm: AES
+      - pattern: '^crypto/(?:internal/fips140/)?sha256\.'
+        algorithm: SHA-256
+      - pattern: '^crypto/(?:internal/fips140/)?sha512\.'
+        algorithm: SHA-512
+      - pattern: '^crypto/sha1\.'
+        algorithm: SHA-1
+      - pattern: '^crypto/md5\.'
+        algorithm: MD5
+      - pattern: '^crypto/des\.'
+        algorithm: DES
+      - pattern: '^crypto/rc4\.'
+        algorithm: RC4
+      - pattern: '^crypto/(?:internal/fips140/)?ecdsa\.'
+        algorithm: ECDSA
+      - pattern: '^crypto/internal/fips140/ecdh\.|^crypto/ecdh\.\(\*?nistCurve\)'
+        algorithm: ECDH
+      - pattern: '^crypto/ecdh\.\(\*?x25519Curve\)'
+        algorithm: X25519
+      - pattern: '^crypto/(?:internal/fips140/)?ed25519\.'
+        algorithm: Ed25519
+      - pattern: '^crypto/(?:internal/fips140/)?rsa\.'
+        algorithm: RSA
+      - pattern: '^(?:vendor/)?golang\.org/x/crypto/chacha20poly1305\.'
+        algorithm: ChaCha20-Poly1305
+      - pattern: '^(?:vendor/)?golang\.org/x/crypto/chacha20\.'
+        algorithm: ChaCha20
+      - pattern: '^crypto/internal/fips140/(sha3|hkdf|mlkem|nistec).*'
+        family: other
+      - pattern: '^crypto/(aes|des|rc4|sha1|sha256|sha512|sha3|md5|chacha20poly1305|rsa|ecdsa|ed25519|ecdh|x25519|mlkem|hkdf|pbkdf2|salsa20|salsa20/salsa)$'
+        family: other
+      - pattern: '^crypto/tls$'
+        family: protocol
+      - pattern: '^golang.org/x/crypto/(chacha20poly1305|chacha20|poly1305|nacl/box|ssh|curve25519|ed25519|hkdf)$'
+        family: other
+
+  # FFmpeg's libavutil carries its own ciphers and hashes (libavutil/aes.h,
+  # aes_ctr.h, des.h, rc4.h, blowfish.h, camellia.h, md5.h). av_sha_init
+  # and av_sha512_init take the digest length as an argument, so those
+  # names state no single algorithm and are left out.
+  - citation: FFmpeg libavutil/aes.h, aes_ctr.h, des.h, rc4.h, blowfish.h, camellia.h, md5.h (checked at FFmpeg 7.1.1)
+    libraries: [libavutil]
+    patterns:
+      - pattern: '^av_aes_ctr_(?:alloc|init|crypt|free)$'
+        algorithm: AES-CTR
+      - pattern: '^av_aes_(?:alloc|init|crypt)$'
+        algorithm: AES
+      - pattern: '^av_des_(?:alloc|init|crypt|mac)$'
+        algorithm: DES
+      - pattern: '^av_rc4_(?:alloc|init|crypt)$'
+        algorithm: RC4
+      - pattern: '^av_blowfish_(?:alloc|init|crypt|crypt_ecb)$'
+        algorithm: Blowfish
+      - pattern: '^av_camellia_(?:alloc|init|crypt)$'
+        algorithm: Camellia
+      - pattern: '^av_md5_(?:alloc|init|update|final|sum)$'
+        algorithm: MD5
+
+  # Rust: crate paths survive in symbol prefixes (ring), in panic strings
+  # (registry paths with the crate version) and, after demangling, in the
+  # v0 namespace paths themselves.
+  - citation: ring symbols carry the ring_core_<version>_ prefix (ring/src/*.rs, ring/pregenerated/*; Mach-O adds one leading underscore); demangled v0 crate paths name the algorithm where the crate puts it in the path (checked at ring 0.17.14, RustCrypto aes 0.8, aws-lc-rs 0.28, rustls 0.23)
+    libraries: [rust]
+    patterns:
+      - pattern: '^[__]*ring_core_[0-9_.]+_(?:aes|gfp|sha|sha2|sha3|ecdsa|ed25519|rsa|x25519|p256|p384|chacha).*'
+        family: other
+      - pattern: '^[__]*ring_core_[0-9_.]+_aes.*'
+        algorithm: AES
+      - pattern: '(?:^|/)ring-[0-9]+\.[0-9]+\.[0-9]+/'
+        family: other
+      - pattern: '(?:^|/)aes-gcm-[0-9]+\.[0-9]+\.[0-9]+/'
+        algorithm: AES-GCM
+      - pattern: '(?:^|/)chacha20poly1305-[0-9]+\.[0-9]+\.[0-9]+/'
+        algorithm: ChaCha20-Poly1305
+      - pattern: '(?:^|/)rustls-[0-9]+\.[0-9]+\.[0-9]+/'
+        family: protocol
+      - pattern: '(?:^|/)aws-lc-rs-[0-9]+\.[0-9]+\.[0-9]+/'
+        family: other
+      - pattern: '(?:^|/)ml-kem-[0-9]+\.[0-9]+\.[0-9]+/'
+        algorithm: ML-KEM
+      # The source paths rustc embeds for panic locations (core::panic::Location)
+      # survive stripping. A path names the module whose code was linked,
+      # so a module that implements one algorithm names it (ring/src/aead/
+      # aes_gcm.rs, ring/src/ec/curve25519/ed25519/, aws-lc-rs/src/ed25519.rs,
+      # aes/src/soft/fixslice64.rs); the key size is not in the path.
+      - pattern: '(?:^|/)ring-[0-9]+\.[0-9]+\.[0-9]+/src/aead/aes_gcm(?:\.rs|/)'
+        algorithm: AES-GCM
+      - pattern: '(?:^|/)ring-[0-9]+\.[0-9]+\.[0-9]+/src/aead/chacha20_poly1305(?:\.rs|/)'
+        algorithm: ChaCha20-Poly1305
+      - pattern: '(?:^|/)ring-[0-9]+\.[0-9]+\.[0-9]+/src/ec/suite_b/ecdsa/'
+        algorithm: ECDSA
+      - pattern: '(?:^|/)ring-[0-9]+\.[0-9]+\.[0-9]+/src/ec/curve25519/ed25519(?:\.rs|/)'
+        algorithm: Ed25519
+      - pattern: '(?:^|/)ring-[0-9]+\.[0-9]+\.[0-9]+/src/ec/curve25519/x25519\.rs'
+        algorithm: X25519
+      - pattern: '(?:^|/)ring-[0-9]+\.[0-9]+\.[0-9]+/src/rsa/'
+        algorithm: RSA
+      - pattern: '(?:^|/)aes-[0-9]+\.[0-9]+\.[0-9]+/src/'
+        algorithm: AES
+      - pattern: '(?:^|/)aws-lc-rs-[0-9]+\.[0-9]+\.[0-9]+/src/ed25519\.rs'
+        algorithm: Ed25519
+      - pattern: '(?:^|/)aws-lc-rs-[0-9]+\.[0-9]+\.[0-9]+/src/rsa/'
+        algorithm: RSA
+      - pattern: '(?:^|/)aws-lc-rs-[0-9]+\.[0-9]+\.[0-9]+/src/ec/'
+        algorithm: ECDSA
+      - pattern: '^ring::aead::algorithm::AES_(?P<keyLength>128|256)_GCM'
+        algorithm: 'AES-{keyLength}-GCM'
+      - pattern: '^ring::aead::algorithm::aes_gcm_(?:init|seal|open)_(?P<keyLength>128|256)'
+        algorithm: 'AES-{keyLength}-GCM'
+      - pattern: '^ring::aead::aes_gcm::'
+        algorithm: AES-GCM
+      - pattern: '^aes::.*aes(?P<keyLength>128|192|256)_(?:encrypt|decrypt|key_schedule)'
+        algorithm: 'AES-{keyLength}'
+      - pattern: '^aes_gcm::'
+        algorithm: AES-GCM
+      - pattern: '^chacha20poly1305::'
+        algorithm: ChaCha20-Poly1305
+      - pattern: '^aws_lc_rs::aead::aes_gcm::init_(?P<keyLength>128|256)_aead'
+        algorithm: 'AES-{keyLength}-GCM'
+      - pattern: '^aws_lc_rs::aead::chacha::init_chacha_aead'
+        algorithm: ChaCha20-Poly1305
+      - pattern: '^aws_lc_rs::agreement::.*x25519'
+        algorithm: X25519
+      - pattern: '^aws_lc_rs::digest::sha::sha(?P<keyLength>256|384|512)_digest'
+        algorithm: 'SHA-{keyLength}'
+      - pattern: '^rustls::crypto::aws_lc_rs::tls12::AES(?P<keyLength>128|256)_GCM'
+        algorithm: 'AES-{keyLength}-GCM'
+      - pattern: '^rustls::crypto::aws_lc_rs::hash::SHA(?P<keyLength>256|384|512)'
+        algorithm: 'SHA-{keyLength}'
+
+  # Windows CNG and CryptoAPI name algorithms through imports; the string
+  # arguments (L"AES", L"ChainingModeGCM") and ALG_ID integers are recovered
+  # at call sites in a later deliverable, so wave 0 records the API use only
+  # when the import table also names an algorithm constant.
+  - citation: Microsoft CNG algorithm identifiers (learn.microsoft.com/windows/win32/seccng/cng-algorithm-identifiers) and ALG_ID (wincred.h, bcrypt.h)
+    libraries: [windows-cng]
+    patterns:
+      - pattern: '^BCrypt(?:OpenAlgorithmProvider|SetProperty|GenerateKeyPair|Encrypt|Decrypt|SignHash|VerifySignature|SecretAgreement)$'
+        family: other
+      - pattern: '^Crypt(?:CreateHash|GenKey|DeriveKey|Encrypt|Decrypt|SignHash|VerifySignature)$'
+        family: other
+      - pattern: '^NCrypt(?:OpenKey|CreatePersistence|SecretAgreement)$'
+        family: other
+
+  - citation: Apple CommonCryptor.h (kCCAlgorithm*), CryptoKit swift-mangled symbols, Security.framework SecKey*
+    libraries: [apple-commoncrypto]
+    patterns:
+      - pattern: '^CCCrypt(?:orCreate(?:WithMode|WithData))?$'
+        family: other
+      - pattern: '^CC_SHA1(?:_Init|_Update|_Final)?$'
+        algorithm: SHA-1
+      - pattern: '^CC_SHA224(?:_Init|_Update|_Final)?$'
+        algorithm: SHA-224
+      - pattern: '^CC_SHA256(?:_Init|_Update|_Final)?$'
+        algorithm: SHA-256
+      - pattern: '^CC_SHA384(?:_Init|_Update|_Final)?$'
+        algorithm: SHA-384
+      - pattern: '^CC_SHA512(?:_Init|_Update|_Final)?$'
+        algorithm: SHA-512
+      - pattern: '^CC_MD5(?:_Init|_Update|_Final)?$'
+        algorithm: MD5
+      - pattern: '^CCCryptor(?:Update|Final|Release)$'
+        family: other
+      - pattern: '^SecKey(?:CreateRandomKey|CreateSignature|VerifySignature|RawCopy)$'
+        family: other
+      # Swift symbols carry a leading dollar (Mach-O prefixes an
+      # underscore), so the mangled-name rules allow both spellings.
+      - pattern: '^(?:_+)?\$s9CryptoKit.*'
+        family: other

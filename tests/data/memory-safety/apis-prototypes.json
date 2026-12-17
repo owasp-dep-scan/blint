@@ -1704,8 +1704,23 @@
     "g_realloc",
     "g_strdup",
     "lstat$INODE64",
+    "objc_alloc",
+    "objc_autorelease",
+    "objc_msgSend$alloc",
+    "objc_msgSend$autorelease",
+    "objc_msgSend$copy",
+    "objc_msgSend$dealloc",
+    "objc_msgSend$release",
+    "objc_release",
+    "objc_retain",
+    "objc_storeStrong",
     "pread64",
     "stat$INODE64",
+    "swift_allocObject",
+    "swift_release",
+    "swift_retain",
+    "swift_slowAlloc",
+    "swift_slowDealloc",
     "syslog$DARWIN_EXTSN",
     "xpc_date_create_from_current"
    ]
@@ -4635,6 +4650,16 @@
      0,
      "v"
     ],
+    "_snprintf_s": [
+     4,
+     1,
+     "pvvp"
+    ],
+    "_snwprintf_s": [
+     4,
+     1,
+     "pvvp"
+    ],
     "_stat64i32": [
      2,
      0,
@@ -4684,6 +4709,11 @@
      2,
      0,
      "vp"
+    ],
+    "_vsnprintf_s": [
+     5,
+     0,
+     "pvvpp"
     ],
     "_wcscoll_l": [
      3,
@@ -4930,6 +4960,11 @@
      0,
      "p"
     ],
+    "gets_s": [
+     2,
+     0,
+     "pv"
+    ],
     "getsockname": [
      3,
      0,
@@ -5045,10 +5080,20 @@
      0,
      "ppv"
     ],
+    "memcpy_s": [
+     4,
+     0,
+     "pvpv"
+    ],
     "memmove": [
      3,
      0,
      "ppv"
+    ],
+    "memmove_s": [
+     4,
+     0,
+     "pvpv"
     ],
     "memset": [
      3,
@@ -5355,6 +5400,11 @@
      1,
      "pp"
     ],
+    "sprintf_s": [
+     3,
+     1,
+     "pvp"
+    ],
     "sscanf": [
      2,
      1,
@@ -5364,6 +5414,11 @@
      2,
      0,
      "pp"
+    ],
+    "strcat_s": [
+     3,
+     0,
+     "pvp"
     ],
     "strchr": [
      2,
@@ -5379,6 +5434,11 @@
      2,
      0,
      "pp"
+    ],
+    "strcpy_s": [
+     3,
+     0,
+     "pvp"
     ],
     "strcspn": [
      2,
@@ -5405,6 +5465,11 @@
      0,
      "ppv"
     ],
+    "strncat_s": [
+     4,
+     0,
+     "pvpv"
+    ],
     "strncmp": [
      3,
      0,
@@ -5414,6 +5479,11 @@
      3,
      0,
      "ppv"
+    ],
+    "strncpy_s": [
+     4,
+     0,
+     "pvpv"
     ],
     "strpbrk": [
      2,
@@ -5480,6 +5550,11 @@
      1,
      "pvp"
     ],
+    "swprintf_s": [
+     3,
+     1,
+     "pvp"
+    ],
     "swscanf": [
      2,
      1,
@@ -5535,12 +5610,27 @@
      0,
      "pvpp"
     ],
+    "vsnprintf_s": [
+     5,
+     0,
+     "pvvpp"
+    ],
     "vsprintf": [
      3,
      0,
      "ppp"
     ],
+    "vsprintf_s": [
+     4,
+     0,
+     "pvpp"
+    ],
     "wcrtomb": [
+     3,
+     0,
+     "pvp"
+    ],
+    "wcscat_s": [
      3,
      0,
      "pvp"
@@ -5550,10 +5640,25 @@
      0,
      "pp"
     ],
+    "wcscpy_s": [
+     3,
+     0,
+     "pvp"
+    ],
     "wcslen": [
      1,
      0,
      "p"
+    ],
+    "wcsncat_s": [
+     4,
+     0,
+     "pvpv"
+    ],
+    "wcsncpy_s": [
+     4,
+     0,
+     "pvpv"
     ],
     "wcstod": [
      2,
@@ -5605,6 +5710,16 @@
      0,
      "ppv"
     ],
+    "wmemcpy_s": [
+     4,
+     0,
+     "pvpv"
+    ],
+    "wmemmove_s": [
+     4,
+     0,
+     "pvpv"
+    ],
     "wmemset": [
      3,
      0,
@@ -5627,6 +5742,9 @@
     "NtReadFile",
     "NtWriteFile",
     "ProcessPrng",
+    "__GSHandlerCheck",
+    "__GSHandlerCheck_EH",
+    "__GSHandlerCheck_SEH",
     "__isoc23_scanf",
     "__isoc23_sscanf",
     "__isoc23_swscanf",
@@ -5634,6 +5752,11 @@
     "__isoc99_sscanf",
     "__isoc99_swscanf",
     "__p__commode",
+    "__report_gsfailure",
+    "__report_gsfailure_fatal",
+    "__report_rangecheckfailure",
+    "__security_check_cookie",
+    "__security_init_cookie",
     "__stack_chk_fail",
     "__syslogieee128",
     "_fpreset",
@@ -5645,8 +5768,10 @@
     "g_malloc0",
     "g_realloc",
     "g_strdup",
+    "memset_s",
     "pclose",
     "popen",
+    "snprintf_s",
     "syslog",
     "syslog$DARWIN_EXTSN",
     "unsetenv"
@@ -6659,6 +6784,16 @@
      0,
      "v"
     ],
+    "_snprintf_s": [
+     4,
+     1,
+     "pvvp"
+    ],
+    "_snwprintf_s": [
+     4,
+     1,
+     "pvvp"
+    ],
     "_stat64i32": [
      2,
      0,
@@ -6708,6 +6843,11 @@
      2,
      0,
      "vp"
+    ],
+    "_vsnprintf_s": [
+     5,
+     0,
+     "pvvpp"
     ],
     "_wcscoll_l": [
      3,
@@ -6934,6 +7074,11 @@
      0,
      "p"
     ],
+    "gets_s": [
+     2,
+     0,
+     "pv"
+    ],
     "getsockname": [
      3,
      0,
@@ -7054,10 +7199,20 @@
      0,
      "ppv"
     ],
+    "memcpy_s": [
+     4,
+     0,
+     "pvpv"
+    ],
     "memmove": [
      3,
      0,
      "ppv"
+    ],
+    "memmove_s": [
+     4,
+     0,
+     "pvpv"
     ],
     "memset": [
      3,
@@ -7184,6 +7339,11 @@
      1,
      "pp"
     ],
+    "sprintf_s": [
+     3,
+     1,
+     "pvp"
+    ],
     "sscanf": [
      2,
      1,
@@ -7193,6 +7353,11 @@
      2,
      0,
      "pp"
+    ],
+    "strcat_s": [
+     3,
+     0,
+     "pvp"
     ],
     "strchr": [
      2,
@@ -7208,6 +7373,11 @@
      2,
      0,
      "pp"
+    ],
+    "strcpy_s": [
+     3,
+     0,
+     "pvp"
     ],
     "strcspn": [
      2,
@@ -7239,6 +7409,11 @@
      0,
      "ppv"
     ],
+    "strncat_s": [
+     4,
+     0,
+     "pvpv"
+    ],
     "strncmp": [
      3,
      0,
@@ -7248,6 +7423,11 @@
      3,
      0,
      "ppv"
+    ],
+    "strncpy_s": [
+     4,
+     0,
+     "pvpv"
     ],
     "strpbrk": [
      2,
@@ -7314,6 +7494,11 @@
      1,
      "pvp"
     ],
+    "swprintf_s": [
+     3,
+     1,
+     "pvp"
+    ],
     "swscanf": [
      2,
      1,
@@ -7359,10 +7544,20 @@
      0,
      "pp"
     ],
+    "vsnprintf_s": [
+     5,
+     0,
+     "pvvpp"
+    ],
     "vsprintf": [
      3,
      0,
      "ppp"
+    ],
+    "vsprintf_s": [
+     4,
+     0,
+     "pvpp"
     ],
     "wcrtomb": [
      3,
@@ -7374,15 +7569,35 @@
      0,
      "ppvvp"
     ],
+    "wcscat_s": [
+     3,
+     0,
+     "pvp"
+    ],
     "wcscpy": [
      2,
      0,
      "pp"
     ],
+    "wcscpy_s": [
+     3,
+     0,
+     "pvp"
+    ],
     "wcslen": [
      1,
      0,
      "p"
+    ],
+    "wcsncat_s": [
+     4,
+     0,
+     "pvpv"
+    ],
+    "wcsncpy_s": [
+     4,
+     0,
+     "pvpv"
     ],
     "wcstod": [
      2,
@@ -7434,6 +7649,16 @@
      0,
      "ppv"
     ],
+    "wmemcpy_s": [
+     4,
+     0,
+     "pvpv"
+    ],
+    "wmemmove_s": [
+     4,
+     0,
+     "pvpv"
+    ],
     "wmemset": [
      3,
      0,
@@ -7456,6 +7681,9 @@
     "NtReadFile",
     "NtWriteFile",
     "ProcessPrng",
+    "__GSHandlerCheck",
+    "__GSHandlerCheck_EH",
+    "__GSHandlerCheck_SEH",
     "__isoc23_scanf",
     "__isoc23_sscanf",
     "__isoc23_swscanf",
@@ -7463,7 +7691,14 @@
     "__isoc99_sscanf",
     "__isoc99_swscanf",
     "__p__commode",
-    "_fpreset"
+    "__report_gsfailure",
+    "__report_gsfailure_fatal",
+    "__report_rangecheckfailure",
+    "__security_check_cookie",
+    "__security_init_cookie",
+    "_fpreset",
+    "memset_s",
+    "snprintf_s"
    ]
   },
   "musl": {
@@ -10253,6 +10488,16 @@
      0,
      "v"
     ],
+    "_snprintf_s": [
+     4,
+     1,
+     "pvvp"
+    ],
+    "_snwprintf_s": [
+     4,
+     1,
+     "pvvp"
+    ],
     "_stat64i32": [
      2,
      0,
@@ -10302,6 +10547,11 @@
      2,
      0,
      "vp"
+    ],
+    "_vsnprintf_s": [
+     5,
+     0,
+     "pvvpp"
     ],
     "_wcscoll_l": [
      3,
@@ -10523,6 +10773,11 @@
      0,
      "p"
     ],
+    "gets_s": [
+     2,
+     0,
+     "pv"
+    ],
     "getsockname": [
      3,
      0,
@@ -10638,10 +10893,20 @@
      0,
      "ppv"
     ],
+    "memcpy_s": [
+     4,
+     0,
+     "pvpv"
+    ],
     "memmove": [
      3,
      0,
      "ppv"
+    ],
+    "memmove_s": [
+     4,
+     0,
+     "pvpv"
     ],
     "memset": [
      3,
@@ -10687,6 +10952,11 @@
      0,
      0,
      ""
+    ],
+    "read": [
+     3,
+     0,
+     "vpv"
     ],
     "realloc": [
      2,
@@ -10763,6 +11033,11 @@
      1,
      "pp"
     ],
+    "sprintf_s": [
+     3,
+     1,
+     "pvp"
+    ],
     "sscanf": [
      2,
      1,
@@ -10772,6 +11047,11 @@
      2,
      0,
      "pp"
+    ],
+    "strcat_s": [
+     3,
+     0,
+     "pvp"
     ],
     "strchr": [
      2,
@@ -10787,6 +11067,11 @@
      2,
      0,
      "pp"
+    ],
+    "strcpy_s": [
+     3,
+     0,
+     "pvp"
     ],
     "strcspn": [
      2,
@@ -10818,6 +11103,11 @@
      0,
      "ppv"
     ],
+    "strncat_s": [
+     4,
+     0,
+     "pvpv"
+    ],
     "strncmp": [
      3,
      0,
@@ -10827,6 +11117,11 @@
      3,
      0,
      "ppv"
+    ],
+    "strncpy_s": [
+     4,
+     0,
+     "pvpv"
     ],
     "strpbrk": [
      2,
@@ -10893,6 +11188,11 @@
      1,
      "pvp"
     ],
+    "swprintf_s": [
+     3,
+     1,
+     "pvp"
+    ],
     "swscanf": [
      2,
      1,
@@ -10938,10 +11238,20 @@
      0,
      "pvpp"
     ],
+    "vsnprintf_s": [
+     5,
+     0,
+     "pvvpp"
+    ],
     "vsprintf": [
      3,
      0,
      "ppp"
+    ],
+    "vsprintf_s": [
+     4,
+     0,
+     "pvpp"
     ],
     "wcrtomb": [
      3,
@@ -10953,15 +11263,35 @@
      0,
      "ppvvp"
     ],
+    "wcscat_s": [
+     3,
+     0,
+     "pvp"
+    ],
     "wcscpy": [
      2,
      0,
      "pp"
     ],
+    "wcscpy_s": [
+     3,
+     0,
+     "pvp"
+    ],
     "wcslen": [
      1,
      0,
      "p"
+    ],
+    "wcsncat_s": [
+     4,
+     0,
+     "pvpv"
+    ],
+    "wcsncpy_s": [
+     4,
+     0,
+     "pvpv"
     ],
     "wcstod": [
      2,
@@ -11013,6 +11343,16 @@
      0,
      "ppv"
     ],
+    "wmemcpy_s": [
+     4,
+     0,
+     "pvpv"
+    ],
+    "wmemmove_s": [
+     4,
+     0,
+     "pvpv"
+    ],
     "wmemset": [
      3,
      0,
@@ -11030,6 +11370,9 @@
     "NtReadFile",
     "NtWriteFile",
     "ProcessPrng",
+    "__GSHandlerCheck",
+    "__GSHandlerCheck_EH",
+    "__GSHandlerCheck_SEH",
     "__isoc23_scanf",
     "__isoc23_sscanf",
     "__isoc23_swscanf",
@@ -11037,8 +11380,15 @@
     "__isoc99_sscanf",
     "__isoc99_swscanf",
     "__p__commode",
+    "__report_gsfailure",
+    "__report_gsfailure_fatal",
+    "__report_rangecheckfailure",
+    "__security_check_cookie",
+    "__security_init_cookie",
     "_fpreset",
-    "_seh_filter_exe"
+    "_seh_filter_exe",
+    "memset_s",
+    "snprintf_s"
    ]
   },
   "wasi": {

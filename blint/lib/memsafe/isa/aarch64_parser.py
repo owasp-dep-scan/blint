@@ -959,7 +959,12 @@ def parse_aarch64(
                 and parse_signed_int(core[1]) is not None
             )
         ):
-            regs_read.append(rd)
+            # A read-modify-write list destination (the sve-aes2 pmlal
+            # accumulator pair) reads every register of the list.
+            if dest_list is not None:
+                regs_read.extend(dest_list[0])
+            else:
+                regs_read.append(rd)
         for src_tok in core[1:]:
             if src_tok.startswith("{"):
                 rlist = _parse_reg_list(src_tok)

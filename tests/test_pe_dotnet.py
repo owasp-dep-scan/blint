@@ -3214,7 +3214,10 @@ def _generate_purls(tmp_path, files):
 
     def walk(components):
         for comp in components:
-            purls.append(comp["purl"])
+            # A cryptographic-asset component is not a package and carries
+            # no purl; the walk collects only the purls that are there.
+            if comp.get("purl"):
+                purls.append(comp["purl"])
             walk(comp.get("components") or [])
 
     walk(bom.get("components") or [])

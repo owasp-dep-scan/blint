@@ -67,7 +67,11 @@ A `CoverageRecord` has `binary`, `functions_known`, `functions_analysed`,
 `detail`), `not_assessed_counts`, `complete`, `rules_run` and `budget`. An
 empty `findings` tuple together with a complete record means the rules found
 nothing; a record with `not_assessed` entries means some functions, or the
-whole binary, were not looked at. The reasons, the trace roles and the two
+whole binary, were not looked at. A rule claims the architectures and the
+platforms (`elf-linux`, `elf-android`, `pe-windows`, `macho-apple`) where its
+precision was measured; on any other it is not run, and the record lists it
+with the reason `platform-not-claimed` (for a platform) or `unknown-architecture`
+(for an architecture) instead of reporting the binary clean. The reasons, the trace roles and the two
 identities are described in [Memory-safety findings, coverage and
 SARIF](./MEMORY_SAFETY.md).
 

@@ -33,6 +33,8 @@ from blint.lib.memsafe.isa.model import (
 from blint.lib.memsafe.isa.riscv_tables import (
     REG_RA_IMPLICIT,
     RISCV_ROUNDING_MODES,
+    RISCV_VECTOR_DEST_READ,
+    RISCV_VECTOR_MASKABLE,
     XLEN_MASK,
     RiscvMnemonicSpec,
     is_riscv_fence_ordering,
@@ -380,6 +382,12 @@ def parse_riscv(
             memory.append(replace(mem, width=None, direction=spec.mem_direction))
 
     elif handler == "alu_rrr":
+        if len(ops) == 4 and mnemonic in RISCV_VECTOR_MASKABLE and ops[3].strip() == "v0.t":
+            # The masked form reads the mask in v0.
+            mask = lookup_riscv_register("v0")
+            if mask is not None:
+                regs_read.append(mask)
+            ops = ops[:3]
         if len(ops) != 3:
             return _fail(f"{mnemonic} expects three operands")
         rd = lookup_riscv_register(ops[0])
@@ -400,6 +408,21 @@ def parse_riscv(
             return _fail(f"invalid {mnemonic} operands")
         regs_written.append(rd)
         regs_read.append(rs1)
+        immediates.append(Immediate(imm))
+
+    elif handler == "alu_rrri":
+        # The four-operand cryptography forms: two sources plus the
+        # byte-select or round immediate (aes32esi, sm4ed).
+        if len(ops) != 4:
+            return _fail(f"{mnemonic} expects four operands")
+        rd = lookup_riscv_register(ops[0])
+        rs1 = lookup_riscv_register(ops[1])
+        rs2 = lookup_riscv_register(ops[2])
+        imm = parse_signed_int(ops[3])
+        if rd is None or rs1 is None or rs2 is None or imm is None:
+            return _fail(f"invalid {mnemonic} operands")
+        regs_written.append(rd)
+        regs_read.extend((rs1, rs2))
         immediates.append(Immediate(imm))
 
     elif handler == "rd_imm":
@@ -595,6 +618,9 @@ def parse_riscv(
 
     else:
         return _fail(f"unhandled riscv64 handler: {handler}")
+
+    if mnemonic in RISCV_VECTOR_DEST_READ:
+        regs_read.extend(regs_written)
 
     return Instruction(
         address=address,

@@ -173,7 +173,9 @@ def test_pe_and_macho_cover_every_function_they_found(parsed, clean_registry):
     report = analyze_binary(str(MACHO), macho)
     (record,) = report.coverage
     assert (record.binary.format, record.binary.architecture) == ("macho", "aarch64")
-    assert record.functions_analysed == 22 and record.complete
+    # 21 functions in __text; the compact unwind table's end marker at 0x1228
+    # (the end of __text, where __stubs starts) is not a function.
+    assert record.functions_analysed == 21 and record.complete
 
 
 @pytest.mark.needs_disassembler

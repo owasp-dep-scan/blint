@@ -272,6 +272,8 @@ MIPS_SPECS: dict[str, MipsSpec] = {
     "addu": MipsSpec(pattern="dst_src_src"),
     "dadd": MipsSpec(pattern="dst_src_src"),
     "daddu": MipsSpec(pattern="dst_src_src"),
+    # The MIPS64 unsigned byte add, in the Octeon builds of the corpus.
+    "baddu": MipsSpec(pattern="dst_src_src"),
     "sub": MipsSpec(pattern="dst_src_src"),
     "subu": MipsSpec(pattern="dst_src_src"),
     "dsub": MipsSpec(pattern="dst_src_src"),
@@ -378,6 +380,14 @@ MIPS_SPECS: dict[str, MipsSpec] = {
     "dmfc1": MipsSpec(pattern="dst_src"),
     "mfhc1": MipsSpec(pattern="dst_src"),
     "mtc1": MipsSpec(pattern="mtc"),
+    # Coprocessor 2 transfers. The Octeon COP2 crypto units are addressed by
+    # a selector immediate, not by a register, so the printed second operand
+    # is a number; dmtc2 moves the general register into the unit, dmfc2
+    # reads it back.
+    "dmtc2": MipsSpec(pattern="mtc2_imm"),
+    "mtc2": MipsSpec(pattern="mtc2_imm"),
+    "dmfc2": MipsSpec(pattern="mfc2_imm"),
+    "mfc2": MipsSpec(pattern="mfc2_imm"),
     "dmtc1": MipsSpec(pattern="mtc"),
     "mthc1": MipsSpec(pattern="mtc"),
     "mov.s": MipsSpec(pattern="dst_src"),

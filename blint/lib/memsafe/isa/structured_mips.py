@@ -186,6 +186,22 @@ def _build(
         if not fork_imms:
             raise NotMapped("missing immediate operand")
         immediates = [Immediate(value=fork_imms[0])]
+    elif pat in ("mtc2_imm", "mfc2_imm"):
+        # dmtc2/mtc2 move a general register into the COP2 unit the printed
+        # selector names; dmfc2/mfc2 move it back. The selector is an
+        # immediate and the COP2 context is not a register of the model.
+        # LLVM's descriptor inverts the general register direction of the
+        # move-to form (it lists rt as a definition), so the manual decides:
+        # the value leaves the general register on the move-to forms and
+        # arrives on the move-from forms.
+        gpr = next((r for r in (*regs_read, *regs_written) if not r.implicit), None)
+        if gpr is None:
+            raise NotMapped(f"nyxstone reports no general register for {mnemonic}")
+        regs_read = [gpr] if pat == "mtc2_imm" else []
+        regs_written = [] if pat == "mtc2_imm" else [gpr]
+        if not fork_imms:
+            raise NotMapped("missing COP2 selector immediate")
+        immediates = [Immediate(value=fork_imms[0])]
     elif pat == "dst_src_imm":
         if not fork_imms:
             raise NotMapped("missing immediate operand")

@@ -89,6 +89,8 @@ from blint.lib.sbom import generate
 from blint.lib.sevenz import extract_sevenz_members
 from blint.lib.tbd_index import TbdSdkError, load_or_build_index
 from blint.lib.utils import (
+    cleans_extracted_archives,
+    display_path,
     export_metadata,
     find_android_files,
     find_clickonce_files,
@@ -97,6 +99,7 @@ from blint.lib.utils import (
     get_hex_truncation_count,
     is_android_app,
     reset_hex_truncation_count,
+    take_archive_problems,
 )
 from blint.logger import LOG
 
@@ -302,6 +305,7 @@ def discover_sbom_inputs(src_dirs: list[str], exclude: Iterable[str] | None = No
     return SbomInputs(exe_files, android_files, ios_files, macos_bundles)
 
 
+@cleans_extracted_archives
 def run_sbom_mode(blint_options: BlintOptions) -> CycloneDX | Literal[False]:
     """
     Generates an SBOM for the given source directories. Binary files including android apk files are collected
@@ -337,6 +341,7 @@ def run_sbom_mode(blint_options: BlintOptions) -> CycloneDX | Literal[False]:
     return sbom
 
 
+@cleans_extracted_archives
 def run_default_mode(blint_options: BlintOptions) -> None:
     missing = check_inputs(blint_options)
     reset_hex_truncation_count()
@@ -492,6 +497,7 @@ class AnalysisRunner:
         The caller owns the ``units_attempted`` accounting; this only files
         the structured failure record.
         """
+        file_path = display_path(file_path)
         record = {
             "file_path": file_path,
             "unit_role": unit_role,
@@ -513,6 +519,7 @@ class AnalysisRunner:
         As with ``_record_failure`` the caller owns the ``units_attempted``
         accounting; this only files the structured skip record.
         """
+        file_path = display_path(file_path)
         record = {
             "file_path": file_path,
             "unit_role": unit_role,
@@ -613,6 +620,11 @@ class AnalysisRunner:
         _validate_sdk_path(blint_options)
         self._catalog_index = _load_catalog_index(blint_options)
         initialize_rules(blint_options)
+        # A static archive the file walk could not extract is no unit of
+        # its own, but it was an input: it is reported once, with the reason.
+        for archive, reason in take_archive_problems():
+            self._mark_attempted("top-level")
+            self._record_skip(archive, "top-level", reason)
         jobs = max(1, int(getattr(blint_options, "jobs", 1) or 1))
         if jobs > 1 and len(exe_files) > 1:
             try:
@@ -1411,10 +1423,16 @@ class AnalysisRunner:
         metadata_to_export = dict(metadata)
         if wasm_report:
             metadata_to_export.pop("wasm_report", None)
+        # A static archive member was extracted to a temporary directory;
+        # what leaves the run names it archive.a(member.o), as ld and nm do.
+        shown = display_path(f)
+        if shown != f:
+            metadata_to_export = ParseCache._rewrite_stored_path(metadata_to_export, f, shown)
+            exe_name = shown if exe_name == f else exe_name
         if self.retain_metadata:
             # The exported shape (wasm report split off), not the live parse
             # dict, so an API consumer sees exactly what the CLI exports.
-            self.metadata_records.append({"file_path": f, "metadata": metadata_to_export})
+            self.metadata_records.append({"file_path": shown, "metadata": metadata_to_export})
         if self.export_artifacts:
             export_metadata(
                 blint_options.reports_dir,
@@ -1452,9 +1470,11 @@ class AnalysisRunner:
         # Stable finding IDs (D4) are attached per binary, after the binary's
         # findings exist but before they join the run-wide list.
         attach_finding_ids(f, metadata, unit_findings)
+        if shown != f:
+            unit_findings = ParseCache._rewrite_stored_path(unit_findings, f, shown)
         self.findings += unit_findings
         if blint_options.sarif:
-            self.artifacts.append(sarif_artifact(f, metadata))
+            self.artifacts.append(ParseCache._rewrite_stored_path(sarif_artifact(f, metadata), f, shown))
         if blint_options.memory_safety:
             self._run_memory_safety(f, exe_name, metadata, blint_options)
         if not blint_options.no_reviews:
@@ -1462,7 +1482,7 @@ class AnalysisRunner:
         if blint_options.fuzzy and (fuzzdata := run_prefuzz(metadata)):
             self.fuzzables.append(
                 {
-                    "filename": f,
+                    "filename": shown,
                     "exe_name": exe_name,
                     "methods": fuzzdata,
                 }

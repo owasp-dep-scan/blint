@@ -1297,6 +1297,10 @@ def detect_uninit_002(ctx: FunctionContext):
                     MemoryDirection.READ_WRITE,
                 ):
                     continue
+                if mem.base is not None and mem.base.implicit:
+                    # push/pop/call/ret slots are compiler stack traffic,
+                    # not writes of a source local.
+                    continue
                 try:
                     ptr = _resolve_address(state, mem, fx.ctx)
                 except Exception:
@@ -1586,7 +1590,8 @@ def detect_fmt_002(ctx: FunctionContext):
                 if not reg.implicit:
                     written_regs.add(reg.family)
         written_slots = slots_written(first, stop)
-        layout = argument_layout(fx.ctx, None)
+        import_name, _library = common.import_of(ctx, observation.address)
+        layout = argument_layout(fx.ctx, None, callee_name=import_name or observation.call_name)
         # Registers written in a dominating block were set up on
         # every path, so they count as set. A needed register
         # written only on a non-dominating reaching path is
@@ -1660,8 +1665,16 @@ def detect_fmt_002(ctx: FunctionContext):
                         or str(slot[1]) in spilled_regs
                         or str(slot[1]) in dom_written
                     )
-                elif slot is not None and slot[0] == "stack":
-                    is_set = int(slot[1]) in written_slots
+                elif slot is not None and slot[0] == "stack" and sp_offset is not None:
+                    # The layout's stack slot is relative to the stack
+                    # pointer at the call; the written slots are frame
+                    # offsets.
+                    is_set = sp_offset + int(slot[1]) in written_slots
+                else:
+                    # A position the layout does not place (past the
+                    # Win64 registers) cannot be told set or not.
+                    ambiguous = True
+                    break
                 if is_set:
                     actual += 1
                     continue

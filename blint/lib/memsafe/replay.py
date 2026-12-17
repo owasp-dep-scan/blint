@@ -422,6 +422,13 @@ def _block_outcome(
         # one too, and gives it no fall-through edge; the driver's walk
         # ends there the same way.
         return "end", "no-return call"
+    if not successors and ins.kind is InstructionKind.TRAP:
+        # A trap (brk, ud2, int3) ends the process on this path: the
+        # arm64e epilogue's pointer-authentication check branches over
+        # `brk #0xc471` when the return address authenticates, and the
+        # path through the brk goes nowhere. The function summaries read
+        # such a block the same way (it does not fall off the function).
+        return "end", "trap"
     if not successors:
         return "stop", (
             f"block at {fx.instructions[first].address:#x} ends at {ins.address:#x} with no successor,"
@@ -441,6 +448,10 @@ def _unresolved_jump(fx: FixedPoint, ins: Instruction, call_names: Mapping[int, 
     """
     names = call_names if call_names is not None else fx.call_names
     if _resolve_call_name(ins, names, fx.ctx.arch) is not None:
+        return None
+    if fx.ctx.import_names.get(ins.address):
+        # The register the jump goes through carries a named import slot
+        # (``mov rax, rbx; jmp rax`` after ``mov rbx, [IAT]``): a tail call.
         return None
     if ins.kind is InstructionKind.INDIRECT_JUMP:
         return f"indirect jump at {ins.address:#x} has no resolved targets"

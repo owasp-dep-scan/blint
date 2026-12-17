@@ -552,8 +552,26 @@ def _build_arm32_semantics() -> dict[str, Arm32MnemonicSpec]:
         "vmull",
         "vpmul",
         "vnmul",
+        # The ARMv8 Crypto Extension's AES rounds read and update the state
+        # in their first register; the `.8` data-type suffix these print
+        # with is stripped by the mnemonic splitter, so the base name is
+        # the table key. The two-operand SHA-256 schedule form and SHA-1's
+        # schedule update read their destination the same way.
+        "aese",
+        "aesd",
+        "sha1su1",
+        "sha256su0",
     ):
         specs[name] = Arm32MnemonicSpec(handler="valu")
+
+    # The three-operand SHA-1 and SHA-256 forms accumulate into their first
+    # register. `sha1h` runs the fixed rotate, and aesmc and aesimc the
+    # (inverse) MixColumns step, on the second register alone and write
+    # only their destination (Arm ARM, AESMC: Q[d] = AESMixColumns(Q[m])).
+    for name in ("sha1c", "sha1p", "sha1m", "sha1su0", "sha256h", "sha256h2", "sha256su1"):
+        specs[name] = Arm32MnemonicSpec(handler="vaccum")
+    for name in ("sha1h", "aesmc", "aesimc"):
+        specs[name] = Arm32MnemonicSpec(handler="vunary")
 
     for name in (
         "vmla",

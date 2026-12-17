@@ -1723,13 +1723,15 @@ def test_normalize_arch_and_parse_memory_operand() -> None:
     assert normalize_arch("mips64el-unknown-linux-gnu") == "mips64"
     assert normalize_arch("mips-unknown-linux-gnu") == "mips32"
     assert normalize_arch("powerpc64le-unknown-linux-gnu") == "ppc64le"
-    assert normalize_arch("s390x-unknown-linux-gnu") is None
+    assert normalize_arch("s390x-unknown-linux-gnu") == "s390x"
+    assert normalize_arch("systemz-unknown-linux-gnu") == "s390x"
 
     assert parse_memory_operand("x86_64", "qword ptr [rax + rcx*8 - 16]") == ("rax", "rcx", 8, -16)
     assert parse_memory_operand("aarch64", "[sp, #-16]!") == ("sp", None, 1, -16)
     assert parse_memory_operand("riscv64", "24(sp)") == ("x2", None, 1, 24)
     assert parse_memory_operand("mips64", "-32616($gp)") == ("gp", None, 1, -32616)
     assert parse_memory_operand("ppc64le", "-112(1)") == ("r1", None, 1, -112)
+    assert parse_memory_operand("s390x", "240(%r3)") == ("r3", None, 1, 240)
 
 
 # ---------------------------------------------------------------------------

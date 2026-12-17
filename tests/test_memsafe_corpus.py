@@ -91,6 +91,14 @@ def test_subset_covers_every_format():
 
 @pytest.mark.parametrize("name", BUILDS)
 def test_selftest_passes_on_every_build(name):
+    if not any(
+        _truth(item)["expected"]
+        for item in INDEX
+        if item["binary"][len("bin/"):].rsplit("/", 1)[0] == name
+    ):
+        # Negative-only build (the gcc Thumb-2 bin17): no positive label
+        # exists for the self-test's perfect and with-negatives runs.
+        return
     results = memsafe_selftest.check_build(INDEX_PATH, None, name)
     failed = [message for passed, message in results if not passed]
     assert not failed, failed
@@ -103,7 +111,17 @@ def test_every_build_has_labels_and_negatives_to_score(name):
     checking anything."""
     runs = memsafe_selftest.synthetic_runs(INDEX, DATA, name)
     assert runs["binaries"] > 0
-    assert runs["perfect"], f"{name} has no present label"
+    has_expected = any(
+        _truth(item)["expected"]
+        for item in INDEX
+        if item["binary"][len("bin/"):].rsplit("/", 1)[0] == name
+    )
+    if has_expected:
+        assert runs["perfect"], f"{name} has no present label"
+    else:
+        # The gcc Thumb-2 build of bin17 is a negative-only fixture: its
+        # truth has @nofinding lines and no @expect line to score.
+        assert not runs["perfect"]
     assert runs["negative_lines"] > 0, f"{name} has no present negative control"
 
 
@@ -191,9 +209,14 @@ def test_every_committed_build_has_a_truth_file_and_nothing_else_does():
         for opt in build.OPTS:
             for src in build.collect_sources():
                 fixture = build.fixture_id(src)
-                if build.committed(target["name"], opt, fixture):
+                if build.committed(target["name"], opt, fixture, target["toolchain"]):
                     name = f"{target['toolchain']}/{target['name']}/{build.PROFILE}-{opt}/{fixture}{target['ext']}"
                     wanted.add("bin/" + name)
+    # The Rust and Go language builds are copied from the corpus's tier-1l
+    # builds (tools/build_lang.py); truth.py records their layouts in
+    # LANG_BUILDS.
+    for path, _toolchain, _target, _fmt, _arch, _profile, _opt in truth.LANG_BUILDS:
+        wanted.add("bin/" + path)
     assert wanted
     assert {item["binary"] for item in INDEX} == wanted
     assert {item["stripped"] for item in INDEX} == {"stripped/" + w[len("bin/"):] for w in wanted}
@@ -232,7 +255,10 @@ def test_stripped_elf_builds_carry_no_debug_sections():
         data = _truth(item)
         if data["format"] == "elf":
             blob = (DATA / item["stripped"]).read_bytes()
-            assert b".debug_line" not in blob, item["stripped"]
+            # Section names in .shstrtab are NUL-terminated; a Rust panic
+            # message can carry the string ".debug_line.dwo" without being
+            # a section.
+            assert b".debug_line\x00" not in blob, item["stripped"]
 
 
 HOME_PATH = re.compile(rb"/Users/[^/\x00]+/|/home/[^/\x00]+/|[A-Za-z]:\\Users\\")

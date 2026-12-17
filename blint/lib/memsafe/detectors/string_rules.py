@@ -711,6 +711,8 @@ def _immediate_adjustment(ins) -> int | None:
             if mem.index is None and mem.base is not None:
                 return int(mem.displacement)
         return None
+    if ins.mnemonic in ("inc", "dec"):
+        return 1 if ins.mnemonic == "inc" else -1
     if len(ins.immediates) != 1 or getattr(ins.extras, "operand_shift", None) is not None:
         return None
     amount = int(ins.immediates[0].value)
