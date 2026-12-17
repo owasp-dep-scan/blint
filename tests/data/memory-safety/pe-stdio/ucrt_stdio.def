@@ -1,0 +1,3 @@
+LIBRARY api-ms-win-crt-stdio-l1-1-0.dll
+EXPORTS
+    __stdio_common_vsprintf

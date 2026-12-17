@@ -1,0 +1,233 @@
+# Crypto library identification: what names each library and its version.
+
+# The inventory module applies these records to a binary's strings, exported
+# and internal symbols and imports, and reports the library, its exact
+# version and every piece of evidence it used. Two evidence strengths exist
+# and both are recorded: a banner function that returns the version string,
+# or a version string in a binary that also carries the library's symbols,
+# is strong; a version string alone in a binary with no symbols from the
+# library is weak, because the string may belong to data the library only
+# borrowed (an error message that embeds another library's banner). Weak
+# evidence never names a version on its own; it records the library with
+# the version left unknown unless a second record confirms it.
+#
+# version_pattern captures the version with one group; the banner records
+# name the functions that return the string, so their match does not need
+# a symbol to corroborate it.
+#
+# unique_symbol_prefixes lists prefixes one library alone owns (nettle is
+# the case in point: no other library exports nettle_*). A match on one of
+# these is strong naming evidence, unlike a shared prefix such as EVP_.
+# A prefix that a fork shares with its parent (AWS-LC kept the
+# BORINGSSL_self_test export) must stay in symbol_prefixes.
+
+libraries:
+  - name: openssl
+    purl: "pkg:generic/openssl@{version}"
+    sonames: [libcrypto.so.3, libssl.so.3, libcrypto.so.1.1, libssl.so.1.1, libcrypto-3-x64.dll, libssl-3-x64.dll, libcrypto-1_1-x64.dll, libssl-1_1-x64.dll]
+    versions:
+      - pattern: 'OpenSSL (?P<version>[3-9]\.\d+\.\d+) '
+        evidence: version-string
+      - pattern: "OpenSSL (?P<version>1\\.0\\.[0-9a-z]+|1\\.1\\.[0-9a-z]+)  "
+        evidence: version-string
+      - pattern: 'OpenSSL FIPS Provider (?P<version>\d+\.\d+\.\d+)'
+        evidence: version-string
+        fips_module: OpenSSL FIPS Provider
+    # OpenSSL_version and OpenSSL_version_num (crypto/cversion.c) are the
+    # only symbols the member of a static libcrypto.a that holds the
+    # version string defines.
+    symbol_prefixes: [EVP_, OSSL_, OPENSSL_, OpenSSL_version, SSL_CTX_, SSL_new, X509_, ERR_get_error, BN_new]
+    provider_names: ["default", "legacy", "fips", "base"]
+    # No OpenSSL string is strong on its own: applications quote
+    # OPENSSL_VERSION_TEXT in their own banners ("built with OpenSSL 3.0.13
+    # 30 Jan 2024"), and BoringSSL's reads "OpenSSL 1.1.1 (compatible;
+    # BoringSSL)". The version strings above need the library's own
+    # symbols defined in the same binary.
+
+  - name: boringssl
+    purl: "pkg:generic/boringssl@{version}"
+    sonames: [libcrypto.so, libssl.so]
+    version_source: none
+    versions:
+      - pattern: '(?i)boringssl'
+        evidence: marker
+    # Release builds carry no version string at all, so the exact symbol
+    # the self-test entry point defines (AWS-LC kept only BORINGSSL_self_test
+    # from the fork) is the signal that names boringssl.
+    banner_symbols: [BORINGSSL_self_test_all]
+    symbol_prefixes: [BORINGSSL_, CRYPTO_is_AESNI_capable, EVP_]
+    fips:
+      # The bcm section symbols exist only in FIPS builds; the BoringCrypto
+      # string itself is embedded in non-FIPS builds too, so it marks
+      # nothing.
+      - pattern: 'BORINGSSL_bcm_text_(?:start|end)'
+        module: BoringCrypto
+        evidence: fips-marker
+
+  - name: aws-lc
+    purl: "pkg:generic/aws-lc@{version}"
+    sonames: [libcrypto.so, libssl.so]
+    banner_strings:
+      # The AWS-LC banner (OPENSSL_VERSION_TEXT in the fork) reads
+      # "AWS-LC 5.18.0 (...)" and names the library in the string itself;
+      # the FIPS build banner reads "AWS-LC FIPS 5.18.0".
+      - pattern: 'AWS-LC (?P<version>\d+\.\d+\.\d+)'
+        evidence: banner
+      - pattern: 'AWS-LC FIPS (?P<version>\d+\.\d+\.\d+)'
+        evidence: banner
+    symbol_prefixes: [aws_lc_, AWS_LC_, EVP_]
+    fips:
+      - pattern: 'BORINGSSL_bcm_text_(?:start|end)'
+        module: AWS-LC FIPS
+        evidence: fips-marker
+      - pattern: 'AWS-LC FIPS \d+\.\d+\.\d+'
+        module: AWS-LC FIPS
+        evidence: fips-marker
+
+  - name: libressl
+    purl: "pkg:generic/libressl@{version}"
+    versions:
+      - pattern: 'LibreSSL (?P<version>\d+\.\d+\.\d+)'
+        evidence: banner
+    symbol_prefixes: [EVP_, LIBRESSL_, OPENSSL_]
+
+  - name: wolfssl
+    purl: "pkg:generic/wolfssl@{version}"
+    sonames: [libwolfssl.so.46]
+    versions:
+      - pattern: '(?P<version>\d+\.\d+\.\d+)-stable'
+        evidence: version-string
+    banner_symbols: [wolfSSL_lib_version, wolfSSL_get_ciphers]
+    banner_strings:
+      - pattern: '^(?P<version>\d+\.\d+\.\d+)$'
+        from_symbol: wolfSSL_lib_version
+        evidence: banner
+    symbol_prefixes: [wolfSSL_, wc_, CyaSSL_]
+
+  - name: mbedtls
+    purl: "pkg:generic/mbedtls@{version}"
+    # library/CMakeLists.txt of Mbed TLS 3.6: SOVERSION 16 for mbedcrypto,
+    # 7 for mbedx509 and 21 for mbedtls.
+    sonames: [libmbedcrypto.so.16, libmbedx509.so.7, libmbedtls.so.21]
+    banner_symbols: [mbedtls_version_get_string, mbedtls_version_get_string_full]
+    banner_strings:
+      # version.c carries the full banner "Mbed TLS 3.6.5" (older releases
+      # read "mbed TLS 2.28.x"); the string names the library itself.
+      - pattern: '[Mm]bed TLS (?P<version>\d+\.\d+\.\d+)'
+        evidence: banner
+    # version.c: mbedtls_version_get_number returns MBEDTLS_VERSION_NUMBER,
+    # 0xMMNNPP00 (build_info.h), as an immediate. An optimised build can
+    # copy the banner with immediate stores instead of a string (gcc -O2 on
+    # x86-64 does), so the function's code is the version evidence that
+    # remains when the banner string is gone.
+    version_number:
+      symbol: mbedtls_version_get_number
+      layout: major24-minor16-patch8
+    symbol_prefixes: [mbedtls_, mbedtls_psa_, psa_]
+
+  - name: libsodium
+    purl: "pkg:generic/libsodium@{version}"
+    sonames: [libsodium.so.26]
+    versions:
+      - pattern: '^(?P<version>1\.0\.\d+)$'
+        from_symbol: sodium_version_string
+        evidence: banner
+      - pattern: '^(?P<version>1\.0\.\d+)$'
+        from_symbol: crypto_hash_sha256_version_string
+        evidence: banner
+    symbol_prefixes: [sodium_, crypto_aead_, crypto_secretbox, crypto_box_, crypto_sign_, crypto_stream_, crypto_scalarmult_, crypto_generichash_, crypto_kx_]
+
+  - name: libgcrypt
+    purl: "pkg:generic/libgcrypt@{version}"
+    sonames: [libgcrypt.so.20]
+    versions:
+      - pattern: 'libgcrypt (?P<version>\d+\.\d+\.\d+)'
+        evidence: version-string
+    banner_symbols: [gcry_check_version]
+    banner_strings:
+      # gcry_check_version returns the bare VERSION string ("1.11.1"); the
+      # banner function symbol is what makes the bare string attributable.
+      - pattern: '^(?P<version>\d+\.\d+\.\d+)$'
+        from_symbol: gcry_check_version
+        evidence: banner
+    symbol_prefixes: [gcry_, gcry_cipher_, gcry_md_, gcry_pk_, gcry_mpi_]
+
+  - name: nettle
+    purl: "pkg:generic/nettle@{version}"
+    sonames: [libnettle.so.8, libhogweed.so.6]
+    unique_symbol_prefixes: [nettle_]
+    versions:
+      # Nettle embeds no version string; the sources expose only the
+      # nettle_version_major and nettle_version_minor functions. A match
+      # here would come from a bundler's string, not from nettle itself.
+      - pattern: 'nettle (?P<version>\d+\.\d+)'
+        evidence: version-string
+    banner_symbols: [nettle_version_major, nettle_version_minor]
+    symbol_prefixes: [nettle_, nettle_aes, nettle_sha, nettle_gcm, nettle_chacha, nettle_hmac, nettle_rsa, _aes_encrypt, _aes_decrypt, _sha256_digest, _sha3_256]
+
+  - name: gnutls
+    purl: "pkg:generic/gnutls@{version}"
+    sonames: [libgnutls.so.30]
+    versions:
+      - pattern: 'GNUTLS (?P<version>\d+\.\d+\.\d+)'
+        evidence: version-string
+    banner_symbols: [gnutls_check_version]
+    banner_strings:
+      # gnutls_check_version returns the bare VERSION string ("3.8.10").
+      - pattern: '^(?P<version>\d+\.\d+\.\d+)$'
+        from_symbol: gnutls_check_version
+        evidence: banner
+    symbol_prefixes: [gnutls_]
+
+  - name: nss
+    purl: "pkg:generic/nss@{version}"
+    versions:
+      - pattern: 'Version: NSS (?P<version>\d+\.\d+\.\d+)'
+        evidence: banner
+    symbol_prefixes: [NSS_, CERT_, SECMOD_, SECITEM_, PK11_]
+
+  - name: botan
+    purl: "pkg:generic/botan@{version}"
+    versions:
+      - pattern: 'Botan (?P<version>\d+\.\d+\.\d+)'
+        evidence: version-string
+    symbol_prefixes: ["Botan::"]
+
+  - name: cryptopp
+    purl: "pkg:generic/cryptopp@{version}"
+    versions:
+      - pattern: 'Crypto\+\+ Library (?P<version>\d+\.\d+\.\d+)'
+        evidence: version-string
+    symbol_prefixes: ["CryptoPP::"]
+
+  - name: liboqs
+    purl: "pkg:generic/liboqs@{version}"
+    banner_symbols: [OQS_init, OQS_version]
+    banner_strings:
+      # OQS_version returns the bare OQS_VERSION_TEXT ("0.17.0"); the
+      # function symbol is what makes the bare string attributable.
+      - pattern: '^(?P<version>\d+\.\d+\.\d+)$'
+        from_symbol: OQS_version
+        evidence: banner
+    symbol_prefixes: [OQS_, oqs_]
+
+# Go and Rust carry their crypto stacks in the source paths the pclntab and
+# the Rust panic/symbol strings keep; the inventory module reads those with
+# the symbol rules in symbol_algorithms.yml and reports them as libraries
+# with the toolchain or crate versions those records give:
+#   go:   go_version from the buildinfo blob, the Go Cryptographic Module
+#         version when crypto/internal/fips140/... appears (Go 1.24 and
+#         later, module v1.0.0 in CMVP certificate 5247).
+#   rust: the crates listed under rust_crates below, named by the cargo
+#         registry paths of their panic locations (ring-0.17.14/src/...,
+#         aes-0.8.4/src/..., aws-lc-rs-1.20.0/src/...), by ring's
+#         ring_core_<version>_ symbol prefix, and by the demangled crate
+#         namespace of a defined symbol (aes_gcm::...), which carries no
+#         version. Each is reported under its crate name with a
+#         pkg:cargo purl.
+
+# Rust crates that implement or wrap cryptography: ring, rustls, aws-lc-rs
+# and its aws-lc-sys bindings, and the RustCrypto crates (github.com/
+# RustCrypto: block-ciphers, AEADs, hashes, MACs, KDFs, elliptic-curves,
+# signatures, stream-ciphers, universal-hashes, RSA).
+rust_crates: [ring, rustls, aws-lc-rs, aws-lc-sys, aes, aes-gcm, aes-gcm-siv, aes-siv, aes-kw, ccm, eax, ocb3, cbc, ctr, cfb-mode, ofb, xts-mode, des, chacha20, chacha20poly1305, salsa20, xsalsa20poly1305, poly1305, ghash, polyval, sha1, sha2, sha3, md-5, md4, blake2, ripemd, sm3, sm4, hmac, cmac, hkdf, pbkdf2, argon2, scrypt, p256, p384, p521, k256, ecdsa, ed25519, rsa, dsa, ml-kem, ml-dsa, slh-dsa, x25519-dalek, ed25519-dalek, curve25519-dalek]

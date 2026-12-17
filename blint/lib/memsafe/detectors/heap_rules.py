@@ -26,10 +26,50 @@ from blint.lib.memsafe.state import Pointer, RegionKind
 _MAX_PATHS = 32
 
 # Allocator families whose deallocation the heap rules read. Other
-# resource pairs (FILE and friends) belong to the descriptor rules.
+# resource pairs (FILE and friends) belong to the descriptor rules. The
+# Win32 families (LocalAlloc and GlobalAlloc, which share one family,
+# VirtualAlloc and SysAllocString),
+# the Swift runtime's swift_slowAlloc/swift_slowDealloc pair and the
+# Objective-C alloc/dealloc pair each release their own storage, so a
+# release through another family's call is HEAP-005 and a second release
+# through the same one is HEAP-002. Reference-count drops (swift_release,
+# -release) are not deallocations in the API table and stay out.
 HEAP_FAMILIES = frozenset(
-    {"malloc", "new", "new_array", "heap", "aligned_malloc", "cotaskmem", "glib"}
+    {
+        "malloc",
+        "new",
+        "new_array",
+        "heap",
+        "aligned_malloc",
+        "cotaskmem",
+        "glib",
+        "local",
+        "olestring",
+        "virtual",
+        "swift",
+        "objc",
+    }
 )
+
+# VirtualFree releases the region only when its dwFreeType argument is
+# MEM_RELEASE (winnt.h 0x00008000); MEM_DECOMMIT (0x00004000) leaves the
+# reservation in place, and a later VirtualAlloc(MEM_COMMIT) of the same
+# address is legal (Microsoft Learn, VirtualFree, memoryapi.h).
+_MEM_RELEASE = 0x8000
+_FREE_TYPE_POSITION = {"VirtualFree": 2}
+
+
+def _releases(entry, read) -> bool:
+    """Whether a table deallocation releases its block at this call."""
+    if entry is None or entry.deallocation is None:
+        return False
+    if entry.deallocation.family not in HEAP_FAMILIES:
+        return False
+    position = _FREE_TYPE_POSITION.get(entry.name)
+    if position is None:
+        return True
+    value = common.value_at(read, position)
+    return value is not None and value.as_constant() == _MEM_RELEASE
 
 
 def _identity(ptr: Pointer | None):
@@ -74,9 +114,7 @@ def _call_event(ctx, obs, state) -> _Event:
     entry = common.api_entry(ctx, obs.address)
     event = _Event(address=obs.address, kind="call", observation=obs, summary=summary, readings=read)
     freed_positions: set[int] = set()
-    is_heap_free = entry is None or (
-        entry.deallocation is not None and entry.deallocation.family in HEAP_FAMILIES
-    )
+    is_heap_free = entry is None or _releases(entry, read)
     if is_heap_free:
         if summary is not None:
             freed_positions |= set(summary.frees)
@@ -395,7 +433,7 @@ def _free_like(ctx, observation):
     summary = common.call_summary(ctx, observation)
     positions: set[int] = set()
     if entry is not None and entry.deallocation is not None:
-        if entry.deallocation.family in HEAP_FAMILIES:
+        if _releases(entry, common.readings(ctx, observation)):
             positions |= set(entry.deallocation.positions)
     elif summary is not None:
         positions |= set(summary.frees)

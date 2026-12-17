@@ -1,0 +1,57 @@
+{
+  "binary": "gcc/linux-x86_64-gnu/zlib/plain-O2/libz.a (stripped, archive members merged)",
+  "expected": [],
+  "metadata": {
+    "dynamic_entries": [
+      {
+        "name": "libc.so.6",
+        "tag": "NEEDED",
+        "value": 12
+      }
+    ],
+    "dynamic_symbols": [
+      {
+        "is_exported": true,
+        "is_imported": false,
+        "name": "inflateInit_"
+      },
+      {
+        "is_exported": true,
+        "is_imported": false,
+        "name": "adler32"
+      },
+      {
+        "is_exported": true,
+        "is_imported": false,
+        "name": "_tr_flush_block"
+      },
+      {
+        "is_exported": false,
+        "is_imported": true,
+        "name": "__errno_location"
+      }
+    ],
+    "strings": [
+      {
+        "entropy": 0.5,
+        "secret_type": "",
+        "value": " deflate 1.4 Copyright 1995-2026 Jean-loup Gailly and Mark Adler "
+      },
+      {
+        "entropy": 0.5,
+        "secret_type": "",
+        "value": " inflate 1.4 Copyright 1995-2026 Mark Adler "
+      },
+      {
+        "entropy": 0.5,
+        "secret_type": "",
+        "value": "incorrect header check"
+      },
+      {
+        "entropy": 0.5,
+        "secret_type": "",
+        "value": "incompatible version"
+      }
+    ]
+  }
+}

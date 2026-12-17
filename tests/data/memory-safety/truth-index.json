@@ -468,6 +468,42 @@
   "negatives_total": 5
  },
  {
+  "binary": "bin/go/linux-amd64/default/gofixtures",
+  "stripped": "stripped/go/linux-amd64/default/gofixtures",
+  "truth": "truth/go/linux-amd64/default/gofixtures.json",
+  "expected_present": 1,
+  "expected_total": 2,
+  "negatives_present": 2,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/go/linux-amd64/noopt/gofixtures",
+  "stripped": "stripped/go/linux-amd64/noopt/gofixtures",
+  "truth": "truth/go/linux-amd64/noopt/gofixtures.json",
+  "expected_present": 2,
+  "expected_total": 2,
+  "negatives_present": 2,
+  "negatives_total": 2
+ },
+ {
+  "binary": "bin/rust/x86_64-unknown-linux-gnu/debug/libffi_fixtures.so",
+  "stripped": "stripped/rust/x86_64-unknown-linux-gnu/debug/libffi_fixtures.so",
+  "truth": "truth/rust/x86_64-unknown-linux-gnu/debug/libffi_fixtures.json",
+  "expected_present": 3,
+  "expected_total": 3,
+  "negatives_present": 3,
+  "negatives_total": 3
+ },
+ {
+  "binary": "bin/rust/x86_64-unknown-linux-gnu/release/libffi_fixtures.so",
+  "stripped": "stripped/rust/x86_64-unknown-linux-gnu/release/libffi_fixtures.so",
+  "truth": "truth/rust/x86_64-unknown-linux-gnu/release/libffi_fixtures.json",
+  "expected_present": 2,
+  "expected_total": 3,
+  "negatives_present": 2,
+  "negatives_total": 3
+ },
+ {
   "binary": "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin01_libc_call_sizes.so",
   "stripped": "stripped/zig/linux-aarch64-gnu/plain-O0/binary__bin01_libc_call_sizes.so",
   "truth": "truth/zig/linux-aarch64-gnu/plain-O0/binary__bin01_libc_call_sizes.json",
@@ -3094,6 +3130,33 @@
   "expected_total": 2,
   "negatives_present": 0,
   "negatives_total": 2
+ },
+ {
+  "binary": "bin/zig/windows-i386-gnu/plain-O0/binary__bin05_index_bounds.dll",
+  "stripped": "stripped/zig/windows-i386-gnu/plain-O0/binary__bin05_index_bounds.dll",
+  "truth": "truth/zig/windows-i386-gnu/plain-O0/binary__bin05_index_bounds.json",
+  "expected_present": 4,
+  "expected_total": 4,
+  "negatives_present": 4,
+  "negatives_total": 4
+ },
+ {
+  "binary": "bin/zig/windows-i386-gnu/plain-O2/binary__bin01_libc_call_sizes.dll",
+  "stripped": "stripped/zig/windows-i386-gnu/plain-O2/binary__bin01_libc_call_sizes.dll",
+  "truth": "truth/zig/windows-i386-gnu/plain-O2/binary__bin01_libc_call_sizes.json",
+  "expected_present": 12,
+  "expected_total": 12,
+  "negatives_present": 7,
+  "negatives_total": 8
+ },
+ {
+  "binary": "bin/zig/windows-i386-gnu/plain-O2/binary__bin14_api_summaries.dll",
+  "stripped": "stripped/zig/windows-i386-gnu/plain-O2/binary__bin14_api_summaries.dll",
+  "truth": "truth/zig/windows-i386-gnu/plain-O2/binary__bin14_api_summaries.json",
+  "expected_present": 1,
+  "expected_total": 1,
+  "negatives_present": 9,
+  "negatives_total": 22
  },
  {
   "binary": "bin/zig/windows-x86_64-gnu/plain-O2/binary__bin01_libc_call_sizes.dll",

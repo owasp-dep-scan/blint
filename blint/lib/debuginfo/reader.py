@@ -293,6 +293,7 @@ def _read_compile_unit(dwarfinfo: DWARFInfo, cu: Any, state: _WalkState, units_o
         except (TypeError, ValueError):
             pass
     info.compile_units.append(cu_unit)
+    cu_index = len(info.compile_units) - 1
     if units_only:
         return
 
@@ -332,7 +333,7 @@ def _read_compile_unit(dwarfinfo: DWARFInfo, cu: Any, state: _WalkState, units_o
                 continue
             tag = die.tag
             if tag == "DW_TAG_subprogram":
-                for sub in _read_subprogram(die, range_lists, expr_parser, cu_unit.dwarf_version):
+                for sub in _read_subprogram(die, range_lists, expr_parser, cu_unit.dwarf_version, cu_index):
                     info.functions.append(sub)
             elif tag == "DW_TAG_inlined_subroutine":
                 for call in _read_inlined(die, range_lists, files, cu_unit):
@@ -546,7 +547,11 @@ def _absolute_ranges(entries: list[Any], cu: Any) -> list[tuple[int, int]]:
 
 
 def _read_subprogram(
-    die: Any, range_lists: Any, expr_parser: DWARFExprParser, dwarf_version: int
+    die: Any,
+    range_lists: Any,
+    expr_parser: DWARFExprParser,
+    dwarf_version: int,
+    compile_unit_index: int | None = None,
 ) -> list[Subprogram]:
     """One record per range of a concrete subprogram.
 
@@ -555,7 +560,8 @@ def _read_subprogram(
     record per range, which is what the truth files list and what an
     address lookup needs. The frame base is recorded with the ranges so
     a consumer can resolve the fbreg locations of the subprogram's own
-    variables.
+    variables. ``compile_unit_index`` links each record to its compile
+    unit, so an address can answer with the unit's ``DW_AT_language``.
     """
     try:
         ranges, _low, _high = _die_ranges(die, range_lists)
@@ -576,6 +582,7 @@ def _read_subprogram(
             ranges=[(lo, hi)],
             frame_base=copy.deepcopy(frame_base),
             dwarf_version=dwarf_version,
+            compile_unit_index=compile_unit_index,
         )
         for lo, hi in ranges
     ]

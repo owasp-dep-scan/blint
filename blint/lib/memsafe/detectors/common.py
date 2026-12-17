@@ -85,11 +85,36 @@ def call_summary(ctx: FunctionContext, observation: Any) -> Any:
         name=observation.call_name,
         import_name=name,
         import_library=library,
+        argument_addresses=_argument_addresses(ctx, observation),
     )
     try:
         return ctx.summary_provider.summary_for(call)
     except Exception:
         return None
+
+
+def _argument_addresses(ctx: FunctionContext, observation: Any) -> tuple[int | None, ...]:
+    """The absolute address each argument provably holds, as the engine's walk reads it.
+
+    The summary provider's format gate reads the string at the format
+    argument's address; without the addresses a local wrapper's summary
+    (an inline snprintf over ``__stdio_common_vsprintf``) would always
+    take the conservative effect at its callers.
+    """
+    try:
+        read = readings(ctx, observation)
+    except Exception:
+        return ()
+    if not read:
+        return ()
+    addresses: list[int | None] = [None] * (max(read) + 1)
+    for position, (ptr, _value) in read.items():
+        if ptr is None or ptr.region.kind is not RegionKind.DATA or not isinstance(ptr.region.key, int):
+            continue
+        offset = ptr.offset.as_constant()
+        if offset is not None:
+            addresses[position] = ptr.region.key + offset
+    return tuple(addresses)
 
 
 def bound_callee(ctx: FunctionContext, observation: Any) -> int | None:
@@ -118,7 +143,7 @@ def _layout(ctx: FunctionContext, observation: Any) -> tuple[Any, list]:
     name, library = import_of(ctx, observation.address)
     if lookup is not None and name:
         widths = lookup(name, library)
-    return transfer_ctx, argument_layout(transfer_ctx, widths, tail=tail)
+    return transfer_ctx, argument_layout(transfer_ctx, widths, tail=tail, callee_name=name)
 
 
 def readings(
@@ -196,6 +221,37 @@ def length_exceeds(value: domain.Value | None, bound: int) -> bool:
     """Whether every length the value can hold exceeds ``bound`` bytes."""
     low = min_length(value)
     return low is not None and low > bound
+
+
+def write_limit_allows(read: Mapping[int, tuple[Pointer | None, domain.Value | None]], spec) -> bool:
+    """Whether a checked-size write can run and write its length.
+
+    A ``_s`` secure CRT function checks the destination-size argument
+    before it writes: a length above that size is refused, not an
+    overflow. The write is proven only when both the length and the
+    limit are constants and the length is within the limit; an unknown
+    side keeps the proven-overflow detectors silent.
+    """
+    limit = getattr(spec, "limit", None)
+    if limit is None:
+        return True
+    if limit.constant is not None:
+        limit_value = limit.constant
+    elif limit.argument is not None:
+        found = value_at(read, limit.argument)
+        limit_value = found.as_constant() if found is not None else None
+    else:
+        return False
+    if spec.length.constant is not None:
+        length_value = spec.length.constant
+    elif spec.length.argument is not None:
+        found = value_at(read, spec.length.argument)
+        length_value = found.as_constant() if found is not None else None
+    else:
+        return False
+    if length_value is None or limit_value is None:
+        return False
+    return length_value <= limit_value
 
 
 # -- destination bounds ---------------------------------------------------------
@@ -437,11 +493,76 @@ def make_trace(
             )
         )
     steps.append(step(ctx, sink, TraceRole.SINK))
+    steps.extend(crossing_steps(ctx, sink, callee_start))
     seen: list[TraceStep] = []
     for item in steps:
         if item not in seen:
             seen.append(item)
     return tuple(seen)
+
+
+def crossing_steps(ctx: FunctionContext, sink: int, callee_start: int | None = None) -> tuple[TraceStep, ...]:
+    """The crossing steps a sink call contributes, when it crosses.
+
+    A call whose site the engine pass recorded as a cross-language call
+    (Rust into a C import, Go through cgo, Swift into C) names that step
+    in the trace: the caller, the callee and the call address. The step
+    sits in the crossing's own function, so its identity comes from the
+    crossing record rather than from the finding.
+    """
+    crossings = getattr(ctx, "crossings", None)
+    if crossings is None:
+        return ()
+    sites = getattr(crossings, "sites", None) or {}
+    into = getattr(crossings, "into", None) or {}
+    cross = sites.get(sink)
+    if cross is None and callee_start is not None:
+        cross = sites.get(callee_start)
+    if cross is None:
+        cross = into.get(ctx.function.start)
+    if cross is None:
+        return ()
+    text = crossing_instruction_text(ctx, cross.address)
+    function_start = getattr(cross, "caller_start", None) or ctx.function.start
+    function_name = None
+    if function_start != ctx.function.start:
+        function_name = cross.caller
+    return (
+        TraceStep(
+            address=cross.address,
+            function_start=function_start,
+            role=TraceRole.CROSSING,
+            instruction=text,
+            function_name=function_name,
+            caller=cross.caller or None,
+            callee=cross.callee or None,
+        ),
+    )
+
+
+def crossing_instruction_text(ctx: FunctionContext, address: int) -> str:
+    """The call instruction of a crossing, read from the function the call
+    sits in: this function's fixed point first, then the engine pass's
+    analysis of the crossing's own function."""
+    text = instruction_text(ctx, address)
+    if text:
+        return text
+    analyses = getattr(ctx, "analyses", None) or {}
+    candidates = []
+    if address in analyses:
+        candidates.append(analyses[address])
+    candidates.extend(value for key, value in analyses.items() if key != address)
+    for analysis in candidates:
+        fixed_point = getattr(analysis, "fixed_point", None)
+        if fixed_point is None:
+            continue
+        index = fixed_point.index_of.get(address)
+        if index is not None:
+            ins = fixed_point.instructions[index]
+            text = f"{ins.mnemonic} {ins.operand_text}".strip()
+            if text:
+                return text
+    return ""
 
 
 def make_finding(

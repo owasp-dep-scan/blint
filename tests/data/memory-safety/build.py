@@ -102,6 +102,8 @@ TARGETS = [
      "format": "elf", "arch": "aarch64", "ext": ".so", "link": "shared"},
     {"toolchain": "zig", "name": "windows-x86_64-gnu", "args": ["-target", "x86_64-windows-gnu", "-gdwarf-4"],
      "format": "pe", "arch": "x86_64", "ext": ".dll", "link": "shared"},
+    {"toolchain": "zig", "name": "windows-i386-gnu", "args": ["-target", "x86-windows-gnu", "-gdwarf-4"],
+     "format": "pe", "arch": "i386", "ext": ".dll", "link": "shared"},
     {"toolchain": "zig", "name": "wasm32-wasi", "args": ["-target", "wasm32-wasi"],
      "format": "wasm", "arch": "wasm32", "ext": ".wasm", "link": "wasm-ld",
      "link_cmd": ["wasm-ld", "--no-entry", "--export-all", "--allow-undefined"]},
@@ -137,6 +139,8 @@ EVERY_FORMAT = [
     "binary__bin22_return_traps",
     "binary__bin23_string_traps",
 ]
+PE_I386_O0 = ["binary__bin05_index_bounds"]
+PE_I386_O2 = ["binary__bin01_libc_call_sizes", "binary__bin14_api_summaries"]
 COMMITTED: dict[str, dict[str, str | list[str]]] = {
     "linux-x86_64-gnu": {"O0": CORE, "O2": ALL},
     "linux-aarch64-gnu": {"O0": CORE, "O2": CORE},
@@ -150,6 +154,9 @@ COMMITTED: dict[str, dict[str, str | list[str]]] = {
     "wasm32-wasi": {"O0": ALL, "O2": ALL},
     "macos-arm64": {"O0": EVERY_FORMAT, "O2": ALL},
     "windows-x86_64-gnu": {"O2": EVERY_FORMAT},
+    # 32-bit PE carries no unwind table, so function discovery rests on the
+    # prologue and padding scans; these builds are its fixtures.
+    "windows-i386-gnu": {"O0": PE_I386_O0, "O2": PE_I386_O2},
 }
 
 

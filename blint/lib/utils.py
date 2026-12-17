@@ -1,5 +1,7 @@
+import atexit
 import base64
 import binascii
+import functools
 import hashlib
 import math
 import os
@@ -7,6 +9,7 @@ import re
 import shutil
 import string
 import tempfile
+import threading
 from collections.abc import Iterable
 from enum import Enum
 from importlib.metadata import PackageNotFoundError, distribution
@@ -503,10 +506,12 @@ def find_exe_files(src: str, exclude: Iterable[str] | ExcludeMatcher | None = No
             if is_ignored_file(file) or is_excluded_file(src, root, file, matcher):
                 continue
             full_path = os.path.join(root, file)
-            for ar_extn in KNOWN_AR_EXTNS:
-                if full_path.endswith(ar_extn):
-                    result += extract_ar(full_path)
-                    continue
+            # An archive contributes its members; the archive file itself is
+            # no unit (lief parses no ar file, so it would only add an empty
+            # one).
+            if full_path.endswith(KNOWN_AR_EXTNS):
+                result += _gather_archive(full_path)
+                continue
             if is_exe(full_path):
                 result.append(full_path)
     return result
@@ -739,10 +744,9 @@ def gen_file_list(
             if is_ignored_file(s):
                 continue
             full_path = os.path.abspath(s)
-            for ar_extn in KNOWN_AR_EXTNS:
-                if full_path.endswith(ar_extn):
-                    files += extract_ar(full_path)
-                    continue
+            if full_path.endswith(KNOWN_AR_EXTNS):
+                files += _gather_archive(full_path)
+                continue
             if is_exe(full_path):
                 files.append(full_path)
     return files
@@ -855,18 +859,55 @@ def camel_to_snake(name: str) -> str:
     return re.sub("([a-z0-9])([A-Z])", r"\1_\2", name).lower()
 
 
+# The members a run extracted from static archives. Each extraction root
+# holds one subdirectory per member, named by the member's position in the
+# archive, and a sidecar that names the archive and the member, so any
+# process of the run (the SBOM workers included) can say which archive
+# member a path is. The roots extract_ar created itself are removed by
+# cleanup_extracted_archives, which the CLI and API runs call when they end.
+AR_ORIGIN_FILE = ".blint-archive-members.json"
+_EXTRACTED_AR_DIRS: list[tuple[str, int, int]] = []
+_AR_ORIGINS: dict[str, dict[str, Any]] = {}
+_AR_LOCK = threading.Lock()
+
+
 def extract_ar(ar_file: str, to_dir: str | None = None) -> list[str]:
+    """Extract the members of an ``ar`` archive and return their paths.
+
+    :func:`extract_ar_members` also says why an archive gave fewer members
+    than it should.
     """
-    Extract the given ar compressed files to the directory specified by to_dir.
-    Returns the list of extracted files
+    return extract_ar_members(ar_file, to_dir)[0]
+
+
+def extract_ar_members(ar_file: str, to_dir: str | None = None) -> tuple[list[str], str | None]:
+    """The extracted member paths of an ``ar`` archive and any problem.
+
+    The problem is None when every member was extracted, and otherwise
+    names it: the file is not an ``ar`` archive, the archive is corrupt
+    (after however many members were extracted), or it holds no member.
+
+    Each member lands in its own subdirectory, ``<to_dir>/<index>/<name>``,
+    so two members with the same name (liboqs.a holds hundreds) both
+    survive. A member name is reduced to its last path component, and a
+    name that would leave ``to_dir`` is skipped. ``archive_member_origin``
+    reads back which archive and member a returned path is. A directory
+    created here (``to_dir`` not given) belongs to the run and is removed
+    by :func:`cleanup_extracted_archives`.
     """
     if not to_dir:
         to_dir = tempfile.mkdtemp(prefix="ar-temp-", dir=os.getenv("BLINT_TEMP_DIR"))
+        with _AR_LOCK:
+            _EXTRACTED_AR_DIRS.append((to_dir, os.getpid(), threading.get_ident()))
+    root = os.path.abspath(to_dir)
     files_list = []
+    origins: dict[str, dict[str, Any]] = {}
+    seen: dict[str, int] = {}
+    problem = None
     with open(ar_file, "rb") as fp:
         try:
             with Archive(fp) as archive:
-                for entry in archive:
+                for index, entry in enumerate(archive):
                     # This workarounds a bug in ar that returns multiple names
                     file_name = entry.name.split("\n")[0].removesuffix("/")
                     # ar members use "/" natively; normalize Windows separators
@@ -877,18 +918,168 @@ def extract_ar(ar_file: str, to_dir: str | None = None) -> list[str]:
                         file_name = file_name.rsplit("/", 1)[-1]
                     if file_name in ("", ".", ".."):
                         continue
-                    afile = os.path.join(to_dir, file_name)
+                    member_dir = os.path.join(root, str(index))
+                    afile = os.path.join(member_dir, file_name)
                     # Defense in depth: never let a crafted member name write
                     # outside the extraction directory.
-                    if not os.path.abspath(afile).startswith(os.path.abspath(to_dir) + os.sep):
+                    if not os.path.abspath(afile).startswith(os.path.abspath(member_dir) + os.sep):
                         continue
+                    data = archive.open(entry, "rb").read()
+                    if len(data) != entry.size:
+                        # The reader returns a short read for a member the
+                        # file cuts off; that member and the rest are lost.
+                        raise ArchiveError(
+                            f"member {file_name} is truncated ({len(data)} of {entry.size} bytes)"
+                        )
+                    os.makedirs(member_dir, exist_ok=True)
                     with open(afile, "wb") as output:
-                        output.write(archive.open(entry, "rb").read())
-                        files_list.append(afile)
+                        output.write(data)
+                    files_list.append(afile)
+                    seen[file_name] = seen.get(file_name, 0) + 1
+                    origins[f"{index}/{file_name}"] = {
+                        "archive": os.path.abspath(ar_file),
+                        "member": file_name,
+                        # ar -N <count> names the count-th member of a name.
+                        "count": seen[file_name],
+                    }
         except (ArchiveError, ValueError) as e:
-            if e.args and "Unexpected magic" not in e.args[0]:
+            message = str(e.args[0]) if e.args else type(e).__name__
+            if "Unexpected magic" in message:
+                problem = "not an ar archive (no !<arch> signature)"
+            else:
+                problem = f"corrupt ar archive after {len(files_list)} member(s): {message}"
                 LOG.warning(f"Failed to extract {ar_file}: {e}")
-    return files_list
+    if problem is None and not files_list:
+        problem = "ar archive holds no member files"
+    if origins:
+        sidecar = os.path.join(root, AR_ORIGIN_FILE)
+        existing: dict[str, Any] = {}
+        if os.path.exists(sidecar):
+            with open(sidecar, "rb") as handle:
+                existing = orjson.loads(handle.read())
+        existing.update(origins)
+        with open(sidecar, "wb") as handle:
+            handle.write(orjson.dumps(existing))
+        _AR_ORIGINS.pop(root, None)
+    return files_list, problem
+
+
+# The archives the file walk could not fully extract, with the reason,
+# for the run to report once (AnalysisRunner turns them into skip records,
+# the SBOM runs log them).
+_AR_PROBLEMS: list[tuple[str, str, int]] = []
+
+
+def _gather_archive(path: str) -> list[str]:
+    """The member paths an archive contributes to a run, never the archive.
+
+    An archive that is not an ``ar`` file, is corrupt or holds nothing is
+    kept with its reason for :func:`take_archive_problems`, so it is
+    reported rather than dropped without a word.
+    """
+    members, problem = extract_ar_members(path)
+    if problem:
+        LOG.warning(f"Static archive {path}: {problem}")
+        with _AR_LOCK:
+            _AR_PROBLEMS.append((path, problem, threading.get_ident()))
+    return members
+
+
+def take_archive_problems() -> list[tuple[str, str]]:
+    """The (archive, reason) pairs the calling thread's file walk recorded."""
+    thread = threading.get_ident()
+    with _AR_LOCK:
+        taken = [(path, reason) for path, reason, creator in _AR_PROBLEMS if creator == thread]
+        _AR_PROBLEMS[:] = [entry for entry in _AR_PROBLEMS if entry[2] != thread]
+    return taken
+
+
+def archive_member_origin(path: str) -> dict[str, Any] | None:
+    """The archive and member an extracted path came from, or None.
+
+    Returns ``{"archive": ..., "member": ..., "count": ...}`` for a path
+    :func:`extract_ar` returned while its directory exists.
+    """
+    if not path:
+        return None
+    member_dir = os.path.dirname(os.path.abspath(path))
+    root = os.path.dirname(member_dir)
+    if root not in _AR_ORIGINS:
+        sidecar = os.path.join(root, AR_ORIGIN_FILE)
+        try:
+            with open(sidecar, "rb") as handle:
+                _AR_ORIGINS[root] = orjson.loads(handle.read())
+        except (OSError, ValueError):
+            return None
+    key = f"{os.path.basename(member_dir)}/{os.path.basename(path)}"
+    return _AR_ORIGINS[root].get(key)
+
+
+def display_path(path: str) -> str:
+    """The path to show for a unit: ``archive.a(member.o)`` for a member.
+
+    An archive member is written the way ``ld`` and ``nm`` write it, the
+    archive path with the member name in parentheses; the second and later
+    members of one name add ``#<count>`` (``ar -N <count>`` extracts that
+    one). Any other path is returned unchanged, so no output names the
+    temporary directory a member was extracted to.
+    """
+    origin = archive_member_origin(path)
+    if not origin:
+        return path
+    shown = f"{origin['archive']}({origin['member']})"
+    if origin.get("count", 1) > 1:
+        shown += f"#{origin['count']}"
+    return shown
+
+
+def cleanup_extracted_archives(this_thread_only: bool = False) -> None:
+    """Remove the archive extraction directories this process created.
+
+    With ``this_thread_only`` only the directories the calling thread
+    created go, so one ``blint.api.sbom()`` call ending does not remove the
+    members a concurrent call in another thread is still reading.
+    """
+    pid = os.getpid()
+    thread = threading.get_ident()
+    with _AR_LOCK:
+        remaining = []
+        doomed = []
+        for entry in _EXTRACTED_AR_DIRS:
+            directory, owner, creator = entry
+            if owner != pid or (this_thread_only and creator != thread):
+                remaining.append(entry)
+            else:
+                doomed.append(directory)
+        _EXTRACTED_AR_DIRS[:] = remaining
+        _AR_PROBLEMS[:] = [
+            entry for entry in _AR_PROBLEMS if this_thread_only and entry[2] != thread
+        ]
+    for directory in doomed:
+        _AR_ORIGINS.pop(os.path.abspath(directory), None)
+        shutil.rmtree(directory, ignore_errors=True)
+
+
+def cleans_extracted_archives(function):
+    """Run ``function`` and remove the archive members it extracted.
+
+    The members must outlive discovery (the analysis and the SBOM read
+    them), so a run removes them when it returns or raises, not earlier.
+    """
+
+    @functools.wraps(function)
+    def wrapper(*args, **kwargs):
+        try:
+            return function(*args, **kwargs)
+        finally:
+            cleanup_extracted_archives(this_thread_only=True)
+
+    return wrapper
+
+
+# A process that ends without reaching a run's end (an exception outside
+# the wrapped entry points) still removes its own extraction directories.
+atexit.register(cleanup_extracted_archives)
 
 
 def export_metadata(directory: str, metadata: dict[str, Any], mtype: str) -> None:

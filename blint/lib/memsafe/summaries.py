@@ -45,7 +45,7 @@ definitions.
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -72,6 +72,7 @@ from blint.lib.memsafe.effects import (
     terminated_positions,
 )
 from blint.lib.memsafe.engine import analyze_function, exported_function_addresses
+from blint.lib.memsafe.isa.decode import normalize_arch
 from blint.lib.memsafe.isa.model import InstructionKind, MemoryDirection
 from blint.lib.memsafe.isa.structured import decode_binary_function
 from blint.lib.memsafe.replay import _step_replay
@@ -107,6 +108,9 @@ class LocalFunction:
     address: int
     size: int
     name: str
+    # True when the size comes from a symbol or unwind record, False
+    # when it is only the disassembly window the listing covers.
+    size_exact: bool = True
 
 
 class CallTargets:
@@ -156,16 +160,33 @@ class CallTargets:
     def bound_function(self, call: CallSite) -> int | None:
         """The local definition this call is bound to, or None."""
         if call.target is not None:
-            if call.target in self.functions:
-                return call.target
+            # A stub the relocation binds to this binary's own definition
+            # is local even though the import tables name its address.
+            bound = self._bound_stub.get(call.target)
+            if bound is not None:
+                return bound
             if self.interworking:
                 # A Thumb function's symbol address carries bit 0, and
                 # the branch that reaches it does not; try the address
                 # both ways before giving up.
                 for candidate in (call.target & ~1, call.target | 1):
+                    if candidate != call.target:
+                        bound = self._bound_stub.get(candidate)
+                        if bound is not None:
+                            return bound
+            if call.target in self.import_names:
+                # The import tables name a stub or slot at this address;
+                # a disassembled wrapper there is the import, not a local
+                # definition whose own summary would replace the library
+                # contract.
+                return None
+            if call.target in self.functions:
+                return call.target
+            if self.interworking:
+                for candidate in (call.target & ~1, call.target | 1):
                     if candidate != call.target and candidate in self.functions:
                         return candidate
-            return self._bound_stub.get(call.target)
+            return None
         # An indirect call reads its target from a slot; the slot the
         # import tables name may bind to the binary's own definition.
         return self._bound_slot.get(call.address)
@@ -665,7 +686,12 @@ def _collect_call(
     # A tail jump hands over this function's own return address, which
     # moves the stack arguments of i386 one word up; a conditional
     # branch out is a tail jump too.
-    layout = argument_layout(ctx, widths, tail=is_tail and ins.kind is not InstructionKind.CALL)
+    layout = argument_layout(
+        ctx,
+        widths,
+        tail=is_tail and ins.kind is not InstructionKind.CALL,
+        callee_name=import_name,
+    )
     call = CallSite(
         address=ins.address,
         target=ins.target,
@@ -1843,6 +1869,9 @@ def analyze_binary(
     memory: Any | None = None,
     max_steps: int = 0,
     find_program_entry: bool = True,
+    language_map: Mapping[int, str] | None = None,
+    go_abi0: Collection[int] | None = None,
+    irp_functions: Collection[int] | None = None,
 ) -> BinaryAnalysis:
     """Analyse every function of one binary, bottom-up, with summaries.
 
@@ -1870,6 +1899,12 @@ def analyze_binary(
         return BinaryAnalysis(arch=arch_target)
     sizes = {fn.address: fn.size for fn in function_list}
     names = {fn.address: fn.name for fn in function_list}
+    function_ends: dict[int, int] = {}
+    for position, fn in enumerate(function_list):
+        end = fn.address + fn.size
+        if not fn.size_exact and position + 1 < len(function_list):
+            end = max(end, function_list[position + 1].address)
+        function_ends[fn.address] = end
     exported = exported_function_addresses(parsed_obj)
     targets = CallTargets.from_binary(parsed_obj, sizes)
     fallback = ApiSummaryProvider.for_binary(parsed_obj)
@@ -1917,9 +1952,13 @@ def analyze_binary(
                 memory=memory,
                 sizes=sizes,
                 names=names,
+                function_ends=function_ends,
                 exported=exported,
                 recursive=len(component) > 1 or component[0] in graph.get(component[0], ()),
                 program_entry=program_entry,
+                language_map=language_map,
+                go_abi0=go_abi0,
+                irp_functions=irp_functions,
             ),
         )
         steps_taken += sum(
@@ -1943,9 +1982,13 @@ def _analyse_component(
     memory: Any | None,
     sizes: Mapping[int, int],
     names: Mapping[int, str],
+    function_ends: Mapping[int, int] | None = None,
     exported: frozenset[int] = frozenset(),
     recursive: bool = True,
     program_entry: int | None = None,
+    language_map: Mapping[int, str] | None = None,
+    go_abi0: Collection[int] | None = None,
+    irp_functions: Collection[int] | None = None,
 ) -> int:
     """Summarise one component, iterating it to its fixpoint.
 
@@ -1987,9 +2030,13 @@ def _analyse_component(
                 cfi=cfi,
                 import_lookup=import_lookup,
                 memory=memory,
+                language_map=language_map,
+                go_abi0=go_abi0,
                 name=names.get(address),
                 params_from_input=address in exported,
-            program_entry=address == program_entry,
+                program_entry=address == program_entry,
+                irp_functions=irp_functions,
+                function_end=(function_ends or {}).get(address),
             )
             analyses[address] = analysis
             summary, reason = _summary_of_analysis(analysis, targets, call_names)
@@ -2027,9 +2074,13 @@ def _analyse_component(
             cfi=cfi,
             import_lookup=import_lookup,
             memory=memory,
+            language_map=language_map,
+            go_abi0=go_abi0,
             name=names.get(address),
             params_from_input=address in exported,
             program_entry=address == program_entry,
+            irp_functions=irp_functions,
+            function_end=(function_ends or {}).get(address),
         )
         out.analyses[address] = analysis
         # The decision is the bound's, whatever the last round produced.
@@ -2053,6 +2104,10 @@ def _analyse_one(
     name: str | None,
     params_from_input: bool = False,
     program_entry: bool = False,
+    language_map: Mapping[int, str] | None = None,
+    go_abi0: Collection[int] | None = None,
+    irp_functions: Collection[int] | None = None,
+    function_end: int | None = None,
 ) -> FunctionAnalysis:
     """One function analysed under one provider."""
     return analyze_function(
@@ -2069,7 +2124,59 @@ def _analyse_one(
         memory=memory,
         params_from_input=params_from_input,
         program_entry=program_entry,
+        convention_override=language_convention_override(
+            language_map, address, name, arch_target, abi0_addresses=go_abi0
+        ),
+        driver_irp=bool(irp_functions and address in irp_functions),
+        function_end=function_end,
     )
+
+
+def language_convention_override(
+    language_map: Mapping[int, str] | None,
+    address: int,
+    name: str | None,
+    arch_target: str,
+    abi0_addresses: Collection[int] | None = None,
+) -> str | None:
+    """The convention of one function whose language the attribution named.
+
+    Go functions run under Go's own ABI, ABIInternal, unless the
+    function is the stack-based ABI0 copy: the toolchain's ``.abi0``
+    symbol suffix says so, and in a stripped or PE build, where only the
+    pclntab names the function, ``abi0_addresses`` (the attribution's
+    ``go_abi0`` set, read from the pclntab's ``_func`` records) does; Swift functions run under the Swift convention that keeps
+    self and the error result in their dedicated registers. The
+    architecture comes from the function's target, not from the binary's,
+    because a hybrid image carries both. A function of another language,
+    or one no evidence named, keeps the binary's default. A Go or Swift
+    function on an architecture whose ABI this table does not carry gets
+    a name the table does not know, so the engine records the function as
+    not assessed rather than reading it under another convention.
+    """
+    if not language_map:
+        return None
+    language = language_map.get(address)
+    if language not in ("Go", "Swift"):
+        return None
+    arch = normalize_arch(arch_target or "")
+    lowered = (name or "").lower()
+    if language == "Go":
+        abi0 = lowered.endswith(".abi0") or address in (abi0_addresses or ())
+        if arch == "x86_64":
+            return "go-abi0-amd64" if abi0 else "go-abiinternal-amd64"
+        if arch == "aarch64":
+            return "go-abi0-arm64" if abi0 else "go-abiinternal-arm64"
+        return "go-abi-unmodelled"
+    if arch == "x86_64":
+        return "swift-x86_64"
+    if arch == "aarch64":
+        return "swift-arm64"
+    return "swift-unmodelled"
+
+
+# The old name is kept for tests and callers that only asked about Go.
+go_convention_override = language_convention_override
 
 
 # The C runtime routines that take the program's main function as their

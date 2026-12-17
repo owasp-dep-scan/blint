@@ -1,0 +1,1473 @@
+{
+  "$comment": "The subset of the CycloneDX 1.7 algorithm registry (cyclonedx.org/schema/cryptography-defs.schema.json, families and variant name patterns) that blint's binary evidence can name in wave 0. OIDs come from the same assignments cdxgen resolves through its crypto-oid.json table, so the two tools' assets carry the same identity and merge. Quantum levels follow cdxgen's classicalQuantumSecurityLevel rules: classically broken families and every Shor-vulnerable public-key family are 0, 128/192/256-bit symmetric keys are 1/3/5, hashes 2/4/5 by size, post-quantum families their NIST category. A family the 1.7 registry does not define uses the nearest family and records why in nearest_family_note.",
+  "families": {
+    "MD5": {
+      "primitive": "hash",
+      "classicalSecurityLevel": 0,
+      "nistQuantumSecurityLevel": 0,
+      "variants": {
+        "MD5": "1.2.840.113549.2.5"
+      }
+    },
+    "SHA-1": {
+      "primitive": "hash",
+      "classicalSecurityLevel": 0,
+      "nistQuantumSecurityLevel": 0,
+      "variants": {
+        "SHA-1": "1.3.14.3.2.26"
+      }
+    },
+    "SHA-2": {
+      "primitive": "hash",
+      "variants": {
+        "SHA-224": "2.16.840.1.101.3.4.2.4",
+        "SHA-256": "2.16.840.1.101.3.4.2.1",
+        "SHA-384": "2.16.840.1.101.3.4.2.2",
+        "SHA-512": "2.16.840.1.101.3.4.2.3",
+        "SHA-512/224": "2.16.840.1.101.3.4.2.5",
+        "SHA-512/256": "2.16.840.1.101.3.4.2.6"
+      },
+      "nistQuantumSecurityLevel": {
+        "SHA-256": 2,
+        "SHA-384": 4,
+        "SHA-512": 5
+      }
+    },
+    "SHA-3": {
+      "primitive": "hash",
+      "variants": {
+        "SHA3-224": "2.16.840.1.101.3.4.2.7",
+        "SHA3-256": "2.16.840.1.101.3.4.2.8",
+        "SHA3-384": "2.16.840.1.101.3.4.2.9",
+        "SHA3-512": "2.16.840.1.101.3.4.2.10",
+        "SHAKE128": "2.16.840.1.101.3.4.2.11",
+        "SHAKE256": "2.16.840.1.101.3.4.2.12"
+      },
+      "nistQuantumSecurityLevel": {
+        "SHA3-256": 2,
+        "SHA3-384": 4,
+        "SHA3-512": 5
+      }
+    },
+    "AES": {
+      "primitive": "block-cipher",
+      "nistQuantumSecurityLevel": {
+        "128": 1,
+        "192": 3,
+        "256": 5
+      },
+      "classicalSecurityLevel": {
+        "128": 128,
+        "192": 192,
+        "256": 256
+      },
+      "modes": [
+        "CBC",
+        "ECB",
+        "CTR",
+        "CFB",
+        "OFB",
+        "GCM",
+        "CCM",
+        "XTS",
+        "WRAP"
+      ],
+      "variant_oids": {
+        "AES-128-CBC": "2.16.840.1.101.3.4.1.2",
+        "AES-128-CFB": "2.16.840.1.101.3.4.1.4",
+        "AES-128-OFB": "2.16.840.1.101.3.4.1.3",
+        "AES-128-CTR": null,
+        "AES-128-ECB": "2.16.840.1.101.3.4.1.1",
+        "AES-128-GCM": "2.16.840.1.101.3.4.1.6",
+        "AES-128-CCM": "2.16.840.1.101.3.4.1.7",
+        "AES-128-WRAP": "2.16.840.1.101.3.4.1.5",
+        "AES-128-XTS": "1.3.111.2.1619.0.1.1",
+        "AES-192-CBC": "2.16.840.1.101.3.4.1.22",
+        "AES-192-ECB": "2.16.840.1.101.3.4.1.21",
+        "AES-192-GCM": "2.16.840.1.101.3.4.1.26",
+        "AES-192-CCM": "2.16.840.1.101.3.4.1.27",
+        "AES-192-WRAP": "2.16.840.1.101.3.4.1.25",
+        "AES-256-CBC": "2.16.840.1.101.3.4.1.42",
+        "AES-256-CFB": "2.16.840.1.101.3.4.1.44",
+        "AES-256-OFB": "2.16.840.1.101.3.4.1.43",
+        "AES-256-ECB": "2.16.840.1.101.3.4.1.41",
+        "AES-256-GCM": "2.16.840.1.101.3.4.1.46",
+        "AES-256-CCM": "2.16.840.1.101.3.4.1.47",
+        "AES-256-WRAP": "2.16.840.1.101.3.4.1.45",
+        "AES-256-XTS": "1.3.111.2.1619.0.1.2"
+      }
+    },
+    "ChaCha20": {
+      "primitive": "stream-cipher",
+      "classicalSecurityLevel": 256,
+      "nistQuantumSecurityLevel": 1,
+      "variants": {
+        "ChaCha20": null
+      }
+    },
+    "ChaCha20-Poly1305": {
+      "primitive": "ae",
+      "classicalSecurityLevel": 256,
+      "nistQuantumSecurityLevel": 1,
+      "variants": {
+        "ChaCha20-Poly1305": "1.2.840.113549.1.9.16.3.18",
+        "ChaCha20-Poly1305-IETF": "1.2.840.113549.1.9.16.3.18",
+        "XChaCha20-Poly1305": null
+      }
+    },
+    "Salsa20": {
+      "primitive": "stream-cipher",
+      "classicalSecurityLevel": 256,
+      "nistQuantumSecurityLevel": 1,
+      "variants": {
+        "Salsa20": null,
+        "XSalsa20": null
+      }
+    },
+    "Poly1305": {
+      "primitive": "mac",
+      "variants": {
+        "Poly1305": null
+      }
+    },
+    "DES": {
+      "primitive": "block-cipher",
+      "classicalSecurityLevel": 0,
+      "nistQuantumSecurityLevel": 0,
+      "variants": {
+        "DES": null,
+        "DES-CBC": null,
+        "DES-ECB": null
+      }
+    },
+    "3DES": {
+      "primitive": "block-cipher",
+      "classicalSecurityLevel": 0,
+      "nistQuantumSecurityLevel": 0,
+      "variants": {
+        "3DES": null,
+        "DES-EDE3-CBC": null,
+        "DES-EDE-CBC": null
+      }
+    },
+    "RC4": {
+      "primitive": "stream-cipher",
+      "classicalSecurityLevel": 0,
+      "nistQuantumSecurityLevel": 0,
+      "variants": {
+        "RC4": "1.2.840.113549.3.4"
+      }
+    },
+    "Blowfish": {
+      "primitive": "block-cipher",
+      "classicalSecurityLevel": 0,
+      "nistQuantumSecurityLevel": 0,
+      "variants": {
+        "Blowfish": null
+      }
+    },
+    "RSASSA-PKCS1": {
+      "primitive": "signature",
+      "classicalSecurityLevel": "sp800-57-rsa",
+      "nistQuantumSecurityLevel": 0,
+      "variants": {
+        "RSA": "1.2.840.113549.1.1.1",
+        "RSA-{keyLength}": "1.2.840.113549.1.1.1"
+      }
+    },
+    "RSASSA-PSS": {
+      "primitive": "signature",
+      "nistQuantumSecurityLevel": 0,
+      "variants": {
+        "RSA-PSS": "1.2.840.113549.1.1.10"
+      }
+    },
+    "RSAES-PKCS1": {
+      "primitive": "pke",
+      "nistQuantumSecurityLevel": 0,
+      "variants": {
+        "RSA-OAEP": "1.2.840.113549.1.1.7",
+        "RSAES-PKCS1-V1_5": "1.2.840.113549.1.1.1"
+      }
+    },
+    "DSA": {
+      "primitive": "signature",
+      "nistQuantumSecurityLevel": 0,
+      "variants": {
+        "DSA": "1.2.840.10040.4.1"
+      }
+    },
+    "ECDSA": {
+      "primitive": "signature",
+      "nistQuantumSecurityLevel": 0,
+      "variants": {
+        "ECDSA": null,
+        "ECDSA-{curve}": null
+      }
+    },
+    "ECDH": {
+      "primitive": "key-agree",
+      "nistQuantumSecurityLevel": 0,
+      "variants": {
+        "ECDH": null,
+        "ECDH-{curve}": null
+      }
+    },
+    "EdDSA": {
+      "primitive": "signature",
+      "nistQuantumSecurityLevel": 0,
+      "variants": {
+        "Ed25519": "1.3.101.112",
+        "Ed448": "1.3.101.113"
+      }
+    },
+    "X25519": {
+      "primitive": "key-agree",
+      "nistQuantumSecurityLevel": 0,
+      "variants": {
+        "X25519": "1.3.101.110"
+      }
+    },
+    "X448": {
+      "primitive": "key-agree",
+      "nistQuantumSecurityLevel": 0,
+      "variants": {
+        "X448": "1.3.101.111"
+      }
+    },
+    "ML-KEM": {
+      "primitive": "kem",
+      "variants": {
+        "ML-KEM-512": "2.16.840.1.101.3.4.4.1",
+        "ML-KEM-768": "2.16.840.1.101.3.4.4.2",
+        "ML-KEM-1024": "2.16.840.1.101.3.4.4.3"
+      },
+      "nistQuantumSecurityLevel": {
+        "512": 1,
+        "768": 3,
+        "1024": 5
+      }
+    },
+    "ML-DSA": {
+      "primitive": "signature",
+      "variants": {
+        "ML-DSA-44": "2.16.840.1.101.3.4.3.17",
+        "ML-DSA-65": "2.16.840.1.101.3.4.3.18",
+        "ML-DSA-87": "2.16.840.1.101.3.4.3.19"
+      },
+      "nistQuantumSecurityLevel": {
+        "44": 2,
+        "65": 3,
+        "87": 5
+      }
+    },
+    "SLH-DSA": {
+      "primitive": "signature",
+      "variants": {
+        "SLH-DSA-SHA2-128s": "2.16.840.1.101.3.4.3.20",
+        "SLH-DSA-SHA2-128f": "2.16.840.1.101.3.4.3.21",
+        "SLH-DSA-SHA2-192s": "2.16.840.1.101.3.4.3.22",
+        "SLH-DSA-SHA2-192f": "2.16.840.1.101.3.4.3.23",
+        "SLH-DSA-SHA2-256s": "2.16.840.1.101.3.4.3.24",
+        "SLH-DSA-SHA2-256f": "2.16.840.1.101.3.4.3.25",
+        "SLH-DSA-SHAKE128s": "2.16.840.1.101.3.4.3.26",
+        "SLH-DSA-SHAKE128f": "2.16.840.1.101.3.4.3.27",
+        "SLH-DSA-SHAKE192s": "2.16.840.1.101.3.4.3.28",
+        "SLH-DSA-SHAKE192f": "2.16.840.1.101.3.4.3.29",
+        "SLH-DSA-SHAKE256s": "2.16.840.1.101.3.4.3.30",
+        "SLH-DSA-SHAKE256f": "2.16.840.1.101.3.4.3.31",
+        "HashSLH-DSA-SHA2-128s-SHA256": "2.16.840.1.101.3.4.3.35",
+        "HashSLH-DSA-SHA2-128f-SHA256": "2.16.840.1.101.3.4.3.36",
+        "HashSLH-DSA-SHA2-192s-SHA512": "2.16.840.1.101.3.4.3.37",
+        "HashSLH-DSA-SHA2-192f-SHA512": "2.16.840.1.101.3.4.3.38",
+        "HashSLH-DSA-SHA2-256s-SHA512": "2.16.840.1.101.3.4.3.39",
+        "HashSLH-DSA-SHA2-256f-SHA512": "2.16.840.1.101.3.4.3.40",
+        "HashSLH-DSA-SHAKE-128s-SHAKE128": "2.16.840.1.101.3.4.3.41",
+        "HashSLH-DSA-SHAKE-128f-SHAKE128": "2.16.840.1.101.3.4.3.42",
+        "HashSLH-DSA-SHAKE-192s-SHAKE256": "2.16.840.1.101.3.4.3.43",
+        "HashSLH-DSA-SHAKE-192f-SHAKE256": "2.16.840.1.101.3.4.3.44",
+        "HashSLH-DSA-SHAKE-256s-SHAKE256": "2.16.840.1.101.3.4.3.45",
+        "HashSLH-DSA-SHAKE-256f-SHAKE256": "2.16.840.1.101.3.4.3.46"
+      },
+      "nistQuantumSecurityLevel": {
+        "128": 1,
+        "192": 3,
+        "256": 5
+      }
+    },
+    "SM2": {
+      "primitive": "pke",
+      "nistQuantumSecurityLevel": 0,
+      "variants": {
+        "SM2": "1.2.156.10197.1.301"
+      }
+    },
+    "SM3": {
+      "primitive": "hash",
+      "variants": {
+        "SM3": "1.2.156.10197.1.401"
+      }
+    },
+    "SM4": {
+      "primitive": "block-cipher",
+      "variants": {
+        "SM4-ECB": "1.2.156.10197.1.104.1",
+        "SM4-CBC": "1.2.156.10197.1.104.2",
+        "SM4-CTR": null,
+        "SM4-GCM": "1.2.156.10197.1.104.8",
+        "SM4-CCM": "1.2.156.10197.1.104.9"
+      }
+    },
+    "Camellia": {
+      "primitive": "block-cipher",
+      "variants": {
+        "Camellia-128": null,
+        "Camellia-192": null,
+        "Camellia-256": null,
+        "Camellia-{keyLength}-GCM": null
+      }
+    },
+    "ARIA": {
+      "primitive": "block-cipher",
+      "variants": {
+        "ARIA-128": null,
+        "ARIA-192": null,
+        "ARIA-256": null
+      }
+    },
+    "Streebog": {
+      "primitive": "hash",
+      "nearest_family": "GOST",
+      "nearest_family_note": "the CycloneDX 1.7 registry defines no Streebog family; GOST R 34.11-2012 is recorded under the GOST family name until the registry adds one",
+      "variants": {
+        "Streebog-256": null,
+        "Streebog-512": null
+      }
+    },
+    "Kuznyechik": {
+      "primitive": "block-cipher",
+      "nearest_family": "GOST",
+      "nearest_family_note": "the CycloneDX 1.7 registry defines no Kuznyechik family; GOST R 34.12-2015 is recorded under the GOST family name until the registry adds one",
+      "variants": {
+        "Kuznyechik": null
+      }
+    },
+    "FN-DSA": {
+      "primitive": "signature",
+      "nearest_family_note": "the CycloneDX 1.7 registry defines no FN-DSA (Falcon) family; the parameter set carries the name until draft FIPS 206 is published and the registry adds one",
+      "variants": {
+        "FN-DSA-512": null,
+        "FN-DSA-1024": null
+      }
+    },
+    "HQC": {
+      "primitive": "kem",
+      "nearest_family_note": "the CycloneDX 1.7 registry defines no HQC family; the parameter set carries the name until draft FIPS 207 is published and the registry adds one",
+      "variants": {
+        "HQC-128": null,
+        "HQC-192": null,
+        "HQC-256": null
+      }
+    },
+    "Magma": {
+      "primitive": "block-cipher",
+      "nearest_family_note": "the CycloneDX 1.7 registry defines no Magma family; GOST R 34.12-2015 64-bit block cipher is recorded under the GOST family name until the registry adds one",
+      "variants": {
+        "Magma-CBC": null,
+        "Magma-CFB": null,
+        "Magma-CTR": null
+      }
+    },
+    "Kyber": {
+      "primitive": "kem",
+      "nistQuantumSecurityLevel": {
+        "512": 1,
+        "768": 3,
+        "1024": 5
+      },
+      "nearest_family_note": "Kyber is the round-3 submission that FIPS 203 standardised, with changes, as ML-KEM; the pre-standard algorithm is not ML-KEM, the CycloneDX 1.7 registry defines no Kyber family, and no OID is assigned, so the name stands alone",
+      "variants": {
+        "Kyber512": null,
+        "Kyber768": null,
+        "Kyber1024": null
+      }
+    },
+    "Falcon": {
+      "primitive": "signature",
+      "nistQuantumSecurityLevel": {
+        "512": 1,
+        "1024": 5
+      },
+      "nearest_family_note": "Falcon is the round-3 submission that draft FIPS 206 standardises, with changes, as FN-DSA; the CycloneDX 1.7 registry defines no Falcon family and no OID is assigned, so the name stands alone",
+      "variants": {
+        "Falcon-512": null,
+        "Falcon-1024": null,
+        "Falcon-padded-512": null,
+        "Falcon-padded-1024": null
+      }
+    }
+  },
+  "$oid_notes": "AES mode OIDs are the CSOR id-aes* assignments cdxgen resolves; AES-128/192-CTR and SM4-CTR have no assigned OID and carry none rather than a guessed one. ChaCha20-Poly1305 uses the SMIME OID cdxgen emits for it.",
+  "$cdxgen_identities_comment": "The identity cdxgen gives each variant blint can name: the component name, the OID, the bom-ref and the levels, family, primitive and parameter set, exactly as canonicalAlgorithm() in cdxgen lib/inventory/cryptoIdentity.js returns them for the OID (and, for a key length without a mode, the parameter set), read from cdxgen master 0234be6c8 on 2026-12-17. The CBOM takes these fields as they stand so the two tools' assets of one algorithm are one component. A variant without an entry has no OID cdxgen resolves and keeps the blint name and a reference without an OID.",
+  "cdxgen_identities": {
+    "AES-128": {
+      "name": "AES",
+      "oid": "2.16.840.1.101.3.4.1",
+      "bomRef": "crypto/algorithm/AES@2.16.840.1.101.3.4.1-128",
+      "algorithmFamily": "AES",
+      "parameterSetIdentifier": "128"
+    },
+    "AES-128-ECB": {
+      "name": "AES-128-ECB",
+      "oid": "2.16.840.1.101.3.4.1.1",
+      "bomRef": "crypto/algorithm/AES-128-ECB@2.16.840.1.101.3.4.1.1",
+      "algorithmFamily": "AES",
+      "nistQuantumSecurityLevel": 1
+    },
+    "AES-128-CBC": {
+      "name": "AES-128-CBC",
+      "oid": "2.16.840.1.101.3.4.1.2",
+      "bomRef": "crypto/algorithm/AES-128-CBC@2.16.840.1.101.3.4.1.2",
+      "algorithmFamily": "AES",
+      "nistQuantumSecurityLevel": 1
+    },
+    "AES-128-OFB": {
+      "name": "AES-128-OFB",
+      "oid": "2.16.840.1.101.3.4.1.3",
+      "bomRef": "crypto/algorithm/AES-128-OFB@2.16.840.1.101.3.4.1.3",
+      "algorithmFamily": "AES",
+      "nistQuantumSecurityLevel": 1
+    },
+    "AES-128-CFB": {
+      "name": "AES-128-CFB",
+      "oid": "2.16.840.1.101.3.4.1.4",
+      "bomRef": "crypto/algorithm/AES-128-CFB@2.16.840.1.101.3.4.1.4",
+      "algorithmFamily": "AES",
+      "nistQuantumSecurityLevel": 1
+    },
+    "AES-128-WRAP": {
+      "name": "AES-128-Wrap",
+      "oid": "2.16.840.1.101.3.4.1.5",
+      "bomRef": "crypto/algorithm/AES-128-Wrap@2.16.840.1.101.3.4.1.5",
+      "algorithmFamily": "AES",
+      "nistQuantumSecurityLevel": 1
+    },
+    "AES-128-GCM": {
+      "name": "AES-128-GCM",
+      "oid": "2.16.840.1.101.3.4.1.6",
+      "bomRef": "crypto/algorithm/AES-128-GCM@2.16.840.1.101.3.4.1.6",
+      "algorithmFamily": "AES",
+      "nistQuantumSecurityLevel": 1
+    },
+    "AES-128-CCM": {
+      "name": "AES-128-CCM",
+      "oid": "2.16.840.1.101.3.4.1.7",
+      "bomRef": "crypto/algorithm/AES-128-CCM@2.16.840.1.101.3.4.1.7",
+      "algorithmFamily": "AES",
+      "nistQuantumSecurityLevel": 1
+    },
+    "AES-192": {
+      "name": "AES",
+      "oid": "2.16.840.1.101.3.4.1",
+      "bomRef": "crypto/algorithm/AES@2.16.840.1.101.3.4.1-192",
+      "algorithmFamily": "AES",
+      "parameterSetIdentifier": "192"
+    },
+    "AES-192-ECB": {
+      "name": "AES-192-ECB",
+      "oid": "2.16.840.1.101.3.4.1.21",
+      "bomRef": "crypto/algorithm/AES-192-ECB@2.16.840.1.101.3.4.1.21",
+      "algorithmFamily": "AES",
+      "nistQuantumSecurityLevel": 3
+    },
+    "AES-192-CBC": {
+      "name": "AES-192-CBC",
+      "oid": "2.16.840.1.101.3.4.1.22",
+      "bomRef": "crypto/algorithm/AES-192-CBC@2.16.840.1.101.3.4.1.22",
+      "algorithmFamily": "AES",
+      "nistQuantumSecurityLevel": 3
+    },
+    "AES-192-OFB": {
+      "name": "AES-192-OFB",
+      "oid": "2.16.840.1.101.3.4.1.23",
+      "bomRef": "crypto/algorithm/AES-192-OFB@2.16.840.1.101.3.4.1.23",
+      "algorithmFamily": "AES",
+      "nistQuantumSecurityLevel": 3
+    },
+    "AES-192-CFB": {
+      "name": "AES-192-CFB",
+      "oid": "2.16.840.1.101.3.4.1.24",
+      "bomRef": "crypto/algorithm/AES-192-CFB@2.16.840.1.101.3.4.1.24",
+      "algorithmFamily": "AES",
+      "nistQuantumSecurityLevel": 3
+    },
+    "AES-192-WRAP": {
+      "name": "AES-192-Wrap",
+      "oid": "2.16.840.1.101.3.4.1.25",
+      "bomRef": "crypto/algorithm/AES-192-Wrap@2.16.840.1.101.3.4.1.25",
+      "algorithmFamily": "AES",
+      "nistQuantumSecurityLevel": 3
+    },
+    "AES-192-GCM": {
+      "name": "AES-192-GCM",
+      "oid": "2.16.840.1.101.3.4.1.26",
+      "bomRef": "crypto/algorithm/AES-192-GCM@2.16.840.1.101.3.4.1.26",
+      "algorithmFamily": "AES",
+      "nistQuantumSecurityLevel": 3
+    },
+    "AES-192-CCM": {
+      "name": "AES-192-CCM",
+      "oid": "2.16.840.1.101.3.4.1.27",
+      "bomRef": "crypto/algorithm/AES-192-CCM@2.16.840.1.101.3.4.1.27",
+      "algorithmFamily": "AES",
+      "nistQuantumSecurityLevel": 3
+    },
+    "AES-256": {
+      "name": "AES",
+      "oid": "2.16.840.1.101.3.4.1",
+      "bomRef": "crypto/algorithm/AES@2.16.840.1.101.3.4.1-256",
+      "algorithmFamily": "AES",
+      "parameterSetIdentifier": "256"
+    },
+    "AES-256-ECB": {
+      "name": "AES-256-ECB",
+      "oid": "2.16.840.1.101.3.4.1.41",
+      "bomRef": "crypto/algorithm/AES-256-ECB@2.16.840.1.101.3.4.1.41",
+      "algorithmFamily": "AES",
+      "nistQuantumSecurityLevel": 5
+    },
+    "AES-256-CBC": {
+      "name": "AES-256-CBC",
+      "oid": "2.16.840.1.101.3.4.1.42",
+      "bomRef": "crypto/algorithm/AES-256-CBC@2.16.840.1.101.3.4.1.42",
+      "algorithmFamily": "AES",
+      "nistQuantumSecurityLevel": 5
+    },
+    "AES-256-OFB": {
+      "name": "AES-256-OFB",
+      "oid": "2.16.840.1.101.3.4.1.43",
+      "bomRef": "crypto/algorithm/AES-256-OFB@2.16.840.1.101.3.4.1.43",
+      "algorithmFamily": "AES",
+      "nistQuantumSecurityLevel": 5
+    },
+    "AES-256-CFB": {
+      "name": "AES-256-CFB",
+      "oid": "2.16.840.1.101.3.4.1.44",
+      "bomRef": "crypto/algorithm/AES-256-CFB@2.16.840.1.101.3.4.1.44",
+      "algorithmFamily": "AES",
+      "nistQuantumSecurityLevel": 5
+    },
+    "AES-256-WRAP": {
+      "name": "AES-256-Wrap",
+      "oid": "2.16.840.1.101.3.4.1.45",
+      "bomRef": "crypto/algorithm/AES-256-Wrap@2.16.840.1.101.3.4.1.45",
+      "algorithmFamily": "AES",
+      "nistQuantumSecurityLevel": 5
+    },
+    "AES-256-GCM": {
+      "name": "AES-256-GCM",
+      "oid": "2.16.840.1.101.3.4.1.46",
+      "bomRef": "crypto/algorithm/AES-256-GCM@2.16.840.1.101.3.4.1.46",
+      "algorithmFamily": "AES",
+      "nistQuantumSecurityLevel": 5
+    },
+    "AES-256-CCM": {
+      "name": "AES-256-CCM",
+      "oid": "2.16.840.1.101.3.4.1.47",
+      "bomRef": "crypto/algorithm/AES-256-CCM@2.16.840.1.101.3.4.1.47",
+      "algorithmFamily": "AES",
+      "nistQuantumSecurityLevel": 5
+    },
+    "AES": {
+      "name": "AES",
+      "oid": "2.16.840.1.101.3.4.1",
+      "bomRef": "crypto/algorithm/AES@2.16.840.1.101.3.4.1",
+      "algorithmFamily": "AES"
+    },
+    "AES-128-XTS": {
+      "name": "AES-128-XTS",
+      "oid": "1.3.111.2.1619.0.1.1",
+      "bomRef": "crypto/algorithm/AES-128-XTS@1.3.111.2.1619.0.1.1",
+      "algorithmFamily": "AES",
+      "nistQuantumSecurityLevel": 1
+    },
+    "AES-256-XTS": {
+      "name": "AES-256-XTS",
+      "oid": "1.3.111.2.1619.0.1.2",
+      "bomRef": "crypto/algorithm/AES-256-XTS@1.3.111.2.1619.0.1.2",
+      "algorithmFamily": "AES",
+      "nistQuantumSecurityLevel": 5
+    },
+    "ARIA-128-ECB": {
+      "name": "ARIA-128-ECB",
+      "oid": "1.2.410.200046.1.1.1",
+      "bomRef": "crypto/algorithm/ARIA-128-ECB@1.2.410.200046.1.1.1",
+      "algorithmFamily": "ARIA",
+      "nistQuantumSecurityLevel": 1
+    },
+    "ARIA-128-CBC": {
+      "name": "ARIA-128-CBC",
+      "oid": "1.2.410.200046.1.1.2",
+      "bomRef": "crypto/algorithm/ARIA-128-CBC@1.2.410.200046.1.1.2",
+      "algorithmFamily": "ARIA",
+      "nistQuantumSecurityLevel": 1
+    },
+    "ARIA-128-CFB": {
+      "name": "ARIA-128-CFB",
+      "oid": "1.2.410.200046.1.1.3",
+      "bomRef": "crypto/algorithm/ARIA-128-CFB@1.2.410.200046.1.1.3",
+      "algorithmFamily": "ARIA",
+      "nistQuantumSecurityLevel": 1
+    },
+    "ARIA-128-OFB": {
+      "name": "ARIA-128-OFB",
+      "oid": "1.2.410.200046.1.1.4",
+      "bomRef": "crypto/algorithm/ARIA-128-OFB@1.2.410.200046.1.1.4",
+      "algorithmFamily": "ARIA",
+      "nistQuantumSecurityLevel": 1
+    },
+    "ARIA-128-CTR": {
+      "name": "ARIA-128-CTR",
+      "oid": "1.2.410.200046.1.1.5",
+      "bomRef": "crypto/algorithm/ARIA-128-CTR@1.2.410.200046.1.1.5",
+      "algorithmFamily": "ARIA",
+      "nistQuantumSecurityLevel": 1
+    },
+    "ARIA-128-GCM": {
+      "name": "ARIA-128-GCM",
+      "oid": "1.2.410.200046.1.1.34",
+      "bomRef": "crypto/algorithm/ARIA-128-GCM@1.2.410.200046.1.1.34",
+      "algorithmFamily": "ARIA",
+      "nistQuantumSecurityLevel": 1
+    },
+    "ARIA-128-CCM": {
+      "name": "ARIA-128-CCM",
+      "oid": "1.2.410.200046.1.1.37",
+      "bomRef": "crypto/algorithm/ARIA-128-CCM@1.2.410.200046.1.1.37",
+      "algorithmFamily": "ARIA",
+      "nistQuantumSecurityLevel": 1
+    },
+    "ARIA-192-ECB": {
+      "name": "ARIA-192-ECB",
+      "oid": "1.2.410.200046.1.1.6",
+      "bomRef": "crypto/algorithm/ARIA-192-ECB@1.2.410.200046.1.1.6",
+      "algorithmFamily": "ARIA",
+      "nistQuantumSecurityLevel": 3
+    },
+    "ARIA-192-CBC": {
+      "name": "ARIA-192-CBC",
+      "oid": "1.2.410.200046.1.1.7",
+      "bomRef": "crypto/algorithm/ARIA-192-CBC@1.2.410.200046.1.1.7",
+      "algorithmFamily": "ARIA",
+      "nistQuantumSecurityLevel": 3
+    },
+    "ARIA-192-CFB": {
+      "name": "ARIA-192-CFB",
+      "oid": "1.2.410.200046.1.1.8",
+      "bomRef": "crypto/algorithm/ARIA-192-CFB@1.2.410.200046.1.1.8",
+      "algorithmFamily": "ARIA",
+      "nistQuantumSecurityLevel": 3
+    },
+    "ARIA-192-OFB": {
+      "name": "ARIA-192-OFB",
+      "oid": "1.2.410.200046.1.1.9",
+      "bomRef": "crypto/algorithm/ARIA-192-OFB@1.2.410.200046.1.1.9",
+      "algorithmFamily": "ARIA",
+      "nistQuantumSecurityLevel": 3
+    },
+    "ARIA-192-CTR": {
+      "name": "ARIA-192-CTR",
+      "oid": "1.2.410.200046.1.1.10",
+      "bomRef": "crypto/algorithm/ARIA-192-CTR@1.2.410.200046.1.1.10",
+      "algorithmFamily": "ARIA",
+      "nistQuantumSecurityLevel": 3
+    },
+    "ARIA-192-GCM": {
+      "name": "ARIA-192-GCM",
+      "oid": "1.2.410.200046.1.1.35",
+      "bomRef": "crypto/algorithm/ARIA-192-GCM@1.2.410.200046.1.1.35",
+      "algorithmFamily": "ARIA",
+      "nistQuantumSecurityLevel": 3
+    },
+    "ARIA-192-CCM": {
+      "name": "ARIA-192-CCM",
+      "oid": "1.2.410.200046.1.1.38",
+      "bomRef": "crypto/algorithm/ARIA-192-CCM@1.2.410.200046.1.1.38",
+      "algorithmFamily": "ARIA",
+      "nistQuantumSecurityLevel": 3
+    },
+    "ARIA-256-ECB": {
+      "name": "ARIA-256-ECB",
+      "oid": "1.2.410.200046.1.1.11",
+      "bomRef": "crypto/algorithm/ARIA-256-ECB@1.2.410.200046.1.1.11",
+      "algorithmFamily": "ARIA",
+      "nistQuantumSecurityLevel": 5
+    },
+    "ARIA-256-CBC": {
+      "name": "ARIA-256-CBC",
+      "oid": "1.2.410.200046.1.1.12",
+      "bomRef": "crypto/algorithm/ARIA-256-CBC@1.2.410.200046.1.1.12",
+      "algorithmFamily": "ARIA",
+      "nistQuantumSecurityLevel": 5
+    },
+    "ARIA-256-CFB": {
+      "name": "ARIA-256-CFB",
+      "oid": "1.2.410.200046.1.1.13",
+      "bomRef": "crypto/algorithm/ARIA-256-CFB@1.2.410.200046.1.1.13",
+      "algorithmFamily": "ARIA",
+      "nistQuantumSecurityLevel": 5
+    },
+    "ARIA-256-OFB": {
+      "name": "ARIA-256-OFB",
+      "oid": "1.2.410.200046.1.1.14",
+      "bomRef": "crypto/algorithm/ARIA-256-OFB@1.2.410.200046.1.1.14",
+      "algorithmFamily": "ARIA",
+      "nistQuantumSecurityLevel": 5
+    },
+    "ARIA-256-CTR": {
+      "name": "ARIA-256-CTR",
+      "oid": "1.2.410.200046.1.1.15",
+      "bomRef": "crypto/algorithm/ARIA-256-CTR@1.2.410.200046.1.1.15",
+      "algorithmFamily": "ARIA",
+      "nistQuantumSecurityLevel": 5
+    },
+    "ARIA-256-GCM": {
+      "name": "ARIA-256-GCM",
+      "oid": "1.2.410.200046.1.1.36",
+      "bomRef": "crypto/algorithm/ARIA-256-GCM@1.2.410.200046.1.1.36",
+      "algorithmFamily": "ARIA",
+      "nistQuantumSecurityLevel": 5
+    },
+    "ARIA-256-CCM": {
+      "name": "ARIA-256-CCM",
+      "oid": "1.2.410.200046.1.1.39",
+      "bomRef": "crypto/algorithm/ARIA-256-CCM@1.2.410.200046.1.1.39",
+      "algorithmFamily": "ARIA",
+      "nistQuantumSecurityLevel": 5
+    },
+    "Camellia-128-CBC": {
+      "name": "CAMELLIA-128-CBC",
+      "oid": "1.2.392.200011.61.1.1.1.2",
+      "bomRef": "crypto/algorithm/CAMELLIA-128-CBC@1.2.392.200011.61.1.1.1.2",
+      "algorithmFamily": "CAMELLIA",
+      "nistQuantumSecurityLevel": 1
+    },
+    "Camellia-128-ECB": {
+      "name": "CAMELLIA-128-ECB",
+      "oid": "0.3.4401.5.3.1.9.1",
+      "bomRef": "crypto/algorithm/CAMELLIA-128-ECB@0.3.4401.5.3.1.9.1",
+      "algorithmFamily": "CAMELLIA",
+      "nistQuantumSecurityLevel": 1
+    },
+    "Camellia-128-OFB": {
+      "name": "CAMELLIA-128-OFB",
+      "oid": "0.3.4401.5.3.1.9.3",
+      "bomRef": "crypto/algorithm/CAMELLIA-128-OFB@0.3.4401.5.3.1.9.3",
+      "algorithmFamily": "CAMELLIA",
+      "nistQuantumSecurityLevel": 1
+    },
+    "Camellia-128-CFB": {
+      "name": "CAMELLIA-128-CFB",
+      "oid": "0.3.4401.5.3.1.9.4",
+      "bomRef": "crypto/algorithm/CAMELLIA-128-CFB@0.3.4401.5.3.1.9.4",
+      "algorithmFamily": "CAMELLIA",
+      "nistQuantumSecurityLevel": 1
+    },
+    "Camellia-128-GCM": {
+      "name": "CAMELLIA-128-GCM",
+      "oid": "0.3.4401.5.3.1.9.6",
+      "bomRef": "crypto/algorithm/CAMELLIA-128-GCM@0.3.4401.5.3.1.9.6",
+      "algorithmFamily": "CAMELLIA",
+      "nistQuantumSecurityLevel": 1
+    },
+    "Camellia-128-CCM": {
+      "name": "CAMELLIA-128-CCM",
+      "oid": "0.3.4401.5.3.1.9.7",
+      "bomRef": "crypto/algorithm/CAMELLIA-128-CCM@0.3.4401.5.3.1.9.7",
+      "algorithmFamily": "CAMELLIA",
+      "nistQuantumSecurityLevel": 1
+    },
+    "Camellia-128-CTR": {
+      "name": "CAMELLIA-128-CTR",
+      "oid": "0.3.4401.5.3.1.9.9",
+      "bomRef": "crypto/algorithm/CAMELLIA-128-CTR@0.3.4401.5.3.1.9.9",
+      "algorithmFamily": "CAMELLIA",
+      "nistQuantumSecurityLevel": 1
+    },
+    "Camellia-192-CBC": {
+      "name": "CAMELLIA-192-CBC",
+      "oid": "1.2.392.200011.61.1.1.1.3",
+      "bomRef": "crypto/algorithm/CAMELLIA-192-CBC@1.2.392.200011.61.1.1.1.3",
+      "algorithmFamily": "CAMELLIA",
+      "nistQuantumSecurityLevel": 3
+    },
+    "Camellia-192-ECB": {
+      "name": "CAMELLIA-192-ECB",
+      "oid": "0.3.4401.5.3.1.9.21",
+      "bomRef": "crypto/algorithm/CAMELLIA-192-ECB@0.3.4401.5.3.1.9.21",
+      "algorithmFamily": "CAMELLIA",
+      "nistQuantumSecurityLevel": 3
+    },
+    "Camellia-192-OFB": {
+      "name": "CAMELLIA-192-OFB",
+      "oid": "0.3.4401.5.3.1.9.23",
+      "bomRef": "crypto/algorithm/CAMELLIA-192-OFB@0.3.4401.5.3.1.9.23",
+      "algorithmFamily": "CAMELLIA",
+      "nistQuantumSecurityLevel": 3
+    },
+    "Camellia-192-CFB": {
+      "name": "CAMELLIA-192-CFB",
+      "oid": "0.3.4401.5.3.1.9.24",
+      "bomRef": "crypto/algorithm/CAMELLIA-192-CFB@0.3.4401.5.3.1.9.24",
+      "algorithmFamily": "CAMELLIA",
+      "nistQuantumSecurityLevel": 3
+    },
+    "Camellia-192-GCM": {
+      "name": "CAMELLIA-192-GCM",
+      "oid": "0.3.4401.5.3.1.9.26",
+      "bomRef": "crypto/algorithm/CAMELLIA-192-GCM@0.3.4401.5.3.1.9.26",
+      "algorithmFamily": "CAMELLIA",
+      "nistQuantumSecurityLevel": 3
+    },
+    "Camellia-192-CCM": {
+      "name": "CAMELLIA-192-CCM",
+      "oid": "0.3.4401.5.3.1.9.27",
+      "bomRef": "crypto/algorithm/CAMELLIA-192-CCM@0.3.4401.5.3.1.9.27",
+      "algorithmFamily": "CAMELLIA",
+      "nistQuantumSecurityLevel": 3
+    },
+    "Camellia-192-CTR": {
+      "name": "CAMELLIA-192-CTR",
+      "oid": "0.3.4401.5.3.1.9.29",
+      "bomRef": "crypto/algorithm/CAMELLIA-192-CTR@0.3.4401.5.3.1.9.29",
+      "algorithmFamily": "CAMELLIA",
+      "nistQuantumSecurityLevel": 3
+    },
+    "Camellia-256-CBC": {
+      "name": "CAMELLIA-256-CBC",
+      "oid": "1.2.392.200011.61.1.1.1.4",
+      "bomRef": "crypto/algorithm/CAMELLIA-256-CBC@1.2.392.200011.61.1.1.1.4",
+      "algorithmFamily": "CAMELLIA",
+      "nistQuantumSecurityLevel": 5
+    },
+    "Camellia-256-ECB": {
+      "name": "CAMELLIA-256-ECB",
+      "oid": "0.3.4401.5.3.1.9.41",
+      "bomRef": "crypto/algorithm/CAMELLIA-256-ECB@0.3.4401.5.3.1.9.41",
+      "algorithmFamily": "CAMELLIA",
+      "nistQuantumSecurityLevel": 5
+    },
+    "Camellia-256-OFB": {
+      "name": "CAMELLIA-256-OFB",
+      "oid": "0.3.4401.5.3.1.9.43",
+      "bomRef": "crypto/algorithm/CAMELLIA-256-OFB@0.3.4401.5.3.1.9.43",
+      "algorithmFamily": "CAMELLIA",
+      "nistQuantumSecurityLevel": 5
+    },
+    "Camellia-256-CFB": {
+      "name": "CAMELLIA-256-CFB",
+      "oid": "0.3.4401.5.3.1.9.44",
+      "bomRef": "crypto/algorithm/CAMELLIA-256-CFB@0.3.4401.5.3.1.9.44",
+      "algorithmFamily": "CAMELLIA",
+      "nistQuantumSecurityLevel": 5
+    },
+    "Camellia-256-GCM": {
+      "name": "CAMELLIA-256-GCM",
+      "oid": "0.3.4401.5.3.1.9.46",
+      "bomRef": "crypto/algorithm/CAMELLIA-256-GCM@0.3.4401.5.3.1.9.46",
+      "algorithmFamily": "CAMELLIA",
+      "nistQuantumSecurityLevel": 5
+    },
+    "Camellia-256-CCM": {
+      "name": "CAMELLIA-256-CCM",
+      "oid": "0.3.4401.5.3.1.9.47",
+      "bomRef": "crypto/algorithm/CAMELLIA-256-CCM@0.3.4401.5.3.1.9.47",
+      "algorithmFamily": "CAMELLIA",
+      "nistQuantumSecurityLevel": 5
+    },
+    "Camellia-256-CTR": {
+      "name": "CAMELLIA-256-CTR",
+      "oid": "0.3.4401.5.3.1.9.49",
+      "bomRef": "crypto/algorithm/CAMELLIA-256-CTR@0.3.4401.5.3.1.9.49",
+      "algorithmFamily": "CAMELLIA",
+      "nistQuantumSecurityLevel": 5
+    },
+    "SM4-ECB": {
+      "name": "sms4_ecb",
+      "oid": "1.2.156.10197.1.104.1",
+      "bomRef": "crypto/algorithm/sms4_ecb@1.2.156.10197.1.104.1",
+      "algorithmFamily": "SM4"
+    },
+    "SM4-CBC": {
+      "name": "sm4-cbc",
+      "oid": "1.2.156.10197.1.104.2",
+      "bomRef": "crypto/algorithm/sm4-cbc@1.2.156.10197.1.104.2",
+      "algorithmFamily": "SM4"
+    },
+    "SM4-OFB": {
+      "name": "sm4-ofb",
+      "oid": "1.2.156.10197.1.104.3",
+      "bomRef": "crypto/algorithm/sm4-ofb@1.2.156.10197.1.104.3",
+      "algorithmFamily": "SM4"
+    },
+    "SM4-CFB": {
+      "name": "sm4-cfb",
+      "oid": "1.2.156.10197.1.104.4",
+      "bomRef": "crypto/algorithm/sm4-cfb@1.2.156.10197.1.104.4",
+      "algorithmFamily": "SM4"
+    },
+    "SM4-CTR": {
+      "name": "sm4-ctr",
+      "oid": "1.2.156.10197.1.104.7",
+      "bomRef": "crypto/algorithm/sm4-ctr@1.2.156.10197.1.104.7",
+      "algorithmFamily": "SM4"
+    },
+    "SM4-GCM": {
+      "name": "sm4-gcm",
+      "oid": "1.2.156.10197.1.104.8",
+      "bomRef": "crypto/algorithm/sm4-gcm@1.2.156.10197.1.104.8",
+      "algorithmFamily": "SM4"
+    },
+    "SM4-CCM": {
+      "name": "sm4-ccm",
+      "oid": "1.2.156.10197.1.104.9",
+      "bomRef": "crypto/algorithm/sm4-ccm@1.2.156.10197.1.104.9",
+      "algorithmFamily": "SM4"
+    },
+    "DES-EDE3-CBC": {
+      "name": "3DES-CBC",
+      "oid": "1.2.840.113549.3.7",
+      "bomRef": "crypto/algorithm/3DES-CBC@1.2.840.113549.3.7",
+      "algorithmFamily": "3DES",
+      "nistQuantumSecurityLevel": 0
+    },
+    "Blowfish-ECB": {
+      "name": "blowfishECB",
+      "oid": "1.3.6.1.4.1.3029.1.1.1",
+      "bomRef": "crypto/algorithm/blowfishECB@1.3.6.1.4.1.3029.1.1.1",
+      "algorithmFamily": "Blowfish"
+    },
+    "Blowfish-CBC": {
+      "name": "blowfishCBC",
+      "oid": "1.3.6.1.4.1.3029.1.1.2",
+      "bomRef": "crypto/algorithm/blowfishCBC@1.3.6.1.4.1.3029.1.1.2",
+      "algorithmFamily": "Blowfish"
+    },
+    "Blowfish-CFB": {
+      "name": "blowfishCFB",
+      "oid": "1.3.6.1.4.1.3029.1.1.3",
+      "bomRef": "crypto/algorithm/blowfishCFB@1.3.6.1.4.1.3029.1.1.3",
+      "algorithmFamily": "Blowfish"
+    },
+    "Blowfish-OFB": {
+      "name": "blowfishOFB",
+      "oid": "1.3.6.1.4.1.3029.1.1.4",
+      "bomRef": "crypto/algorithm/blowfishOFB@1.3.6.1.4.1.3029.1.1.4",
+      "algorithmFamily": "Blowfish"
+    },
+    "SEED-ECB": {
+      "name": "seedECB",
+      "oid": "1.2.410.200004.1.3",
+      "bomRef": "crypto/algorithm/seedECB@1.2.410.200004.1.3",
+      "algorithmFamily": "SEED"
+    },
+    "SEED-CBC": {
+      "name": "seedCBC",
+      "oid": "1.2.410.200004.1.4",
+      "bomRef": "crypto/algorithm/seedCBC@1.2.410.200004.1.4",
+      "algorithmFamily": "SEED"
+    },
+    "SEED-CFB": {
+      "name": "seedCFB",
+      "oid": "1.2.410.200004.1.5",
+      "bomRef": "crypto/algorithm/seedCFB@1.2.410.200004.1.5",
+      "algorithmFamily": "SEED"
+    },
+    "SEED-OFB": {
+      "name": "seedOFB",
+      "oid": "1.2.410.200004.1.6",
+      "bomRef": "crypto/algorithm/seedOFB@1.2.410.200004.1.6",
+      "algorithmFamily": "SEED"
+    },
+    "RC2-CBC": {
+      "name": "RC2-CBC",
+      "oid": "1.2.840.113549.3.2",
+      "bomRef": "crypto/algorithm/RC2-CBC@1.2.840.113549.3.2",
+      "algorithmFamily": "RC2",
+      "nistQuantumSecurityLevel": 0
+    },
+    "RC2-ECB": {
+      "name": "RC2-ECB",
+      "oid": "1.2.840.113549.3.3",
+      "bomRef": "crypto/algorithm/RC2-ECB@1.2.840.113549.3.3",
+      "algorithmFamily": "RC2",
+      "nistQuantumSecurityLevel": 0
+    },
+    "RC4": {
+      "name": "RC4",
+      "oid": "1.2.840.113549.3.4",
+      "bomRef": "crypto/algorithm/RC4@1.2.840.113549.3.4",
+      "algorithmFamily": "RC4",
+      "nistQuantumSecurityLevel": 0
+    },
+    "ChaCha20-Poly1305": {
+      "name": "ChaCha20-Poly1305",
+      "oid": "1.2.840.113549.1.9.16.3.18",
+      "bomRef": "crypto/algorithm/ChaCha20-Poly1305@1.2.840.113549.1.9.16.3.18",
+      "algorithmFamily": "ChaCha20"
+    },
+    "MD5": {
+      "name": "MD5",
+      "oid": "1.2.840.113549.2.5",
+      "bomRef": "crypto/algorithm/MD5@1.2.840.113549.2.5",
+      "algorithmFamily": "MD5",
+      "nistQuantumSecurityLevel": 0
+    },
+    "SHA-1": {
+      "name": "SHA-1",
+      "oid": "1.3.14.3.2.26",
+      "bomRef": "crypto/algorithm/SHA-1@1.3.14.3.2.26",
+      "algorithmFamily": "SHA-1",
+      "nistQuantumSecurityLevel": 0
+    },
+    "SHA-256": {
+      "name": "SHA-256",
+      "oid": "2.16.840.1.101.3.4.2.1",
+      "bomRef": "crypto/algorithm/SHA-256@2.16.840.1.101.3.4.2.1",
+      "algorithmFamily": "SHA-2",
+      "nistQuantumSecurityLevel": 2
+    },
+    "SHA-384": {
+      "name": "SHA-384",
+      "oid": "2.16.840.1.101.3.4.2.2",
+      "bomRef": "crypto/algorithm/SHA-384@2.16.840.1.101.3.4.2.2",
+      "algorithmFamily": "SHA-2",
+      "nistQuantumSecurityLevel": 4
+    },
+    "SHA-512": {
+      "name": "SHA-512",
+      "oid": "2.16.840.1.101.3.4.2.3",
+      "bomRef": "crypto/algorithm/SHA-512@2.16.840.1.101.3.4.2.3",
+      "algorithmFamily": "SHA-2",
+      "nistQuantumSecurityLevel": 5
+    },
+    "SHA-224": {
+      "name": "SHA-224",
+      "oid": "2.16.840.1.101.3.4.2.4",
+      "bomRef": "crypto/algorithm/SHA-224@2.16.840.1.101.3.4.2.4",
+      "algorithmFamily": "SHA-2"
+    },
+    "SHA-512/224": {
+      "name": "SHA-512/224",
+      "oid": "2.16.840.1.101.3.4.2.5",
+      "bomRef": "crypto/algorithm/SHA-512%2F224@2.16.840.1.101.3.4.2.5",
+      "algorithmFamily": "SHA-2"
+    },
+    "SHA-512/256": {
+      "name": "SHA-512/256",
+      "oid": "2.16.840.1.101.3.4.2.6",
+      "bomRef": "crypto/algorithm/SHA-512%2F256@2.16.840.1.101.3.4.2.6",
+      "algorithmFamily": "SHA-2"
+    },
+    "SHA3-224": {
+      "name": "SHA3-224",
+      "oid": "2.16.840.1.101.3.4.2.7",
+      "bomRef": "crypto/algorithm/SHA3-224@2.16.840.1.101.3.4.2.7",
+      "algorithmFamily": "SHA-3"
+    },
+    "SHA3-256": {
+      "name": "SHA3-256",
+      "oid": "2.16.840.1.101.3.4.2.8",
+      "bomRef": "crypto/algorithm/SHA3-256@2.16.840.1.101.3.4.2.8",
+      "algorithmFamily": "SHA-3",
+      "nistQuantumSecurityLevel": 2
+    },
+    "SHA3-384": {
+      "name": "SHA3-384",
+      "oid": "2.16.840.1.101.3.4.2.9",
+      "bomRef": "crypto/algorithm/SHA3-384@2.16.840.1.101.3.4.2.9",
+      "algorithmFamily": "SHA-3",
+      "nistQuantumSecurityLevel": 4
+    },
+    "SHA3-512": {
+      "name": "SHA3-512",
+      "oid": "2.16.840.1.101.3.4.2.10",
+      "bomRef": "crypto/algorithm/SHA3-512@2.16.840.1.101.3.4.2.10",
+      "algorithmFamily": "SHA-3",
+      "nistQuantumSecurityLevel": 5
+    },
+    "SHAKE128": {
+      "name": "SHAKE128",
+      "oid": "2.16.840.1.101.3.4.2.11",
+      "bomRef": "crypto/algorithm/SHAKE128@2.16.840.1.101.3.4.2.11",
+      "algorithmFamily": "SHA-3"
+    },
+    "SHAKE256": {
+      "name": "SHAKE256",
+      "oid": "2.16.840.1.101.3.4.2.12",
+      "bomRef": "crypto/algorithm/SHAKE256@2.16.840.1.101.3.4.2.12",
+      "algorithmFamily": "SHA-3"
+    },
+    "SM3": {
+      "name": "sm3",
+      "oid": "1.2.156.10197.1.401",
+      "bomRef": "crypto/algorithm/sm3@1.2.156.10197.1.401",
+      "algorithmFamily": "SM3"
+    },
+    "Ed25519": {
+      "name": "Ed25519",
+      "oid": "1.3.101.112",
+      "bomRef": "crypto/algorithm/Ed25519@1.3.101.112",
+      "algorithmFamily": "EdDSA",
+      "nistQuantumSecurityLevel": 0,
+      "classicalSecurityLevel": 128,
+      "ellipticCurve": "other/Ed25519"
+    },
+    "Ed448": {
+      "name": "Ed448",
+      "oid": "1.3.101.113",
+      "bomRef": "crypto/algorithm/Ed448@1.3.101.113",
+      "algorithmFamily": "EdDSA",
+      "nistQuantumSecurityLevel": 0,
+      "classicalSecurityLevel": 224,
+      "ellipticCurve": "other/Ed448"
+    },
+    "X25519": {
+      "name": "x25519",
+      "oid": "1.3.101.110",
+      "bomRef": "crypto/algorithm/x25519@1.3.101.110",
+      "algorithmFamily": "ECDH",
+      "nistQuantumSecurityLevel": 0,
+      "classicalSecurityLevel": 128,
+      "ellipticCurve": "other/Curve25519"
+    },
+    "X448": {
+      "name": "x448",
+      "oid": "1.3.101.111",
+      "bomRef": "crypto/algorithm/x448@1.3.101.111",
+      "algorithmFamily": "ECDH",
+      "nistQuantumSecurityLevel": 0,
+      "classicalSecurityLevel": 224,
+      "ellipticCurve": "other/Curve448"
+    },
+    "RSA": {
+      "name": "RSA",
+      "oid": "1.2.840.113549.1.1.1",
+      "bomRef": "crypto/algorithm/RSA@1.2.840.113549.1.1.1",
+      "nistQuantumSecurityLevel": 0
+    },
+    "RSA-PSS": {
+      "name": "RSASSA-PSS",
+      "oid": "1.2.840.113549.1.1.10",
+      "bomRef": "crypto/algorithm/RSASSA-PSS@1.2.840.113549.1.1.10",
+      "algorithmFamily": "RSASSA-PSS",
+      "primitive": "signature",
+      "nistQuantumSecurityLevel": 0
+    },
+    "RSA-OAEP": {
+      "name": "RSA-OAEP",
+      "oid": "1.2.840.113549.1.1.7",
+      "bomRef": "crypto/algorithm/RSA-OAEP@1.2.840.113549.1.1.7",
+      "algorithmFamily": "RSAES-OAEP",
+      "nistQuantumSecurityLevel": 0
+    },
+    "EC": {
+      "name": "ECDSA",
+      "oid": "1.2.840.10045.2.1",
+      "bomRef": "crypto/algorithm/EC@1.2.840.10045.2.1",
+      "algorithmFamily": "ECDSA",
+      "nistQuantumSecurityLevel": 0
+    },
+    "ECDSA": {
+      "name": "ECDSA",
+      "oid": "1.2.840.10045.2.1",
+      "bomRef": "crypto/algorithm/EC@1.2.840.10045.2.1",
+      "algorithmFamily": "ECDSA",
+      "nistQuantumSecurityLevel": 0
+    },
+    "ECDH": {
+      "name": "ECDH",
+      "oid": "1.3.132.1.12",
+      "bomRef": "crypto/algorithm/ECDH@1.3.132.1.12",
+      "algorithmFamily": "ECDH",
+      "nistQuantumSecurityLevel": 0
+    },
+    "DSA": {
+      "name": "DSA",
+      "oid": "1.2.840.10040.4.1",
+      "bomRef": "crypto/algorithm/DSA@1.2.840.10040.4.1",
+      "algorithmFamily": "DSA",
+      "nistQuantumSecurityLevel": 0
+    },
+    "ML-KEM-512": {
+      "name": "ML-KEM-512",
+      "oid": "2.16.840.1.101.3.4.4.1",
+      "bomRef": "crypto/algorithm/ML-KEM-512@2.16.840.1.101.3.4.4.1",
+      "algorithmFamily": "ML-KEM",
+      "primitive": "kem",
+      "parameterSetIdentifier": "512",
+      "nistQuantumSecurityLevel": 1
+    },
+    "ML-KEM-768": {
+      "name": "ML-KEM-768",
+      "oid": "2.16.840.1.101.3.4.4.2",
+      "bomRef": "crypto/algorithm/ML-KEM-768@2.16.840.1.101.3.4.4.2",
+      "algorithmFamily": "ML-KEM",
+      "primitive": "kem",
+      "parameterSetIdentifier": "768",
+      "nistQuantumSecurityLevel": 3
+    },
+    "ML-KEM-1024": {
+      "name": "ML-KEM-1024",
+      "oid": "2.16.840.1.101.3.4.4.3",
+      "bomRef": "crypto/algorithm/ML-KEM-1024@2.16.840.1.101.3.4.4.3",
+      "algorithmFamily": "ML-KEM",
+      "primitive": "kem",
+      "parameterSetIdentifier": "1024",
+      "nistQuantumSecurityLevel": 5
+    },
+    "ML-DSA-44": {
+      "name": "ML-DSA-44",
+      "oid": "2.16.840.1.101.3.4.3.17",
+      "bomRef": "crypto/algorithm/ML-DSA-44@2.16.840.1.101.3.4.3.17",
+      "algorithmFamily": "ML-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "44",
+      "nistQuantumSecurityLevel": 2
+    },
+    "ML-DSA-65": {
+      "name": "ML-DSA-65",
+      "oid": "2.16.840.1.101.3.4.3.18",
+      "bomRef": "crypto/algorithm/ML-DSA-65@2.16.840.1.101.3.4.3.18",
+      "algorithmFamily": "ML-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "65",
+      "nistQuantumSecurityLevel": 3
+    },
+    "ML-DSA-87": {
+      "name": "ML-DSA-87",
+      "oid": "2.16.840.1.101.3.4.3.19",
+      "bomRef": "crypto/algorithm/ML-DSA-87@2.16.840.1.101.3.4.3.19",
+      "algorithmFamily": "ML-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "87",
+      "nistQuantumSecurityLevel": 5
+    },
+    "SLH-DSA-SHA2-128s": {
+      "name": "SLH-DSA-SHA2-128s",
+      "oid": "2.16.840.1.101.3.4.3.20",
+      "bomRef": "crypto/algorithm/SLH-DSA-SHA2-128s@2.16.840.1.101.3.4.3.20",
+      "algorithmFamily": "SLH-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "SHA2-128s",
+      "nistQuantumSecurityLevel": 1
+    },
+    "SLH-DSA-SHA2-128f": {
+      "name": "SLH-DSA-SHA2-128f",
+      "oid": "2.16.840.1.101.3.4.3.21",
+      "bomRef": "crypto/algorithm/SLH-DSA-SHA2-128f@2.16.840.1.101.3.4.3.21",
+      "algorithmFamily": "SLH-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "SHA2-128f",
+      "nistQuantumSecurityLevel": 1
+    },
+    "SLH-DSA-SHA2-192s": {
+      "name": "SLH-DSA-SHA2-192s",
+      "oid": "2.16.840.1.101.3.4.3.22",
+      "bomRef": "crypto/algorithm/SLH-DSA-SHA2-192s@2.16.840.1.101.3.4.3.22",
+      "algorithmFamily": "SLH-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "SHA2-192s",
+      "nistQuantumSecurityLevel": 3
+    },
+    "SLH-DSA-SHA2-192f": {
+      "name": "SLH-DSA-SHA2-192f",
+      "oid": "2.16.840.1.101.3.4.3.23",
+      "bomRef": "crypto/algorithm/SLH-DSA-SHA2-192f@2.16.840.1.101.3.4.3.23",
+      "algorithmFamily": "SLH-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "SHA2-192f",
+      "nistQuantumSecurityLevel": 3
+    },
+    "SLH-DSA-SHA2-256s": {
+      "name": "SLH-DSA-SHA2-256s",
+      "oid": "2.16.840.1.101.3.4.3.24",
+      "bomRef": "crypto/algorithm/SLH-DSA-SHA2-256s@2.16.840.1.101.3.4.3.24",
+      "algorithmFamily": "SLH-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "SHA2-256s",
+      "nistQuantumSecurityLevel": 5
+    },
+    "SLH-DSA-SHA2-256f": {
+      "name": "SLH-DSA-SHA2-256f",
+      "oid": "2.16.840.1.101.3.4.3.25",
+      "bomRef": "crypto/algorithm/SLH-DSA-SHA2-256f@2.16.840.1.101.3.4.3.25",
+      "algorithmFamily": "SLH-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "SHA2-256f",
+      "nistQuantumSecurityLevel": 5
+    },
+    "SLH-DSA-SHAKE-128s": {
+      "name": "SLH-DSA-SHAKE-128s",
+      "oid": "2.16.840.1.101.3.4.3.26",
+      "bomRef": "crypto/algorithm/SLH-DSA-SHAKE-128s@2.16.840.1.101.3.4.3.26",
+      "algorithmFamily": "SLH-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "SHAKE-128s",
+      "nistQuantumSecurityLevel": 1
+    },
+    "SLH-DSA-SHAKE-128f": {
+      "name": "SLH-DSA-SHAKE-128f",
+      "oid": "2.16.840.1.101.3.4.3.27",
+      "bomRef": "crypto/algorithm/SLH-DSA-SHAKE-128f@2.16.840.1.101.3.4.3.27",
+      "algorithmFamily": "SLH-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "SHAKE-128f",
+      "nistQuantumSecurityLevel": 1
+    },
+    "SLH-DSA-SHAKE-192s": {
+      "name": "SLH-DSA-SHAKE-192s",
+      "oid": "2.16.840.1.101.3.4.3.28",
+      "bomRef": "crypto/algorithm/SLH-DSA-SHAKE-192s@2.16.840.1.101.3.4.3.28",
+      "algorithmFamily": "SLH-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "SHAKE-192s",
+      "nistQuantumSecurityLevel": 3
+    },
+    "SLH-DSA-SHAKE-192f": {
+      "name": "SLH-DSA-SHAKE-192f",
+      "oid": "2.16.840.1.101.3.4.3.29",
+      "bomRef": "crypto/algorithm/SLH-DSA-SHAKE-192f@2.16.840.1.101.3.4.3.29",
+      "algorithmFamily": "SLH-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "SHAKE-192f",
+      "nistQuantumSecurityLevel": 3
+    },
+    "SLH-DSA-SHAKE-256s": {
+      "name": "SLH-DSA-SHAKE-256s",
+      "oid": "2.16.840.1.101.3.4.3.30",
+      "bomRef": "crypto/algorithm/SLH-DSA-SHAKE-256s@2.16.840.1.101.3.4.3.30",
+      "algorithmFamily": "SLH-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "SHAKE-256s",
+      "nistQuantumSecurityLevel": 5
+    },
+    "SLH-DSA-SHAKE-256f": {
+      "name": "SLH-DSA-SHAKE-256f",
+      "oid": "2.16.840.1.101.3.4.3.31",
+      "bomRef": "crypto/algorithm/SLH-DSA-SHAKE-256f@2.16.840.1.101.3.4.3.31",
+      "algorithmFamily": "SLH-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "SHAKE-256f",
+      "nistQuantumSecurityLevel": 5
+    },
+    "HashSLH-DSA-SHA2-128s-SHA256": {
+      "name": "HashSLH-DSA-SHA2-128s-SHA256",
+      "oid": "2.16.840.1.101.3.4.3.35",
+      "bomRef": "crypto/algorithm/HashSLH-DSA-SHA2-128s-SHA256@2.16.840.1.101.3.4.3.35",
+      "algorithmFamily": "SLH-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "SHA2-128s",
+      "nistQuantumSecurityLevel": 1
+    },
+    "HashSLH-DSA-SHA2-128f-SHA256": {
+      "name": "HashSLH-DSA-SHA2-128f-SHA256",
+      "oid": "2.16.840.1.101.3.4.3.36",
+      "bomRef": "crypto/algorithm/HashSLH-DSA-SHA2-128f-SHA256@2.16.840.1.101.3.4.3.36",
+      "algorithmFamily": "SLH-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "SHA2-128f",
+      "nistQuantumSecurityLevel": 1
+    },
+    "HashSLH-DSA-SHA2-192s-SHA512": {
+      "name": "HashSLH-DSA-SHA2-192s-SHA512",
+      "oid": "2.16.840.1.101.3.4.3.37",
+      "bomRef": "crypto/algorithm/HashSLH-DSA-SHA2-192s-SHA512@2.16.840.1.101.3.4.3.37",
+      "algorithmFamily": "SLH-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "SHA2-192s",
+      "nistQuantumSecurityLevel": 3
+    },
+    "HashSLH-DSA-SHA2-192f-SHA512": {
+      "name": "HashSLH-DSA-SHA2-192f-SHA512",
+      "oid": "2.16.840.1.101.3.4.3.38",
+      "bomRef": "crypto/algorithm/HashSLH-DSA-SHA2-192f-SHA512@2.16.840.1.101.3.4.3.38",
+      "algorithmFamily": "SLH-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "SHA2-192f",
+      "nistQuantumSecurityLevel": 3
+    },
+    "HashSLH-DSA-SHA2-256s-SHA512": {
+      "name": "HashSLH-DSA-SHA2-256s-SHA512",
+      "oid": "2.16.840.1.101.3.4.3.39",
+      "bomRef": "crypto/algorithm/HashSLH-DSA-SHA2-256s-SHA512@2.16.840.1.101.3.4.3.39",
+      "algorithmFamily": "SLH-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "SHA2-256s",
+      "nistQuantumSecurityLevel": 5
+    },
+    "HashSLH-DSA-SHA2-256f-SHA512": {
+      "name": "HashSLH-DSA-SHA2-256f-SHA512",
+      "oid": "2.16.840.1.101.3.4.3.40",
+      "bomRef": "crypto/algorithm/HashSLH-DSA-SHA2-256f-SHA512@2.16.840.1.101.3.4.3.40",
+      "algorithmFamily": "SLH-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "SHA2-256f",
+      "nistQuantumSecurityLevel": 5
+    },
+    "HashSLH-DSA-SHAKE-128s-SHAKE128": {
+      "name": "HashSLH-DSA-SHAKE-128s-SHAKE128",
+      "oid": "2.16.840.1.101.3.4.3.41",
+      "bomRef": "crypto/algorithm/HashSLH-DSA-SHAKE-128s-SHAKE128@2.16.840.1.101.3.4.3.41",
+      "algorithmFamily": "SLH-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "SHAKE-128s",
+      "nistQuantumSecurityLevel": 1
+    },
+    "HashSLH-DSA-SHAKE-128f-SHAKE128": {
+      "name": "HashSLH-DSA-SHAKE-128f-SHAKE128",
+      "oid": "2.16.840.1.101.3.4.3.42",
+      "bomRef": "crypto/algorithm/HashSLH-DSA-SHAKE-128f-SHAKE128@2.16.840.1.101.3.4.3.42",
+      "algorithmFamily": "SLH-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "SHAKE-128f",
+      "nistQuantumSecurityLevel": 1
+    },
+    "HashSLH-DSA-SHAKE-192s-SHAKE256": {
+      "name": "HashSLH-DSA-SHAKE-192s-SHAKE256",
+      "oid": "2.16.840.1.101.3.4.3.43",
+      "bomRef": "crypto/algorithm/HashSLH-DSA-SHAKE-192s-SHAKE256@2.16.840.1.101.3.4.3.43",
+      "algorithmFamily": "SLH-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "SHAKE-192s",
+      "nistQuantumSecurityLevel": 3
+    },
+    "HashSLH-DSA-SHAKE-192f-SHAKE256": {
+      "name": "HashSLH-DSA-SHAKE-192f-SHAKE256",
+      "oid": "2.16.840.1.101.3.4.3.44",
+      "bomRef": "crypto/algorithm/HashSLH-DSA-SHAKE-192f-SHAKE256@2.16.840.1.101.3.4.3.44",
+      "algorithmFamily": "SLH-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "SHAKE-192f",
+      "nistQuantumSecurityLevel": 3
+    },
+    "HashSLH-DSA-SHAKE-256s-SHAKE256": {
+      "name": "HashSLH-DSA-SHAKE-256s-SHAKE256",
+      "oid": "2.16.840.1.101.3.4.3.45",
+      "bomRef": "crypto/algorithm/HashSLH-DSA-SHAKE-256s-SHAKE256@2.16.840.1.101.3.4.3.45",
+      "algorithmFamily": "SLH-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "SHAKE-256s",
+      "nistQuantumSecurityLevel": 5
+    },
+    "HashSLH-DSA-SHAKE-256f-SHAKE256": {
+      "name": "HashSLH-DSA-SHAKE-256f-SHAKE256",
+      "oid": "2.16.840.1.101.3.4.3.46",
+      "bomRef": "crypto/algorithm/HashSLH-DSA-SHAKE-256f-SHAKE256@2.16.840.1.101.3.4.3.46",
+      "algorithmFamily": "SLH-DSA",
+      "primitive": "signature",
+      "parameterSetIdentifier": "SHAKE-256f",
+      "nistQuantumSecurityLevel": 5
+    }
+  }
+}

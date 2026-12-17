@@ -395,6 +395,11 @@ def _split_x86_prefixes(assembly: str) -> tuple[list[str], str, str]:
         if low in X86_PREFIXES:
             prefixes.append(low)
             rest = tail.lstrip() if sep else ""
+        elif low in ("{vex}", "{evex}"):
+            # An encoding marker LLVM prints on the VEX form of an instruction
+            # that also exists encoded with EVEX (the AVX-512 IFMA pair is the
+            # one that reaches real code). It says nothing about the operands.
+            rest = tail.lstrip() if sep else ""
         else:
             return prefixes, low, tail.lstrip() if sep else ""
     return prefixes, "", ""
@@ -1221,6 +1226,13 @@ def parse_x86(
         for op in parsed_ops:
             _use_read(op)
 
+    elif pat == "mem_read_1":
+        # One memory operand, read only (the wide Key Locker forms). The
+        # block registers they touch come in through the table's implicits.
+        if len(parsed_ops) != 1 or not isinstance(parsed_ops[0], _MemOp):
+            return _fail(f"expected a memory operand for {full_mnemonic}")
+        _use_read(parsed_ops[0])
+
     elif pat == "bound":
         # bound reads the lower and the upper bound: twice the register width.
         if len(parsed_ops) != 2 or not isinstance(parsed_ops[0], _RegOp):
@@ -1313,12 +1325,18 @@ def parse_x86(
         _use_read(parsed_ops[2])
 
     elif pat == "rmw_r_r":
-        if len(parsed_ops) != 3:
-            return _fail(f"expected 3 operands for {full_mnemonic}")
+        # Three operands in SSE encodings; the VEX/EVEX forms of the same
+        # instructions print the immediate as a fourth operand.
+        if len(parsed_ops) not in (3, 4):
+            return _fail(f"expected 3 or 4 operands for {full_mnemonic}")
         if not _use_rmw(parsed_ops[0]):
             return _fail(f"invalid destination operand for {full_mnemonic}")
         _use_read(parsed_ops[1])
         _use_read(parsed_ops[2])
+        if len(parsed_ops) == 4:
+            if not isinstance(parsed_ops[3], _ImmOp):
+                return _fail(f"expected an immediate fourth operand for {full_mnemonic}")
+            immediates.append(Immediate(parsed_ops[3].value))
 
     elif pat == "mulx":
         if len(parsed_ops) != 3:

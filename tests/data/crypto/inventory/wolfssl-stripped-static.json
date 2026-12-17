@@ -1,0 +1,35 @@
+{
+  "binary": "gcc/linux-x86_64-gnu/wolfssl/plain-O2/libwolfssl.a (stripped, archive members merged; no symbols survive strip --strip-all)",
+  "expected": [],
+  "metadata": {
+    "dynamic_entries": [],
+    "dynamic_symbols": [],
+    "strings": [
+      {
+        "entropy": 0.5,
+        "secret_type": "",
+        "value": "TLSv1.3"
+      },
+      {
+        "entropy": 0.5,
+        "secret_type": "",
+        "value": "TLSv1.2"
+      },
+      {
+        "entropy": 0.5,
+        "secret_type": "",
+        "value": "PEM buffer"
+      },
+      {
+        "entropy": 0.5,
+        "secret_type": "",
+        "value": "cert buffer"
+      },
+      {
+        "entropy": 0.5,
+        "secret_type": "",
+        "value": "localhost"
+      }
+    ]
+  }
+}

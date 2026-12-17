@@ -1,0 +1,13 @@
+# Archive, object and image fixtures are binary even when their content looks
+# like text, so checkouts with core.autocrlf (Windows) must not rewrite them.
+*.a binary
+*.o binary
+*.obj binary
+*.lib binary
+*.rlib binary
+*.so binary
+*.dll binary
+*.exe binary
+*.dylib binary
+*.apk binary
+*.ko binary

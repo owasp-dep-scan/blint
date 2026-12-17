@@ -377,7 +377,9 @@ def _memsafe_result(finding: Finding, rule_index: int, builder: _Builder) -> dic
                     "address": _address(step.address, step.function_start, step_parent),
                 },
                 "message": _text(
-                    f"{step.role.value}: {step.instruction}"
+                    f"{step.role.value}: {step.caller} -> {step.callee}: {step.instruction}"
+                    if step.caller and step.callee and step.instruction
+                    else f"{step.role.value}: {step.instruction}"
                     if step.instruction
                     else step.role.value
                 ),
@@ -387,6 +389,11 @@ def _memsafe_result(finding: Finding, rule_index: int, builder: _Builder) -> dic
                 "role": step.role.value,
                 "functionStart": f"{step.function_start:#x}",
                 "instruction": step.instruction,
+                **(
+                    {"caller": step.caller, "callee": step.callee}
+                    if step.caller or step.callee
+                    else {}
+                ),
             },
         }
         if step.role in _ROLE_KINDS:
@@ -476,6 +483,25 @@ def _coverage_notifications(record: CoverageRecord, builder: _Builder) -> list[d
     }
     notifications = []
     for entry in record.not_assessed:
+        if entry.scope == "rule":
+            notifications.append(
+                {
+                    "descriptor": {"id": NOT_ASSESSED_ID},
+                    "level": "note",
+                    "message": _text(
+                        f"Memory-safety rule {entry.name} did not run on {record.binary.path} "
+                        f"({record.binary.architecture}): {entry.reason.value}"
+                        + (f", {entry.detail}" if entry.detail else "")
+                    ),
+                    "locations": [location],
+                    "properties": {
+                        "reason": entry.reason.value,
+                        "ruleId": entry.name,
+                        "architecture": record.binary.architecture,
+                    },
+                }
+            )
+            continue
         if entry.scope != "binary":
             continue
         slice_text = f" (slice {record.binary.slice.index})" if record.binary.slice else ""

@@ -21,15 +21,29 @@ from blint.lib.memsafe.detectors import (
     string_rules,
 )
 from blint.lib.memsafe.model import RuleMetadata
-from blint.lib.memsafe.registry import _RULES, register_rule
+from blint.lib.memsafe.registry import _RULES, MEASURED_PLATFORMS, register_rule
 
 _X86_64_AARCH64 = ("x86_64", "aarch64")
+# The formats every production rule was measured on by the tier-1 corpus
+# and the platform tables. WebAssembly and Dalvik have no native
+# instruction model and are recorded as not assessed before a rule runs.
+_MEASURED_FORMATS = ("elf", "pe", "macho")
 
 
 def _register(metadata: RuleMetadata, detector, architectures=_X86_64_AARCH64) -> None:
     if metadata.rule_id in _RULES:
         return
-    register_rule(metadata, detector, needs_engine=True, architectures=architectures)
+    register_rule(
+        metadata,
+        detector,
+        needs_engine=True,
+        architectures=architectures,
+        formats=_MEASURED_FORMATS,
+        # A default-on rule claims only the platforms its precision was
+        # measured on; a rule that ships disabled has no measured precision
+        # anywhere and runs wherever a user selects it.
+        platforms=MEASURED_PLATFORMS if metadata.default_enabled else None,
+    )
 
 
 def _copy_rules() -> None:

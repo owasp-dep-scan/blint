@@ -58,7 +58,12 @@ from blint.lib.runners import (
     discover_default_mode_inputs,
     discover_sbom_inputs,
 )
-from blint.lib.utils import blintdb_setup, json_serializer
+from blint.lib.utils import (
+    blintdb_setup,
+    cleans_extracted_archives,
+    json_serializer,
+    take_archive_problems,
+)
 from blint.logger import LOG
 
 # Serializes the rule-state users (analyze/analyze_many/diff): the engine's
@@ -496,6 +501,7 @@ def _normalize_sources(
     return [os.fspath(p) for p in paths]
 
 
+@cleans_extracted_archives
 def analyze_many(
     path: str | os.PathLike[str] | Sequence[str],
     *,
@@ -580,9 +586,19 @@ def analyze_many(
     exe_files = discover_default_mode_inputs(options.src_dir_image, options.exclude)
     batch = BatchAnalysisResult()
     if not exe_files:
+        archives = [
+            {"file_path": path, "unit_role": "top-level", "reason": reason}
+            for path, reason in take_archive_problems()
+        ]
         batch.coverage = {
-            "units": {"attempted": 0, "succeeded": 0, "failed": 0, "skipped": 0},
+            "units": {
+                "attempted": len(archives),
+                "succeeded": 0,
+                "failed": 0,
+                "skipped": len(archives),
+            },
             "inputs": sources,
+            "skipped": archives,
             "notes": ["no analyzable binaries were discovered in the given inputs"],
         }
         return batch
@@ -636,6 +652,7 @@ def analyze_many(
         return batch
 
 
+@cleans_extracted_archives
 def sbom(
     path: str | os.PathLike[str] | Sequence[str],
     *,
@@ -736,6 +753,10 @@ def sbom(
             "macos_bundles": len(inputs.macos_bundles),
         }
         coverage["skipped"] = {
+            # Static archives the file walk could not extract, with the reason.
+            "archives": [
+                {"path": path, "reason": reason} for path, reason in take_archive_problems()
+            ],
             "wasm": skipped_wasm,
             "reason": (
                 "wasm modules are skipped unless wasm_sbom=True "

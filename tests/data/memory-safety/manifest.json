@@ -1753,6 +1753,18 @@
    "sha256": "8920007c58fa3946f53b7c7b8afaf965b33ed41dbabca888f63e0743be7cdc90",
    "size": 5543
   },
+  "bin/zig/windows-i386-gnu/plain-O0/binary__bin05_index_bounds.dll": {
+   "sha256": "1c247683d4f87cd919144ea1fa14d417acf4122dfe0478823d2da8c81a55c998",
+   "size": 274944
+  },
+  "bin/zig/windows-i386-gnu/plain-O2/binary__bin01_libc_call_sizes.dll": {
+   "sha256": "3b8a45bd236b37f0770949016cc8ed2f47fbd2f0e541d6e5758ddf58d8953f19",
+   "size": 279040
+  },
+  "bin/zig/windows-i386-gnu/plain-O2/binary__bin14_api_summaries.dll": {
+   "sha256": "09d3b0c87142f6c02e2415b526c8a5f967ed66f6adafe852c4c8197959853778",
+   "size": 290304
+  },
   "bin/zig/windows-x86_64-gnu/plain-O2/binary__bin01_libc_call_sizes.dll": {
    "sha256": "7a1af1860f47a9f1c8e8d92fdf3bc5ed4ef5f91ae4f95cc06db8b36fa8b2d3c8",
    "size": 227840
@@ -3173,6 +3185,18 @@
    "sha256": "fc6d8af660da8dc24a10e0ccd375aeb5c325ecb866ac9e983ee38d19bd852e6f",
    "size": 594
   },
+  "stripped/zig/windows-i386-gnu/plain-O0/binary__bin05_index_bounds.dll": {
+   "sha256": "78d02d8c8020061299d9eb53e0115f770165ba8f171355b2293c91fb0fe96018",
+   "size": 256512
+  },
+  "stripped/zig/windows-i386-gnu/plain-O2/binary__bin01_libc_call_sizes.dll": {
+   "sha256": "ffdb4a87d6a2857d9e0a438455b6120c9c10dee77d76f383f4d1167fe05da4a4",
+   "size": 258048
+  },
+  "stripped/zig/windows-i386-gnu/plain-O2/binary__bin14_api_summaries.dll": {
+   "sha256": "eaf4e2648f95896eee37bc4f7bf117637191144ac310302998c985cf489e4e42",
+   "size": 268800
+  },
   "stripped/zig/windows-x86_64-gnu/plain-O2/binary__bin01_libc_call_sizes.dll": {
    "sha256": "99aa2c345481012416bc5488496662a38559361fbc1ffa970520676280b9eb22",
    "size": 220672
@@ -3216,6 +3240,38 @@
   "stripped/zig/windows-x86_64-gnu/plain-O2/binary__bin23_string_traps.dll": {
    "sha256": "f6b1ea40aa6bd05df83a11d370fa821c7eaa3dc8cceb9a5f739737d0904cf086",
    "size": 222720
+  },
+  "bin/rust/x86_64-unknown-linux-gnu/debug/libffi_fixtures.so": {
+   "sha256": "45f2affa058a710c188c3a77c30a8c02e871549aaa62e52e6114c693cf0fd37b",
+   "size": 1450840
+  },
+  "bin/rust/x86_64-unknown-linux-gnu/release/libffi_fixtures.so": {
+   "sha256": "3dd3be5b0d5d48972886113591b127fb04361f5ddf8404b3ae28fad949fcb555",
+   "size": 1447120
+  },
+  "bin/go/linux-amd64/default/gofixtures": {
+   "sha256": "21a3572fe00bbbfeeb0790bb531d4bc5b21440d74c3d27992994131cc2ee7929",
+   "size": 2310288
+  },
+  "bin/go/linux-amd64/noopt/gofixtures": {
+   "sha256": "a5920f3b84b9b6b9b82bfcf74404b08de8e2a111bdd2e238379c76a59ef86163",
+   "size": 2249984
+  },
+  "stripped/rust/x86_64-unknown-linux-gnu/debug/libffi_fixtures.so": {
+   "sha256": "00e0fc6037b1e9e0f65747928b4e469ad0d78049f0ce62fc17a7980845ed9ce0",
+   "size": 337688
+  },
+  "stripped/rust/x86_64-unknown-linux-gnu/release/libffi_fixtures.so": {
+   "sha256": "30f3aca8872ca249162feafc7f26c5ea620bebdcdd909feade2db720486b8872",
+   "size": 335992
+  },
+  "stripped/go/linux-amd64/default/gofixtures": {
+   "sha256": "89bfae95d5f3ac9e7556f89bdcd0e7f5eacea765d9ede44cc189858276ed8dce",
+   "size": 1536264
+  },
+  "stripped/go/linux-amd64/noopt/gofixtures": {
+   "sha256": "ce30b32d6bebdb9a38b1c1498dcbcfaa2375722ca9667b5fac565d77f084f6f9",
+   "size": 1576232
   }
  }
 }

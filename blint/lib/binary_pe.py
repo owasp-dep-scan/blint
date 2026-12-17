@@ -557,8 +557,91 @@ def parse_pe_exceptions(exceptions) -> list[dict]:
             em["rva_end"] = ADDRESS_FMT.format(exc.rva_end).strip()
             em["length"] = exc.length
             em["flags"] = exc.flag.name
+            if _aarch64_is_fragment(exc):
+                em["fragment"] = True
         exceptions_list.append(em)
+    _join_aarch64_fragments(exceptions_list)
     return exceptions_list
+
+
+# ARM64 unwind codes and their byte lengths, keyed by the first byte. The
+# table follows the "ARM64 exception handling" page on Microsoft Learn.
+_AARCH64_END = 0xE4
+_AARCH64_END_C = 0xE5
+
+
+def _aarch64_unwind_code_length(first: int) -> int:
+    if first < 0xC0:
+        return 1  # alloc_s, save_r19r20_x, save_fplr, save_fplr_x
+    if first < 0xE0:
+        return 2  # alloc_m and the save_reg* / save_freg* pairs, alloc_z
+    if first == 0xE0:
+        return 4  # alloc_l
+    if first in (0xE2, 0xF8):
+        return 2  # add_fp, reserved custom
+    if first in (0xE7, 0xF9):
+        return 3  # save_any_reg, reserved custom
+    if first == 0xFA:
+        return 4
+    if first == 0xFB:
+        return 5
+    return 1
+
+
+def _aarch64_is_fragment(exc) -> bool:
+    """True when the .pdata entry is a fragment of another function.
+
+    A packed entry says so with the PACKED_FRAGMENT flag. An unpacked entry
+    whose prolog codes reach ``end_c`` before ``end`` describes a phantom or
+    partial prolog chained to the primary fragment's prolog: the fragment
+    starts in the middle of a function whose frame is already set up.
+    """
+    flag = getattr(exc, "flag", None)
+    if flag == lief.PE.RuntimeFunctionAArch64.PACKED_FLAGS.PACKED_FRAGMENT:
+        return True
+    codes = getattr(exc, "unwind_code", None)
+    if codes is None:
+        return False
+    try:
+        data = bytes(codes)
+    except (TypeError, ValueError):
+        return False
+    cursor = 0
+    while cursor < len(data):
+        first = data[cursor]
+        if first == _AARCH64_END:
+            return False
+        if first == _AARCH64_END_C:
+            return True
+        cursor += _aarch64_unwind_code_length(first)
+    return False
+
+
+def _join_aarch64_fragments(exceptions_list: list[dict]) -> None:
+    """Mark each fragment that directly follows its parent's code.
+
+    MSVC shrink-wraps ARM64 functions into contiguous .pdata entries; the
+    later ones are fragments with no prolog of their own. A fragment whose
+    start is the previous entry's end continues that function, so it gets
+    ``fragment_of`` with the function's start and is not a function start
+    itself, and the function's first entry gets ``function_length`` covering
+    all of its fragments. A fragment placed elsewhere keeps its own entry.
+    """
+    ordered = sorted(
+        (entry for entry in exceptions_list if entry.get("arch") == "ARM64"),
+        key=lambda entry: int(entry["rva_start"], 16),
+    )
+    owner = None
+    previous_end = None
+    for entry in ordered:
+        start = int(entry["rva_start"], 16)
+        end = int(entry["rva_end"], 16)
+        if entry.get("fragment") and owner is not None and start == previous_end:
+            entry["fragment_of"] = owner["rva_start"]
+            owner["function_length"] = end - int(owner["rva_start"], 16)
+        else:
+            owner = entry
+        previous_end = end
 
 
 def _pe_has_canary(parsed_obj: lief.PE.Binary, metadata: dict) -> bool | None:
@@ -1288,6 +1371,18 @@ def add_pe_metadata(exe_file: str, metadata: dict, parsed_obj: lief.PE.Binary) -
             metadata["imports"],
             metadata["dynamic_entries"],
         ) = pe_imports_parse(parsed_obj.imports, pe_imagebase, pe32=is_pe32)
+        # A DLL's export table is its own symbol table: the COFF symbols
+        # are gone from a released image, so the functions it offers are
+        # the names the crypto inventory and the dependency reviews read.
+        # Addresses are RVAs, the same space the section map walks.
+        metadata["exported_functions"] = []
+        with contextlib.suppress(AttributeError, TypeError, ValueError):
+            for entry in parsed_obj.get_export().entries:
+                name = getattr(entry, "name", "") or ""
+                if name:
+                    metadata["exported_functions"].append(
+                        {"name": name, "address": hex(getattr(entry, "address", 0) or 0)}
+                    )
         # Delay-load imports: parsed into their own list, never merged into
         # ``imports`` — the distinction between the tables is the signal
         # (01/A.6). Their DLLs join the dependency list under a DELAYLOAD

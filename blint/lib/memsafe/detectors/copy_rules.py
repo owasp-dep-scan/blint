@@ -28,6 +28,7 @@ COPY_002_NAMES = frozenset(
         "fgets",
         "__fgets_chk",
         "read",
+        "_read",
         "__read_chk",
         "recv",
         "__recv_chk",
@@ -45,6 +46,8 @@ COPY_001_NAMES = frozenset(
         "memmove",
         "memset",
         "bcopy",
+        "memcpy_s",
+        "memmove_s",
         "__memcpy_chk",
         "__memmove_chk",
         "__memset_chk",
@@ -169,6 +172,8 @@ def _api_copy_findings(ctx, observation):
         if bound is None:
             continue
         length = common.value_at(read, spec.length.argument)
+        if not common.write_limit_allows(read, spec):
+            continue
         if not common.length_exceeds(length, bound):
             continue
         if name in COPY_002_NAMES:
@@ -231,6 +236,58 @@ def _summary_copy_findings(ctx, observation):
                 "BLINT-MS-COPY-001",
                 _cwe_for(dest_ptr),
                 f"A copy through a helper writes past the proven size of {common.object_desc(dest_ptr)}",
+                Severity.HIGH,
+                Confidence.HIGH,
+                observation.address,
+                trace,
+            )
+        )
+    return findings
+
+
+def _summary_bounded_findings(ctx, observation):
+    """COPY-002 through a summarised helper: a size argument larger than the destination.
+
+    A local wrapper whose summary writes at most a length it is given
+    (the inline snprintf and vsnprintf the MSVC and mingw-w64 headers
+    define over ``__stdio_common_vsprintf``) may write that many bytes,
+    so a size argument past the destination's proven extent is the same
+    defect as passing it to the library function itself.
+    """
+    bound_callee = common.bound_callee(ctx, observation)
+    if bound_callee is None or common.api_entry(ctx, observation.address) is not None:
+        # A wrapper read as the library function it forwards to is the
+        # API copy rule's call.
+        return []
+    # The helper's own summary, before the caller's format gate: a format
+    # the gate cannot prove constant (MSVC ARM64 /Od leaves literals in
+    # the writable .data section) may add %n writes, but never lifts the
+    # bound the helper puts on its destination.
+    summary = ctx.summaries.get(bound_callee)
+    if summary is None or summary.writes_anywhere:
+        return []
+    read = common.readings(ctx, observation)
+    findings = []
+    for position, length in sorted(summary.writes.items()):
+        if length.bound != "at-most" or length.argument is None or length.constant is not None:
+            continue
+        dest_ptr = common.pointer_at(read, observation, position)
+        bound, _source = common.dest_bound(ctx, dest_ptr)
+        if bound is None:
+            continue
+        value = common.value_at(read, length.argument)
+        low = common.min_length(value)
+        if low is None or low + length.plus + (length.offset or 0) <= bound:
+            continue
+        trace = _trace_for_copy(
+            ctx, observation, position, length.argument, dest_ptr, callee=bound_callee
+        )
+        findings.append(
+            common.make_finding(
+                ctx,
+                "BLINT-MS-COPY-002",
+                121 if dest_ptr and dest_ptr.region.kind is RegionKind.FRAME else 787,
+                f"A size argument exceeds the proven size of {common.object_desc(dest_ptr)}",
                 Severity.HIGH,
                 Confidence.HIGH,
                 observation.address,
@@ -1009,6 +1066,7 @@ def detect_copy_002(ctx: FunctionContext):
         for finding in _api_copy_findings(ctx, observation):
             if finding.rule_id == "BLINT-MS-COPY-002":
                 findings.append(finding)
+        findings.extend(_summary_bounded_findings(ctx, observation))
     return findings
 
 

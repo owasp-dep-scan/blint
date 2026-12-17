@@ -418,7 +418,11 @@ def call_effect(
     """
     convention = ctx.convention
     registers = convention.integer_argument_registers
-    layout = argument_layout(ctx, _argument_widths(ctx, call))
+    layout = argument_layout(
+        ctx,
+        _argument_widths(ctx, call),
+        callee_name=call.import_name or call.name,
+    )
     summary = None
     if provider is not None:
         call = replace(call, argument_addresses=_argument_addresses(state, ctx, layout))

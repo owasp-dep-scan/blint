@@ -5,9 +5,12 @@ import re
 import struct
 from collections import deque
 from functools import cache, lru_cache
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 import lief
+
+if TYPE_CHECKING:
+    from blint.lib.call_names import ImportName
 
 from blint.config import (
     APPLE_PROPRIETARY_INSTRUCTION_RANGES,
@@ -39,6 +42,7 @@ from blint.lib.funcdisc.complete import (
     MAX_PROMOTED_FUNCTIONS,
     PROLOGUE_SCAN_MIN_FUNCTIONS,
     executable_ranges,
+    find_pe_gap_candidates,
     find_prologue_candidates,
     promotable_call_target,
 )
@@ -586,23 +590,34 @@ AARCH64_DISASSEMBLY_FEATURES = (
     "+fullfp16,+fp16fml,+dotprod,+bf16,+i8mm,+rdm,+jsconv,+complxnum,+sve,+sve2,"
     "+sve2-bitperm,+sve2-aes,+sve2-sha3,+sve2-sm4,+sve2p1,+sme,+sme2,+sme2p1,+sme-f64f64,"
     "+sme-i16i64,+sme-f16f16,+mte,+mops,+cssc,+cpa,+d128,+the,+lse128,+gcs,+ls64,+hbc,"
-    "+rand,+spe,+fp8,+faminmax,+lut"
+    "+rand,+spe,+fp8,+faminmax,+lut,+sve-aes2"
 )
 # Zcmp/Zcmt reuse the compressed double-precision load/store encodings and
 # XTheadVector the V encodings, so they stay off: with D and V on, those
 # words mean c.fld/c.fsd and RVV.
 RISCV_DISASSEMBLY_FEATURES = (
     "+m,+a,+f,+d,+c,+zicsr,+zifencei,+v,+zba,+zbb,+zbc,+zbs,+zfh,+zfa,+zcb,+zicond,"
-    "+zihintpause,+zicbom,+zicboz,+zicbop,+zawrs,+zvbb,+zvbc,+zvkn,+zvksh,+zkn,+zks"
+    "+zihintpause,+zicbom,+zicboz,+zicbop,+zawrs,+zvbb,+zvbc,+zvkn,+zvksh,+zkn,+zks,"
+    "+zvksed,+zvkg"
 )
 
 # An ARM triple with no CPU gives LLVM's generic ARM core, which has no NEON,
 # VFP or multiprocessing extensions, so NEON loads and stores, VFPv4 and pldw
 # decode as data. Whether a given LLVM build fills these in by default
-# differs, so they are named here.
+# differs, so they are named here. The ARMv8 Crypto Extension only decodes on
+# an armv7 triple with +v8 alongside it, which is what the last three features
+# are for: without them every aese, sha1c or vmull.p64 word in ARMv8 AArch32
+# code fails, the listing drops the word and the operand-model decode ends
+# the function at it.
 ARM32_DISASSEMBLY_FEATURES = (
-    "+neon,+vfp4,+d32,+fp16,+mp,+virtualization,+trustzone,+hwdiv,+hwdiv-arm,+crc"
+    "+neon,+vfp4,+d32,+fp16,+mp,+virtualization,+trustzone,+hwdiv,+hwdiv-arm,+crc,"
+    "+v8,+aes,+sha2"
 )
+# The ARMv8 features turn some ARMv7 encodings away: ARMv8 AArch32 dropped
+# swp/swpb and the generic coprocessor transfers (ldc/stc to coprocessors
+# other than 14), so with +v8 LLVM fails those words. A span decode retries
+# such a word with this pre-v8 set before skipping it.
+ARM32_PRE_V8_FEATURES = "-v8,-aes,-sha2"
 
 # EF_MIPS_ARCH values (the top four bits of e_flags) and the LLVM CPU that
 # decodes each. Without a CPU LLVM decodes as MIPS32r1/MIPS64r1, which
@@ -617,15 +632,57 @@ _MIPS_EFLAGS_CPU = {
     0xA0000000: "mips64r6",
 }
 
+# EF_MIPS_MACH values (the middle byte of e_flags, as GCC and LLVM write
+# them) for the Cavium and Marvell Octeon cores: EF_MIPS_MACH_OCTEON
+# (0x8b), EF_MIPS_MACH_OCTEON2 (0x8d) and EF_MIPS_MACH_OCTEON3 (0x8e).
+# Their hash, cipher and GF multiply units sit behind coprocessor 2, reached
+# with dmtc2/dmfc2 selector forms that LLVM only decodes with an Octeon CPU,
+# so the machine value decides the CPU instead of the ISA level alone. LLVM
+# knows octeon and octeon+ (the saa/saad additions of the later cores), and
+# octeon+ is the closer of the two for Octeon II and III.
+_MIPS_MACHINE_CPU = {
+    0x008B0000: "octeon",
+    0x008D0000: "octeon+",
+    0x008E0000: "octeon+",
+}
+
 
 def mips_cpu_from_elf(parsed_obj) -> str:
-    """The LLVM CPU name for a MIPS ELF file's ISA level, or "" if unknown."""
+    """The LLVM CPU name for a MIPS ELF file, or "" if unknown.
+
+    The Octeon machine value wins over the ISA level: an Octeon kernel module
+    declares MIPS64r2 and still needs the octeon CPU for its COP2 forms.
+    """
     header = getattr(parsed_obj, "header", None)
     try:
         eflags = int(getattr(header, "processor_flag", 0) or 0)
     except (TypeError, ValueError):
         return ""
+    machine_cpu = _MIPS_MACHINE_CPU.get(eflags & 0x00FF0000)
+    if machine_cpu:
+        return machine_cpu
     return _MIPS_EFLAGS_CPU.get(eflags & 0xF0000000, "")
+
+
+# The CPUs blint decodes the two featureless backends at. On s390x, LLVM's
+# generic CPU rejects every Message-Security-Assist instruction from
+# extension 3 on, which ends the rest of the function; z17 is the newest the
+# linked LLVM knows and decodes all of them, including the MSA 12 option
+# forms of kimd/klmd. On PowerPC 64 the ISA 2.07/3.0 crypto instructions
+# decode without a CPU, but the Power10 prefixed forms (pli, pld, plwz and
+# the rest of the 8-byte instructions) need pwr10 in either byte order.
+_FEATURELESS_BACKEND_CPUS = {
+    "s390x": "z17",
+    "ppc64le": "pwr10",
+    "powerpc64le": "pwr10",
+    "ppc64": "pwr10",
+    "powerpc64": "pwr10",
+}
+
+
+def decode_cpu_for_arch(arch_target: str) -> str:
+    """The CPU blint decodes this architecture at when the caller names none."""
+    return _FEATURELESS_BACKEND_CPUS.get((arch_target or "").lower().split("-", 1)[0], "")
 
 
 def _default_disassembly_features(arch_target: str) -> str:
@@ -1319,6 +1376,14 @@ def _get_implicit_regs_map(arch_target: str) -> dict[str, dict[str, set[str]]]:
     if "mips" in lower_arch:
         return IMPLICIT_REGS_MIPS
     return IMPLICIT_REGS_X86
+
+
+def _exec_range_end(addr: int, exec_ranges: list) -> int | None:
+    """The end of the executable range holding ``addr``, or None."""
+    for start, end in exec_ranges:
+        if start <= addr < end:
+            return end
+    return None
 
 
 def _addr_in_exec_ranges(addr: int, exec_ranges: list) -> bool:
@@ -2161,6 +2226,25 @@ def build_macho_import_address_map(parsed_obj) -> dict:
                     continue
                 import_map[hex(int(binding.address))] = demangle_symbolic_name(sym_name)
 
+    # Selector stubs in __objc_stubs carry the selector in their linker
+    # symbol name (_objc_msgSend$copy); a direct call to the stub reaches
+    # objc_msgSend with that selector, so the call names it.
+    with contextlib.suppress(AttributeError, TypeError, ValueError):
+        stubs_section = next(
+            (section for section in parsed_obj.sections if section.name == "__objc_stubs"),
+            None,
+        )
+        if stubs_section is not None:
+            start = int(stubs_section.virtual_address)
+            end = start + int(stubs_section.size)
+            for symbol in parsed_obj.symbols:
+                name = (symbol.name or "").strip()
+                value = int(symbol.value)
+                plain = name.removeprefix("_")
+                if start <= value < end and plain.startswith(
+                    ("objc_msgSend$", "objc_msgSend_stret$", "objc_msgSendSuper2$")
+                ):
+                    import_map.setdefault(hex(value), plain)
     # __stubs sections: stub N maps to indirect_symbols[reserved1 + N].
     indirect_symbols = []
     with contextlib.suppress(AttributeError, TypeError):
@@ -3484,7 +3568,7 @@ def _longest_decodable_prefix(instance, byte_list, address: int, *, structured: 
     return good
 
 
-def _disassemble_arm32_span(instance, byte_list, address: int) -> list:
+def _disassemble_arm32_span(instance, byte_list, address: int, pre_v8=None) -> list:
     """Decode one code span, resuming past words nyxstone cannot decode.
 
     ARM32 functions carry literal pools and jump tables inline; objdump
@@ -3492,7 +3576,10 @@ def _disassemble_arm32_span(instance, byte_list, address: int) -> list:
     call raises and would otherwise truncate the function at the pool. The
     resume skips one 4-byte word (pool entries are word-sized in both
     states). Every iteration advances the cursor, and eight consecutive
-    undecodable words end the span.
+    undecodable words end the span. ``pre_v8``, an instance of the same
+    state without the ARMv8 features, gets one try at a word before it is
+    skipped, so the ARMv7 encodings ARMv8 removed (swp, swpb, generic
+    coprocessor transfers) decode as they do without the crypto features.
     """
     instructions: list = []
     cursor = 0
@@ -3506,14 +3593,26 @@ def _disassemble_arm32_span(instance, byte_list, address: int) -> list:
             skips = 0
             continue
         prefix = _longest_decodable_prefix(instance, byte_list[cursor:], address + cursor)
+        if prefix:
+            instructions.extend(prefix)
+            cursor += sum(len(instr.bytes) for instr in prefix)
+        older = (
+            _try_disassemble(pre_v8, byte_list[cursor : cursor + 4], address + cursor, 1)
+            if pre_v8 is not None
+            else None
+        )
+        if older:
+            instructions.extend(older)
+            cursor += sum(len(instr.bytes) for instr in older)
+            skips = 0
+            continue
         if not prefix:
             if skips >= 8:
                 break
             skips += 1
             cursor += 4
             continue
-        instructions.extend(prefix)
-        cursor += sum(len(instr.bytes) for instr in prefix) + 4
+        cursor += 4
         skips = 1
     return instructions
 
@@ -3862,6 +3961,7 @@ def _operand_model_records(
     instance_for,
     arm32_line_modes: list[str | None] | None,
     default_mode: str | None,
+    pre_v8_for=None,
 ) -> list:
     """Operand-model records aligned one to one with a truncated listing.
 
@@ -3874,7 +3974,10 @@ def _operand_model_records(
     up with the listing (a run the structured decoder stops early on, or
     a record that covers different bytes) gets a not-parsed record, so the
     graph ends a block there and says it is incomplete instead of
-    inventing boundaries.
+    inventing boundaries. ``pre_v8_for(instance)``, when given, names the
+    ARM32 instance without the ARMv8 features that the listing fell back to
+    for a word the main instance rejects (see ``_disassemble_arm32_span``);
+    the records follow the same fallback and carry on past that word.
     """
     if not truncated_instr_list:
         return []
@@ -3897,17 +4000,38 @@ def _operand_model_records(
         byte_data = b"".join(bytes(instruction.bytes) for instruction in run)
         address = run[0].address
         built: dict[int, object] = {}
-        if instance is not None:
-            decoded = _try_disassemble(instance, list(byte_data), address, structured=True)
+        fallback = pre_v8_for(instance) if (pre_v8_for and instance is not None) else None
+        offset = 0
+        while instance is not None and offset < len(byte_data):
+            rest = list(byte_data[offset:])
+            decoded = _try_disassemble(instance, rest, address + offset, structured=True)
             if decoded is None:
                 decoded = _longest_decodable_prefix(
-                    instance, list(byte_data), address, structured=True
+                    instance, rest, address + offset, structured=True
                 )
+            offset += sum(len(ins.bytes) for ins in decoded or [])
+            if offset < len(byte_data) and fallback is not None:
+                older = _try_disassemble(
+                    fallback,
+                    list(byte_data[offset : offset + 4]),
+                    address + offset,
+                    1,
+                    structured=True,
+                )
+                if older:
+                    decoded = [*(decoded or []), *older]
+                    offset += sum(len(ins.bytes) for ins in older)
+                else:
+                    fallback = None
+            elif offset < len(byte_data):
+                fallback = None
             if decoded:
                 for record in build_instructions(
                     [(ins, run_mode) for ins in decoded], arch=triple, mode=run_mode
                 ):
                     built[record.address] = record
+            if fallback is None:
+                break
         for instruction in run:
             record = built.get(instruction.address)
             if record is None or record.bytes != bytes(instruction.bytes):
@@ -3942,6 +4066,240 @@ def _operand_model_records(
     return records
 
 
+_ADR_OPERAND_RE = re.compile(r"^\s*([a-z]\d+)\s*,\s*#?\s*(-?(?:0x[0-9a-fA-F]+|\d+))")
+_PC_REGISTER_FAMILIES = ("rip", "pc")
+
+
+def _track_slot_load(
+    record,
+    carriers: dict[str, int],
+    address_registers: dict[str, int] | None = None,
+) -> None:
+    """Remember the import slot a pc-relative or page-relative load fills.
+
+    ``mov rax, qword ptr [rip + X]`` reads the GOT slot at X into rax;
+    a following ``call rax`` names its callee from that slot. On AArch64
+    ``adrp x8, page`` followed by ``ldr x8, [x8, #off]`` computes the
+    slot address across two instructions, and a following ``blr x8``
+    names it the same way. Only a single full-width read into a single
+    register counts, and any other write to the register forgets the
+    slot it carried.
+    """
+    from blint.lib.memsafe.isa.model import MemoryDirection
+
+    mnemonic = str(getattr(record, "mnemonic", "") or "").lower()
+    if address_registers is not None and mnemonic in ("adrp", "adr"):
+        for reg in record.regs_written:
+            carriers.pop(reg.family, None)
+            address_registers.pop(reg.family, None)
+        written = [w for w in record.regs_written if w.width >= 32 and not w.implicit]
+        match = _ADR_OPERAND_RE.match(str(getattr(record, "operand_text", "") or ""))
+        if len(written) == 1 and match:
+            immediate = int(match.group(2), 0)
+            address = int(getattr(record, "address", 0) or 0)
+            page = (address & ~0xFFF) if mnemonic == "adrp" else address
+            address_registers[written[0].family] = page + immediate
+        return
+    if address_registers is not None:
+        reads = [
+            access
+            for access in record.memory
+            if access.direction == MemoryDirection.READ
+            and access.index is None
+            and access.base is not None
+            and access.base.family in address_registers
+        ]
+        if len(reads) == 1:
+            slot = address_registers[reads[0].base.family] + int(reads[0].displacement or 0)
+            for reg in record.regs_written:
+                carriers.pop(reg.family, None)
+                address_registers.pop(reg.family, None)
+            written = [w for w in record.regs_written if w.width >= 32 and not w.implicit]
+            if len(written) == 1:
+                carriers[written[0].family] = slot
+            return
+    if mnemonic == "mov" and not record.memory:
+        # A full-width register copy (``mov rax, rbx`` before ``jmp rax``,
+        # ``mov x16, x19``) hands the slot the source carried to the copy.
+        sources = [r for r in record.regs_read if not r.implicit]
+        targets = [w for w in record.regs_written if not w.implicit]
+        carried = (
+            carriers.get(sources[0].family)
+            if len(sources) == 1
+            and len(targets) == 1
+            and sources[0].width >= 32
+            and sources[0].width == targets[0].width
+            else None
+        )
+        for reg in record.regs_written:
+            carriers.pop(reg.family, None)
+            if address_registers is not None:
+                address_registers.pop(reg.family, None)
+        if carried is not None:
+            carriers[targets[0].family] = carried
+        return
+    for reg in record.regs_written:
+        carriers.pop(reg.family, None)
+        if address_registers is not None:
+            address_registers.pop(reg.family, None)
+    reads = [
+        access
+        for access in record.memory
+        if access.direction == MemoryDirection.READ
+        and access.pc_relative_address is not None
+        and access.index is None
+        and (access.base is None or access.base.family in _PC_REGISTER_FAMILIES)
+    ]
+    if len(reads) != 1:
+        return
+    written = [w for w in record.regs_written if w.width >= 32 and not w.implicit]
+    if len(written) == 1:
+        carriers[written[0].family] = reads[0].pc_relative_address
+
+
+def import_name_of_call_or_carrier(record, carriers: dict[str, int], import_name_lookup: dict, thumb: bool = False):
+    """The import a call reaches, through its own slot or a loaded register.
+
+    A shared library reaches an import in two forms: the slot named in
+    the call itself (``call [rip+X]``) and a register the slot was
+    loaded into (``mov rax, [rip+X]`` then ``call rax``). The second
+    form names its callee the way the first does, from the slot the
+    register carried when nothing else had overwritten it.
+    """
+    from blint.lib.call_names import lookup_address
+    from blint.lib.memsafe.isa.model import InstructionKind, MemoryDirection
+
+    found = import_name_of_call(record, import_name_lookup, thumb)
+    if found is not None or record.target is not None:
+        return found
+    if record.kind not in (InstructionKind.CALL, InstructionKind.INDIRECT_CALL, InstructionKind.INDIRECT_JUMP):
+        return None
+    if any(access.direction is MemoryDirection.READ for access in record.memory):
+        # The call reads its target through memory, so the register holds
+        # a memory address rather than the target the load itself named.
+        return None
+    for reg in record.regs_read:
+        slot = carriers.get(reg.family)
+        if slot is not None:
+            found = lookup_address(import_name_lookup, slot, thumb=thumb)
+            if found is not None:
+                return found
+    return None
+
+
+# The registers every C calling convention of an architecture preserves
+# across a call: System V and Win64 both keep rbx, rbp and r12-r15; cdecl,
+# stdcall and fastcall keep ebx, esi, edi and ebp; AAPCS64 (Linux, Apple
+# and Windows alike) keeps x19-x28; AAPCS32 keeps r4-r11.
+_CARRIER_CALLEE_SAVED = {
+    "x86_64": frozenset({"rbx", "rbp", "r12", "r13", "r14", "r15"}),
+    "i386": frozenset({"ebx", "esi", "edi", "ebp"}),
+    "aarch64": frozenset(f"x{i}" for i in range(19, 29)),
+    "arm32": frozenset(f"r{i}" for i in range(4, 12)),
+}
+# Win64 also preserves rdi and rsi (Microsoft Learn, "x64 ABI conventions":
+# RBX, RBP, RDI, RSI, RSP and R12-R15 are nonvolatile). A lookup built from
+# PE import tables marks the image as one that follows it.
+_WIN64_CARRIER_CALLEE_SAVED = _CARRIER_CALLEE_SAVED["x86_64"] | {"rdi", "rsi"}
+_PE_IMPORT_SOURCES = frozenset({"import_table", "delay_load"})
+
+
+def _default_carrier_callee_saved(records, import_name_lookup) -> "frozenset[str]":
+    """The registers a call preserves for these records, from the arch and image."""
+    from blint.lib.memsafe.isa.decode import normalize_arch
+
+    arch = normalize_arch(str(getattr(records[0], "arch", "") or "")) if records else None
+    if arch == "x86_64" and any(
+        getattr(found, "source", "") in _PE_IMPORT_SOURCES
+        for found in (import_name_lookup or {}).values()
+    ):
+        return _WIN64_CARRIER_CALLEE_SAVED
+    return _CARRIER_CALLEE_SAVED.get(arch or "", frozenset())
+
+
+_SURFACED_DISCOVERIES = frozenset({"callsite", "prologue", "pdata-gap"})
+
+
+def _pe_function_extents(metadata: dict) -> list[tuple[int, int]]:
+    """Image-relative ``[start, end)`` ranges of the PE functions with a known end.
+
+    Fragments count too, so the code of a joined fragment is not a gap.
+    """
+    extents = []
+    for key in ("functions", "exception_functions", "exceptions"):
+        for entry in metadata.get(key) or []:
+            with contextlib.suppress(TypeError, ValueError):
+                start = int(entry.get("address") or entry.get("rva_start"), 16)
+                if entry.get("rva_end"):
+                    end = int(entry["rva_end"], 16)
+                else:
+                    end = start + int(entry.get("size") or 0)
+                if end > start:
+                    extents.append((start, end))
+    return extents
+
+
+def import_names_of_calls(
+    records,
+    import_name_lookup: dict,
+    thumb: bool = False,
+    callee_saved: "frozenset[str] | None" = None,
+) -> "dict[int, ImportName]":
+    """The import at every call record's address, register-carried forms included.
+
+    The per-address import name the engine's context carries: a call that
+    lands on a stub or reads its target from a named slot, and a call
+    whose target a pc-relative load fetched from such a slot. The
+    register that carries the slot is tracked in address order, which is
+    the order the compiler emits the load and the call in.
+
+    A call returns to the next instruction on the same path, and the
+    registers the convention preserves still hold the slot they carried,
+    so a slot loaded once into a callee-saved register names every later
+    call through it (an optimiser hoists ``mov rbx, [rip+IAT]`` above two
+    ``call rbx``). ``callee_saved`` names those registers; None reads the
+    set the records' architecture preserves, Win64's when the lookup came
+    from PE import tables. Any other control transfer, and an instruction
+    a branch in the function targets, starts a path on which no carried
+    register is known.
+    """
+    from blint.lib.memsafe.isa.model import InstructionKind
+
+    records = list(records)
+    if callee_saved is None:
+        callee_saved = _default_carrier_callee_saved(records, import_name_lookup)
+    branch_targets = {
+        record.target
+        for record in records
+        if record.kind
+        in (InstructionKind.JUMP, InstructionKind.COND_BRANCH, InstructionKind.INDIRECT_JUMP)
+        and record.target is not None
+    }
+    names: dict[int, ImportName] = {}
+    carriers: dict[str, int] = {}
+    address_registers: dict[str, int] = {}
+    for record in records:
+        if record.address in branch_targets:
+            carriers.clear()
+            address_registers.clear()
+        _track_slot_load(record, carriers, address_registers)
+        found = import_name_of_call_or_carrier(record, carriers, import_name_lookup, thumb)
+        if found is not None:
+            names[record.address] = found
+        if record.kind in (InstructionKind.CALL, InstructionKind.INDIRECT_CALL):
+            # The call returns here on the same path; only the registers the
+            # callee preserves keep what they carried.
+            for table in (carriers, address_registers):
+                for family in [family for family in table if family not in callee_saved]:
+                    del table[family]
+        elif record.kind is not InstructionKind.OTHER:
+            # The next instruction is on another path, where no register
+            # keeps the value this block loaded.
+            carriers.clear()
+            address_registers.clear()
+    return names
+
+
 def import_name_of_call(record, import_name_lookup: dict, thumb: bool):
     """The import a call lands on, or None when the import tables name none.
 
@@ -3958,8 +4316,10 @@ def import_name_of_call(record, import_name_lookup: dict, thumb: bool):
     address = None
     if record.kind == InstructionKind.CALL:
         address = record.target
-    elif record.kind == InstructionKind.INDIRECT_CALL:
+    elif record.kind in (InstructionKind.INDIRECT_CALL, InstructionKind.INDIRECT_JUMP):
         # The slot read; an x86 call also lists the return-address push.
+        # A jump through an import slot (``jmp [rip+__imp_free]``) is the
+        # tail call a PE toolchain emits for an import.
         reads = [
             access
             for access in record.memory
@@ -3990,12 +4350,18 @@ def fill_noreturn_calls(
     from dataclasses import replace
 
     from blint.lib.call_names import is_noreturn_call_name
+    from blint.lib.memsafe.isa.model import InstructionKind
 
+    carriers: dict[str, int] = {}
+    address_registers: dict[str, int] = {}
     for index, record in enumerate(model_records):
-        import_name = import_name_of_call(record, import_name_lookup, thumb)
-        if import_name is None or not is_noreturn_call_name(import_name.name):
-            continue
-        model_records[index] = replace(record, noreturn=True)
+        _track_slot_load(record, carriers, address_registers)
+        import_name = import_name_of_call_or_carrier(record, carriers, import_name_lookup, thumb)
+        if import_name is not None and is_noreturn_call_name(import_name.name):
+            model_records[index] = replace(record, noreturn=True)
+        if record.kind is not InstructionKind.OTHER:
+            carriers.clear()
+            address_registers.clear()
 
 
 def disassemble_functions(
@@ -4056,8 +4422,11 @@ def disassemble_functions(
     # The original arch_target is retained for the architecture-specific decode
     # heuristics below (and isinstance(parsed_obj, ...) format checks).
     nyxstone_triple = _to_nyxstone_triple(arch_target)
-    if not cpu and "mips" in arch_target.lower():
-        cpu = mips_cpu_from_elf(parsed_obj)
+    if not cpu:
+        if "mips" in arch_target.lower():
+            cpu = mips_cpu_from_elf(parsed_obj)
+        elif not cpu:
+            cpu = decode_cpu_for_arch(arch_target)
     try:
         LOG.debug(
             f"Attempting to disassemble functions using Nyxstone for target: {arch_target}"
@@ -4108,9 +4477,13 @@ def disassemble_functions(
     # other instruction set state; per-function mode selection happens in the
     # worklist loop below.
     arm32_thumb_nyxstone_instance = None
+    # The pre-v8 instances of each state, keyed by the id of the instance
+    # they back up (see ARM32_PRE_V8_FEATURES).
+    arm32_pre_v8_instances: dict[int, object] = {}
     is_arm32 = _is_arm32_target(arch_target)
     if is_arm32:
         arm_triple, thumb_triple = _arm32_mode_triples(nyxstone_triple)
+        arm_state_triple = nyxstone_triple
         if thumb_triple != nyxstone_triple:
             try:
                 arm32_thumb_nyxstone_instance = Nyxstone(
@@ -4128,12 +4501,39 @@ def disassemble_functions(
                     features=features,
                     immediate_style=immediate_style,
                 )
+                arm_state_triple = arm_triple
             except ValueError as e:
                 LOG.warning(
                     f"Failed to initialize Thumb disassembler for '{thumb_triple}', "
                     f"ARM-mode fallback only: {e}"
                 )
+        pre_v8_features = _merge_features(features, ARM32_PRE_V8_FEATURES)
+        for state_instance, state_triple in (
+            (nyxstone_instance, arm_state_triple),
+            (arm32_thumb_nyxstone_instance, thumb_triple),
+        ):
+            if state_instance is None:
+                continue
+            with contextlib.suppress(ValueError):
+                arm32_pre_v8_instances[id(state_instance)] = Nyxstone(
+                    target_triple=state_triple,
+                    cpu=cpu,
+                    features=pre_v8_features,
+                    immediate_style=immediate_style,
+                )
     arm32_mapping_modes = _arm32_mapping_symbol_modes(parsed_obj) if is_arm32 else {}
+    arm32_function_symbols: set[int] = set()
+    if is_arm32:
+        for entry in metadata.get("symtab_symbols") or ():
+            if not isinstance(entry, dict) or not entry.get("is_function"):
+                continue
+            value = entry.get("value")
+            try:
+                address = int(value, 16) if isinstance(value, str) else int(value or 0)
+            except (TypeError, ValueError):
+                continue
+            if address:
+                arm32_function_symbols.add(address & ~1)
     # Call evidence grows during the worklist pass (a decoded function states
     # its targets' modes); pointer evidence is static, from data words. Both
     # only ever name functions the discovery pass already found.
@@ -4156,9 +4556,9 @@ def disassemble_functions(
     # An architecture the operand model does not cover gets no block
     # graph; the function record states cfg_not_modelled instead of
     # running under another architecture's rules.
-    from blint.lib.memsafe.isa.decode import SUPPORTED_ISAS, normalize_arch
+    from blint.lib.memsafe.isa.decode import CFG_MODELLED_ISAS, normalize_arch
 
-    cfg_model_supported = normalize_arch(arch_target) in SUPPORTED_ISAS
+    cfg_model_supported = normalize_arch(arch_target) in CFG_MODELLED_ISAS
     cfg_thumb_triple = None
     if is_arm32:
         with contextlib.suppress(Exception):
@@ -4177,6 +4577,10 @@ def disassemble_functions(
             # symtab buckets carry them, and letting them into this set
             # truncates the size-less windows at every literal pool.
             if is_arm32 and _ARM32_MAPPING_SYMBOL_RE.match(func_entry.get("name") or ""):
+                continue
+            if str(func_entry.get("name") or "").startswith(_LOCAL_LABEL_PREFIX):
+                continue
+            if func_entry.get("fragment_of"):
                 continue
             addr_str = func_entry.get("address") or func_entry.get("rva_start")
             if addr_str:
@@ -4279,6 +4683,12 @@ def disassemble_functions(
                 for entry in bucket
                 if not _ARM32_MAPPING_SYMBOL_RE.match(entry.get("name") or "")
             ]
+        bucket = [
+            entry
+            for entry in bucket
+            if not str(entry.get("name") or "").startswith(_LOCAL_LABEL_PREFIX)
+            and not entry.get("fragment_of")
+        ]
         if code_ranges:
             kept = []
             for entry in bucket:
@@ -4317,6 +4727,26 @@ def disassemble_functions(
                     "discovered": "prologue",
                 }
                 for a in new_addrs
+            )
+    if isinstance(parsed_obj, lief.PE.Binary):
+        # Leaf functions carry no .pdata entry; the padding-separated code in
+        # the gaps between .pdata extents names their starts.
+        gap_addrs = find_pe_gap_candidates(
+            parsed_obj, arch_target, _pe_function_extents(metadata), set(all_func_addrs_sorted)
+        )
+        if code_ranges:
+            gap_addrs = [a for a in gap_addrs if code_range_kind(code_ranges, a) == range_kind]
+        if gap_addrs:
+            all_func_addrs_sorted = sorted(set(all_func_addrs_sorted) | set(gap_addrs))
+            addr_to_index = {addr: i for i, addr in enumerate(all_func_addrs_sorted)}
+            all_funcs.extend(
+                {
+                    "name": f"sub_{a:x}",
+                    "address": f"0x{a:x}",
+                    "size": 0,
+                    "discovered": "pdata-gap",
+                }
+                for a in gap_addrs
             )
     visited_addrs = set()
     # Named symbol entries first (stable): several buckets can claim one
@@ -4414,11 +4844,22 @@ def disassemble_functions(
                 pointer_modes=arm32_pointer_modes,
             )
             if arm32_mode == "data":
-                LOG.debug(
-                    f"Skipping '{func_name}' at {func_addr_str}: mapping symbol marks a data island."
-                )
-                continue
-        size_to_disasm = func_entry.get("size") or func_entry.get("length")
+                if func_addr in arm32_function_symbols:
+                    # Some linkers leave a stale $d mapping state over generated
+                    # code; a real STT_FUNC symbol at the entry is code evidence
+                    # and the symbol's parity gives the mode.
+                    arm32_mode = "thumb" if arm32_raw_func_addr & 1 else "arm"
+                    arm32_mode_source = "symbol_parity"
+                else:
+                    LOG.debug(
+                        f"Skipping '{func_name}' at {func_addr_str}: mapping symbol marks a data island."
+                    )
+                    continue
+        size_to_disasm = (
+            func_entry.get("size")
+            or func_entry.get("function_length")
+            or func_entry.get("length")
+        )
         has_exact_size = True
         if not isinstance(size_to_disasm, int) or size_to_disasm <= 0:
             current_index = addr_to_index.get(func_addr)
@@ -4441,6 +4882,13 @@ def disassemble_functions(
             else:
                 size_to_disasm = 4096
                 has_exact_size = False
+            # A window measured to the next known start (or the blind
+            # window) never runs past the code range the function starts
+            # in: after the last function of Mach-O __text that would read
+            # __stubs, __stub_helper and __cstring as code.
+            range_end = _exec_range_end(func_addr, exec_ranges_stored)
+            if range_end is not None and func_addr + size_to_disasm > range_end:
+                size_to_disasm = range_end - func_addr
         if size_to_disasm <= 0:
             LOG.debug(f"Function '{func_name}' has a size of 0. Skipping.")
             continue
@@ -4549,6 +4997,8 @@ def disassemble_functions(
                         continue
                     span_va = func_addr_va + span_offset
                     span_mode = _arm32_mode_at(arm32_section_modes, span_start) or arm32_mode
+                    if span_mode == "data":
+                        span_mode = arm32_mode
                     if span_mode == "arm":
                         instance_order = [
                             (nyxstone_instance, "arm"),
@@ -4570,7 +5020,12 @@ def disassemble_functions(
                             [
                                 (
                                     mode_name,
-                                    _disassemble_arm32_span(instance, span_bytes, span_va),
+                                    _disassemble_arm32_span(
+                                        instance,
+                                        span_bytes,
+                                        span_va,
+                                        arm32_pre_v8_instances.get(id(instance)),
+                                    ),
                                 )
                                 for instance, mode_name in instance_order
                             ],
@@ -4583,7 +5038,12 @@ def disassemble_functions(
                             span_used, span_instrs = picked
                     else:
                         for instance, mode_name in instance_order:
-                            candidate = _disassemble_arm32_span(instance, span_bytes, span_va)
+                            candidate = _disassemble_arm32_span(
+                                instance,
+                                span_bytes,
+                                span_va,
+                                arm32_pre_v8_instances.get(id(instance)),
+                            )
                             if candidate:
                                 span_instrs, span_used = candidate, mode_name
                                 break
@@ -4704,6 +5164,11 @@ def disassemble_functions(
                         instance_for=_cfg_instance_for,
                         arm32_line_modes=arm32_line_modes or None,
                         default_mode=used_arm32_mode,
+                        pre_v8_for=(
+                            (lambda inst: arm32_pre_v8_instances.get(id(inst)))
+                            if arm32_pre_v8_instances
+                            else None
+                        ),
                     )
                     if model_records and import_name_lookup:
                         fill_noreturn_calls(model_records, import_name_lookup, is_arm32)
@@ -4906,20 +5371,24 @@ def disassemble_functions(
             LOG.debug(f"Failed to disassemble function '{func_name}' at {func_addr_va_hex}: {e}")
     if not disassembly_results:
         LOG.debug("Disassembly was not successful.")
-    if promoted_count:
-        # Surface call-site discoveries in the metadata record so downstream
-        # consumers can tell symbol-derived functions from promoted ones.
-        # For Mach-O the stored space is the virtual space, so the
-        # unwind and callsite discovery records share one address space; PE
+    if promoted_count or any(
+        isinstance(func, dict) and func.get("discovered") in _SURFACED_DISCOVERIES
+        for func in disassembly_results.values()
+    ):
+        # Surface call-site, prologue and .pdata-gap discoveries in the
+        # metadata record so downstream consumers (the coverage record's
+        # functions_known among them) can tell symbol-derived functions from
+        # discovered ones. For Mach-O the stored space is the virtual space,
+        # so the unwind and discovery records share one address space; PE
         # keeps its image-relative stored space.
         promoted_entries = [
             {
                 "name": func.get("name", key.split("::", 1)[1]),
                 "address": f"0x{int(key.split('::', 1)[0], 16) - imagebase:x}",
-                "source": "callsite",
+                "source": func["discovered"],
             }
             for key, func in disassembly_results.items()
-            if isinstance(func, dict) and func.get("discovered") == "callsite"
+            if isinstance(func, dict) and func.get("discovered") in _SURFACED_DISCOVERIES
         ]
         if promoted_entries:
             merged_records = list(metadata.get("discovered_functions") or []) + promoted_entries

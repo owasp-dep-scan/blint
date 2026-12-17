@@ -137,8 +137,8 @@ def _is_file_record(symbol: dict) -> bool:
 def relativize_scan_paths(components: list[Component], roots: list[str]) -> None:
     """Rewrite the scanned files' absolute paths as paths below the scan root.
 
-    ``internal:srcFile`` properties and identity-evidence method values name
-    the file blint read. They become forward-slash paths relative to the scan
+    ``internal:srcFile`` properties, identity-evidence method values and
+    occurrence locations name the file blint read. They become forward-slash paths relative to the scan
     root that holds the file, so a BOM does not carry the layout of the
     machine that built it. A file given directly is named by its file name,
     and a path outside every root (an extracted temporary copy, say) is left
@@ -169,6 +169,9 @@ def relativize_scan_paths(components: list[Component], roots: list[str]) -> None
             for method in identity.methods or []:
                 if method.value:
                     method.value = rel(method.value)
+        for occurrence in (component.evidence.occurrences if component.evidence else None) or []:
+            if occurrence.location:
+                occurrence.location = rel(occurrence.location)
         for child in component.components or []:
             visit(child)
 
@@ -227,6 +230,11 @@ def generate(
     """
     ios_files = ios_files or []
     macos_bundles = macos_bundles or []
+    # The run-level crypto registry is per-run scratch: a second generate()
+    # in one process must not carry the first run's assets.
+    from blint.lib import crypto_cbom
+
+    crypto_cbom.clear_run_registry()
     if not android_files and not exe_files and not ios_files and not macos_bundles:
         return False
     symbols_purl_map: dict = {}
@@ -425,6 +433,23 @@ def generate(
                 sbom,
                 use_blintdb=blint_options.use_blintdb,
             )
+            # The package's crypto block: its signature schemes ride the
+            # app component as per-binary assets, and the block registers
+            # for the run-level assembly (an APK is a zip, so the
+            # inventory reads the container alone).
+            try:
+                from blint.lib.crypto_algorithms import build_crypto_block
+                from blint.lib.crypto_cbom import (
+                    register_crypto_block,
+                    signature_components,
+                )
+
+                apk_crypto = build_crypto_block(None, {"file_path": f})
+                if apk_crypto:
+                    register_crypto_block(f, apk_crypto)
+                    components += signature_components(apk_crypto, f)
+            except Exception as e:
+                LOG.exception(f"Caught {type(e)}: {e} while building the crypto block for {f}.")
             if blint_options.disassemble:
                 write_dex_callgraph(f, cast(str, blint_options.sbom_output))
         if ios_files:
@@ -456,6 +481,15 @@ def generate(
         # dependency list has no meaningful order of its own, so sorting both
         # fixes that and makes the parallel merge order-independent.
         dependencies += [{"ref": k, "dependsOn": sorted(v)} for k, v in dependencies_dict.items()]
+    # The cryptography assets: one algorithm component per identity with
+    # the occurrences of every binary that named it, one library component
+    # per identified crypto library, and the provides links between them.
+    # Only evidence that names the algorithm becomes an asset.
+    from blint.lib.crypto_cbom import crypto_components_for_run
+
+    crypto_asset_components, crypto_provides = crypto_components_for_run()
+    components += crypto_asset_components
+    dependencies += crypto_provides
     relativize_scan_paths(
         [*components, sbom.metadata.component], list(blint_options.src_dir_image or [])
     )
@@ -1144,19 +1178,31 @@ def _drain_parent_components(scratch: CycloneDX) -> list[Component]:
     return list(components_list)
 
 
+def _drain_worker_crypto() -> dict[str, dict]:
+    """The crypto blocks this worker registered, taken out for the envelope.
+
+    A module-global registry dies with the pool worker, so the blocks
+    travel in the result and the parent re-registers them.
+    """
+    from blint.lib.crypto_cbom import drain_registered_blocks
+
+    return drain_registered_blocks()
+
+
 def analyze_unit_sbom(file_path: str, state: dict[str, Any]) -> dict[str, Any]:
     """Process one file for the SBOM inside a pool worker.
 
     Parallel twin of the sequential ``generate()`` loop body: wasm inputs
     keep their skip/``--wasm-sbom`` handling, native inputs run the full
-    ``process_exe_file``. The unit's components, its parent components and
-    its dependency-graph updates travel back as one envelope; the parent
-    merges them at the unit's submission index, which keeps the component
-    list, the metadata parent dedupe and the dependency dict insertion
-    order identical to the sequential run. Exceptions are deliberately not
-    caught here (``record_errors=False``): the sequential SBOM loop aborts
-    the run on a bad binary, and so does the parent when it replays the
-    exception at this unit's merge position.
+    ``process_exe_file``. The unit's components, its parent components,
+    its dependency-graph updates and the crypto blocks it registered
+    travel back as one envelope; the parent merges them at the unit's
+    submission index, which keeps the component list, the metadata
+    parent dedupe and the dependency dict insertion order identical to
+    the sequential run. Exceptions are deliberately not caught here
+    (``record_errors=False``): the sequential SBOM loop aborts the run on
+    a bad binary, and so does the parent when it replays the exception
+    at this unit's merge position.
     """
     if is_wasm_file(file_path):
         if not state["wasm_sbom"]:
@@ -1166,6 +1212,7 @@ def analyze_unit_sbom(file_path: str, state: dict[str, Any]) -> dict[str, Any]:
                 "components": [],
                 "parent_components": [],
                 "deps_updates": {},
+                "crypto_blocks": {},
                 "logs": take_worker_logs(),
             }
         scratch = _scratch_sbom()
@@ -1177,6 +1224,7 @@ def analyze_unit_sbom(file_path: str, state: dict[str, Any]) -> dict[str, Any]:
             "components": components,
             "parent_components": _drain_parent_components(scratch),
             "deps_updates": {ref: sorted(refs) for ref, refs in deps_updates.items()},
+            "crypto_blocks": _drain_worker_crypto(),
             "logs": take_worker_logs(),
         }
     scratch = _scratch_sbom()
@@ -1191,6 +1239,7 @@ def analyze_unit_sbom(file_path: str, state: dict[str, Any]) -> dict[str, Any]:
             "components": components,
             "parent_components": _drain_parent_components(scratch),
             "deps_updates": {ref: sorted(refs) for ref, refs in deps_updates.items()},
+            "crypto_blocks": _drain_worker_crypto(),
             "logs": take_worker_logs(),
         }
     components = process_exe_file(
@@ -1211,6 +1260,7 @@ def analyze_unit_sbom(file_path: str, state: dict[str, Any]) -> dict[str, Any]:
         "components": components,
         "parent_components": _drain_parent_components(scratch),
         "deps_updates": {ref: sorted(refs) for ref, refs in deps_updates.items()},
+        "crypto_blocks": _drain_worker_crypto(),
         "logs": take_worker_logs(),
     }
 
@@ -1244,6 +1294,7 @@ def _generate_exes_parallel(
     silently: an SBOM missing a component is a wrong answer, and the
     sequential path would have died on the same binary too.
     """
+    from blint.lib import crypto_cbom
     jobs = max(1, int(getattr(blint_options, "jobs", 1) or 1))
     spec = WorkerSpec(
         analyze=analyze_unit_sbom,
@@ -1305,6 +1356,11 @@ def _generate_exes_parallel(
             for parent_component in envelope["parent_components"]:
                 _add_to_parent_component(sbom.metadata.component.components, parent_component)
             _merge_dependency_updates(dependencies_dict, envelope["deps_updates"])
+            # The worker's crypto registrations die with its process, so
+            # they travel in the envelope and land in the parent's
+            # registry, where the run-level assembly reads them.
+            if envelope.get("crypto_blocks"):
+                crypto_cbom.register_crypto_blocks(envelope["crypto_blocks"])
             # No advance here: on_done already advanced the bar once per unit
             # as its result arrived. Advancing again would double-count.
             progress.update(
@@ -1940,6 +1996,20 @@ def process_exe_file(
             metadata.get("graalvm_sbom"), dependencies_dict, exe
         )
         lib_components += graalvm_components
+    # The crypto metadata block joins the run-level cryptography assembly:
+    # generate() builds the algorithm assets, library components and the
+    # provides links once every binary has registered, so an algorithm
+    # seen in several binaries is one asset with every occurrence. The
+    # signature assets are per-binary (each file carries its own), so
+    # they join this binary's components and ride the parent link.
+    if metadata.get("crypto"):
+        from blint.lib.crypto_cbom import (
+            register_crypto_block,
+            signature_components,
+        )
+
+        register_crypto_block(exe, metadata["crypto"])
+        lib_components += signature_components(metadata["crypto"], exe)
     if lib_components:
         track_dependency(dependencies_dict, parent_component, lib_components)
     return lib_components
@@ -2461,6 +2531,49 @@ def ios_binary_libraries(bin_path: str) -> list[Component]:
     return lib_components
 
 
+def _register_package_crypto(path: str) -> list[Component]:
+    """Register a signed package's crypto block and return its signature assets.
+
+    A package that is a zip (MSIX, Appx) carries its signature as a member
+    the format readers open from the raw file, so the block is built
+    without a parsed binary. A reader failure leaves the package's
+    signature out rather than failing the package.
+    """
+    try:
+        from blint.lib.crypto_algorithms import build_crypto_block
+        from blint.lib.crypto_cbom import register_crypto_block, signature_components
+
+        block = build_crypto_block(None, {"file_path": path})
+        if block:
+            register_crypto_block(path, block)
+            return signature_components(block, path)
+    except Exception as e:
+        LOG.exception(f"Caught {type(e)}: {e} while building the crypto block for {path}.")
+    return []
+
+
+def _register_bundle_binary_crypto(path: str) -> list[Component]:
+    """Register one bundle Mach-O's crypto block and return its signature assets.
+
+    The app loops (iOS archives and macOS bundles) read embedded Mach-Os
+    the loose-file path never sees, so each binary's block joins the
+    run-level assembly here and its own signatures ride its component.
+    A reader failure leaves the binary out rather than failing the app.
+    """
+    try:
+        from blint.lib.binary import parse
+        from blint.lib.crypto_cbom import register_crypto_block, signature_components
+
+        metadata = parse(path)
+        block = metadata.get("crypto")
+        if block:
+            register_crypto_block(path, block)
+            return signature_components(block, path)
+    except Exception as e:
+        LOG.exception(f"Caught {type(e)}: {e} while building the crypto block for {path}.")
+    return []
+
+
 def process_ios_file(
     dependencies_dict: dict[str, set],
     deep_mode: bool,
@@ -2498,6 +2611,7 @@ def process_ios_file(
             comp = ios_binary_component(entry, app["bundle_info"])
             binary_components.append(comp)
             components.append(comp)
+            components += _register_bundle_binary_crypto(entry["path"])
             if deep_mode:
                 lib_components = ios_binary_libraries(entry["path"])
                 components += lib_components
@@ -2550,6 +2664,7 @@ def process_macos_bundle_file(
         comp = ios_binary_component(entry, bundle_info, purl_type="macos")
         binary_components.append(comp)
         components.append(comp)
+        components += _register_bundle_binary_crypto(entry["path"])
         if deep_mode:
             lib_components = ios_binary_libraries(entry["path"])
             components += lib_components
@@ -3156,6 +3271,10 @@ def process_msix_file(
             member_components.append(comp)
         if member_components:
             track_dependency(dependencies_dict, parent, member_components)
+        # The package signature (AppxSignature.p7x) is read from the
+        # container itself, the same route an APK takes: its assets ride
+        # the package and the block joins the run-level assembly.
+        member_components += _register_package_crypto(f)
         return member_components
     finally:
         if collection and collection.get("temp_dir"):

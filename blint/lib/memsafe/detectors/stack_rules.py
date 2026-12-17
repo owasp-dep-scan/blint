@@ -225,6 +225,22 @@ def detect_stack_002(ctx: FunctionContext):
         dom = _dominator_map(ctx)
         if writer_block not in dom.get(ret_block, set()):
             return False
+        last_writer_block = fx.blocks[writer_block][1]
+        if any(
+            fx.instructions[k].kind in (_IK.CALL, _IK.INDIRECT_CALL)
+            for k in range(fx.index_of[writer] + 1, last_writer_block + 1)
+        ):
+            return False
+        for block, dominators in dom.items():
+            if block in (writer_block, ret_block):
+                continue
+            if writer_block in dominators and block in dom.get(ret_block, set()):
+                first, last = fx.blocks[block]
+                if any(
+                    fx.instructions[k].kind in (_IK.CALL, _IK.INDIRECT_CALL)
+                    for k in range(first, last + 1)
+                ):
+                    return False
         first = fx.blocks[ret_block][0]
         r_index = fx.index_of[ret_address]
         return not any(
@@ -333,7 +349,14 @@ def _edge_sp(fx, src: int, dst: int):
 
 
 def _structurally_restored(fx, component, site_address: int, sp_family: str) -> bool:
-    """Whether a cycle writes the stack pointer from a saved value or adds back."""
+    """Whether a cycle writes the stack pointer from a saved value.
+
+    Writing the stack pointer from another register (a frame pointer or a
+    saved pointer restored before the back edge) re-establishes the loop's
+    stack pointer. An ``add sp, constant`` after a call is argument-area
+    cleanup, not a restore: the dynamic alloca's unknown delta remains on
+    the stack pointer, so it does not count.
+    """
     for block in component:
         first, last = fx.blocks[block]
         for index in range(first, last + 1):
@@ -343,8 +366,6 @@ def _structurally_restored(fx, component, site_address: int, sp_family: str) -> 
             if not any(reg.family == sp_family and not reg.implicit for reg in ins.regs_written):
                 continue
             if not any(reg.family == sp_family and not reg.implicit for reg in ins.regs_read):
-                return True
-            if ins.mnemonic.startswith("add") and any(int(imm.value) > 0 for imm in ins.immediates):
                 return True
     return False
 
@@ -363,8 +384,9 @@ def detect_stack_003(ctx: FunctionContext):
     loop growing. A known back-edge offset different from the entry
     offset proves growth. When either side is unknown (a size from
     an unknown call), the cycle grows the stack unless some
-    instruction in it writes the stack pointer from a saved value or
-    adds a constant back.
+    instruction in it writes the stack pointer from a saved value. A
+    fixed ``add sp, constant`` is argument-area cleanup after a call,
+    not a restore of a dynamic allocation's unknown delta.
     """
     findings = []
     fx = _fx(ctx)
@@ -578,6 +600,21 @@ def detect_uninit_001(ctx: FunctionContext):
                             )
                             if amount is not None and amount > 0 and ptr_off is not None:
                                 start, stop = ptr_off, ptr_off + amount
+                            else:
+                                # The read length is not one constant: only
+                                # the bytes every length it can take reads
+                                # are proven read. That is the smallest
+                                # value the length argument holds, or one
+                                # byte for a callee that reads the argument
+                                # as a C string. With no proven minimum, or
+                                # no constant offset, nothing past the
+                                # stored bytes is shown to be read.
+                                least = common.min_length(length_value)
+                                if least is None or least <= 0:
+                                    least = 1 if position in getattr(summary, "string_reads", ()) else 0
+                                if least <= 0 or ptr_off is None:
+                                    continue
+                                start, stop = ptr_off, ptr_off + least
                         if not covered(stored, start, stop - start):
                             if extent is not None:
                                 # A bounded read extent: the byte is

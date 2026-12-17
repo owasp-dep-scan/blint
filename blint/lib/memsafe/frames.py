@@ -1274,7 +1274,22 @@ def _unwind_facts_for_ranges(
     valued_rows: set[int] = set()
     named_rows: set[int] = set()
     position = 0
+    pe_body_delta = None
+    pe_body_address = None
+    if fde.source == "pe_unwind" and rows:
+        # The Windows .pdata table describes the frame after the prologue
+        # and says nothing about the epilogue; only instructions in the
+        # body whose stack delta is the settled body value take part in
+        # the check. A prologue instruction that already moved the stack
+        # still runs under the entry row, and comparing it against the
+        # settled row would read a frame that does not exist yet.
+        pe_body_delta = 8 - rows[-1].cfa.offset
+        pe_body_address = rows[-1].address
     for address in sorted(a for a in facts.points if low <= a < high and a < rows_end):
+        if pe_body_address is not None and address < pe_body_address:
+            continue
+        if pe_body_delta is not None and facts.delta_at(address) != pe_body_delta:
+            continue
         while position + 1 < len(rows) and rows[position + 1].address <= address:
             position += 1
         row = rows[position]
@@ -1332,6 +1347,14 @@ def _unwind_facts_for_ranges(
             # CFI for a function still emit its FDE, empty. The
             # prologue's own facts stand, uncross-checked.
             notes.append(f"the unwind source ({fde.source}) names no saved slots")
+        elif fde.source == "debug_frame" and all(slot.kind == "return-address" for slot in slots):
+            # The Go toolchain's .debug_frame describes the CFA and the
+            # return address only and never the frame pointer it pushes:
+            # silence about the callee-saved registers, so only the
+            # return address is cross-checked.
+            agrees = _slots_agree(
+                [slot for slot in facts.saved_slots if slot.kind == "return-address"], slots
+            )
         else:
             agrees = _slots_agree(facts.saved_slots, slots)
             if not agrees:
@@ -1873,6 +1896,14 @@ def recover_frame_layout(
     cfa_delta, cfa_source, agrees, unwind_slots, notes = _unwind_facts_for_ranges(
         cfi, ranges, arch, facts, pointer_bytes
     )
+    if cfa_delta is None and facts.fp is not None:
+        # A frame pointer prologue sets the frame address even when the
+        # producer emitted no unwind row for the function (Go's own
+        # functions carry no .eh_frame). The saved frame pointer and the
+        # return address/link register sit above it, two pointer widths in
+        # total on every ABI the engine models.
+        cfa_delta = facts.fp[1] + 2 * pointer_bytes
+        cfa_source = "frame-pointer"
     saved_slots = list(facts.saved_slots)
     if agrees and unwind_slots:
         saved_slots = unwind_slots

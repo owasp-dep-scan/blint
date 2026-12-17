@@ -29,6 +29,8 @@ import tests.test_memsafe_isa as _corpus
 import tests.test_memsafe_isa_arm as _arm
 import tests.test_memsafe_isa_expected_aarch64 as _x_aarch64
 import tests.test_memsafe_isa_expected_arm32 as _x_arm32
+import tests.test_memsafe_isa_expected_crypto as _x_crypto
+import tests.test_memsafe_isa_expected_crypto_x86 as _x_crypto_x86
 import tests.test_memsafe_isa_expected_mips as _x_mips
 import tests.test_memsafe_isa_expected_ppc64 as _x_ppc64
 import tests.test_memsafe_isa_expected_riscv as _x_riscv
@@ -56,8 +58,12 @@ EXPECTED_REFUSALS.update(_x_x86.REFUSALS)
 EXPECTED_REFUSALS.update(_x_aarch64.REFUSALS)
 EXPECTED_REFUSALS.update(_x_ppc64.REFUSALS)
 EXPECTED_REFUSALS.update(_x_arm32.REFUSALS)
+EXPECTED_REFUSALS.update(_x_crypto.REFUSALS)
+EXPECTED_REFUSALS.update(_x_crypto_x86.REFUSALS)
 SOURCE_DIFFERENCES.update(_x_aarch64.SOURCE_DIFFERENCES)
 SOURCE_DIFFERENCES.update(_x_arm32.SOURCE_DIFFERENCES)
+SOURCE_DIFFERENCES.update(_x_crypto.SOURCE_DIFFERENCES)
+SOURCE_DIFFERENCES.update(_x_crypto_x86.DIFFERENCES)
 
 
 def _x86_triple(arch: str) -> str:
@@ -95,7 +101,7 @@ def _collect() -> list[tuple]:
         lambda r: r.address,
         lambda r: r.nyxstone,
     )
-    for rows in (_x86.ROWS, _x_x86.ROWS):
+    for rows in (_x86.ROWS, _x_x86.ROWS, _x_crypto_x86.ROWS):
         add(
             lambda r: "x86_",
             rows,
@@ -115,6 +121,15 @@ def _collect() -> list[tuple]:
             lambda r: _arm.ADDR,
             lambda r: r.text,
         )
+    add(
+        lambda r: f"{r.arch}_",
+        [r for r in _x_crypto.ROWS if isinstance(r, _arm.Row)],
+        _arm.check_arm_row,
+        lambda r: _arm._TRIPLES[r.arch],
+        lambda r: r.mode,
+        lambda r: _arm.ADDR,
+        lambda r: r.text,
+    )
     for rows in (_rmp.ROWS, _x_mips.ROWS, _x_riscv.ROWS):
         add(
             lambda r: "",
@@ -125,6 +140,15 @@ def _collect() -> list[tuple]:
             lambda r: r.address,
             lambda r: r.text,
         )
+    add(
+        lambda r: "",
+        [r for r in _x_crypto.ROWS if isinstance(r, _rmp.Row)],
+        lambda row, ins: _rmp._assert_row(row, ins),
+        lambda r: r.triple,
+        lambda r: None,
+        lambda r: r.address,
+        lambda r: r.text,
+    )
     add(
         lambda r: "",
         _x_ppc64.ROWS,

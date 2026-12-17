@@ -596,6 +596,12 @@ def _build_aarch64_specs() -> dict[str, AArch64Spec]:
             "sri",
             "aese",
             "aesd",
+            # The sve-aes2 multi-vector forms read and write a register pair:
+            # the AES rounds with the round key broadcast from a third
+            # operand, pmlal accumulating into its pair.
+            "aesemc",
+            "aesdimc",
+            "pmlal",
             "sdot",
             "udot",
             "usdot",
@@ -623,6 +629,55 @@ def _build_aarch64_specs() -> dict[str, AArch64Spec]:
             "rsubhn2",
         ),
         AArch64Spec(pattern="rmw_alu"),
+    )
+
+    # The cryptography extensions' dedicated forms whose first operand is an
+    # accumulator: the SHA-1, SHA-256 and SHA-512 combine and schedule forms,
+    # SM3's tt and part forms, and SM4's round form all read the state they
+    # overwrite.
+    add(
+        (
+            "sha1c",
+            "sha1p",
+            "sha1m",
+            "sha1su0",
+            "sha1su1",
+            "sha256h",
+            "sha256h2",
+            "sha256su0",
+            "sha256su1",
+            "sha512h",
+            "sha512h2",
+            "sha512su0",
+            "sha512su1",
+            "sm3tt1a",
+            "sm3tt1b",
+            "sm3tt2a",
+            "sm3tt2b",
+            "sm3partw1",
+            "sm3partw2",
+            "sm4e",
+        ),
+        AArch64Spec(pattern="rmw_alu"),
+    )
+
+    # The cryptography forms that write a fresh result: the fixed rotate of
+    # SHA-1, the SHA-3 helpers, SM3's ternary select and SM4's key-schedule
+    # form read only their sources. irg seeds a pointer with the modifier
+    # register; the third (SP default) operand of the two-register alias
+    # stays unprinted and the fork's lists do not carry it.
+    add(
+        (
+            "sha1h",
+            "eor3",
+            "rax1",
+            "xar",
+            "bcax",
+            "sm3ss1",
+            "sm4ekey",
+            "irg",
+        ),
+        AArch64Spec(pattern="alu"),
     )
 
     # General data-processing, FP, SIMD, SVE, SME instructions (write op0, read remaining).
@@ -808,6 +863,8 @@ def _build_aarch64_specs() -> dict[str, AArch64Spec]:
             "pmul",
             "pmull",
             "pmull2",
+            "pmullb",
+            "pmullt",
             "aesmc",
             "aesimc",
             "sqadd",

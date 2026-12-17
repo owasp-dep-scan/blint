@@ -38,6 +38,35 @@ from blint.lib.memsafe.model import (
 # architecture on the memory-safety fixtures.
 MODELLED_ARCHITECTURES = frozenset({"x86_64", "aarch64", "i386", "arm32"})
 
+# The platforms a rule can claim: a binary format together with the system
+# it targets. ELF splits in two because Android's bionic, linker and
+# FORTIFY layout differ from glibc and musl while the format is the same;
+# an ELF without Android evidence is ``elf-linux`` (the BSDs share its
+# System V ABI and get no libc family from the platform tables).
+PLATFORMS = frozenset({"elf-linux", "elf-android", "pe-windows", "macho-apple"})
+# The platforms with a measured precision: the subset gate and the corpus
+# tiers build for Linux, Windows and macOS. Android has no precision arm,
+# so a default-on rule does not claim it; the runner records each such
+# rule as not assessed there instead of applying the Linux measurement.
+MEASURED_PLATFORMS = frozenset({"elf-linux", "pe-windows", "macho-apple"})
+
+
+def platform_of(format: str | None, metadata: Mapping[str, Any]) -> str | None:
+    """The platform a binary targets, from its format and parsed metadata.
+
+    An ELF is ``elf-android`` when it carries ``.note.android.ident``
+    (``is_targeting_android``) or names the Android linker as its
+    interpreter, the evidence the API tables read for bionic; any other
+    ELF is ``elf-linux``. PE is ``pe-windows`` and Mach-O ``macho-apple``.
+    Other formats have no platform.
+    """
+    if format == "elf":
+        interpreter = str(metadata.get("interpreter") or "")
+        if metadata.get("is_targeting_android") or "/system/bin/linker" in interpreter:
+            return "elf-android"
+        return "elf-linux"
+    return {"pe": "pe-windows", "macho": "macho-apple"}.get(format or "")
+
 
 class UnknownRuleError(ValueError):
     """A rule selection named rules that are not registered."""
@@ -159,6 +188,11 @@ class FunctionContext:
     call_names: Mapping[int, str] = field(default_factory=dict)
     parsed_obj: Any = None
     memory: Any = None
+    # The function's language and the cross-language call sites the pass
+    # saw, which the trace and the safe-language gate read. Empty when the
+    # engine pass failed: no language was decided, no gate applies.
+    language: str = ""
+    crossings: Mapping[int, Any] = field(default_factory=dict)
 
 
 Detector = Callable[[FunctionContext], Iterable[Finding]]
@@ -174,19 +208,33 @@ class RegisteredRule:
     before calling it and never calls it on a function the pass did
     not converge on. ``architectures`` is the set of architecture
     names (the runner's spelling) the rule claims; ``None`` claims
-    every modelled architecture. A rule whose gate has not passed on
-    an architecture does not claim it, and the runner records the
-    function as not assessed for that rule rather than clean.
+    every modelled architecture. ``formats`` is the set of binary
+    formats (``elf``, ``pe``, ``macho``, ``wasm``, ``dex``) the rule
+    claims; ``None`` claims every format. ``platforms`` is the set of
+    platforms (see ``PLATFORMS``) the rule claims; ``None`` claims every
+    platform. A rule whose gate has not passed on an architecture or
+    platform does not claim it, and the runner records the function (or,
+    for a platform, the rule) as not assessed rather than clean.
     """
 
     metadata: RuleMetadata
     detector: Detector | None = None
     needs_engine: bool = False
     architectures: frozenset[str] | None = None
+    formats: frozenset[str] | None = None
+    platforms: frozenset[str] | None = None
 
-    def claims(self, architecture: str) -> bool:
-        """Whether this rule is assessed on ``architecture``."""
-        return self.architectures is None or architecture in self.architectures
+    def claims(
+        self, architecture: str, format: str | None = None, platform: str | None = None
+    ) -> bool:
+        """Whether this rule is assessed on ``architecture``, ``format`` and ``platform``."""
+        if self.architectures is not None and architecture not in self.architectures:
+            return False
+        if self.formats is not None and format is not None and format not in self.formats:
+            return False
+        return not (
+            self.platforms is not None and platform is not None and platform not in self.platforms
+        )
 
 
 _RULES: dict[str, RegisteredRule] = {}
@@ -198,12 +246,34 @@ def register_rule(
     *,
     needs_engine: bool = False,
     architectures: Iterable[str] | None = None,
+    formats: Iterable[str] | None = None,
+    platforms: Iterable[str] | None = None,
 ) -> None:
     """Add a rule to the registry. A rule id can be registered once."""
     if metadata.rule_id in _RULES:
         raise ValueError(f"rule {metadata.rule_id} is already registered")
     claimed = frozenset(architectures) if architectures is not None else None
-    _RULES[metadata.rule_id] = RegisteredRule(metadata, detector, needs_engine, claimed)
+    claimed_formats = frozenset(formats) if formats is not None else None
+    claimed_platforms = frozenset(platforms) if platforms is not None else None
+    if claimed_platforms is not None and not claimed_platforms <= PLATFORMS:
+        unknown = ", ".join(sorted(claimed_platforms - PLATFORMS))
+        raise ValueError(f"rule {metadata.rule_id} claims unknown platform(s): {unknown}")
+    _RULES[metadata.rule_id] = RegisteredRule(
+        metadata, detector, needs_engine, claimed, claimed_formats, claimed_platforms
+    )
+
+
+def platform_not_claimed(
+    selected: Iterable[RegisteredRule], architecture: str, format: str | None, platform: str | None
+) -> list[str]:
+    """The selected rules that claim the architecture and format but not the platform."""
+    return sorted(
+        rule.metadata.rule_id
+        for rule in selected
+        if rule.detector is not None
+        and rule.claims(architecture, format)
+        and not rule.claims(architecture, format, platform)
+    )
 
 
 def registered_rules() -> dict[str, RegisteredRule]:

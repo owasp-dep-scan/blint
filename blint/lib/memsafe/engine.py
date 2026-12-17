@@ -15,6 +15,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from blint.lib.abi import (
+    ABI_NOT_MODELLED,
+    BY_NAME,
     extract_evidence,
     resolve_convention,
 )
@@ -24,7 +26,7 @@ from blint.lib.disassembler import (
     build_addr_to_name_map,
     cfg_memory_view,
     fill_noreturn_calls,
-    import_name_of_call,
+    import_names_of_calls,
 )
 from blint.lib.memsafe.apis import ApiSummaryProvider
 from blint.lib.memsafe.driver import FunctionAnalysis, analyze_cfg
@@ -211,6 +213,9 @@ def analyze_function(
     memory: Any | None = None,
     params_from_input: bool | None = None,
     program_entry: bool = False,
+    convention_override: str | None = None,
+    driver_irp: bool = False,
+    function_end: int | None = None,
 ) -> FunctionAnalysis:
     """Analyse one function and return the states at its calls.
 
@@ -265,6 +270,20 @@ def analyze_function(
     convention, reason = resolve_convention(
         format_of(parsed_obj), arch_target, extract_evidence(parsed_obj)
     )
+    if convention_override is not None:
+        # One binary can hold functions of two conventions (Go's ABIInternal
+        # functions beside the C code cgo links in), so a caller that knows
+        # the function's convention names a record from the table. An
+        # unknown name is refused, never read as the binary's default.
+        override = BY_NAME.get(convention_override)
+        if override is None:
+            return FunctionAnalysis(
+                arch=arch,
+                convention="",
+                converged=False,
+                reason=ABI_NOT_MODELLED,
+            )
+        convention, reason = override, None
     if convention is None:
         return FunctionAnalysis(
             arch=arch,
@@ -321,13 +340,32 @@ def analyze_function(
         # The body's and the fragments' calls alike: a call that lands
         # on, or reads its target from, an address the import tables
         # name as no-return ends its path, and a summary provider sees
-        # the import a call lands on by that name alone.
+        # the import a call lands on by that name alone. A PIE calls
+        # its imports through a register the GOT slot was loaded into;
+        # the walk tracks that register so the copy and heap rules see
+        # the same import name the observation carries.
         fill_noreturn_calls(instructions, lookup, thumb=arch == "arm32")
-        for ins in instructions:
-            import_name = import_name_of_call(ins, lookup, thumb=arch == "arm32")
-            if import_name is not None:
-                import_names[ins.address] = import_name.name
-                import_libraries[ins.address] = import_name.library
+        for call_address, import_name in import_names_of_calls(
+            instructions, lookup, thumb=arch == "arm32"
+        ).items():
+            import_names[call_address] = import_name.name
+            import_libraries[call_address] = import_name.library
+    truncated = _truncated_branch(instructions[: segment_starts[0]] if segment_starts else instructions,
+                                  address, function_end, call_names, import_names)
+    if truncated is not None:
+        branch, target = truncated
+        # The listing stopped before the function did: the code past the
+        # decoded bytes is not in the CFG, so analysing the prefix alone
+        # would report its paths as the whole function.
+        return FunctionAnalysis(
+            arch=arch,
+            convention=convention.name,
+            converged=False,
+            reason=(
+                f"{TRUNCATED_DECODE}: the branch at {branch:#x} targets {target:#x}, "
+                f"inside the function (ends {function_end:#x}) but past the decoded bytes"
+            ),
+        )
     memory = memory if memory is not None else cfg_memory_view(parsed_obj)
     layout = None
     if arch in FRAME_ARCHITECTURES:
@@ -354,6 +392,13 @@ def analyze_function(
     # pools read their constants through it, and the i386 PIC thunk is
     # recognised from the bytes at its target.
     ctx.memory = memory
+    ctx.driver_irp = driver_irp
+    if function_end is not None and function_end > address:
+        ctx.function_span = (address, function_end)
+    if format_of(parsed_obj) == "macho":
+        from blint.lib.memsafe.objc import selector_tables
+
+        ctx.objc_selector_refs = selector_tables(parsed_obj)[0] or None
     if summary_provider is None:
         # Production runs with the API-summary provider: the table ships
         # with blint, and the provider answers from the binary's own
@@ -366,6 +411,45 @@ def analyze_function(
     analysis = analyze_cfg(instructions, cfg, ctx, call_names)
     analysis.frame = layout
     return analysis
+
+
+# The reason an analysis carries when the decode window ended before the
+# function did.
+TRUNCATED_DECODE = "truncated decode"
+
+
+def _truncated_branch(
+    instructions: list,
+    address: int,
+    function_end: int | None,
+    call_names: Mapping[int, str] | None,
+    import_names: Mapping[int, str],
+) -> tuple[int, int] | None:
+    """A direct branch into the function's own bytes past the decoded ones.
+
+    ``function_end`` is the end the caller knows for the function. A jump
+    or conditional branch whose target lies at or after the end of the
+    last decoded instruction and before ``function_end`` continues code
+    the listing cut off, unless the target is named (a tail call into a
+    function that starts there). Returns ``(branch, target)`` for the
+    first such branch, or None.
+    """
+    if not instructions or function_end is None or function_end <= address:
+        return None
+    decoded_end = max(ins.address + ins.size for ins in instructions)
+    if decoded_end >= function_end:
+        return None
+    names = call_names or {}
+    for ins in instructions:
+        if ins.kind not in (InstructionKind.JUMP, InstructionKind.COND_BRANCH):
+            continue
+        target = ins.target
+        if target is None or not decoded_end <= target < function_end:
+            continue
+        if target in names or ins.address in import_names:
+            continue
+        return ins.address, target
+    return None
 
 
 def analyze_call_instructions(

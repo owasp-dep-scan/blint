@@ -37,10 +37,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from blint.lib import languages
+from blint.lib.abi import ABI_NOT_MODELLED
 from blint.lib.finding_ids import binary_identity_digest
 
 # Importing the detectors package registers every rule it defines.
 from blint.lib.memsafe import detectors as _detectors  # noqa: F401
+from blint.lib.memsafe import safe_language
 from blint.lib.memsafe.isa.decode import normalize_arch
 from blint.lib.memsafe.model import (
     BinaryRef,
@@ -53,6 +56,7 @@ from blint.lib.memsafe.model import (
     NotAssessed,
     NotAssessedReason,
     SliceRef,
+    SuppressedFinding,
     is_identity_name,
     sort_findings,
 )
@@ -62,6 +66,8 @@ from blint.lib.memsafe.registry import (
     FunctionContext,
     FunctionNotAssessed,
     RegisteredRule,
+    platform_not_claimed,
+    platform_of,
     select_rules,
 )
 from blint.lib.similarity import function_fuzzy_hash
@@ -133,7 +139,12 @@ def is_analysable_unit(metadata: Mapping[str, Any]) -> bool:
 def binary_refs(file_path: str, metadata: Mapping[str, Any]) -> list[BinaryRef]:
     """One reference per analysable slice: a single one unless the file is a
     universal Mach-O, in which case the primary slice comes first."""
+    from blint.lib.utils import display_path
+
     sha256 = binary_identity_digest(dict(metadata), file_path)
+    # An archive member is extracted to a temporary file; the records name
+    # it the way the user sees it, as archive(member).
+    shown = display_path(file_path)
     fmt = binary_format(metadata)
     slices = metadata.get("slices") or []
     if metadata.get("is_universal") and len(slices) > 1:
@@ -143,7 +154,7 @@ def binary_refs(file_path: str, metadata: Mapping[str, Any]) -> list[BinaryRef]:
         )
         return [
             BinaryRef(
-                path=file_path,
+                path=shown,
                 sha256=sha256,
                 format=fmt,
                 architecture=_slice_architecture(entry, metadata),
@@ -158,7 +169,7 @@ def binary_refs(file_path: str, metadata: Mapping[str, Any]) -> list[BinaryRef]:
         ]
     return [
         BinaryRef(
-            path=file_path,
+            path=shown,
             sha256=sha256,
             format=fmt,
             architecture=architecture_of(metadata),
@@ -316,6 +327,53 @@ def _has_cfg(record: Mapping[str, Any]) -> bool:
     return isinstance(cfg, dict) and bool(cfg.get("blocks") or cfg.get("block_count"))
 
 
+def _encrypted_text(metadata: Mapping[str, Any]) -> bool:
+    """Whether the slice's text is FairPlay-encrypted (cryptid not zero)."""
+    if not metadata.get("is_encrypted"):
+        return False
+    info = metadata.get("encryption_info")
+    if isinstance(info, Mapping):
+        return bool(info.get("crypt_id", 0))
+    return True
+
+
+def _encrypted_record(
+    ref: BinaryRef,
+    known: Mapping[int, str | None],
+    metadata: Mapping[str, Any],
+    budget: Budget,
+) -> CoverageRecord:
+    """A slice with encrypted text: every function is not assessed.
+
+    The text is not decoded at all. The functions the metadata already
+    knows from unencrypted tables (function starts, symbols) are listed
+    one by one with the encryption as the reason; a file with no known
+    function gets the one binary-level entry.
+    """
+    info = metadata.get("encryption_info")
+    crypt_id = info.get("crypt_id") if isinstance(info, Mapping) else None
+    detail = "fairplay_encrypted" if crypt_id is None else f"cryptid={crypt_id}"
+    if not known:
+        return _binary_level(ref, 0, NotAssessedReason.ENCRYPTED_TEXT, detail, budget)
+    entries = tuple(
+        NotAssessed(
+            scope="function",
+            reason=NotAssessedReason.ENCRYPTED_TEXT,
+            address=address,
+            name=known.get(address),
+            detail=detail,
+        )
+        for address in sorted(known)
+    )
+    return CoverageRecord(
+        binary=ref,
+        functions_known=len(entries),
+        functions_analysed=0,
+        not_assessed=entries,
+        budget=BudgetUse(budget.max_function, budget.max_binary, 0),
+    )
+
+
 def _binary_level(
     ref: BinaryRef,
     known: int,
@@ -359,6 +417,7 @@ def analyze_binary(
     primary = refs[0]
     findings: list[Finding] = []
     below = 0
+    suppressed: list[SuppressedFinding] = []
     records: list[CoverageRecord] = []
     arch = primary.architecture
     known = known_functions(metadata, arch)
@@ -370,6 +429,8 @@ def analyze_binary(
                 primary, len(known), NotAssessedReason.UNKNOWN_ARCHITECTURE, no_model, budget
             )
         )
+    elif _encrypted_text(metadata):
+        records.append(_encrypted_record(primary, known, metadata, budget))
     elif metadata.get("disassembly_skipped"):
         records.append(
             _binary_level(
@@ -391,10 +452,11 @@ def analyze_binary(
             )
         )
     else:
-        record, found, below = _analyse_functions(
+        record, found, below, function_suppressed = _analyse_functions(
             primary, metadata, known, selected, threshold, budget, file_path, debug_dirs
         )
         findings.extend(found)
+        suppressed.extend(function_suppressed)
         records.append(record)
     # The other slices of a universal binary, in fat-index order, sharing
     # the one per-binary budget: when it runs out on an earlier slice, the
@@ -405,6 +467,16 @@ def analyze_binary(
         if other.slice is not None:
             blocks = metadata.get("slice_disassembly") or {}
             block = blocks.get(str(other.slice.index)) or {}
+        if block.get("disassembly_skipped") == "fairplay_encrypted" or _encrypted_text(block):
+            records.append(
+                _encrypted_record(
+                    other,
+                    known_functions(block, other.architecture) if block else {},
+                    block or {"is_encrypted": True},
+                    budget,
+                )
+            )
+            continue
         if block.get("disassembly_skipped"):
             records.append(
                 _binary_level(
@@ -440,11 +512,12 @@ def analyze_binary(
                 )
             )
             continue
-        record, found, extra_below = _analyse_functions(
+        record, found, extra_below, slice_suppressed = _analyse_functions(
             other, block, slice_known, selected, threshold, budget, file_path, debug_dirs
         )
         findings.extend(found)
         below += extra_below
+        suppressed.extend(slice_suppressed)
         records.append(record)
     ran = tuple(rule.metadata for rule in selected) if any(r.rules_run for r in records) else ()
     return MemorySafetyReport(
@@ -453,6 +526,7 @@ def analyze_binary(
         rules=ran,
         min_confidence=threshold,
         findings_below_min_confidence=below,
+        suppressed=tuple(suppressed),
     )
 
 
@@ -485,7 +559,7 @@ def _analyse_functions(
     budget: Budget,
     file_path: str = "",
     debug_dirs: list[str] | None = None,
-) -> tuple[CoverageRecord, list[Finding], int]:
+) -> tuple[CoverageRecord, list[Finding], int, list[SuppressedFinding]]:
     arch = ref.architecture
     # The slices of a universal binary share one budget; each record states
     # what its own slice spent, so the records add up to the binary's total.
@@ -495,6 +569,7 @@ def _analyse_functions(
     skipped = _skipped_functions(metadata)
     not_assessed: list[NotAssessed] = []
     findings: list[Finding] = []
+    suppressed: list[SuppressedFinding] = []
     below = 0
     analysed = 0
     all_starts = sorted(set(known) | set(disassembled))
@@ -505,6 +580,12 @@ def _analyse_functions(
     # architecture, over that range's functions only.
     has_detectors = any(rule.detector is not None for rule in selected)
     is_hybrid = arch in ("arm64ec", "arm64x")
+    # A rule that claims the format but not the platform the binary
+    # targets (a default-on rule on Android, which has no measured
+    # precision) is recorded once for the binary as not assessed, so the
+    # report never reads its silence as clean.
+    platform = platform_of(ref.format, metadata)
+    unclaimed_rules: set[str] = set()
     record_arch_of: dict[int, str] = {}
     if is_hybrid:
         for start_key, rec in disassembled.items():
@@ -523,7 +604,7 @@ def _analyse_functions(
             if farch not in MODELLED_ARCHITECTURES:
                 continue
             if not any(
-                rule.needs_engine and rule.claims(farch)
+                rule.needs_engine and rule.claims(farch, ref.format, platform)
                 for rule in selected
                 if rule.detector is not None
             ):
@@ -600,9 +681,28 @@ def _analyse_functions(
             applicable = [
                 rule
                 for rule in selected
-                if rule.detector is not None and rule.claims(function_arch)
+                if rule.detector is not None and rule.claims(function_arch, ref.format, platform)
             ]
+            unclaimed_rules.update(
+                platform_not_claimed(selected, function_arch, ref.format, platform)
+            )
             if has_detectors and not applicable:
+                if any(
+                    rule.detector is not None and rule.claims(function_arch, ref.format)
+                    for rule in selected
+                ):
+                    raise FunctionNotAssessed(
+                        NotAssessedReason.PLATFORM_NOT_CLAIMED,
+                        f"no selected rule has a measured precision on {platform}",
+                    )
+                if any(
+                    rule.detector is not None and rule.claims(function_arch)
+                    for rule in selected
+                ):
+                    raise FunctionNotAssessed(
+                        NotAssessedReason.PLATFORM_NOT_CLAIMED,
+                        f"no selected rule claims format {ref.format}",
+                    )
                 raise FunctionNotAssessed(
                     NotAssessedReason.UNKNOWN_ARCHITECTURE,
                     f"no selected rule claims {function_arch}",
@@ -656,8 +756,22 @@ def _analyse_functions(
                 call_names=engine.call_names if engine is not None else {},
                 parsed_obj=engine.parsed_obj if engine is not None else None,
                 memory=engine.memory if engine is not None else None,
+                language=safe_language.gating_language(engine.attribution, start)
+                if engine is not None
+                else "",
+                crossings=engine.crossings if engine is not None else {},
             )
             produced = _run_rules(applicable if has_detectors else selected, context)
+            if context.language:
+                produced, function_suppressed = safe_language.gate_findings(
+                    produced,
+                    context.language,
+                    analysis,
+                    context.crossings,
+                    context.call_names,
+                    context.import_names,
+                )
+                suppressed.extend(function_suppressed)
         except FunctionNotAssessed as stop:
             not_assessed.append(
                 NotAssessed(
@@ -690,6 +804,15 @@ def _analyse_functions(
                 findings.append(finding)
             else:
                 below += 1
+    for rule_id in sorted(unclaimed_rules):
+        not_assessed.append(
+            NotAssessed(
+                scope="rule",
+                reason=NotAssessedReason.PLATFORM_NOT_CLAIMED,
+                name=rule_id,
+                detail=f"no measured precision on {platform}",
+            )
+        )
     coverage = CoverageRecord(
         binary=ref,
         functions_known=len(all_starts),
@@ -702,7 +825,7 @@ def _analyse_functions(
         ),
         budget=BudgetUse(budget.max_function, budget.max_binary, budget.binary_used - used_before),
     )
-    return coverage, findings, below
+    return coverage, findings, below, suppressed
 
 
 def _run_rules(selected: list[RegisteredRule], context: FunctionContext) -> list[Finding]:
@@ -751,6 +874,11 @@ class _EnginePass:
     memory: Any = None
     error: str | None = None
     budget_hit: bool = False
+    # The per-function language attribution and the cross-language call
+    # sites the observations show. The safe-language gate reads both; a
+    # pass that failed carries neither and the gate never runs.
+    attribution: Any = None
+    crossings: dict[int, Any] = field(default_factory=dict)
 
 
 _FALLBACK_TRIPLES = {
@@ -768,7 +896,9 @@ def _reason_for_engine(analysis: Any) -> NotAssessedReason:
         return NotAssessedReason.BUDGET_EXHAUSTED
     if reason == "unknown architecture":
         return NotAssessedReason.UNKNOWN_ARCHITECTURE
-    if reason in ("no instructions", "no blocks"):
+    if reason in ("no instructions", "no blocks") or reason.startswith("truncated decode"):
+        # A direct branch into the function's own bytes past the decoded
+        # window leaves the control-flow graph incomplete.
         return NotAssessedReason.NO_CFG
     if reason == "decode failure":
         return NotAssessedReason.DECODER_DISAGREEMENT
@@ -776,7 +906,80 @@ def _reason_for_engine(analysis: Any) -> NotAssessedReason:
         return NotAssessedReason.BUDGET_EXHAUSTED
     if "unresolved indirect jump" in reason:
         return NotAssessedReason.UNSUPPORTED_INSTRUCTION
+    if reason == ABI_NOT_MODELLED:
+        return NotAssessedReason.ABI_NOT_MODELLED
     return NotAssessedReason.ANALYSIS_ERROR
+
+
+def _driver_irp_addresses(
+    metadata: Mapping[str, Any], disassembled: Mapping[int, Mapping[str, Any]]
+) -> frozenset[int]:
+    """The Windows driver dispatch routines whose second parameter is an IRP.
+
+    ``driver_ioctls`` records the functions that install an
+    IRP_MJ_DEVICE_CONTROL or IRP_MJ_INTERNAL_DEVICE_CONTROL handler; a
+    dispatch routine's signature is (PDEVICE_OBJECT, PIRP), so the
+    engine marks the IRP's request fields as input sources for those
+    function starts.
+    """
+    block = metadata.get("driver_ioctls")
+    if not isinstance(block, Mapping):
+        return frozenset()
+    by_name: dict[str, int] = {}
+    for address, record in disassembled.items():
+        name = str(record.get("name") or "")
+        if name:
+            by_name.setdefault(name, int(address))
+    found: set[int] = set()
+    # An ioctls entry names the function that reads the IRP's device-control
+    # parameters (the dispatch routine); that is the function whose second
+    # parameter is the IRP. The dispatch_handlers list names the installer
+    # (DriverEntry) that writes the routine into MajorFunction, whose second
+    # parameter is the registry path, not an IRP.
+    for entry in block.get("ioctls") or []:
+        if not isinstance(entry, Mapping):
+            continue
+        address = entry.get("address")
+        parsed: int | None = None
+        if isinstance(address, int):
+            parsed = address
+        elif isinstance(address, str) and address:
+            try:
+                parsed = int(address, 16) if address.lower().startswith("0x") else int(address)
+            except ValueError:
+                parsed = None
+        if parsed is None:
+            parsed = by_name.get(str(entry.get("function") or ""))
+        if parsed is not None:
+            found.add(parsed)
+    return frozenset(found)
+
+
+def _language_map_of(attribution: Any) -> dict[int, str]:
+    """The per-function language names the convention pass reads, or an
+    empty map when the attribution is unavailable."""
+    if attribution is None:
+        return {}
+    return {
+        address: record.language
+        for address, record in getattr(attribution, "by_address", {}).items()
+    }
+
+
+def _function_display_names(metadata: Mapping[str, Any], local: dict[int, str]) -> dict[int, str]:
+    """Function start to display name, from the engine's own list and the
+    metadata's function records (the pclntab names of a Go binary survive
+    stripping there)."""
+    names = dict(local)
+    for key in _FUNCTION_LISTS:
+        for entry in metadata.get(key) or ():
+            if not isinstance(entry, dict):
+                continue
+            address = _virtual_address(entry.get("address"), metadata, "")
+            name = entry.get("name")
+            if address is not None and name and address not in names:
+                names[address] = str(name)
+    return names
 
 
 def _parsed_object(file_path: str, ref: BinaryRef) -> Any:
@@ -789,7 +992,10 @@ def _parsed_object(file_path: str, ref: BinaryRef) -> Any:
             with contextlib.suppress(Exception):
                 return fat.at(ref.slice.index)
             return None
-        parsed = lief.parse(file_path)
+        if lief.is_pe(file_path):
+            parsed = lief.PE.parse(file_path, lief.PE.ParserConfig.all)
+        else:
+            parsed = lief.parse(file_path)
         if parsed is not None and hasattr(parsed, "at"):
             # A universal Mach-O read whole: the slice this record is
             # about is the one at the reference's index (0 here).
@@ -838,7 +1044,9 @@ def _engine_functions(
         if not size:
             continue
         functions.append(
-            LocalFunction(start, int(size), str(record.get("name") or ""))
+            LocalFunction(
+                start, int(size), str(record.get("name") or ""), size_exact=start in sized
+            )
         )
     return functions
 
@@ -887,6 +1095,11 @@ def _run_engine_pass(
         debug_info = _suppress_none(
             lambda: read_debug_info(file_path, lief_obj=parsed_obj, debug_dirs=debug_dirs)
         )
+        attribution = _suppress_none(
+            lambda: languages.attribute_functions(
+                dict(metadata), parsed_obj=parsed_obj, debug_info=debug_info
+            )
+        )
         cfi = _suppress_none(lambda: read_call_frame_info(parsed_obj))
         binary_names = _suppress_none(
             lambda: call_names_for_binary(dict(metadata), parsed_obj)
@@ -901,6 +1114,11 @@ def _run_engine_pass(
                     (key + base if key < base else key): value
                     for key, value in binary_names.items()
                 }
+        if attribution is not None:
+            for address, record in getattr(attribution, "by_address", {}).items():
+                name = getattr(record, "name", None) or ""
+                if name and int(address) not in binary_names:
+                    binary_names[int(address)] = name
         memory = cfg_memory_view(parsed_obj)
         out = pass_binary(
             parsed_obj,
@@ -912,6 +1130,9 @@ def _run_engine_pass(
             import_lookup=call_name_lookup(parsed_obj),
             memory=memory,
             max_steps=max_steps,
+            language_map=_language_map_of(attribution),
+            go_abi0=getattr(attribution, "go_abi0", None),
+            irp_functions=_driver_irp_addresses(metadata, disassembled),
         )
         targets = CallTargets.from_binary(parsed_obj, {fn.address: fn.size for fn in functions})
         provider = _detectors_provider(targets, out, parsed_obj)
@@ -938,6 +1159,38 @@ def _run_engine_pass(
                     import_names[observation.address] = targets.import_names[
                         observation.call_target
                     ]
+        # A local stdio wrapper (the inline snprintf, sprintf or sscanf of
+        # the MSVC and mingw-w64 headers over the UCRT's
+        # __stdio_common_v* entry points) is read as the library
+        # function it forwards to, so the rules keyed on that function's
+        # contract see its callers the way they see an imported call.
+        aliases = _stdio_wrapper_aliases(out.analyses, import_names, bound_calls)
+        for address, bound in bound_calls.items():
+            alias = aliases.get(bound)
+            if alias is not None and address not in import_names:
+                import_names[address] = (alias, "")
+        function_names = {
+            fn.address: fn.name
+            for fn in functions
+            if fn.name
+        }
+        display_names = _function_display_names(metadata, function_names)
+        if attribution is not None:
+            for address, record in getattr(attribution, "by_address", {}).items():
+                name = getattr(record, "name", None) or ""
+                current = display_names.get(address)
+                if name and (not current or current.startswith("sub_")):
+                    display_names[address] = name
+        crossings = _suppress_none(
+            lambda: safe_language.crossings_from_observations(
+                dict(out.analyses),
+                attribution,
+                import_names,
+                dict(binary_names),
+                display_names,
+                linkage_names=languages._import_linkage_names(dict(metadata)),
+            )
+        ) or {}
         return _EnginePass(
             analyses=dict(out.analyses),
             summaries=dict(out.summaries),
@@ -948,9 +1201,147 @@ def _run_engine_pass(
             parsed_obj=parsed_obj,
             memory=memory,
             budget_hit=bool(out.budget_hit),
+            attribution=attribution,
+            crossings=crossings,
         )
     except Exception as error:
         return _EnginePass(error=f"the engine pass failed: {type(error).__name__}: {error}")
+
+
+# The UCRT entry points the inline stdio wrappers forward to, and the
+# argument positions of each: options, buffer, count, format, locale,
+# va_list.
+_STDIO_COMMON = {"__stdio_common_vsprintf": "printf", "__stdio_common_vsscanf": "scanf"}
+# (kind, counted, forwards a va_list) -> the library function a wrapper is.
+_STDIO_WRAPPER_NAMES = {
+    ("printf", False, True): "vsprintf",
+    ("printf", True, True): "vsnprintf",
+    ("printf", False, False): "sprintf",
+    ("printf", True, False): "snprintf",
+    ("scanf", False, False): "sscanf",
+}
+
+
+def _call_arguments(analysis: Any, observation: Any, count: int) -> list[tuple[Any, Any]]:
+    """The first ``count`` argument readings of one call, stack positions included."""
+    from blint.lib.memsafe.transfer import argument_layout, argument_reading
+
+    fx = analysis.fixed_point
+    ctx = fx.ctx
+    layout = list(argument_layout(ctx))
+    registers = len(ctx.convention.integer_argument_registers)
+    stack = ctx.convention.stack
+    while len(layout) < count and registers and layout and all(slot and slot[0] == "reg" for slot in layout):
+        # A 64-bit layout lists the registers only; the positions past
+        # them sit in the outgoing stack slots the convention names.
+        layout.append(("stack", stack.first_offset + stack.slot_size * (len(layout) - registers)))
+    readings = []
+    for slot in layout[:count]:
+        readings.append(argument_reading(observation.state, ctx, slot) if slot else (None, None))
+    while len(readings) < count:
+        readings.append((None, None))
+    return readings
+
+
+def _param_of(reading: tuple[Any, Any]) -> int | None:
+    """The parameter an argument passes on unchanged, as a pointer or a value."""
+    from blint.lib.memsafe.state import RegionKind
+
+    ptr, value = reading
+    if ptr is not None:
+        if ptr.region.kind is RegionKind.PARAM and ptr.offset.as_constant() == 0:
+            return ptr.region.key if isinstance(ptr.region.key, int) else None
+        return None
+    if value is not None and getattr(value, "param_source", None) is not None and not value.is_constant:
+        return value.param_source
+    return None
+
+
+def _is_unbounded_count(reading: tuple[Any, Any]) -> bool:
+    """Whether a count argument is (size_t)-1, the "no limit" the wrappers pass."""
+    ptr, value = reading
+    constant = None
+    if value is not None and value.is_constant:
+        constant = value.as_constant()
+    elif ptr is not None and ptr.offset.as_constant() == 0 and isinstance(ptr.region.key, int):
+        constant = ptr.region.key
+    return constant is not None and constant in (0xFFFFFFFFFFFFFFFF, 0xFFFFFFFF)
+
+
+def _stdio_wrapper_aliases(
+    analyses: Mapping[int, Any],
+    import_names: Mapping[int, tuple[str, str]],
+    bound_calls: Mapping[int, int],
+) -> dict[int, str]:
+    """Local functions that only forward to a UCRT stdio entry point, by the name they stand for.
+
+    The innermost wrapper calls ``__stdio_common_vsprintf`` or
+    ``__stdio_common_vsscanf`` with its own parameters as the buffer,
+    the count (or ``(size_t)-1``), the format and the va_list. A
+    wrapper one level up calls that one with its own buffer, count and
+    format and a va_list pointing at its own variadic arguments, and a
+    wrapper that calls the entry point itself with its own buffer, count,
+    format and such a va_list (mingw's ``snprintf`` and ``sscanf``) is
+    read the same way. Only those shapes are read; anything else keeps the
+    function's own summary.
+    """
+    from blint.lib.memsafe.state import RegionKind
+
+    # function start -> (kind, counted, (buffer, count, format, va) parameter positions)
+    forwarders: dict[int, tuple[str, bool, tuple[int, int | None, int, int]]] = {}
+    aliases: dict[int, str] = {}
+    for start, analysis in analyses.items():
+        if getattr(analysis, "fixed_point", None) is None:
+            continue
+        for observation in analysis.observations or []:
+            name = import_names.get(observation.address, ("", ""))[0]
+            kind = _STDIO_COMMON.get(name)
+            if kind is None:
+                continue
+            args = _call_arguments(analysis, observation, 6)
+            buffer, fmt, va = _param_of(args[1]), _param_of(args[3]), _param_of(args[5])
+            counted = not _is_unbounded_count(args[2])
+            count = _param_of(args[2]) if counted else None
+            if buffer is None or fmt is None or (counted and count is None):
+                continue
+            va_ptr = args[5][0]
+            if va is None and va_ptr is not None and va_ptr.region.kind is RegionKind.FRAME:
+                # One wrapper does both steps: mingw's snprintf and sscanf
+                # build the va_list over their own variadic arguments and
+                # call the UCRT entry point directly.
+                if (buffer, count, fmt) == ((0, 1, 2) if counted else (0, None, 1)):
+                    name = _STDIO_WRAPPER_NAMES.get((kind, counted, False))
+                    if name is not None:
+                        aliases[start] = name
+                continue
+            if va is None:
+                continue
+            forwarders[start] = (kind, counted, (buffer, count, fmt, va))
+    for start, (kind, counted, (buffer, count, fmt, va)) in forwarders.items():
+        expected = (0, 1, 2, 3) if counted else (0, None, 1, 2)
+        if (buffer, count, fmt, va) == expected:
+            name = _STDIO_WRAPPER_NAMES.get((kind, counted, True))
+            if name is not None:
+                aliases[start] = name
+    for start, analysis in analyses.items():
+        if start in forwarders or getattr(analysis, "fixed_point", None) is None:
+            continue
+        for observation in analysis.observations or []:
+            inner = bound_calls.get(observation.address)
+            if inner not in forwarders:
+                continue
+            kind, counted, (buffer, count, fmt, va) = forwarders[inner]
+            args = _call_arguments(analysis, observation, max(buffer, count or 0, fmt, va) + 1)
+            va_ptr = args[va][0]
+            if va_ptr is None or va_ptr.region.kind is not RegionKind.FRAME:
+                continue
+            outer = (_param_of(args[buffer]), _param_of(args[count]) if counted else None, _param_of(args[fmt]))
+            if outer != ((0, 1, 2) if counted else (0, None, 1)):
+                continue
+            name = _STDIO_WRAPPER_NAMES.get((kind, counted, False))
+            if name is not None:
+                aliases[start] = name
+    return aliases
 
 
 def _suppress_none(produce: Any) -> Any:

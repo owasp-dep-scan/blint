@@ -304,6 +304,11 @@ class X86Spec:
     zero_idiom: bool = False
 
 
+# The eight block registers the wide Key Locker forms read and write; they
+# print no operand, the memory operand names only the wrapped-key block.
+_KEY_LOCKER_BLOCK_REGS: tuple[str, ...] = tuple(f"xmm{i}" for i in range(8))
+
+
 def _build_x86_specs() -> dict[str, X86Spec]:
     specs: dict[str, X86Spec] = {}
 
@@ -587,6 +592,7 @@ def _build_x86_specs() -> dict[str, X86Spec]:
             "pabsw",
             "pabsd",
             "aesimc",
+            "vaesimc",
         ),
         X86Spec(pattern="mov", default_mem_width=16),
     )
@@ -921,14 +927,91 @@ def _build_x86_specs() -> dict[str, X86Spec]:
             "aesenclast",
             "aesdec",
             "aesdeclast",
+            # The SHA-512 and SM3 extensions' two-operand message-schedule
+            # forms read and write their destination like the SSE originals.
+            "vsha512msg1",
+            "vsha512msg2",
             "sha1nexte",
             "sha1msg1",
             "sha1msg2",
-            "sha256rnds2",
             "sha256msg1",
             "sha256msg2",
         ),
         X86Spec(pattern="rmw_2", default_mem_width=16),
+    )
+    # sha256rnds2 takes the W+K sum through xmm0, which LLVM prints as an
+    # explicit third operand; the instruction reads it either way. The
+    # SHA-512 rounds and SM3's message forms read the state in their first
+    # operand and print all three operands.
+    specs["sha256rnds2"] = X86Spec(
+        pattern="rmw_r_r", default_mem_width=16, implicit_reads=("xmm0",)
+    )
+    add(
+        ("vsha512rnds2", "vsm3msg1", "vsm3msg2"),
+        X86Spec(pattern="rmw_r_r", default_mem_width=16),
+    )
+    # The VEX and EVEX forms of AES-NI, PCLMULQDQ and GFNI are
+    # non-destructive: the state comes from the second operand and the
+    # result goes to a first operand they do not read (Intel SDM, VAESENC,
+    # VPCLMULQDQ, VGF2P8AFFINEQB, VGF2P8MULB). The immediate of the
+    # carry-less multiply and the affine forms prints last.
+    add(
+        (
+            "vaesenc",
+            "vaesenclast",
+            "vaesdec",
+            "vaesdeclast",
+            "vpclmulqdq",
+            "vgf2p8affineqb",
+            "vgf2p8affineinvqb",
+            "vgf2p8mulb",
+        ),
+        X86Spec(pattern="vex_alu", default_mem_width=16),
+    )
+    # vpternlogd/q AND-NOT their destination into the result, so the
+    # destination is read; the AVX-512 lane-rotate forms of ChaCha and
+    # friends write a fresh register and take an immediate.
+    add(
+        ("vpternlogd", "vpternlogq"),
+        X86Spec(pattern="rmw_r_r", default_mem_width=64),
+    )
+    add(
+        ("vprold", "vprolq", "vprord", "vprorq"),
+        X86Spec(pattern="w_r_r", default_mem_width=64),
+    )
+    # The Key Locker AES forms run a whole 10 or 14 rounds from a wrapped-key
+    # handle in memory and report failure through flags.
+    add(
+        ("aesenc128kl", "aesdec128kl"),
+        X86Spec(pattern="rmw_2", default_mem_width=48, writes_flags=True),
+    )
+    add(
+        ("aesenc256kl", "aesdec256kl"),
+        X86Spec(pattern="rmw_2", default_mem_width=64, writes_flags=True),
+    )
+    # The wide forms operate on all eight block registers at once and load the
+    # same wrapped-key handle as the single-block forms, 384 bits (m384) for
+    # the 128-bit key and 512 bits (m512) for the 256-bit key; only the
+    # memory operand prints.
+    add(
+        ("aesencwide128kl", "aesdecwide128kl"),
+        X86Spec(
+            pattern="mem_read_1",
+            default_mem_width=48,
+            writes_flags=True,
+            implicit_reads=(_KEY_LOCKER_BLOCK_REGS),
+            implicit_writes=(_KEY_LOCKER_BLOCK_REGS),
+        ),
+    )
+    add(
+        ("aesencwide256kl", "aesdecwide256kl"),
+        X86Spec(
+            pattern="mem_read_1",
+            default_mem_width=64,
+            writes_flags=True,
+            implicit_reads=(_KEY_LOCKER_BLOCK_REGS),
+            implicit_writes=(_KEY_LOCKER_BLOCK_REGS),
+        ),
     )
     add(
         (
@@ -963,8 +1046,37 @@ def _build_x86_specs() -> dict[str, X86Spec]:
             "roundps",
             "roundpd",
             "aeskeygenassist",
+            "vaeskeygenassist",
+            # SM4's key-schedule and cipher rounds overwrite their
+            # destination; the round keys come from op1 and op2.
+            "vsm4key4",
+            "vsm4rnds4",
         ),
         X86Spec(pattern="w_r_r", default_mem_width=16),
+    )
+    # ENCODEKEY128/256 print two operands (error-bits destination, key GPR)
+    # and write the wrapped key across the block registers; the fork also
+    # lists the first block registers as read.
+    specs["encodekey128"] = X86Spec(
+        pattern="mov",
+        writes_flags=True,
+        implicit_reads=("xmm0",),
+        implicit_writes=("xmm0", "xmm1", "xmm2", "xmm4", "xmm5", "xmm6"),
+    )
+    specs["encodekey256"] = X86Spec(
+        pattern="mov",
+        writes_flags=True,
+        implicit_reads=("xmm0", "xmm1"),
+        implicit_writes=("xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6"),
+    )
+    # LOADIWKEY loads the internal wrapping key from its two register
+    # operands and XMM0, with the key source and flags in EAX (Intel SDM,
+    # LOADIWKEY xmm1, xmm2, <EAX>, <XMM0>); nothing in the register file is
+    # written.
+    specs["loadiwkey"] = X86Spec(
+        pattern="read_only",
+        writes_flags=True,
+        implicit_reads=("eax", "xmm0"),
     )
     # BMI forms take their memory width from the general-purpose operands.
     add(("andn", "bextr", "bzhi"), X86Spec(pattern="w_r_r", writes_flags=True))
@@ -992,8 +1104,60 @@ def _build_x86_specs() -> dict[str, X86Spec]:
             "cmppd",
             "cmpss",
             "sha1rnds4",
+            # The SSE GFNI affine transforms, SM3's round form and the
+            # AVX-512 IFMA pair read their first operand.
+            "vsm3rnds2",
+            "gf2p8affineqb",
+            "gf2p8affineinvqb",
+            "vpmadd52luq",
+            "vpmadd52huq",
         ),
         X86Spec(pattern="rmw_r_r", default_mem_width=16),
+    )
+    # The SSE form of GFNI's byte multiply reads its destination like the
+    # affine forms read theirs.
+    specs["gf2p8mulb"] = X86Spec(pattern="rmw_2", default_mem_width=16)
+    # VIA PadLock: the xcrypt block-cipher forms walk a buffer whose
+    # descriptors live in the fixed registers, the SHA forms read and update
+    # the state registers, and montmul and the RNG store follow the same
+    # calling convention. None of them prints an operand. The forms run
+    # under a rep prefix whose count is in RCX (blocks for xcrypt, the byte
+    # total for xsha), and the chaining modes take the IV pointer in RAX and
+    # leave it pointing at the last IV, as the Linux padlock drivers'
+    # register constraints state.
+    add(
+        ("xcryptecb",),
+        X86Spec(
+            pattern="no_ops",
+            implicit_reads=("rbx", "rcx", "rdx", "rsi", "rdi"),
+            implicit_writes=("rsi", "rdi"),
+        ),
+    )
+    add(
+        ("xcryptcbc", "xcryptctr", "xcryptcfb", "xcryptofb"),
+        X86Spec(
+            pattern="no_ops",
+            implicit_reads=("rax", "rbx", "rcx", "rdx", "rsi", "rdi"),
+            implicit_writes=("rax", "rsi", "rdi"),
+        ),
+    )
+    add(
+        ("xsha1", "xsha256"),
+        X86Spec(
+            pattern="no_ops",
+            implicit_reads=("rax", "rcx", "rsi", "rdi"),
+            implicit_writes=("rax", "rsi", "rdi"),
+        ),
+    )
+    specs["montmul"] = X86Spec(
+        pattern="no_ops",
+        implicit_reads=("rax", "rsi"),
+        implicit_writes=("rax", "rdx", "rsi"),
+    )
+    specs["xstorerng"] = X86Spec(
+        pattern="no_ops",
+        implicit_reads=("rdx", "rdi"),
+        implicit_writes=("rax", "rdi"),
     )
     specs["pinsrb"] = X86Spec(pattern="rmw_r_r", default_mem_width=1)
     specs["pinsrw"] = X86Spec(pattern="rmw_r_r", default_mem_width=2)

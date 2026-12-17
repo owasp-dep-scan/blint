@@ -318,6 +318,17 @@ def parse_ppc64(
         regs_read.extend((r1, r2))
         immediates.append(Immediate(value=imm))
 
+    elif pat == "dst_3src_imm":
+        if len(ops) != 5:
+            return _fail(f"expected 5 operands for {mnemonic}")
+        r0, r1, r2, r3 = _reg(ops[0]), _reg(ops[1]), _reg(ops[2]), _reg(ops[3])
+        imm = parse_signed_int(ops[4])
+        if r0 is None or r1 is None or r2 is None or r3 is None or imm is None:
+            return _fail(f"invalid operands for {mnemonic}")
+        regs_written.append(r0)
+        regs_read.extend((r1, r2, r3))
+        immediates.append(Immediate(value=imm))
+
     elif pat == "dst_src_imm":
         if len(ops) != 3:
             return _fail(f"expected 3 operands for {mnemonic}")

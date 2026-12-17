@@ -1,0 +1,12 @@
+[package]
+name = "panic_guards"
+version = "0.1.0"
+edition = "2021"
+publish = false
+build = "build.rs"
+[lib]
+crate-type = ["cdylib"]
+path = "src/panic_guards.rs"
+[profile.dev]
+debug = false
+strip = false

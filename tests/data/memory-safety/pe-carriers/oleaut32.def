@@ -1,0 +1,4 @@
+LIBRARY oleaut32.dll
+EXPORTS
+SysAllocString
+SysFreeString

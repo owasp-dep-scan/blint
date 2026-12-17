@@ -1,0 +1,5 @@
+LIBRARY kernel32.dll
+EXPORTS
+HeapAlloc
+HeapFree
+LocalFree

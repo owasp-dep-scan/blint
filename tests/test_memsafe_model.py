@@ -18,12 +18,14 @@ from blint.lib.memsafe.model import (
     CoverageRecord,
     Finding,
     InvalidRecordError,
+    MemorySafetyReport,
     NotAssessed,
     NotAssessedReason,
     RuleMetadata,
     Severity,
     SliceRef,
     SourcePosition,
+    SuppressedFinding,
     TraceRole,
     TraceStep,
     function_identity,
@@ -428,3 +430,16 @@ def test_budget_refuses_every_function_after_the_binary_limit():
 def test_budget_refuses_limits_that_are_not_whole_non_negative_numbers(bad):
     with pytest.raises(ValueError, match="whole number of 0 or more"):
         Budget(bad, 0)
+
+
+def test_merged_report_keeps_both_suppressed_lists():
+    first = SuppressedFinding(
+        "BLINT-MS-COPY-001", 121, 0x1000, "f", "Rust", "no crossing and no raw access"
+    )
+    second = SuppressedFinding(
+        "BLINT-MS-STACK-002", 562, 0x2000, "g", "Go", "no crossing and no raw access"
+    )
+    merged = MemorySafetyReport(suppressed=(first,)).merged(
+        MemorySafetyReport(suppressed=(second,))
+    )
+    assert merged.suppressed == (first, second)

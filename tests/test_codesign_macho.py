@@ -656,3 +656,14 @@ def test_real_signature_fields_match_codesign():
             assert directory["platform_id"] == int(platform.group(1))
         cdhash = re.search(r"^CDHash=(\w+)$", info, re.MULTILINE).group(1)
         assert detail["effective_cdhash"] == cdhash
+
+
+def test_malformed_xml_entitlements_are_recorded_not_raised():
+    from blint.lib.codesign_macho import _parse_entitlements_payload
+
+    truncated = b'<?xml version="1.0"?><plist version="1.0"><dict><key>a</key>'
+    undefined_entity = b"<plist><dict>&undefined;</dict></plist>"
+    assert _parse_entitlements_payload(truncated, "xml") == {"decode_error": "xml_ExpatError"}
+    assert _parse_entitlements_payload(undefined_entity, "xml") == {
+        "decode_error": "xml_ExpatError"
+    }

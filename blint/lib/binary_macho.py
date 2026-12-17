@@ -171,11 +171,17 @@ def parse_macho_symbols(symbols) -> tuple[list[dict], str]:
             is_debug_path = (getattr(symbol, "raw_type", 0) or 0) in MACHO_DEBUG_PATH_STABS
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", category=RuntimeWarning)
+                # The linkage name is kept when demangling changed it, as the
+                # ELF reader does: an import's language (a Swift stdlib
+                # ``$s`` name against a C one) and its match in another
+                # image's export trie both read the mangled spelling.
+                raw_name = symbol.name if isinstance(symbol.name, str) else ""
                 symbols_list.append(
                     {
                         **({"debug_map_path": True} if is_debug_path else {}),
                         "name": (f"{libname}::{symbol_name}" if libname else symbol_name),
                         "short_name": symbol_name,
+                        **({"raw_name": raw_name} if raw_name and raw_name != symbol_name else {}),
                         "category": symbol.category,
                         "type": symbol.type,
                         "num_sections": symbol.numberof_sections,
@@ -853,7 +859,8 @@ def _macho_content_segment_ranges(parsed_obj) -> tuple[list, list] | None:
         if fsz <= 0:
             continue
         file_ranges.append((fo, fo + fsz))
-        virtual_ranges.append((va, va + (vsz if vsz > 0 else fsz)))
+        if vsz > 0:
+            virtual_ranges.append((va, va + vsz))
     if not virtual_ranges or not file_ranges:
         return None
     return virtual_ranges, file_ranges
@@ -1122,6 +1129,42 @@ def merge_macho_objc_functions(metadata: dict) -> dict:
     return metadata
 
 
+def _drop_unwind_sentinel(functions: list | None, parsed_obj) -> list:
+    """Remove the compact unwind table's end marker and stub entries.
+
+    The last first-level entry of ``__unwind_info`` is a sentinel whose
+    function offset is the end of the code it covers; Apple's linker
+    writes one byte past that end. LIEF lists it as a nameless function
+    at the end of a ``__TEXT`` section plus one, an address no
+    instruction starts at. A nameless entry inside a stub section is a
+    linker trampoline, not a function the program defines.
+    """
+    from blint.lib.funcdisc.complete import MACHO_STUB_SECTIONS
+
+    if not functions:
+        return functions or []
+    section_ends: set[int] = set()
+    stub_ranges: list[tuple[int, int]] = []
+    with contextlib.suppress(AttributeError, TypeError, ValueError):
+        for section in parsed_obj.sections:
+            if getattr(section, "segment_name", "") != "__TEXT" or not int(section.size):
+                continue
+            start = int(section.virtual_address)
+            section_ends.add(start + int(section.size))
+            if section.name in MACHO_STUB_SECTIONS:
+                stub_ranges.append((start, start + int(section.size)))
+    kept = []
+    for entry in functions:
+        address = _parse_address(entry.get("address"))
+        if address is not None and not entry.get("name"):
+            if address - 1 in section_ends:
+                continue
+            if any(start <= address < end for start, end in stub_ranges):
+                continue
+        kept.append(entry)
+    return kept
+
+
 def add_mach0_functions(metadata: dict, parsed_obj: lief.MachO.Binary) -> dict:
     """Extracts MachO functions and symbols from the parsed object and adds them to the metadata.
 
@@ -1193,6 +1236,8 @@ def add_mach0_functions(metadata: dict, parsed_obj: lief.MachO.Binary) -> dict:
         metadata[list_key], space_stats[list_key] = _normalize_macho_function_list(
             metadata.get(list_key), ranges, imagebase
         )
+    for list_key in ("functions", "ctor_functions", "unwind_functions"):
+        metadata[list_key] = _drop_unwind_sentinel(metadata.get(list_key), parsed_obj)
     ambiguous = sum(s["ambiguous"] for s in space_stats.values())
     unresolved = sum(s["unresolved"] for s in space_stats.values())
     metadata["macho_function_address_space"] = {

@@ -1,0 +1,12 @@
+[package]
+name = "ffi_fixtures"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/ffi_fixtures.rs"
+
+[profile.release]
+debug = true

@@ -516,6 +516,10 @@ ROWS: tuple[Row, ...] = (
         read_regs=(),
         write_regs=("r0:32",),
     ),
+    # The generic coprocessor forms (cdp, and ldc/stc for coprocessors other
+    # than 14) are ARMv7 encodings the ARMv8 decode features reject; the
+    # decode retries them without those features, so they keep their ARMv7
+    # forms beside the CP14 and CP15 ones.
     arm(
         "cdp_selectors",
         "831712ee",
@@ -523,6 +527,15 @@ ROWS: tuple[Row, ...] = (
         imms=(1, 4),
         read_regs=(),
         write_regs=(),
+    ),
+    arm(
+        "mrrc_selectors",
+        "172f53ec",
+        "mrrc p15, #1, r2, r3, c7",
+        writes=("r2", "r3"),
+        imms=(1,),
+        read_regs=(),
+        write_regs=("r2:32", "r3:32"),
     ),
     # blx through lr reads lr by name and writes the return address into
     # lr implicitly, in both states.
@@ -652,6 +665,69 @@ ROWS: tuple[Row, ...] = (
     ),
     # Coprocessor loads and stores transfer at least the first word; the
     # coprocessor decides how many more.
+    arm(
+        "ldc_pre_zero_negative_p14",
+        "004e35ed",
+        "ldc p14, c4, [r5, #-0]!",
+        reads=("r5",),
+        writes=("r5",),
+        mem=(Mem("r5", width=4, wb=PRE, wb_offset=0),),
+        read_regs=("r5:32",),
+        write_regs=("r5:32",),
+        imms=(),
+    ),
+    arm(
+        "stc_offset",
+        "a74e81ed",
+        "stc p14, c4, [r1, #668]",
+        reads=("r1",),
+        mem=(Mem("r1", disp=668, width=4, direction=W),),
+        read_regs=("r1:32",),
+        write_regs=(),
+        imms=(),
+    ),
+    arm(
+        "ldcl_post_negative",
+        "705e72ec",
+        "ldcl p14, c5, [r2], #-448",
+        reads=("r2",),
+        writes=("r2",),
+        mem=(Mem("r2", width=4, wb=POST, wb_offset=-448),),
+        read_regs=("r2:32",),
+        write_regs=("r2:32",),
+        imms=(),
+    ),
+    arm(
+        "ldcl_pre_negative_p14",
+        "705e72ed",
+        "ldcl p14, c5, [r2, #-448]!",
+        reads=("r2",),
+        writes=("r2",),
+        mem=(Mem("r2", disp=-448, width=4, wb=PRE, wb_offset=-448),),
+        read_regs=("r2:32",),
+        write_regs=("r2:32",),
+        imms=(),
+    ),
+    arm(
+        "ldc_unindexed_option_p14",
+        "dd4e97ec",
+        "ldc p14, c4, [r7], {221}",
+        reads=("r7",),
+        mem=(Mem("r7", width=4),),
+        read_regs=("r7:32",),
+        write_regs=(),
+        imms=(),
+    ),
+    thumb(
+        "ldc_offset_thumb_p14",
+        "95ed024e",
+        "ldc p14, c4, [r5, #8]",
+        reads=("r5",),
+        mem=(Mem("r5", disp=8, width=4),),
+        read_regs=("r5:32",),
+        write_regs=(),
+        imms=(),
+    ),
     arm(
         "ldc_pre_zero_negative",
         "003635ed",

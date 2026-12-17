@@ -35,6 +35,7 @@ promise that they write only their arguments.
 from __future__ import annotations
 
 import contextlib
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -58,6 +59,7 @@ FAMILIES = (
     "ucrt",
     "mingw",
     "wasi",
+    "win32",
     "libstdcxx",
     "libcxx",
     "msvccxx",
@@ -148,6 +150,11 @@ class WriteSpec:
     length: LengthSpec
     bound: str = "at-most"
     zeroed: bool = False
+    # A destination-size argument the callee checks before writing
+    # (the ``_s`` secure CRT functions): the write happens only when
+    # the length is within this limit, so a length above it is a
+    # refused call, not an overflow.
+    limit: LengthSpec | None = None
 
 
 @dataclass(frozen=True)
@@ -716,17 +723,24 @@ def _validate_writes(raw: Any, where: str) -> tuple[WriteSpec, ...]:
             _fail(where, f"writes: position {index} is negative")
         if not isinstance(spec, dict) or "length" not in spec:
             _fail(where, f"writes: position {index} needs a 'length'")
-        unknown_keys = sorted(set(spec) - {"length", "bound", "zeroed"})
+        unknown_keys = sorted(set(spec) - {"length", "bound", "zeroed", "limit"})
         if unknown_keys:
             _fail(where, f"writes: position {index}: unknown keys {unknown_keys}")
         bound = spec.get("bound", "at-most")
         if bound not in ("at-most", "exact"):
             _fail(where, f"writes: position {index}: bound is 'at-most' or 'exact'")
+        limit_raw = spec.get("limit")
+        limit = None
+        if limit_raw is not None:
+            limit = _validate_length(limit_raw, where, f"writes: position {index} limit")
+            if limit.is_unknown:
+                _fail(where, f"writes: position {index}: limit must name an argument or a constant")
         writes.append(
             WriteSpec(
                 position=index,
                 length=_validate_length(spec["length"], where, f"writes: position {index} length"),
                 bound=bound,
+                limit=limit,
                 zeroed=bool(spec.get("zeroed", False)),
             )
         )
@@ -892,6 +906,42 @@ def _has_android_note(parsed_obj: Any) -> bool:
                 return True
         return any(section.name == ".note.android.ident" for section in parsed_obj.sections)
     return False
+
+
+def _objc_selector_entry(
+    call: CallSite, selector_strings: Mapping[int, str]
+) -> str | None:
+    """The selector entry name of an Objective-C message send, if known.
+
+    A selector stub carries its selector in the symbol name the linker
+    gives it (``objc_msgSend$copy``). A call to plain ``objc_msgSend``
+    carries the selector pointer in its second argument; the engine
+    resolves a load from ``__objc_selrefs`` to the string the table
+    holds, so the argument address maps back to the selector name. A
+    selector the table does not know returns None and the call stays
+    conservative.
+    """
+    raw = (call.import_name or call.name or "").strip()
+    plain = raw.removeprefix("_")
+    if plain.startswith("objc_msgSend$"):
+        return plain
+    if plain not in ("objc_msgSend", "objc_msgSendSuper2"):
+        # objc_msgSend_stret's selector sits after its hidden structure
+        # return argument, and no selector stub uses it, so the call
+        # keeps the conservative effect.
+        return None
+    if len(call.argument_addresses) > 1:
+        address = call.argument_addresses[1]
+        if isinstance(address, int):
+            selector = selector_strings.get(address)
+            if selector:
+                if plain == "objc_msgSendSuper2" and selector not in ("alloc", "copy"):
+                    # objc_msgSendSuper2's first argument is the
+                    # objc_super structure, not the receiver, so the
+                    # receiver-taking selectors cannot be summarised.
+                    return None
+                return f"objc_msgSend${selector}"
+    return None
 
 
 def platform_families(parsed_obj: Any) -> tuple[str, ...]:
@@ -1169,6 +1219,8 @@ def _widest_named_position(entry: ApiEntry) -> int:
     for spec in entry.writes:
         if spec.length.argument is not None:
             positions.append(spec.length.argument)
+        if spec.limit is not None and spec.limit.argument is not None:
+            positions.append(spec.limit.argument)
     return max(positions, default=-1)
 
 
@@ -1231,12 +1283,14 @@ class ApiSummaryProvider:
         reader: MemoryReader,
         hooked: bool = False,
         defined_names: frozenset[str] = frozenset(),
+        selector_strings: Mapping[int, str] | None = None,
     ) -> None:
         self._table = table
         self._families = families
         self._reader = reader
         self._hooked = hooked
         self._defined_names = defined_names
+        self._selector_strings = dict(selector_strings or {})
 
     @property
     def reader(self) -> MemoryReader:
@@ -1253,12 +1307,28 @@ class ApiSummaryProvider:
         """The provider for one binary, built from its own tables."""
         table = table if table is not None else load()
         imported, defined = _imported_and_defined_names(parsed_obj)
+        selector_strings: dict[int, str] = {}
+        with contextlib.suppress(Exception):
+            from blint.lib.memsafe.objc import selector_tables
+
+            selector_strings = selector_tables(parsed_obj)[1]
+        families = platform_families(parsed_obj)
+        with contextlib.suppress(Exception):
+            import lief
+
+            if isinstance(parsed_obj, lief.PE.Binary):
+                # The Windows system DLLs (kernel32, ntdll, ole32, ws2_32)
+                # are there for every PE, including one that links its C
+                # runtime statically (MSVC /MT) or links none, so their
+                # entries apply whatever the C runtime imports say.
+                families = (*families, "win32")
         return cls(
             table,
-            platform_families(parsed_obj),
+            families,
             MemoryReader(parsed_obj),
             hooked=bool(imported & table.hook_names) or bool(defined & table.heap_names) or "\0unreadable" in defined,
             defined_names=frozenset(defined),
+            selector_strings=selector_strings,
         )
 
     @property
@@ -1269,6 +1339,13 @@ class ApiSummaryProvider:
     def hooked(self) -> bool:
         return self._hooked
 
+    def selector_entry(self, call: CallSite) -> ApiEntry | None:
+        """The table entry of an Objective-C message send, if its selector has one."""
+        selector_name = _objc_selector_entry(call, self._selector_strings)
+        if selector_name is None:
+            return None
+        return self._table.lookup(selector_name, self._families, "")
+
     def summary_for(self, call: CallSite, *, format_proved: bool = False) -> CallSummary | None:
         """The summary for one call, or None for the conservative rule.
 
@@ -1277,14 +1354,25 @@ class ApiSummaryProvider:
         it passes on is its own parameter: the gate then runs at each
         caller of the function instead, on the string the caller passes.
         """
-        if not call.import_name:
-            return None
-        if call.import_name in self._defined_names:
-            # The stub names a function the binary defines: the program's
-            # own code sits behind the library's name, and no entry's
-            # promise holds for it.
-            return None
-        entry = self._table.lookup(call.import_name, self._families, call.import_library)
+        selector_name = _objc_selector_entry(call, self._selector_strings)
+        if selector_name is not None:
+            # A selector stub or a resolved selector: the entry is the
+            # selector's contract, not an import of the same spelling.
+            entry = self._table.lookup(selector_name, self._families, "")
+            if entry is None:
+                return None
+            lookup_name = selector_name
+        else:
+            if not call.import_name:
+                return None
+            if call.import_name in self._defined_names:
+                # The stub names a function the binary defines: the program's
+                # own code sits behind the library's name, and no entry's
+                # promise holds for it.
+                return None
+            lookup_name = call.import_name
+            entry = self._table.lookup(lookup_name, self._families, call.import_library)
+        _ = lookup_name
         if entry is None:
             return None
         if entry.returns_twice:

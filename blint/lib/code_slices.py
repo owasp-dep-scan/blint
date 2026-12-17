@@ -299,12 +299,31 @@ def disassemble_universal_slices(exe_file: str, metadata: dict) -> None:
             "binary_type": "MachO",
         }
         blocks[str(index)] = block
-        if slice_entry.get("is_encrypted"):
-            block["disassembly_skipped"] = "fairplay_encrypted"
-            continue
         slice_obj = fat.at(index)
         if not slice_obj or isinstance(slice_obj, lief.lief_errors):
             block["disassembly_skipped"] = "slice_not_parseable"
+            continue
+        if slice_entry.get("is_encrypted"):
+            block["disassembly_skipped"] = "fairplay_encrypted"
+            block["is_encrypted"] = True
+            with contextlib.suppress(AttributeError, TypeError):
+                encryption = slice_obj.encryption_info
+                if encryption is not None and not isinstance(encryption, lief.lief_errors):
+                    block["encryption_info"] = {
+                        "crypt_id": getattr(encryption, "crypt_id", 0),
+                        "crypt_offset": getattr(encryption, "crypt_offset", 0),
+                        "crypt_size": getattr(encryption, "crypt_size", 0),
+                    }
+            slice_meta: dict = {
+                "binary_type": "MachO",
+                "name": exe_file,
+                "imagebase": slice_obj.imagebase,
+            }
+            with contextlib.suppress(Exception):
+                add_mach0_functions(slice_meta, slice_obj)
+                for list_key in ("functions", "ctor_functions", "unwind_functions"):
+                    if slice_meta.get(list_key):
+                        block[list_key] = slice_meta[list_key]
             continue
         triple = _slice_target_triple(metadata, slice_entry)
         convention, convention_reason = resolve_convention("MachO", triple)

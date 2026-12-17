@@ -241,7 +241,15 @@ def decode_function_bytes(
     if norm == "ppc64le" and not stop_at_undecodable:
         decoded, runs = _decode_ppc64_runs_structured(instance, byte_data, address)
     else:
-        decoded = _decode_prefix_structured(instance, byte_data, address)
+        # ARM32 retries a word the ARMv8 decode features reject without
+        # them (see decode._arm32_pre_v8_instance).
+        decoded = _decode._decode_prefix(
+            instance,
+            byte_data,
+            address,
+            fallback=_decode._arm32_pre_v8_instance(nyx_triple, cpu or default_cpu, merged_feats),
+            structured=True,
+        )
         consumed = sum(len(ins.bytes) for ins in decoded)
         if consumed < len(byte_data) and not stop_at_undecodable:
             runs = [(consumed, len(byte_data))]
@@ -287,6 +295,7 @@ def decode_binary_function(
         _arm32_mode_at,
         _arm32_section_for_address,
         _is_arm32_target,
+        decode_cpu_for_arch,
         mips_cpu_from_elf,
     )
 
@@ -303,8 +312,11 @@ def decode_binary_function(
         norm = normalize_arch(arch_target)
         cpu = ""
         if norm in ("mips32", "mips64"):
-            # The ISA level in e_flags; decode_function_bytes falls back to r2.
+            # The ISA level, or the Octeon machine value, in e_flags;
+            # decode_function_bytes falls back to r2.
             cpu = mips_cpu_from_elf(parsed_obj)
+        elif norm == "s390x" or norm == "ppc64le":
+            cpu = decode_cpu_for_arch(arch_target)
         return decode_function_bytes(
             byte_data,
             address=aligned,
@@ -327,7 +339,10 @@ def decode_binary_function(
             continue
         span_mode = _arm32_mode_at(sec_modes, span_start) or fn_mode
         if span_mode == "data":
-            continue
+            if fn_mode in ("arm", "thumb"):
+                span_mode = fn_mode
+            else:
+                continue
         results.extend(
             decode_function_bytes(
                 span_bytes,
@@ -456,6 +471,10 @@ def build_instructions(
         from blint.lib.memsafe.isa.structured_ppc64 import build_ppc64
 
         return [build_ppc64(ins, arch=norm) for ins, _m in items]
+    if norm == "s390x":
+        from blint.lib.memsafe.isa.structured_s390x import build_s390x
+
+        return [build_s390x(ins, arch=norm) for ins, _m in items]
     return [
         not_parsed(
             ins,
