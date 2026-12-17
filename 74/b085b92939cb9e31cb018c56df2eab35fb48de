@@ -1,0 +1,19 @@
+blint/lib/memsafe/detectors/fd_rules.py
+  s_4103536ba0bfe0::t_77198871fa9629 525-550,552-555
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "74b085b92939cb9e31cb018c56df2eab35fb48de",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
