@@ -1,0 +1,21 @@
+.gitattributes
+  s_4103536ba0bfe0::t_80bcaeb2c99a67 1-13
+tests/test_memsafe_review_p21_archive_paths.py
+  s_4103536ba0bfe0::t_c020f0f758df96 46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1f83be78bc19346bf24fdb27493bc2627a3db72e",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
