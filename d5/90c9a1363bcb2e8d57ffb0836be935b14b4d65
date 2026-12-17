@@ -1,0 +1,19 @@
+tests/data/memory-safety/apis-prototypes.json
+  s_4103536ba0bfe0::t_c452f1b76bfcec 1707-1708,1714-1716
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d590c9a1363bcb2e8d57ffb0836be935b14b4d65",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
