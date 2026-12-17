@@ -1,0 +1,42 @@
+blint/lib/funcdisc/complete.py
+  s_4103536ba0bfe0::t_9fbacc7f39b888 594-597
+  s_4103536ba0bfe0::t_3f2930ec7f8fa6 444-448
+  s_4103536ba0bfe0::t_275ea7049838b6 440-441,531,551
+  s_4103536ba0bfe0::t_78306b3812f895 34-35,435-439,442-443,449-504,506-521,523-526,530,532-533,535-550,553-555,562-564,568-582,599,602,604-606,618-625
+  s_4103536ba0bfe0::t_ab5ea33051c95e 505,522,527-529,534
+  s_4103536ba0bfe0::t_da1a2f30797a1e 552
+  s_4103536ba0bfe0::t_9e38a983ef12b4 556-561,565-567
+tests/data/memory-safety/build.py
+  s_4103536ba0bfe0::t_b0251cee8ed02f 142-143,159
+  s_4103536ba0bfe0::t_d4a96757388f2c 105-106,157-158
+tests/data/memory-safety/manifest.json
+  s_4103536ba0bfe0::t_8da520da3c3930 1756-1767,3188-3199
+tests/test_funcdisc_pe_i386.py
+  s_4103536ba0bfe0::t_0e9f98c526b893 114
+  s_4103536ba0bfe0::t_dba7b8bec869a6 1-58,63-113,115-122
+  s_4103536ba0bfe0::t_8207979f734e24 59-62
+tests/data/memory-safety/truth-index.json
+  s_4103536ba0bfe0::t_ac8035fc39228c 3134-3160
+tests/data/memory-safety/pe-i386/build.sh
+  s_4103536ba0bfe0::t_b6adc308a63585 1-37
+tests/data/memory-safety/pe-i386/i386_funcs.c
+  s_4103536ba0bfe0::t_aa3d64b561e492 1-31
+tests/data/memory-safety/pe-i386/msvc_style.s
+  s_4103536ba0bfe0::t_7cee8ef0caa4ea 1-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "98eae3e975934eaa28355d1d21e5d9b0d077f2b4",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
