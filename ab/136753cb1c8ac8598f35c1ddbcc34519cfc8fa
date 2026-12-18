@@ -1,0 +1,55 @@
+blint/data/func_signatures.json
+  s_4103536ba0bfe0::t_d70a99bb62d943 1
+blint/lib/binary.py
+  s_4103536ba0bfe0::t_64af09affa7257 225,1569-1573
+blint/lib/call_names.py
+  s_4103536ba0bfe0::t_69a51b5bd4608b 507-521
+blint/lib/cfg.py
+  s_4103536ba0bfe0::t_1999cdcf9a5e6b 50,110,241-248,262,311-321,380-397,446-448,483-488,574,598-602,611-623,629-635,644,651-657,704-718,723-731,733-737,771,904,1116,1413-1414
+blint/lib/disassembler.py
+  s_4103536ba0bfe0::t_90ec8452624df1 4316-4388,4395,4442,4448,4451,4457-4460,4462-4463
+blint/lib/func_signatures.py
+  s_4103536ba0bfe0::t_c2489acee4028c 1-132
+blint/lib/memsafe/driver.py
+  s_4103536ba0bfe0::t_4af5509c84fa29 50-51,200-201,306-307,358-362,396-397
+blint/lib/memsafe/effects.py
+  s_4103536ba0bfe0::t_fc83550924a046 448-471,480,536
+blint/lib/memsafe/engine.py
+  s_4103536ba0bfe0::t_37e2abab24f83f 23,353-355,358,360,392,408-413,428-441
+blint/lib/memsafe/frames.py
+  s_4103536ba0bfe0::t_1de95d7177c66e 124-133,142,144,152-161,182-186,199-201,390-391,400,408,795-798,806-810,824,839,1008,1046-1048,1964,1985-1998
+blint/lib/memsafe/isa/ppc64_parser.py
+  s_4103536ba0bfe0::t_9baac9433c64c2 516,518,523
+blint/lib/memsafe/isa/structured_ppc64.py
+  s_4103536ba0bfe0::t_bedea02572bf63 207-212
+blint/lib/memsafe/state.py
+  s_4103536ba0bfe0::t_1f2a5430a940e5 78-86,184-189
+blint/lib/memsafe/summaries.py
+  s_4103536ba0bfe0::t_af144226a0c8df 1629-1631
+blint/lib/memsafe/transfer.py
+  s_4103536ba0bfe0::t_21204bbb362c67 48-67,130,141,242-249,333-342,359,365-366,369-373,554,724-729,4181-4980
+docs/METADATA.md
+  s_4103536ba0bfe0::t_f4c51ab213e4cd 714-730
+pyproject.toml
+  s_4103536ba0bfe0::t_b1ced0ac8803d9 51
+tests/test_func_signatures.py
+  s_4103536ba0bfe0::t_23b4306308fcf9 1-174
+tests/test_memsafe_arch64_soundness.py
+  s_4103536ba0bfe0::t_4cbf2938c34478 1260-1807
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ab136753cb1c8ac8598f35c1ddbcc34519cfc8fa",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
