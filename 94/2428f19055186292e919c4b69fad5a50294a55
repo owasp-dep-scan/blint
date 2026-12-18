@@ -1,0 +1,20 @@
+tests/data/memory-safety/build.py
+  h_6a4cc5cdf68def 90-93,128,159-160,181-183
+tests/data/memory-safety/manifest.json
+  h_6a4cc5cdf68def 3291-3306
+tests/data/memory-safety/src/binary/bin25_arch_mips64.c
+  h_6a4cc5cdf68def 1-104
+tests/data/memory-safety/truth-index.json
+  h_6a4cc5cdf68def 1892-1909
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "942428f19055186292e919c4b69fad5a50294a55",
+  "prompts": {},
+  "humans": {
+    "h_6a4cc5cdf68def": {
+      "author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
