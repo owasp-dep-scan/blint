@@ -1,0 +1,34 @@
+blint/lib/binary.py
+  s_6e293940e60e25::t_ed05e446fa6106 1689
+blint/lib/sanitize_facts.py
+  s_6e293940e60e25::t_c9bbf888c4816b 239-240,243-245
+  s_6e293940e60e25::t_4f31b5dfb259fb 180
+  s_6e293940e60e25::t_7bb73cfeb3c647 143,145-153,163-171,237-238,241-242,246-249
+  s_6e293940e60e25::t_82efeec2e5abe0 57,119-120,122-142,155-162,252-315,386,389-392,448,452-454,462
+  s_6e293940e60e25::t_4f71e1cc4000e4 144,154
+  s_6e293940e60e25::t_fbfed5524dd3f5 172-179,181-198,207-216,234-236,250-251
+  s_6e293940e60e25::t_bff45a14711a84 74
+  s_6e293940e60e25::t_4dff0ba8b19064 199-206,217-233
+blint/lib/memsafe/runner.py
+  s_6e293940e60e25::t_4f31b5dfb259fb 1017
+  s_6e293940e60e25::t_1a892dfc731fc8 1014
+  s_6e293940e60e25::t_6a168541f080db 1004-1013,1015-1016,1018-1021
+blint/lib/build_records.py
+  s_6e293940e60e25::t_c38903f461766f 372-373,377-380,383
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f37f71bb51a97b95ab0263b9ad62b5f32ecdfe15",
+  "prompts": {},
+  "sessions": {
+    "s_6e293940e60e25": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_8a76af28-914a-433e-9491-5488aaf549b0",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
