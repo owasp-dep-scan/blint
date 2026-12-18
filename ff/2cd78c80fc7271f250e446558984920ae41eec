@@ -1,0 +1,28 @@
+docs/METADATA.md
+  s_6e293940e60e25::t_09f8544ed5274e 552
+  s_6e293940e60e25::t_0f52d1f841d85a 946-1011
+  s_6e293940e60e25::t_41507a4e7d1177 140-141
+  s_6e293940e60e25::t_d0452cc01e70c4 573-617
+docs/MEMORY_SAFETY.md
+  s_6e293940e60e25::t_725fc8fbeaaf2d 205-229
+blint/lib/binary_wasm.py
+  s_6e293940e60e25::t_c510ecc8af2e34 359
+  s_6e293940e60e25::t_987e0e762beb0b 188,191,198-200,203-204,207-211
+  s_6e293940e60e25::t_10420594f17348 164-187,189-190,192-197,201-202,205-206,212-276
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ff2cd78c80fc7271f250e446558984920ae41eec",
+  "prompts": {},
+  "sessions": {
+    "s_6e293940e60e25": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_8a76af28-914a-433e-9491-5488aaf549b0",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
