@@ -1,0 +1,30 @@
+blint/lib/memsafe/runner.py
+  s_4103536ba0bfe0::t_4cae4aff5e9671 943,958-960
+blint/lib/memsafe/coverage.py
+  s_4103536ba0bfe0::t_8ddc2b6eed2581 8-21,35-42,77-103,105,190-193,294,300-337,347,365-367,369-374,377,385
+  s_4103536ba0bfe0::t_4cae4aff5e9671 287-293,295-297,425,440-456,462-464,472-477,480-481,486-491,497-531,536,548
+  s_4103536ba0bfe0::t_c2901189cc1f31 298-299
+blint/lib/binary_wasm.py
+  s_4103536ba0bfe0::t_05075d39d57068 164-263,297-305,364,482
+tests/test_memsafe_coverage.py
+  s_4103536ba0bfe0::t_84ee8771144c64 1-24,27-30,32-370
+  s_4103536ba0bfe0::t_772bedb695d470 25-26,31
+docs/MEMORY_SAFETY.md
+  s_4103536ba0bfe0::t_a61c8ec4980767 182
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "dadf63a3172d6e041f936a60f25dbd4c75ac6098",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
