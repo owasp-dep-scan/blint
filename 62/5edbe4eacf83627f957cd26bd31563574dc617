@@ -1,0 +1,23 @@
+tests/test_memsafe_facts_probes.py
+  s_6e293940e60e25::t_e7ebded3efd29f 1-80,89-90,95,97-98,106-115,117-151,153-155,163-170,186-290
+  s_6e293940e60e25::t_27d093e3379b00 96,99-105,156-157,161,171
+  s_6e293940e60e25::t_57cb78a906350f 152,177-185
+  s_6e293940e60e25::t_93ef95d1d87df6 81-88,91-94
+  s_6e293940e60e25::t_6f7394e0327c03 116,158-160,162,172-176
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "625edbe4eacf83627f957cd26bd31563574dc617",
+  "prompts": {},
+  "sessions": {
+    "s_6e293940e60e25": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_8a76af28-914a-433e-9491-5488aaf549b0",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
