@@ -46,7 +46,9 @@ from blint.lib.memsafe.transfer import (
     argument_reading,
     entry_state,
     i386_pic_thunk_register,
+    mips_branch_facts,
     promote_base,
+    riscv_branch_facts,
     step,
     step_call_next,
     zero_test_facts,
@@ -179,14 +181,20 @@ class FunctionAnalysis:
         return found
 
 
-def _condition_of_branch(ins: Instruction) -> tuple[str, bool] | None:
+def _condition_of_branch(ins: Instruction, ctx: TransferContext) -> tuple[str, bool] | None:
     """The comparison a conditional branch reads, and its sense.
 
     The result is ``(operator, signed)`` in the comparison's own
     direction: the taken edge is the one where the operator holds.
-    Operators this engine cannot narrow return None.
+    Operators this engine cannot narrow return None. A RISC-V or MIPS
+    branch names its relation in the mnemonic itself, comparing the two
+    registers the instruction reads (or its one register against zero).
     """
     mnemonic = ins.mnemonic
+    if ctx.arch == "riscv64":
+        return _RISCV_BRANCH_CONDITIONS.get(mnemonic)
+    if ctx.arch == "mips64":
+        return _MIPS_BRANCH_CONDITIONS.get(mnemonic)
     if mnemonic.startswith("j") and len(mnemonic) > 1:
         cc = mnemonic[1:]
         x86 = {
@@ -227,6 +235,75 @@ def _condition_of_branch(ins: Instruction) -> tuple[str, bool] | None:
     return None
 
 
+# The RISC-V branch conditions. The canonical two-register forms state
+# the relation in the mnemonic (``bltu`` is "below, unsigned"); the
+# zero pseudos compare their register against zero in the same sense.
+_RISCV_BRANCH_CONDITIONS = {
+    "beq": ("==", False),
+    "bne": ("!=", False),
+    "blt": ("<", True),
+    "bge": (">=", True),
+    "bgt": (">", True),
+    "ble": ("<=", True),
+    "bltu": ("<", False),
+    "bgeu": (">=", False),
+    "bgtu": (">", False),
+    "bleu": ("<=", False),
+    "beqz": ("==", False),
+    "bnez": ("!=", False),
+    "bltz": ("<", True),
+    "bgez": (">=", True),
+    "blez": ("<=", True),
+    "bgtz": (">", True),
+}
+
+# The MIPS branch conditions. The register comparisons are signed where
+# the sense names a sign (``bgez`` reads the sign bit) and equality
+# otherwise; MIPS has no unsigned register-branch forms, so unsigned
+# orderings travel through ``sltu`` and an equality. The branch-likely
+# forms carry the same comparisons. The FP condition branches (``bc1f``
+# and kin) read a condition bit the engine does not track and narrow
+# nothing.
+_MIPS_BRANCH_CONDITIONS = {
+    "beq": ("==", False),
+    "bne": ("!=", False),
+    "beql": ("==", False),
+    "bnel": ("!=", False),
+    "beqz": ("==", False),
+    "bnez": ("!=", False),
+    "beqzl": ("==", False),
+    "bnezl": ("!=", False),
+    "bltz": ("<", True),
+    "bgez": (">=", True),
+    "bltzl": ("<", True),
+    "bgezl": (">=", True),
+    "blez": ("<=", True),
+    "bgtz": (">", True),
+    "blezl": ("<=", True),
+    "bgtzl": (">", True),
+}
+
+
+def _branch_compare_facts(
+    state: AbstractState, ins: Instruction, ctx: TransferContext
+) -> CompareFacts | None:
+    """The comparison a conditional branch narrows with.
+
+    A RISC-V or MIPS branch carries its own operands: no flags register
+    stands behind it, and the facts are current by construction.
+    AArch64's cbz and cbnz test their register against zero the same
+    way. Every other branch reads the flags a comparison left behind,
+    checked against the state the operands still hold.
+    """
+    if ctx.arch == "riscv64":
+        return riscv_branch_facts(state, ins, ctx)
+    if ctx.arch == "mips64":
+        return mips_branch_facts(state, ins, ctx)
+    if ins.mnemonic in ("cbz", "cbnz"):
+        return zero_test_facts(state, ins, ctx)
+    return _facts_usable(state.flags, state)
+
+
 def _facts_usable(facts: CompareFacts | None, state: AbstractState) -> CompareFacts | None:
     """The facts a branch can narrow with, if they still hold.
 
@@ -256,21 +333,19 @@ def _narrow_for_branch(
 ) -> tuple[AbstractState, AbstractState]:
     """The states on the taken and the fall-through edge of a branch.
 
-    cbz and cbnz test their register against zero and leave the flags
-    alone, so their facts come from the instruction itself and a later
-    flag-reading branch still sees the comparison before them.
+    cbz, cbnz and the RISC-V branches test their operands on the
+    instruction itself and leave the flags alone, so their facts come
+    from the instruction and a later flag-reading branch still sees the
+    comparison before them.
     """
     taken_state = state.copy()
     fall_state = state.copy()
-    if ins.mnemonic in ("cbz", "cbnz"):
-        facts = zero_test_facts(state, ins, ctx)
-    else:
-        facts = _facts_usable(state.flags, state)
+    facts = _branch_compare_facts(state, ins, ctx)
     if facts is None:
         return taken_state, fall_state
     if facts.operation == COMPARE_AND and facts.kind == "cmp":
         return taken_state, fall_state
-    condition = _condition_of_branch(ins)
+    condition = _condition_of_branch(ins, ctx)
     if condition is None:
         return taken_state, fall_state
     op, signed = condition
@@ -302,22 +377,18 @@ def decide_branch(state: AbstractState, ins: Instruction, ctx: TransferContext) 
     branch narrowing applies, the branch's own operator included, so a
     decided branch and its narrowed edges can never disagree.
     """
-    condition = _condition_of_branch(ins)
+    condition = _condition_of_branch(ins, ctx)
     if condition is None:
         return None
     op, signed = condition
-    if ins.mnemonic in ("cbz", "cbnz"):
-        facts = zero_test_facts(state, ins, ctx)
-    else:
-        facts = _facts_usable(state.flags, state)
-        if facts is not None and facts.kind == "test":
-            if not facts.same_operands:
-                return None
-        elif facts is not None and (
-            facts.operation == COMPARE_ADD
-            or (facts.operation == COMPARE_AND and facts.kind == "cmp")
-        ):
-            return None
+    facts = _branch_compare_facts(state, ins, ctx)
+    if facts is not None and facts.kind == "test" and not facts.same_operands:
+        return None
+    if facts is not None and (
+        facts.operation == COMPARE_ADD
+        or (facts.operation == COMPARE_AND and facts.kind == "cmp")
+    ):
+        return None
     if facts is None:
         return None
     if facts.kind == "test":
@@ -711,6 +782,47 @@ def _branch_leaves_function(
     return True
 
 
+def _delay_slot_of(
+    index: int, last: int, instructions: list[Instruction]
+) -> Instruction | None:
+    """The delay slot instruction of a branch, when the block holds it.
+
+    A MIPS branch or jump runs the instruction after it before the
+    transfer takes effect, and the block graph keeps the slot inside
+    the branch's block. A branch-likely form's slot is a block of its
+    own (it runs on the taken edge only), so it is never the slot of
+    this rule. A slot that is itself a control transfer makes the
+    block graph incomplete and never reaches the driver.
+    """
+    ins = instructions[index]
+    if not ins.extras.has_delay_slot or ins.extras.annuls_delay_slot:
+        return None
+    if index + 1 > last:
+        return None
+    slot = instructions[index + 1]
+    if slot.address != ins.address + ins.size:
+        return None
+    if slot.kind in _SLOT_CONTROL_KINDS:
+        return None
+    return slot
+
+
+# The instruction kinds a delay slot may not replay onto the branch's
+# edge states: the block graph refuses such slots and never hands one
+# to the driver.
+_SLOT_CONTROL_KINDS = frozenset(
+    {
+        InstructionKind.COND_BRANCH,
+        InstructionKind.JUMP,
+        InstructionKind.INDIRECT_JUMP,
+        InstructionKind.RETURN,
+        InstructionKind.TRAP,
+        InstructionKind.CALL,
+        InstructionKind.INDIRECT_CALL,
+    }
+)
+
+
 def _walk_block(
     block: int,
     blocks: list[tuple[int, int]],
@@ -726,13 +838,23 @@ def _walk_block(
     state = in_state.copy()
     first, last = blocks[block]
     branch_states: tuple[AbstractState, AbstractState] | None = None
+    branch_ins: Instruction | None = None
+    branch_index: int | None = None
+    branch_leaves: bool = False
+    branch_call_name: str | None = None
     skipped_edge_state: AbstractState | None = None
     ended = False
+    # The delay slot a call or tail jump already ran: the walk applied
+    # it where the transfer consumed it, and the loop must not step it
+    # again.
+    slot_done: int | None = None
     # Spill slots are the stores of untouched argument registers in the
     # entry block.
     ctx.in_entry_block = block == 0
     for index in range(first, last + 1):
         ins = instructions[index]
+        if ins.address == slot_done:
+            continue
         analysis.steps += 1
         if ins.kind is InstructionKind.CALL and ins.target is not None and (
             ins.target == ins.address + ins.size
@@ -749,6 +871,18 @@ def _walk_block(
             and _branch_leaves_function(ins, call_names, function_addresses, ctx)
         ) or leaves_through_jump(ins, successor_edges(block))
         if tail_call or ins.kind in (InstructionKind.CALL, InstructionKind.INDIRECT_CALL):
+            slot = _delay_slot_of(index, last, instructions)
+            if slot is not None:
+                # The slot instruction runs before the transfer takes
+                # effect, so the callee starts on the state it leaves:
+                # the observation and the call's own effects read the
+                # arguments it wrote, and the loop must not step the
+                # slot a second time behind the call.
+                slot_done = slot.address
+                outcome = step(state, slot, ctx)
+                if outcome.unmodelled and slot.address not in analysis.counted_addresses:
+                    analysis.counted_addresses.add(slot.address)
+                    analysis.unmodelled[outcome.unmodelled] += 1
             call_name = _resolve_call_name(ins, call_names, ctx.arch)
             if call_name is None:
                 # The walk that filled the context named a call whose
@@ -783,14 +917,19 @@ def _walk_block(
             analysis.unmodelled[outcome.unmodelled] += 1
         if ins.kind is InstructionKind.COND_BRANCH:
             branch_states = _narrow_for_branch(state, ins, ctx)
+            branch_ins = ins
+            branch_index = index
+            branch_leaves = False
+            branch_call_name = None
             if _branch_leaves_function(ins, call_names, function_addresses, ctx):
                 # A conditional tail jump calls on its taken edge, and
-                # the path goes on along the fall-through.
-                call_name = _resolve_call_name(ins, call_names, ctx.arch)
-                if call_name is None:
-                    call_name = ctx.import_names.get(ins.address)
-                _record_observation(analysis, _observe(ins, call_name, branch_states[0], ctx))
-                analysis.return_states[ins.address] = branch_states[0].copy()
+                # the path goes on along the fall-through. On MIPS the
+                # callee runs the delay slot first, so the observation
+                # waits for the state the slot leaves behind.
+                branch_leaves = True
+                branch_call_name = _resolve_call_name(ins, call_names, ctx.arch)
+                if branch_call_name is None:
+                    branch_call_name = ctx.import_names.get(ins.address)
         elif ins.kind is InstructionKind.RETURN:
             # A conditional return (``bxeq lr``, ``popne {pc}``) comes
             # back on one edge and falls through on the other, so the
@@ -809,6 +948,20 @@ def _walk_block(
     exit_states: dict[int, AbstractState] = {}
     if ended:
         return exit_states, True
+    if branch_states is not None and branch_ins is not None and branch_index is not None:
+        slot = _delay_slot_of(branch_index, last, instructions)
+        if slot is not None:
+            # The slot instruction runs on both edges before the branch
+            # takes effect, so each edge state steps it too. The branch
+            # compared the values as they stood at the branch, which the
+            # narrowing above already read; the main walk stepped the
+            # slot into the block's own state, so its unmodelled count,
+            # if any, is already recorded.
+            step(branch_states[0], slot, ctx)
+            step(branch_states[1], slot, ctx)
+        if branch_leaves:
+            _record_observation(analysis, _observe(branch_ins, branch_call_name, branch_states[0], ctx))
+            analysis.return_states[branch_ins.address] = branch_states[0].copy()
     for successor, kind in successor_edges(block):
         edge_state = state
         if branch_states is not None and kind == "conditional":

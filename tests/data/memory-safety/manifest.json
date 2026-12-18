@@ -3272,6 +3272,38 @@
   "stripped/go/linux-amd64/noopt/gofixtures": {
    "sha256": "ce30b32d6bebdb9a38b1c1498dcbcfaa2375722ca9667b5fac565d77f084f6f9",
    "size": 1576232
+  },
+  "bin/zig/linux-riscv64-gnu/plain-O0/binary__bin24_arch_riscv64.so": {
+   "sha256": "3d14e12cb5b3ae81abbd5f5932d5237c6e8e02599656fc14257f613e6a63b87e",
+   "size": 6736
+  },
+  "bin/zig/linux-riscv64-gnu/plain-O2/binary__bin24_arch_riscv64.so": {
+   "sha256": "a09b4b648308a14b9341316ec640b18c3774d3f9ebee56d5c8e8080f3d1ced96",
+   "size": 7272
+  },
+  "stripped/zig/linux-riscv64-gnu/plain-O0/binary__bin24_arch_riscv64.so": {
+   "sha256": "1c5b247902faf61132c733e4781c5ceabcab428c8f20d7eedad921545efa6ce4",
+   "size": 4008
+  },
+  "stripped/zig/linux-riscv64-gnu/plain-O2/binary__bin24_arch_riscv64.so": {
+   "sha256": "5e34330c0a14840ba0cea5fb7d43bc4b05a969dca56b7f18c58fc09f10e0b861",
+   "size": 3784
+  },
+  "bin/zig/linux-mips64el-gnu/plain-O0/binary__bin25_arch_mips64.so": {
+   "sha256": "d5d3e6f4a5db7c34d6028d90046209f9f5c78c0e16a7961b25b04e050df64486",
+   "size": 6608
+  },
+  "bin/zig/linux-mips64el-gnu/plain-O2/binary__bin25_arch_mips64.so": {
+   "sha256": "20680931582417777d5332ae0e04a42051e380c5d9c333506fd242c91b69d278",
+   "size": 6624
+  },
+  "stripped/zig/linux-mips64el-gnu/plain-O0/binary__bin25_arch_mips64.so": {
+   "sha256": "138a6efc077e9b0cb184c88bb1305076ba73b139450d7c1fb9eb7ea76f867f77",
+   "size": 3928
+  },
+  "stripped/zig/linux-mips64el-gnu/plain-O2/binary__bin25_arch_mips64.so": {
+   "sha256": "cc409d56871135ec37faae9fc41d264e8bcb4a14d5326a3d87e1ff103f219b88",
+   "size": 3632
   }
  }
 }

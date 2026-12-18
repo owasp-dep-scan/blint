@@ -137,6 +137,9 @@ ELF (Executable and Linkable Format) files are the standard for Linux, BSD, and 
   - `memtag` (AArch64 only): `{mode, heap, stack, globals}` from the generic MemTag ABI dynamic tags `DT_AARCH64_MEMTAG_MODE` (`sync`/`async`, `null` when the tag is absent, so "no request" never reads as "synchronous"), `_HEAP` and `_STACK` (true only when the tag's value is 1: lld writes both whenever a mode is set, with 0 for a feature that is off) and `_GLOBALS` (true when present). Read for every arm64 ELF beside the Android note (which stays in `android.memtag`): the NDK emits both, a Linux MTE build emits only the tags.
   - `riscv_cfi` (RISC-V only): `{note, instructions}` for the `GNU_PROPERTY_RISCV_FEATURE_1_AND` property (the RISC-V ELF psABI; lief has no decoder for it, so the note description is parsed directly). `note` is `{landing_pad_unlabeled, shadow_stack, landing_pad_func_sig}` (bit 0, the Zicfilp unlabeled-landing-pads bit; bit 1, the Zicfiss shadow-stack bit; bit 2, Zicfilp landing pads labelled with the function signature). Property entries are padded to 8 bytes on ELF64 and 4 on ELF32. `instructions` mirrors the branch-protection shape: `{status, landing_pad_function_count, shadow_stack_instruction_count}`, `landing_pad_function_count` counting functions that start with `lpad` and `shadow_stack_instruction_count` the decoded `sspush`/`sspopchk` instructions; `not determined` with `null` counts without `--disassemble`.
   - `kcfi` (x86-64, AArch64 and RISC-V): `{status, check_count}` for `-fsanitize=kcfi`, which leaves no note and is visible only in the check before each indirect call: x86-64 lowers it to `add r10d, dword ptr [target - N]` followed by the `ud2` trap, AArch64 to a load at a negative offset, a compare and the `brk #0x8xxx` trap (UBSan's `brk #0x55xx` traps never match), RISC-V to an `lw` at a negative offset, a compare branch and `ebreak`. The offset is -4, or -(prefix + 4) when functions carry patchable prefix NOPs (`-fpatchable-function-entry`, as the Linux kernel builds). `measured` counts the checks found in the disassembled functions; without `--disassemble` the status is `not determined` and `check_count` is `null`.
+  - `sanitizer_checks`: `{shipped_sanitizers, shipped_sanitizer_count, cxx_hardening, trap_checks, pattern_init_likely?}`. `shipped_sanitizers` maps each detected runtime or instrumentation (`asan`, `hwasan`, `msan`, `tsan`, `ubsan_runtime`, `coverage`, `libfuzzer`) to the marker families its symbols show; a statically linked runtime defines its symbols rather than importing them, and both symbol tables are read, so zig's linked-in runtimes are caught too. An entry here means a sanitizer shipped in release code, which widens the attack surface and points at a debug build; an empty map on a `baseline` build is the expected answer. `trap_checks` counts the checks whose trap encodes its kind (x86 `ud1 kind(%eax),%eax` in both its AT&T and Intel spellings, AArch64 `brk #0x55kk` for UBSan and `-fbounds-safety` and `brk #0x8xxx` for kCFI, with the kind ordinals of clang's `SanitizerHandler` list, which depend on the clang version; an ordinal the table does not name, and ordinal 5, which the local-bounds pass also writes, appear as `kind_0xNN`). `trap_checks` is always an object with a `determined` flag. `{determined: true, bounds_checks, overflow_checks, kcfi_checks, kinds, functions_with_checks, functions_disassembled, traps_outside_function_extents, bytes_scanned, text_bytes, per_function}` is a result, zeros included: the bytes of every function the symbol table or the disassembly names, plus the gap after each (at most 64 KiB, to the next function), were read; AArch64 literal pools marked by `$d` mapping symbols are skipped, x86 bytes are decoded as instructions (only the `ud1` form clang emits for a check, ModRM 0x40 with a one-byte kind, or ModRM 0x00 for kind 0, counts), and `bounds_checks` counts the out-of-bounds and bounds-safety kinds and `overflow_checks` the add, sub, mul, neg and divrem kinds. `per_function` maps the first 64 functions that carry checks to `{kinds, bounds, overflow, kcfi}`; a trap goes to the smallest function extent (symbol size or disassembled length) that holds it. `{determined: false, reason, lower_bound?}` carries no counts: the architecture is not decoded (32-bit ARM, RISC-V, PowerPC and others), the file is not an ELF (the printed disassembly of PE and Mach-O images misses traps outside the function extents), no function extents or `.text` exist, nothing decodes, or the run was not disassembled (`--disassemble`). `lower_bound` holds the traps the printed disassembly shows, a floor and not a count. Traps without a kind (plain `ud2`, `brk #0`) are not counted. `cxx_hardening` holds `glibcxx_assertions` (`{present, confidence: "strong", symbols}` from `std::__glibcxx_assert_fail`) and `libcxx_hardening` (`{present, confidence: "likely", evidence: [verbose_abort_calls|trap_messages], symbols}` from `__libcpp_verbose_abort` calls and `__clang_trap_msg` frames) when either shows. `pattern_init_likely` (only with `--disassemble`) is true when the disassembly fills locals with clang's repeated `0xAA` pattern immediate at least four times, the code trace of `-ftrivial-auto-var-init=pattern`; the zero mode has no code trace at all.
+  - `build_records` (ELF only): `{sources, annobin?, compile_units?, go_build_settings?, summary}`. See [Build records](#build-records-build_records-elf-only) below.
+  - `gpu_code_objects` (ELF only): `{objects, runtime}`. `objects` lists the GPU device-code components nested in the binary, identified from the carriers themselves and never analysed: a CUDA fatbin container (`kind: "fatbin"`, from `.nv_fatbin` or `__nv_relfatbin`, its `entries` naming each cubin or PTX payload with the `sm_XX` architecture the entry header states and whether the entry header flags the payload as compressed; the section may chain several containers, each with the `0xBA55ED50` header magic), a clang offload bundle (`kind: "offload-bundle"`, either one section per target with the triple from the section name, or a binary bundle such as `.hip_fatbin` whose `entries` list each target identifier with its offset and size; the modern `.llvm_offloading` image reports `kind: "offload-image"`), a SPIR-V module (`kind: "spirv"`, found by the SPIR-V magic in either byte order), and ELF objects that are themselves GPU code (`kind: "amdgpu-elf"` with the `gfx` model from `e_flags` when it states one, `kind: "cuda-elf"` for the CUDA machine type). A binary with none of these carries no `gpu_code_objects` key at all. `runtime` names the GPU runtime sonames the binary needs (`cuda` for `libcudart.so.*`, `rocm` for `libamdhip64.so.*`); the dotted version of the runtime is not invented from a soname. The memory-safety coverage record gains a binary-level `device-code` not-assessed note when any component exists, and `has_gpu_call` on host functions names only the resolved GPU runtime kernel launch APIs the function calls (`cudaLaunchKernel`, `cuLaunchKernel`, `hipLaunchKernel`, `hipModuleLaunchKernel` and their relatives, not the memory copy APIs), never the device instruction mnemonics.
 
 - **Android native guide:** [`docs/ANDROID.md`](./ANDROID.md) is the user-facing guide to what blint does with Android native code: inputs, per-ABI facts and rules, framework identification, the SBOM shape, the JNI join and its known limits. The field reference below stays authoritative for every emitted key.
 - **App dex↔native JNI join (`android_jni`, app-level, A5.2 E2):** the static half of the join between the app's dex `native` declarations and its libraries' `android.jni` surfaces, one result per ABI (rule 36); never a silent first-or-best. Each ABI's rows come from that ABI's own copy of every library (tables, surfaces and FindClass confirmations are parsed per `(abi, library)`), so an `fn_addr` always names an address in that ABI's bytes; a library that does not ship in an ABI answers nothing there; never another ABI's tables in its place. A library whose first parsed copy owns neither a static surface nor a recovered table is not parsed again for its other ABIs (the same sources build every ABI's copy). Absent when the app declares no natives and has no loadLibrary site. Matching is by class and method name, and by parameter descriptors whenever the dex class overloads the name or the export carries the `__<sig>` form.
@@ -547,6 +550,7 @@ WASM (WebAssembly) binaries are parsed via `wasm_tools` and then normalized into
 | `wasm_errors`             | Parser-reported errors, if any.                                                                   | Non-fatal parse warnings/errors can appear here.                                                                            |
 | `is_component`            | `true` when the binary is a Component Model artifact.                                             | Added by blint from the wasm-tools 2.0 report.                                                                              |
 | `wasm_toolchain`          | Toolchain fingerprint (`languages`, `processed_by`, `sdks`, `target_features`).                   | Decoded from `producers` / `target_features` custom sections.                                                               |
+| `wasm_posture`            | Memory-safety posture of the module: stack placement, protector, traps, Emscripten checks, memory shape, producers. | See `wasm_posture` below.                                                                                                   |
 | `wasm_strings_summary`    | Strings/IoC digest: `detected`, `string_count`, `signals`, `counts`, masked `samples`.            | Summary only; the full string list stays in `*-wasm-report.json`.                                                           |
 | `wasm_call_graph_summary` | Call graph digest: `node_count`, `edge_count`, `truncated`, `edge_kinds`.                         | Edge kinds: `direct`, `indirect-approx`, `typed-approx`. Full graph stays in `*-wasm-report.json`.                          |
 | `wasm_unknown_opcodes`    | Distinct unknown instruction mnemonics from the analysis summary.                                 | Empty when the decoder recognizes every instruction.                                                                        |
@@ -566,6 +570,55 @@ The `build_info` block for WASM binaries is assembled from the parser detections
 For Component Model binaries, `module_version` carries the raw 32-bit header value (for example `65549` = component version 13, layer 1) rather than the core-module version `1`, and the section lists in both the metadata and `*-wasm-report.json` are aggregations across all nested core modules, with each entry carrying a `core_module` index.
 
 The findings computed by the `wasm_tools` analysis layer (`WASM-CAP-001` through `WASM-STR-007`, plus `WASM-ISA-008`) are passed through into blint's findings output (`findings.json` and the console/HTML report). Each finding keeps its stable `WASM-*` id and severity (they top out at `high`, so CI builds that fail only on `critical` findings are unaffected), maps the upstream `remediation` text to `description`, and carries `confidence` plus the parser `evidence` dict. These findings are checks, not reviews: they appear even when runs are invoked with `--no-reviews`.
+
+##### The module's memory-safety posture (`wasm_posture`)
+
+What the module's build shows about memory safety, one block beside the
+toolchain facts:
+
+- `stack_placement`: `{stack_pointer_initial, stack_pointer_source,
+  lowest_data_offset, stack_first, data_segment_count}`. The shadow
+  stack's placement is read from the initial value of `__stack_pointer`
+  against the lowest active data
+  segment's offset. The pointer is taken from the global the name
+  section calls `__stack_pointer` (`stack_pointer_source` is
+  `name_section`), or else from the only mutable global when the module
+  imports no global (`sole_mutable_global`). Otherwise (reordered
+  globals, an imported global, several mutable globals) the pointer and
+  `stack_first` are `null`. The stack grows down, so `stack_first` is true when
+  the pointer starts at or below every data offset: that is wasm-ld's
+  `--stack-first` layout, where an overflow runs off the low addresses
+  and traps instead of corrupting data. `stack_first` is `null` when
+  the module has no data segments, since there is nothing to corrupt.
+- `stack_protector`: true when `__stack_chk_guard` or
+  `__stack_chk_fail` (or their double-underscore Mach-O spellings)
+  appear as a global, import, function or export. Absence is normal on
+  wasm: the LLVM stack-protector pass is rarely enabled for wasm
+  targets.
+- `ubsan_handlers` lists the `__ubsan_handle_*` functions or imports
+  the module carries (the runtime forms; a trap-only build has none),
+  and `trap_instruction_count` counts the `unreachable` opcodes. Wasm
+  encodes no check kind in its traps, so the count says nothing about
+  which checks produced them; the tier-1m probe builds distinguish a
+  UBSan-trap build from its baseline only by that count.
+- `safe_heap` and `stack_overflow_check` list the names that show
+  Emscripten's `SAFE_HEAP` instrumentation and its stack overflow
+  checks (`safeHeap*`, `__report_legal_*`, `emscripten_stack_*`,
+  `__set_stack_limits`).
+- `memory_count` (defined memories plus memory imports; more than one
+  means the module can isolate data in a separate memory),
+  `memory64` (a 64-bit memory limit), `shared_memory`,
+  `bulk_memory_ops` (the `memory.copy`/`memory.fill`/`memory.init`
+  instructions, whose bounds the engine checks), and `producers`
+  (`languages`, `processed_by` from the producers section).
+
+WebAssembly has no NX and no ASLR inside linear memory: every address is
+reachable from any data pointer, writable data stays writable for the
+module's lifetime, and there are no guard pages between the stack, the
+heap and the data. What that means for a defect inside a module is
+documented in [`MEMORY_SAFETY.md`](./MEMORY_SAFETY.md), citing Lehmann,
+Kinder and Pradel, "Everything Old is New Again: Binary Security of
+WebAssembly", USENIX Security 2020.
 
 With wasm-tools 2.1, `WASM-DOS-003` fires only when a `memory.grow` executes inside a loop body (allocator startup growth alone no longer triggers it) and its evidence reports `loop_memory_grow_ops` plus the responsible functions. The new `WASM-ISA-008` advisory (severity `low`) reports relaxed-SIMD instructions, the principal source of cross-engine numeric non-determinism.
 
@@ -892,6 +945,92 @@ Companion to `go_dependencies`: the Go build's own description of itself, parsed
 - `path` and `module` come from the same byte-level blob read, not from the NUL-stripped text: after the version, the blob carries the modinfo string framed by 16-byte sentinels (`cmd/go/internal/modload`'s `infoStart`/`infoEnd`), and inside that frame the lines are tab-separated exactly as `go/src/runtime/debug.ParseBuildInfo` expects. `path` is the single field of the `path` line; `module` is the **name column only** of the `mod` line; the version and `h1:` hash columns are real data, not part of the module identity, and never appear in the value. A dependency whose name ends in `path` (e.g. `…/jsonpath`) cannot leak into `path`, because lines are anchored on their `keyword\t` prefix rather than matched as substrings. When the blob cannot be read (pre-1.18 layout, truncation, failed sentinel check), both keys are **absent**; never a partial or concatenated string. A module-less build (`go build main.go`) reports `"path": "command-line-arguments"` and no `module` key at all.
 - One entry per `build KEY=VALUE` setting with `-` stripped from the key (e.g. `-buildmode=exe` → `"buildmode": "exe"`, `-compiler=gc` → `"compiler": "gc"`, while environment-style keys keep their spelling: `"CGO_ENABLED": "1"`, `"GOARCH": "arm64"`). The value is cut at the **first** `=`, so values that themselves contain `=` survive whole; `DefaultGODEBUG=tracebacklabels=0,x509sslcertoverrideplatform=0` is stored in full (observed on `gh` 2.100.0).
 - The key is present on every binary parsed by the ELF/PE/Mach-O readers, `{}` for non-Go binaries (observed `{}` on `/bin/ls`), so an empty object means "not a Go binary or no readable buildinfo", not "Go with no build settings". On PE the blob (magic, version, framed modinfo) is located by searching the whole `.data` section, since the modinfo string can be larger than the text window used by the fallback; `go_dependencies` and `build` settings are also recovered from that full-section blob read.
+
+---
+
+### Build records (`build_records`, ELF only)
+
+What the toolchain wrote about its own build, read from the records that
+compilers and linkers leave: the annobin notes of `.gnu.build.attributes`
+(the classic `GA<type><attribute>` notes: the type is `*` numeric, `$`
+string, `+` or `!` for a true or false boolean, the attribute a
+predefined id byte 1 to 8 or a NUL-terminated name, a numeric value
+follows as little-endian bytes and a string value as text, and the
+description is empty or the start and end address of the covered range,
+each of the ELF class's address size and in the file's byte order) and of
+`.annobin.notes` (the newer `CODE:value[ filename]` string notes), the
+`.GCC.command.line` switches of `-frecord-gcc-switches` and
+`-frecord-command-line`, the `DW_AT_producer` switches and
+`DW_AT_language` of every compile unit (from the debug-information
+reader, without it a units-only read of the DWARF), the `.comment`
+section, and the Go build settings of `go_formulation` (`race`, `msan`,
+`asan`, `buildmode`, `CGO_ENABLED`, `compiler`). LIEF's note reader cannot
+parse the build-attribute layout, so the note sections are parsed directly.
+A producer that comes back as a bare number is a reference into the string
+pool of a dwz alternate file, the shape of Fedora's compressed debuginfo,
+and is resolved through the `.gnu_debugaltlink` file when the corpus or
+debug directory holds it; the link must be a relative path that stays in
+the file's own directory or the `.dwz` directory of its debug tree, and
+the linked file's build-id must be the one the link names. Without a file
+that passes both checks the producer stays unset rather than guessed.
+
+- `sources` lists the record kinds found (`annobin_notes`,
+  `gcc_command_line`, `comment`, `dwarf_producers`,
+  `gnu_property_note` for an x86 GNU property note,
+  `go_build_settings`); an empty list means the binary records nothing.
+- `annobin` holds the parsed notes when any exist: `notes` (the classic
+  entries, each `{type: open|func, name, kind: numeric|bool|string,
+  setting?, value?, ranges?}`) and `string_notes` (each `{code, value,
+  fact?, file?}`, the known codes mapped to their fact:
+  `FL` fortify level, `GA` glibcxx assertions,
+  `PI` pic, `SP` stack protector, `SC` stack clash,
+  `SE` short enums, `FP` frame pointer, `iS` i686 stack realign, `aB`
+  aarch64 BTI, `aA`/`pA`/`xA` ABI names, `PF` profiling).
+- `compile_units` is one record per compile unit: `{name, language,
+  language_code?, producer?, switches?}`, `switches` the hardening
+  switches the producer string carries.
+- `go_build_settings` repeats the safety-relevant Go build settings
+  found, so a Go binary's `-race`, `-msan` and `-asan` answers sit
+  beside the other records.
+- `summary.facts` is the per-binary answer, one entry per mitigation:
+  `fortify` (level 0 to 3), `stack_protector` (`none` to `explicit`,
+  or `present` from the canary symbols), `stack_clash`, `cf_protection`
+  (`none`, `branch`, `return`, `full`), `pic`, `pie`,
+  `glibcxx_assertions`, `auto_var_init` (`zero`, `pattern`,
+  `uninitialized` or the pattern-store code trace), `flex_arrays`,
+  `hardened` (only a record that names `-fhardened` asserts it; the
+  expanded constituent set is not inferred) and `optimization`. Each
+  entry is `{value, source, origin?, detail?}` where `source` is
+  `record` (a build record says so), `code` (the instructions or
+  symbols show it) or `not determined` (nothing said either way). A
+  value is stated only when every record that speaks to the fact
+  agrees; when records state different values the fact is `not
+  determined` and `detail.conflicting_values` maps each value to the
+  records that stated it, and when several records agree `origin` is
+  the first and `detail.origins` lists all. A binary with no records
+  reports `not determined` and never `off`: only a record may say a
+  mitigation was absent. `origin` names the record kind that answered
+  (`annobin_strings`, `annobin_notes`, `gcc_command_line`,
+  `producer_switches`, `gnu_property_note`, `elf_type`,
+  `canary_symbols`, `pattern_stores`).
+  The switches (from each `.GCC.command.line` string, kept apart per
+  compilation, and each `DW_AT_producer`) are read in order like a
+  compiler command line: the last switch of a kind wins, `-U` cancels an
+  earlier `-D` of the same macro (`fortify` 0), a `-fno-` form cancels
+  its positive form and a bare `-O` is `-O1`. `cf_protection` also
+  reads the x86 GNU property note: a note that exists and carries no
+  IBT or SHSTK bit records `none` for the linked output (the linker
+  ANDs the bits of every input), while no note records nothing. Annobin's
+  own cf-protection and `GW` option-word values are not mapped, because
+  their encodings were not verified. `pie` is stated only from the
+  linker's own computed answer: a shared object is neither PIE nor
+  non-PIE and reads `not determined`.
+- `summary.conflicts` lists every fact the records disagree on, per
+  source, as the value counts. Records from objects built with
+  different flags (a glibc start file beside the program's own
+  objects) disagree routinely; those facts stay `not determined`.
+
+---
 
 ---
 

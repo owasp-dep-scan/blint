@@ -52,8 +52,8 @@ from typing import Any
 from blint.lib.memsafe.apis import ApiSummaryProvider, MemoryReader, format_argument_is_constant
 from blint.lib.memsafe.driver import (
     FunctionAnalysis,
+    _branch_compare_facts,
     _condition_of_branch,
-    _facts_usable,
     _resolve_call_name,
     is_guarded,
     leaves_through_jump,
@@ -1255,8 +1255,8 @@ def _collect_guard(state: AbstractState, ins: Any, ctx: TransferContext, walk: _
     if ins.mnemonic in ("cbz", "cbnz"):
         facts = zero_test_facts(state, ins, ctx)
     else:
-        facts = _facts_usable(state.flags, state)
-    condition = _condition_of_branch(ins)
+        facts = _branch_compare_facts(state, ins, ctx)
+    condition = _condition_of_branch(ins, ctx)
     if facts is None or condition is None:
         return
     op, _signed = condition
@@ -1300,8 +1300,8 @@ def _collect_compare_guard(state: AbstractState, ins: Any, ctx: TransferContext,
     """
     if ins.mnemonic in ("cbz", "cbnz") or ins.extras.in_it_block:
         return
-    facts = _facts_usable(state.flags, state)
-    condition = _condition_of_branch(ins)
+    facts = _branch_compare_facts(state, ins, ctx)
+    condition = _condition_of_branch(ins, ctx)
     if facts is None or condition is None or facts.kind == "test":
         return
     op, signed = condition
@@ -1626,6 +1626,11 @@ def _summary_of_analysis(
         # positions at entry, the stack slots included, so the
         # every-path facts range over those as well.
         param_count = STACK_ARGUMENT_SLOTS
+    elif fx.ctx.arch in ("riscv64", "mips64"):
+        # The lp64d and n64 layouts are eight registers followed by
+        # eight stack slots, and the every-path facts range over all
+        # sixteen.
+        param_count = len(fx.ctx.convention.integer_argument_registers) + STACK_ARGUMENT_SLOTS
     walk = _walk_function(fx, targets, call_names)
     if walk.falls_off:
         # The code past the function's end runs on the same call, and

@@ -166,6 +166,32 @@ CRYPTO_INDICATORS: list[str] = [
     "pmaddwd",
 ]
 
+# The GPU runtime launch APIs a host function calls when it starts
+# device work. ``has_gpu_call`` names these resolved call targets; the
+# device instruction mnemonics in ``GPU_INDICATORS`` below stay as
+# reference for SASS disassemblies and are no longer a test on host
+# code, which spells those short words by accident.
+GPU_RUNTIME_API_PREFIXES: tuple[str, ...] = (
+    "cudaLaunchKernel",
+    "cudaLaunchCooperativeKernel",
+    "cudaGraphLaunch",
+    "cuLaunchKernel",
+    "cuLaunchCooperativeKernel",
+    "cuLaunchGrid",
+    "cuGraphLaunch",
+    "__cudaPushCallConfiguration",
+    "hipLaunchKernel",
+    "hipLaunchCooperativeKernel",
+    "hipExtLaunchKernel",
+    "hipModuleLaunchKernel",
+    "hipModuleLaunchCooperativeKernel",
+    "hipExtModuleLaunchKernel",
+    "hipHccModuleLaunchKernel",
+    "hipGraphLaunch",
+    "zeCommandListAppendLaunchKernel",
+    "zeCommandListAppendLaunchCooperativeKernel",
+)
+
 # https://docs.nvidia.com/cuda/cuda-binary-utilities/index.html#turing-turing-instruction-set-table
 GPU_INDICATORS: list[str] = [
     "acqbulk",

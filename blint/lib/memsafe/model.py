@@ -133,6 +133,10 @@ class NotAssessedReason(str, Enum):
     ABI_NOT_MODELLED = "abi-not-modelled"
     ENCRYPTED_TEXT = "encrypted-text"
     PLATFORM_NOT_CLAIMED = "platform-not-claimed"
+    # The binary carries GPU device code (a fatbin, an offload bundle, a
+    # SPIR-V module or a GPU ELF object). Device code is identified but
+    # not analysed; the host code beside it is assessed as usual.
+    DEVICE_CODE = "device-code"
 
 
 def _hex(value: int | None) -> str | None:
@@ -694,6 +698,10 @@ class CoverageRecord:
     not_assessed: tuple[NotAssessed, ...] = ()
     rules_run: tuple[str, ...] = ()
     budget: BudgetUse | None = None
+    # The per-binary mitigation coverage ratios the engine pass
+    # recovered (canary, FORTIFY, landing pads, return protection, CFG
+    # and stack clash), None when no engine pass ran over the binary.
+    mitigation_coverage: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "not_assessed", tuple(self.not_assessed))
@@ -711,11 +719,23 @@ class CoverageRecord:
         if len(starts) != len(set(starts)):
             raise InvalidRecordError("a function is listed as not assessed more than once")
         function_entries = len(starts)
-        binary_entries = sum(1 for item in self.not_assessed if item.scope == "binary")
-        if binary_entries:
-            # One binary-level entry stands for the whole binary, so the
-            # per-reason counts never add a binary to its functions.
-            if binary_entries > 1 or function_entries:
+        # The ``device-code`` entry is a note beside the analysis, not a
+        # whole-binary verdict: the host functions were assessed and the
+        # device code was identified and left alone. Every other
+        # binary-scope entry stands for the whole binary, so the
+        # per-reason counts never add a binary to its functions.
+        device_notes = sum(
+            1
+            for item in self.not_assessed
+            if item.scope == "binary" and item.reason is NotAssessedReason.DEVICE_CODE
+        )
+        whole_binary_entries = sum(
+            1
+            for item in self.not_assessed
+            if item.scope == "binary" and item.reason is not NotAssessedReason.DEVICE_CODE
+        )
+        if whole_binary_entries:
+            if whole_binary_entries > 1 or function_entries:
                 raise InvalidRecordError(
                     "a binary that was not assessed as a whole has one entry and no "
                     "function entries"
@@ -729,6 +749,8 @@ class CoverageRecord:
                 f"{self.functions_analysed} analysed and {function_entries} not assessed "
                 f"do not add up to {self.functions_known} known functions"
             )
+        elif device_notes > 1:
+            raise InvalidRecordError("the device-code note appears more than once")
 
     @property
     def not_assessed_counts(self) -> dict[str, int]:
@@ -760,6 +782,7 @@ class CoverageRecord:
             "not_assessed": [item.to_dict() for item in self.not_assessed],
             "rules_run": list(self.rules_run),
             "budget": self.budget.to_dict() if self.budget else None,
+            "mitigation_coverage": self.mitigation_coverage,
         }
 
     @classmethod
@@ -772,6 +795,7 @@ class CoverageRecord:
             not_assessed=tuple(NotAssessed.from_dict(i) for i in data.get("not_assessed") or ()),
             rules_run=tuple(data.get("rules_run") or ()),
             budget=BudgetUse.from_dict(budget) if budget else None,
+            mitigation_coverage=data.get("mitigation_coverage"),
         )
 
 

@@ -161,6 +161,242 @@ def _wasm_module_id(value: Any) -> int | None:
     return None
 
 
+def _read_leb(data: bytes, pos: int) -> tuple[int, int]:
+    """An unsigned LEB128 and the position after it; ValueError when cut short."""
+    result = shift = 0
+    while pos < len(data):
+        byte = data[pos]
+        pos += 1
+        result |= (byte & 0x7F) << shift
+        if not byte & 0x80:
+            return result, pos
+        shift += 7
+        if shift > 63:
+            break
+    raise ValueError("bad LEB128")
+
+
+def wasm_global_names(exe_file: str) -> dict[int, str]:
+    """The global names of the module's name section, by global index.
+
+    The report wasm-tools gives carries no global names, so the name
+    section (custom section ``name``, subsection 7) is read here. Any
+    malformation yields what was read before it, never an exception.
+    """
+    names: dict[int, str] = {}
+    try:
+        with open(exe_file, "rb") as handle:
+            data = handle.read()
+    except OSError:
+        return names
+    if data[:4] != b"\x00asm":
+        return names
+    pos = 8
+    try:
+        while pos < len(data):
+            section_id = data[pos]
+            size, pos = _read_leb(data, pos + 1)
+            end = pos + size
+            if section_id == 0:
+                length, body = _read_leb(data, pos)
+                if data[body : body + length] == b"name":
+                    sub = body + length
+                    while sub < end:
+                        sub_id = data[sub]
+                        sub_size, sub = _read_leb(data, sub + 1)
+                        if sub_id == 7:
+                            count, cursor = _read_leb(data, sub)
+                            for _ in range(count):
+                                index, cursor = _read_leb(data, cursor)
+                                length, cursor = _read_leb(data, cursor)
+                                names[index] = data[cursor : cursor + length].decode(
+                                    "utf-8", "replace"
+                                )
+                                cursor += length
+                        sub += sub_size
+            pos = end
+    except (ValueError, IndexError):
+        pass
+    return names
+
+
+def _stack_pointer_initial(
+    globals_: list[dict],
+    imports: list[dict],
+    global_names: dict[int, str] | None,
+) -> tuple[int | None, str | None]:
+    """The initial value of ``__stack_pointer`` and where it was read from.
+
+    Returns (None, None) unless the evidence is strong: the name section
+    names the global and it is a defined mutable i32 or i64 global, or
+    the module has exactly one mutable global, defined here, and imports
+    no global at all.
+    """
+
+    def initial(glob: dict) -> int | None:
+        init = str(glob.get("init") or "")
+        head, _, tail = init.partition("=")
+        if head not in ("i32", "i64") or not glob.get("mutable"):
+            return None
+        try:
+            return int(tail)
+        except ValueError:
+            return None
+
+    named = [index for index, name in (global_names or {}).items() if name == "__stack_pointer"]
+    if len(named) == 1:
+        for glob in globals_:
+            if glob.get("index") == named[0]:
+                value = initial(glob)
+                return (value, "name_section") if value is not None else (None, None)
+        return None, None
+    if named:
+        return None, None
+    imported_global = any(str(imp.get("kind", "")) == "global" for imp in imports)
+    mutable = [glob for glob in globals_ if glob.get("mutable")]
+    if imported_global or len(mutable) != 1:
+        return None, None
+    value = initial(mutable[0])
+    return (value, "sole_mutable_global") if value is not None else (None, None)
+
+
+def wasm_posture_facts(report: dict, global_names: dict[int, str] | None = None) -> dict:
+    """What a WebAssembly module's build shows about memory safety.
+
+    The shadow stack's placement decides what a stack overflow does:
+    wasm-ld's ``--stack-first`` puts the stack below every data segment,
+    so an overflow runs off the low addresses and traps instead of
+    corrupting data. The placement is read from the ``__stack_pointer``
+    global's initial value against the active data segments' offsets.
+    The other facts are the module's own instrumentation (stack
+    protector, UBSan handlers, Emscripten's ``SAFE_HEAP`` and stack
+    overflow checks), its memory shape (multiple memories, memory64,
+    bulk-memory use) and the producers section's languages and tools.
+
+    WebAssembly has no NX and no ASLR inside linear memory: any address
+    a defect reaches is reachable, and writable data stays writable.
+    """
+    memories = [mem for mem in (report.get("memories") or []) if isinstance(mem, dict)]
+    imports = [imp for imp in (report.get("imports") or []) if isinstance(imp, dict)]
+    data_segments = [
+        seg for seg in (report.get("data_segments") or []) if isinstance(seg, dict)
+    ]
+    globals_ = [glob for glob in (report.get("globals") or []) if isinstance(glob, dict)]
+    functions = report.get("functions") or []
+    exports = report.get("exports") or []
+    all_names = {str(fn.get("name", "")) for fn in functions} | {
+        f"{imp.get('module', '')}.{imp.get('name', '')}" for imp in imports
+    } | {str(exp.get("name", "")) for exp in exports}
+    plain_names = {str(fn.get("name", "")) for fn in functions} | {
+        str(imp.get("name", "")) for imp in imports
+    } | {str(exp.get("name", "")) for exp in exports}
+
+    # The shadow stack placement: the initial __stack_pointer against the
+    # lowest data segment. The stack grows down, so the module is
+    # stack-first when the pointer starts at or below every data offset.
+    # The pointer is only taken when the evidence is strong: the global
+    # the name section calls ``__stack_pointer`` when that global is
+    # defined here, or else the only mutable global of the module when no
+    # global is imported (an imported global has no initial value in this
+    # module, and could be the pointer). Reordered globals or an imported
+    # pointer leave the placement not determined.
+    stack_pointer_value, stack_pointer_source = _stack_pointer_initial(
+        globals_, imports, global_names
+    )
+
+    def segment_offset(seg: dict) -> int | None:
+        """The constant offset of a data segment, when one is stated.
+
+        The offset is an init expression; the plain constant prints as a
+        number and the typed form as ``i32=0``. An expression the model
+        cannot read as a constant (``get_global`` and friends) keeps the
+        segment out of the placement answer instead of pretending.
+        """
+        raw = seg.get("offset_value") or seg.get("offset")
+        if isinstance(raw, bool) or raw is None:
+            return None
+        if isinstance(raw, int):
+            return raw
+        text = str(raw).strip()
+        if "=" in text:
+            head, _, tail = text.partition("=")
+            if head.strip() not in ("i32", "i64"):
+                return None
+            text = tail.strip()
+        try:
+            return int(text, 10)
+        except ValueError:
+            return None
+
+    data_offsets = [
+        offset
+        for offset in (segment_offset(seg) for seg in data_segments if seg.get("memory_index", 0) == 0)
+        if offset is not None
+    ]
+    if data_offsets and stack_pointer_value is not None:
+        stack_first: bool | None = stack_pointer_value <= min(data_offsets)
+    else:
+        # Without the pointer's initial value, or without any constant
+        # data offset, the placement is not determined rather than
+        # "not stack-first": nothing was measured.
+        stack_first = None
+
+    bulk_memory_ops = 0
+    trap_count = 0
+    for fn in functions:
+        for ins in fn.get("instructions") or []:
+            opcode = str(ins.get("opcode") or "")
+            if opcode in ("memory.copy", "memory.fill", "memory.init"):
+                bulk_memory_ops += 1
+            elif opcode == "unreachable":
+                trap_count += 1
+
+    def any_name(prefixes: tuple[str, ...]) -> list[str]:
+        return sorted(
+            name
+            for name in (all_names | plain_names)
+            if any(prefix in name.lower() for prefix in prefixes)
+        )[:6]
+
+    posture: dict = {
+        "stack_placement": {
+            "stack_pointer_initial": stack_pointer_value,
+            "stack_pointer_source": stack_pointer_source,
+            "lowest_data_offset": min(data_offsets) if data_offsets else None,
+            "stack_first": stack_first,
+            "data_segment_count": sum(
+                1 for seg in data_segments if seg.get("memory_index", 0) == 0
+            ),
+        },
+        "stack_protector": bool(
+            "__stack_chk_guard" in plain_names
+            or "__stack_chk_fail" in plain_names
+            or "___stack_chk_guard" in plain_names
+            or "___stack_chk_fail" in plain_names
+        ),
+        "ubsan_handlers": any_name(("__ubsan_handle", "ubsan")),
+        "trap_instruction_count": trap_count,
+        "safe_heap": any_name(("safe_heap", "safeheap", "__report_legal")),
+        "stack_overflow_check": any_name(
+            ("emscripten_stack", "__set_stack_limits", "stack_overflow")
+        ),
+        "memory_count": len(memories)
+        + sum(1 for imp in imports if str(imp.get("kind", "")) == "memory"),
+        "memory64": any(
+            bool((mem.get("limits") or {}).get("is_64")) for mem in memories
+        ),
+        "shared_memory": any(
+            bool((mem.get("limits") or {}).get("shared")) for mem in memories
+        ),
+        "bulk_memory_ops": bulk_memory_ops,
+        "producers": {
+            "languages": list((report.get("toolchain") or {}).get("languages") or []),
+            "processed_by": list((report.get("toolchain") or {}).get("processed_by") or []),
+        },
+    }
+    return posture
+
+
 def parse_wasm_metadata(
     exe_file: str,
     metadata: dict,
@@ -243,6 +479,13 @@ def parse_wasm_metadata(
     metadata["is_component"] = bool(report.get("is_component"))
     toolchain = report.get("toolchain") or {}
     metadata["wasm_toolchain"] = toolchain
+    try:
+        metadata["wasm_posture"] = wasm_posture_facts(report, wasm_global_names(exe_file))
+    except (KeyError, TypeError, ValueError, IndexError, OSError) as exc:
+        # A posture the report cannot support stays out; the rest of the
+        # module metadata must not be lost with it.
+        LOG.debug(f"wasm posture not read for {exe_file}: {exc}")
+        metadata["wasm_posture"] = None
     metadata["wasm_unknown_opcodes"] = list(
         (wasm_analysis.get("summary") or {}).get("unknown_opcodes") or []
     )

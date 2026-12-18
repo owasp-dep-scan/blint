@@ -70,12 +70,12 @@ if TYPE_CHECKING:
 
 # The pointer width of the 64-bit architectures, and the default everywhere
 # a width is not named. A state carries the width of the architecture it
-# belongs to: 32 on i386 and ARM32, 64 on x86-64 and AArch64. Addresses,
-# offsets and pointer comparisons wrap at that width.
+# belongs to: 32 on i386 and ARM32, 64 on x86-64, AArch64, RISC-V 64 and
+# MIPS64. Addresses, offsets and pointer comparisons wrap at that width.
 PTR_WIDTH = 64
 
 # The pointer width of each architecture the transfer functions model.
-POINTER_WIDTHS = {"x86_64": 64, "aarch64": 64, "i386": 32, "arm32": 32}
+POINTER_WIDTHS = {"x86_64": 64, "aarch64": 64, "i386": 32, "arm32": 32, "riscv64": 64, "mips64": 64}
 
 
 def pointer_width_of(arch: str) -> int:

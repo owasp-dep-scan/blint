@@ -66,6 +66,8 @@ BUILDS = {
     "arm32-O2": ("zig/linux-armhf-gnu", "plain-O2", "arm-linux-gnueabihf"),
     "i386-O0": ("zig/linux-i386-gnu", "plain-O0", "i386-linux-gnu"),
     "i386-O2": ("zig/linux-i386-gnu", "plain-O2", "i386-linux-gnu"),
+    "riscv64-O0": ("zig/linux-riscv64-gnu", "plain-O0", "riscv64-linux-gnu"),
+    "riscv64-O2": ("zig/linux-riscv64-gnu", "plain-O2", "riscv64-linux-gnu"),
 }
 
 ARGUMENT_REGISTERS = {
@@ -805,9 +807,6 @@ def test_bin07_negative_control_finishes(function, build):
 @pytest.mark.parametrize(
     "arch_target",
     (
-        "riscv64-linux-gnu",
-        "riscv64gc-unknown-linux-gnu",
-        "mips64el-linux-gnuabi64",
         "mips-linux-gnu",
         "powerpc64le-linux-gnu",
         "ppc64le-linux-gnu",
@@ -816,12 +815,12 @@ def test_bin07_negative_control_finishes(function, build):
 def test_unmodelled_architectures_are_not_assessed(arch_target):
     """The architectures no transfer functions model are declined by name.
 
-    RISC-V 64, MIPS and PowerPC 64 LE are still "unknown
-    architecture": the engine refuses them before it decodes, never
-    borrows another architecture's model, and records nothing. That
-    is the pin the i386 and ARM32 work replaced: their builds are
-    modelled now, and these three stay out until their own semantics
-    land.
+    MIPS32 and PowerPC 64 LE are still "unknown architecture": the
+    engine refuses them before it decodes, never borrows another
+    architecture's model, and records nothing. That is the pin the
+    i386 and ARM32 work replaced, which the RISC-V 64 and MIPS64 work
+    narrowed once more: their builds are modelled now, and these stay
+    out until their own semantics land.
     """
     from blint.lib.memsafe.engine import analyze_function, architecture_of
 
@@ -1363,3 +1362,198 @@ def test_bin17_stripped_twin_carries_the_same_facts(build):
     summary, _status = _bin17_summary_of(build, "maybe_free", stripped=True)
     assert summary is not None
     assert summary.frees | summary.may_frees
+
+
+# -- the bin24 RISC-V 64 traps ------------------------------------------------
+#
+# The bin24 fixture pins, per trap, one fact the RISC-V reading gets
+# wrong easily. The tests read the probes off the build's own
+# disassembly through the engine's decoder and assert the values the C
+# source and that disassembly carry: the compressed prologue saves ra
+# and s0 below the entry stack pointer and the frame pointer s0 reads
+# the entry offset, the ninth argument of a call sits in the outgoing
+# slot at the stack pointer, the free keeps its every-path fact under
+# the branch's own zero comparison, and the accessor returns the data
+# object the auipc pair built.
+
+BIN24 = "binary__bin24_arch_riscv64"
+
+
+def _bin24_symbol(parsed, name):
+    """The address of one bin24 symbol, or its address and size."""
+    found = {(s.value, s.size) for s in parsed.symbols if s.name == name and s.value and s.size > 0}
+    assert len(found) == 1, name
+    return found.pop()
+
+
+def _bin24_parsed(build: str, stripped: bool = False):
+    target, opt, _triple = BUILDS[build]
+    base = "stripped" if stripped else "bin"
+    path = f"{FIXTURE_DIR}/{base}/{target}/{opt}/{BIN24}.so"
+    parsed = lief.parse(path)
+    assert parsed is not None, path
+    return parsed, path
+
+
+def _bin24_summary_of(build: str, function: str, stripped: bool = False):
+    """The summary of one bin24 function, or None with its reason."""
+    from blint.lib.memsafe.summaries import analyze_binary
+
+    target, opt, _triple = BUILDS[build]
+    parsed, path = _bin24_parsed(build, stripped)
+    meta = parse(path, True)
+    names = call_names_for_binary(meta, parsed)
+    debug = None if stripped else read_debug_info(path, lief_obj=parsed)
+    out = analyze_binary(
+        parsed, arch_target=BUILDS[build][2], call_names=names, debug_info=debug, cfi=read_call_frame_info(parsed)
+    )
+    address, _size = _bin24_symbol(parsed, function)
+    return out.summaries.get(address), out.summary_status.get(address)
+
+
+def _bin24_target_address(build: str):
+    return _bin24_symbol(_bin24_parsed(build)[0], "g_rv_target")[0]
+
+
+@pytest.mark.parametrize("build", ("riscv64-O0", "riscv64-O2"))
+def test_bin24_frame_user_recovers_the_compressed_prologue(build):
+    """The prologue's compressed stores save ra and s0, and s0 reads the entry offset.
+
+    The zig prologue is ``addi sp, sp, -0x40; sd ra, 0x38(sp); sd
+    s0, 0x30(sp); addi s0, sp, 0x40``, 2-byte encodings printed in
+    their base forms. The O2 build saves s1 as well, which the call
+    keeps standing. The sink call reads the buffer at s0-0x38, the
+    frame offset the disassembly shows.
+    """
+    result = analysis(BIN24, build, "rv_frame_user")
+    assert result.converged, result.reason
+    frame = result.frame
+    assert frame is not None
+    assert frame.ra_slot == -8
+    assert frame.fp is not None and frame.fp[0] == "x8" and frame.fp[1] == 0
+    # The O2 prologue saves s1 as well, at the slot below s0's.
+    assert frame.saved_bottom == (-24 if build.endswith("O2") else -16)
+    families = {slot.family for slot in frame.saved_slots}
+    assert families == {"x1", "x8"} if build.endswith("O0") else families == {"x1", "x8", "x9"}
+    assert frame.cfa_source == "eh_frame" and frame.cfa_agrees is True
+    observation = sink_observation(result, "rv_sink")
+    assert observation is not None
+    destination = observation.arguments.get(0)
+    assert isinstance(destination, Pointer) and destination.region.kind is RegionKind.FRAME
+    assert destination.offset.signed_constant() == -56
+
+
+@pytest.mark.parametrize("build", ("riscv64-O0", "riscv64-O2"))
+def test_bin24_stack_call_reads_the_ninth_argument(build):
+    """The ninth argument of the rv_nine call is the slot at the stack pointer.
+
+    rv_stack_call fills a0-a7 with its first parameter and stores its
+    second into the outgoing slot at sp+0, which the disassembly
+    shows as ``mv a1, sp; sd a0, 0(a1)``. Positions 0 to 7 read that
+    first parameter and position 8 the second, the slot the callee
+    reads at its own entry.
+    """
+    result = analysis(BIN24, build, "rv_stack_call")
+    assert result.converged, result.reason
+    observation = sink_observation(result, "rv_nine")
+    assert observation is not None
+    # The -O0 caller fills every register argument with mv from a0;
+    # the -O2 caller sets only the three the callee reads and leaves
+    # a3-a7 holding what it received, which is what the engine reads.
+    filled = 8 if build.endswith("O0") else 3
+    for position in range(filled):
+        pointer = observation.arguments.get(position)
+        assert isinstance(pointer, Pointer) and pointer.region.kind is RegionKind.PARAM
+        assert pointer.region.key == 0, (position, pointer)
+    ninth = observation.arguments.get(8)
+    assert isinstance(ninth, Pointer) and ninth.region.kind is RegionKind.PARAM
+    assert ninth.region.key == 1
+
+
+@pytest.mark.parametrize("build", ("riscv64-O0", "riscv64-O2"))
+def test_bin24_maybe_free_keeps_its_must_free(build):
+    """The free keeps its every-path fact under the branch's own zero compare.
+
+    ``beqz a0`` compares the register in the instruction itself: the
+    taken edge proves the object absent, so the free on the other
+    edge is a must-free for the parameter.
+    """
+    summary, status = _bin24_summary_of(build, "rv_maybe_free")
+    assert status == "summarised", status
+    assert summary.frees == frozenset({0})
+    assert not summary.may_frees
+
+
+@pytest.mark.parametrize("build", ("riscv64-O0", "riscv64-O2"))
+def test_bin24_data_addr_returns_the_built_object(build):
+    """The accessor returns the data object the auipc pair built, at its address.
+
+    ``auipc a0, hi; addi a0, a0, lo`` computes the address of
+    g_rv_target, which the symbol table and the disassembly agree on;
+    the returned pointer names that object exactly.
+    """
+    from blint.lib.memsafe.replay import state_before
+
+    result = analysis(BIN24, build, "rv_data_addr")
+    assert result.converged, result.reason
+    parsed, _path = _bin24_parsed(build)
+    target = _bin24_target_address(build)
+    instructions = decode_binary_function(
+        parsed, address=result.analysis_address if hasattr(result, "analysis_address") else next(iter(result.return_states)),
+        size=64, arch_target=BUILDS[build][2],
+    )
+    ret = next(ins for ins in instructions if ins.mnemonic == "ret")
+    state = state_before(result.fixed_point, ret.address)
+    pointer = state.registers.get("x10")
+    assert isinstance(pointer, Pointer) and pointer.region.kind is RegionKind.DATA
+    assert pointer.region.key == target
+    assert pointer.offset.as_constant() == 0
+
+
+@pytest.mark.parametrize("build", ("riscv64-O0", "riscv64-O2"))
+def test_bin24_ret_ends_the_path_with_the_return_value(build):
+    """ret ends the path, and the return register holds the parameter plus one."""
+    result = analysis(BIN24, build, "rv_ret")
+    assert result.converged, result.reason
+    assert result.return_states
+    for state in result.return_states.values():
+        value = state.registers.get("x10")
+        assert isinstance(value, Pointer) and value.region.kind is RegionKind.PARAM
+        assert value.region.key == 0 and value.offset.signed_constant() == 1
+
+
+@pytest.mark.parametrize("build", ("riscv64-O0", "riscv64-O2"))
+def test_bin24_callee_saved_survive_and_ra_does_not(build):
+    """A call leaves s0 standing and ra gone, at the fixture's own calls.
+
+    The lp64d callee-saved set keeps x8 (s0) over the sink call; ra
+    (x1) is caller-saved and reads unknown after it, which is what the
+    prologue's save and the epilogue's reload are for.
+    """
+    from blint.lib.memsafe.replay import state_after
+
+    result = analysis(BIN24, build, "rv_frame_user")
+    assert result.converged, result.reason
+    parsed, _path = _bin24_parsed(build)
+    address, size = _bin24_symbol(parsed, "rv_frame_user")
+    instructions = decode_binary_function(
+        parsed, address=address, size=size, arch_target=BUILDS[build][2]
+    )
+    sink = next(ins for ins in instructions if ins.mnemonic == "jalr" and ins.kind is not None)
+    after = state_after(result.fixed_point, sink.address)
+    assert isinstance(after.registers.get("x8"), Pointer)
+    ra = after.registers.get("x1")
+    assert ra is None or ra.is_unknown
+
+
+@pytest.mark.parametrize("build", ("riscv64-O0", "riscv64-O2"))
+def test_bin24_stripped_twin_carries_the_same_summaries(build):
+    """The stripped twin reads the same summaries as the unstripped build."""
+    for function in ("rv_maybe_free", "rv_frame_user", "rv_nine"):
+        summary, status = _bin24_summary_of(build, function, stripped=True)
+        assert status == "summarised", (function, status)
+        unstripped, _status = _bin24_summary_of(build, function)
+        assert unstripped is not None
+        assert summary.frees == unstripped.frees
+        assert summary.may_frees == unstripped.may_frees
+        assert summary.writes.keys() == unstripped.writes.keys()

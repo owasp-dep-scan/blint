@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 
 from blint.lib.memsafe.driver import (
     FixedPoint,
+    _delay_slot_of,
     _narrow_for_branch,
     _resolve_call_name,
     decide_branch,
@@ -376,6 +377,11 @@ def taken_edge_state(
         return None
     _step_replay(state, ins, fx, block, call_names)
     taken, _fall = _narrow_for_branch(state, ins, fx.ctx)
+    slot = _delay_slot_of(index, fx.blocks[block][1], fx.instructions)
+    if slot is not None:
+        # The slot runs on both edges before the branch takes effect,
+        # as the driver's walk applies it.
+        step(taken, slot, fx.ctx)
     return taken
 
 
@@ -413,6 +419,12 @@ def _block_outcome(
             return "end", "return"
         if ins.kind is InstructionKind.COND_BRANCH:
             taken, fall = _narrow_for_branch(walk.state, ins, fx.ctx)
+            slot = _delay_slot_of(index, last, fx.instructions)
+            if slot is not None:
+                # The slot instruction runs on both edges before the
+                # branch takes effect, as the driver's walk applies it.
+                step(taken, slot, fx.ctx)
+                step(fall, slot, fx.ctx)
             return "branch", (ins, taken, fall)
     successors = fx.successors.get(block, ())
     if len(successors) == 1:

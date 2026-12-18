@@ -60,10 +60,14 @@ if TYPE_CHECKING:
 # registers in the order rax, rdx, rcx, rbx, rsi, rdi, rbp, rsp, r8 to
 # r15; 16 the return address; 17-32 xmm0-xmm15), the i386 psABI (0-8
 # eax, ecx, edx, ebx, esp, ebp, esi, edi, eip; 21-28 xmm0-xmm7), the
-# AArch64 DWARF supplement (0-30 x0-x30, 31 sp, 64-95 v0-v31) and the
-# ARM one (0-15 r0-r15, 64-95 s0-s31, 256-287 d0-d31). The operand
-# model names a vector register by the family that holds it whatever
-# width it is used at: s0-s3 and d0-d1 are q0 on ARM.
+# AArch64 DWARF supplement (0-30 x0-x30, 31 sp, 64-95 v0-v31), the
+# ARM one (0-15 r0-r15, 64-95 s0-s31, 256-287 d0-d31), the RISC-V
+# one (0-31 x0-x31, where x1 is ra, x2 sp and x8 the frame pointer
+# s0; 32-63 f0-f31) and the MIPS one (0-31 $0-$31, where 29 is sp,
+# 30 the frame pointer fp and 31 the link register ra; 32-63 $f0-$f31).
+# The operand model names a vector register by the
+# family that holds it whatever width it is used at: s0-s3 and d0-d1
+# are q0 on ARM.
 _X86_64_REGNUMS: dict[int, str] = {
     0: "rax",
     1: "rdx",
@@ -100,16 +104,42 @@ _ARM32_REGNUMS.update({256 + i: f"q{i // 2}" for i in range(32)})
 _AARCH64_REGNUMS: dict[int, str] = {i: f"x{i}" for i in range(31)}
 _AARCH64_REGNUMS[31] = "sp"
 _AARCH64_REGNUMS.update({64 + i: f"v{i}" for i in range(32)})
+# The RISC-V DWARF register numbers: x0-x31 at 0-31, where x1 is the
+# link register, x2 the stack pointer and x8 the frame pointer s0, and
+# the float registers f0-f31 at 32-63.
+_RISCV64_REGNUMS: dict[int, str] = {i: f"x{i}" for i in range(32)}
+_RISCV64_REGNUMS.update({32 + i: f"f{i}" for i in range(32)})
+# The MIPS DWARF register numbers: $0-$31 at 0-31, where 28 is gp, 29
+# the stack pointer, 30 the frame pointer fp (s8) and 31 the link
+# register ra, and the float registers $f0-$f31 at 32-63. The general
+# registers 1 to 27 keep the operand model's numbered families; the
+# fixed roles keep theirs.
+_MIPS64_REGNUMS: dict[int, str] = {i: f"r{i}" for i in range(1, 28)}
+_MIPS64_REGNUMS[0] = "zero"
+_MIPS64_REGNUMS[28] = "gp"
+_MIPS64_REGNUMS[29] = "sp"
+_MIPS64_REGNUMS[30] = "fp"
+_MIPS64_REGNUMS[31] = "ra"
+_MIPS64_REGNUMS.update({32 + i: f"f{i}" for i in range(32)})
 
 _REGNUM_TABLES = {
     "x86_64": _X86_64_REGNUMS,
     "aarch64": _AARCH64_REGNUMS,
     "arm32": _ARM32_REGNUMS,
     "i386": _I386_REGNUMS,
+    "riscv64": _RISCV64_REGNUMS,
+    "mips64": _MIPS64_REGNUMS,
 }
-_SP_REGNUMS = {"x86_64": 7, "aarch64": 31, "arm32": 13, "i386": 4}
-_SP_FAMILIES = {"x86_64": "rsp", "aarch64": "sp", "arm32": "sp", "i386": "esp"}
-_POINTER_BYTES = {"x86_64": 8, "aarch64": 8, "arm32": 4, "i386": 4}
+_SP_REGNUMS = {"x86_64": 7, "aarch64": 31, "arm32": 13, "i386": 4, "riscv64": 2, "mips64": 29}
+_SP_FAMILIES = {
+    "x86_64": "rsp",
+    "aarch64": "sp",
+    "arm32": "sp",
+    "i386": "esp",
+    "riscv64": "x2",
+    "mips64": "sp",
+}
+_POINTER_BYTES = {"x86_64": 8, "aarch64": 8, "arm32": 4, "i386": 4, "riscv64": 8, "mips64": 8}
 # The vector registers the call conventions callee-save: the d8..d15
 # half of q4..q7 on ARM32 and v8..v15 on AArch64, none on x86, where
 # the vector registers are caller-saved everywhere the engine reads.
@@ -123,11 +153,25 @@ _VECTOR_SAVED = {
     "aarch64": frozenset(f"v{n}" for n in range(8, 16)) | frozenset(f"q{n}" for n in range(8, 16)),
     "arm32": frozenset(f"d{n}" for n in range(8, 16)) | frozenset(f"q{n}" for n in range(4, 8)),
     "i386": frozenset(),
+    # The float registers the lp64d convention callee-saves: fs0-fs11
+    # (f8, f9 and f18-f27), which a prologue's ``fsd`` stores save.
+    "riscv64": frozenset({f"f{n}" for n in (8, 9)} | {f"f{n}" for n in range(18, 28)}),
+    # The float registers n64 callee-saves: $f24-$f31, which a
+    # prologue's ``sdc1`` stores save.
+    "mips64": frozenset(f"f{n}" for n in range(24, 32)),
 }
 # The registers a prologue may turn into a frame pointer. AAPCS32
 # leaves the choice to the code (r7 in Thumb state, r11 in ARM state);
-# the other architectures name one each.
-_FP_FAMILIES = {"x86_64": ("rbp",), "aarch64": ("x29",), "arm32": ("r7", "r11"), "i386": ("ebp",)}
+# the other architectures name one each, s0/fp on RISC-V and $fp on
+# MIPS.
+_FP_FAMILIES = {
+    "x86_64": ("rbp",),
+    "aarch64": ("x29",),
+    "arm32": ("r7", "r11"),
+    "i386": ("ebp",),
+    "riscv64": ("x8",),
+    "mips64": ("fp",),
+}
 # The frame register ``enter`` and ``leave`` move on x86.
 _X86_FRAME_REGISTER = {"x86_64": "rbp", "i386": "ebp"}
 # The bytes the return address occupies above the entry stack pointer
@@ -313,20 +357,24 @@ class FrameLayout:
 
 # The add and subtract spellings whose amount the tracker reads: the
 # flag-setting forms and the Thumb-2 wide encodings name the same
-# operation on the same operands.
+# operation on the same operands, and RISC-V's ``addi`` is the only
+# spelling its stack-pointer adjustments use, as ``daddiu`` is on MIPS.
 _ARITH_OPS = {
     "add": "add",
     "adds": "add",
     "add.w": "add",
     "adds.w": "add",
     "addw": "add",
+    "addi": "add",
+    "addiu": "add",
+    "daddiu": "add",
     "sub": "sub",
     "subs": "sub",
     "sub.w": "sub",
     "subs.w": "sub",
     "subw": "sub",
 }
-_MOVE_MNEMONICS = frozenset({"mov", "mov.w"})
+_MOVE_MNEMONICS = frozenset({"mov", "mov.w", "move"})
 _CALL_KINDS = (InstructionKind.CALL, InstructionKind.INDIRECT_CALL)
 # The control transfers that leave the path when they run: a
 # conditional one that does not run falls through with the state it
@@ -544,6 +592,10 @@ def _operand_offset(
     object the code addresses.
     """
     if mem.base is None or mem.index is not None or mem.scale != 1:
+        return None
+    if mem.vl_scaled or mem.element_addressed:
+        # The displacement counts vector lengths, or each element sits at
+        # its own address: no constant byte offset names the access.
         return None
     if mem.pc_relative_address is not None or mem.address_unknown:
         return None

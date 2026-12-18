@@ -115,6 +115,13 @@ def _build_base_regs() -> dict[str, tuple[str, int]]:
         regs[f"z{i}"] = (f"z{i}", 128)
     for i in range(16):
         regs[f"p{i}"] = (f"p{i}", 16)
+        # The predicate-as-counter spelling names the same register.
+        regs[f"pn{i}"] = (f"p{i}", 16)
+    # The SME array storage (ZA) and the SME2 lookup table (ZT0): ZA is one
+    # family whatever slice or tile a form names, and its size is
+    # SVL x SVL bytes, so no fixed width is stated; ZT0 is 512 bits.
+    regs["za"] = ("za", 0)
+    regs["zt0"] = ("zt0", 512)
     return regs
 
 
@@ -141,8 +148,9 @@ def lookup_aarch64_register(token: str) -> RegisterUse | None:
     # SVE governing predicate: p0/z, p0/m
     if "/" in raw:
         head, tail = raw.split("/", 1)
-        if tail in ("z", "m") and head.startswith("p") and head[1:].isdigit():
-            idx = int(head[1:])
+        digits = head[2:] if head.startswith("pn") else head[1:]
+        if tail in ("z", "m") and head.startswith("p") and digits.isdigit():
+            idx = int(digits)
             if 0 <= idx <= 15:
                 return RegisterUse(name=raw, family=f"p{idx}", width=16)
         return None
@@ -152,6 +160,11 @@ def lookup_aarch64_register(token: str) -> RegisterUse | None:
         base, suffix = raw.split(".", 1)
         if not base or not suffix:
             return None
+        # The SME tile names the structured result prints (``za0.s``).
+        if base == "za" or (base.startswith("za") and base[2:].isdigit()):
+            return (
+                RegisterUse(name=raw, family="za", width=0) if suffix in _VECTOR_ELEM_BITS else None
+            )
         prefix = base[0]
         num_str = base[1:]
         if not num_str.isdigit():
@@ -538,6 +551,48 @@ def _build_aarch64_specs() -> dict[str, AArch64Spec]:
     add(("ld1", "ld2", "ld3", "ld4"), AArch64Spec(pattern="load_struct"))
     add(("ld1r", "ld2r", "ld3r", "ld4r"), AArch64Spec(pattern="load_struct_rep"))
     add(("st1", "st2", "st3", "st4"), AArch64Spec(pattern="store_struct"))
+
+    # SVE memory instructions. A contiguous vector load or store reads
+    # or writes one vector per active element, so its reach scales with
+    # the run-time vector length: the model marks it vl_scaled and
+    # leaves the width unset, and a gather or scatter addresses one
+    # access per element (element_addressed). The same mnemonics cover
+    # both shapes, the operands decide, so both carry the sve_load and
+    # sve_store patterns.
+    for element in ("b", "h", "w", "d", "q"):
+        add((f"ld1{element}", f"ldnt1{element}"), AArch64Spec(pattern="sve_load"))
+        add((f"st1{element}", f"stnt1{element}"), AArch64Spec(pattern="sve_store"))
+        for count in ("2", "3", "4"):
+            add((f"ld{count}{element}",), AArch64Spec(pattern="sve_load"))
+            add((f"st{count}{element}",), AArch64Spec(pattern="sve_store"))
+    # The sign-extending contiguous and gather forms, the first-fault
+    # (ldff1*) and non-fault (ldnf1*) loads, which read like ld1* but may
+    # stop at a faulting element, and the non-temporal sign-extending
+    # gathers of SVE2.
+    for sign in ("", "s"):
+        for element in ("b", "h", "w", "d"):
+            if sign and element == "d":
+                continue
+            suffix = f"{sign}{element}"
+            add(
+                (f"ld1{suffix}", f"ldff1{suffix}", f"ldnf1{suffix}"),
+                AArch64Spec(pattern="sve_load", signed=bool(sign)),
+            )
+            if sign:
+                add((f"ldnt1{suffix}",), AArch64Spec(pattern="sve_load", signed=True))
+    # The broadcast forms, one element copied to every lane of a vector
+    # (ld1rs* sign-extend it), and the quadword and octoword broadcasts
+    # (ld1rq*, ld1ro*), which read a fixed 16 or 32 bytes.
+    add(("ld1rb", "ld1rh", "ld1rw", "ld1rd"), AArch64Spec(pattern="sve_load"))
+    add(("ld1rsb", "ld1rsh", "ld1rsw"), AArch64Spec(pattern="sve_load", signed=True))
+    for element in ("b", "h", "w", "d"):
+        add((f"ld1rq{element}", f"ld1ro{element}"), AArch64Spec(pattern="sve_load"))
+
+    # SVE prefetches (prfu is the unscaled form).
+    add(
+        ("prfb", "prfh", "prfw", "prfd", "prfub", "prfuh", "prfuw", "prfud"),
+        AArch64Spec(pattern="prefetch"),
+    )
 
     # Prefetch.
     add(("prfm", "prfum"), AArch64Spec(pattern="prefetch"))

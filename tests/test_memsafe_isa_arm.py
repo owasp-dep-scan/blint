@@ -1697,8 +1697,21 @@ def test_arm32_it_guarded_control_flow_is_conditional() -> None:
     assert "flags" not in {r.family for r in bx.regs_read}
 
 
-def test_aarch64_sve_vector_length_store_stays_unparsed() -> None:
-    """SVE ``mul vl`` addressing is not modelled and is reported as such."""
+def test_aarch64_sve_vector_length_store_records_the_scaling() -> None:
+    """The SVE spill states its displacement in vector lengths and no width.
+
+    ``str z0, [x0, #1, mul vl]`` writes one vector at an address that
+    moves with the vector length: the access keeps the displacement in
+    its units and leaves the byte width unset, which the engine reads
+    as a known-unknown extent.
+    """
     ins = parse_instruction("str z0, [x0, #1, mul vl]", arch="aarch64", address=ADDR, size=4)
-    assert ins.parsed is False
-    assert ins.memory == ()
+    assert ins.parsed is True, ins.not_parsed_detail
+    assert len(ins.memory) == 1
+    (acc,) = ins.memory
+    # The count stays in its units; no byte displacement is kept.
+    assert acc.displacement == 0
+    assert acc.displacement_in_vl_units is True
+    assert acc.vl_scaled is True
+    assert acc.width is None
+    assert sorted(r.name for r in ins.regs_read) == ["x0", "z0"]

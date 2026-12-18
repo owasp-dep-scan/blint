@@ -29,9 +29,10 @@ AARCH64_ELF = SUBSET / "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin01_libc_ca
 PE_DLL = SUBSET / "bin/zig/windows-x86_64-gnu/plain-O2/binary__bin01_libc_call_sizes.dll"
 MACHO = SUBSET / "bin/apple/macos-arm64/plain-O2/binary__bin01_libc_call_sizes.dylib"
 WASM = SUBSET / "bin/zig/wasm32-wasi/plain-O2/binary__bin01_libc_call_sizes.wasm"
-# A RISC-V 64 library: a decoder exists for it, but the analysis has no
-# model. The i386 and ARM32 builds in the fixture tree carry models now.
-RISCV_ELF = DATA / "call-forms/riscv64-plt.so"
+# A PowerPC 64 LE library: a decoder exists for it, but the analysis
+# has no model. The i386, ARM32, RISC-V 64 and MIPS64 builds in the
+# fixture tree carry models now.
+PPC64_ELF = DATA / "call-forms/ppc64le-thunks.so"
 SCHEMA_PATH = DATA / "sarif" / "sarif-schema-2.1.0.json"
 
 
@@ -135,10 +136,10 @@ def test_no_rule_enabled_writes_an_empty_result_and_a_coverage_record(
 def test_an_architecture_without_a_model_is_not_assessed_in_the_file_and_in_sarif(
     tmp_path, validator, clean_registry
 ):
-    scan(tmp_path, RISCV_ELF, memory_safety=True, sarif=True)
+    scan(tmp_path, PPC64_ELF, memory_safety=True, sarif=True)
 
-    (record,) = load(memory_safety_file(tmp_path, RISCV_ELF))["coverage"]
-    assert record["binary"]["architecture"] == "riscv64"
+    (record,) = load(memory_safety_file(tmp_path, PPC64_ELF))["coverage"]
+    assert record["binary"]["architecture"] == "ppc64le"
     assert record["functions_analysed"] == 0 and record["functions_known"] > 0
     assert record["complete"] is False
     assert record["not_assessed_counts"]["unknown-architecture"] == 1
@@ -149,7 +150,7 @@ def test_an_architecture_without_a_model_is_not_assessed_in_the_file_and_in_sari
     (note,) = sarif["runs"][0]["invocations"][0]["toolExecutionNotifications"]
     assert note["descriptor"]["id"] == "BLINT-NOT-ASSESSED"
     assert note["properties"]["reason"] == "unknown-architecture"
-    assert note["properties"]["architecture"] == "riscv64"
+    assert note["properties"]["architecture"] == "ppc64le"
     assert sarif["runs"][0]["properties"]["memorySafetyCoverage"][0]["complete"] is False
 
 

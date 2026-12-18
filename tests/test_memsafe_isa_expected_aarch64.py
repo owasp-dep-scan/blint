@@ -276,10 +276,15 @@ def test_adrp_wraps_below_zero_in_64_bits(source: str) -> None:
 
 
 @pytest.mark.parametrize("raw_hex", ("004c8085",))
-def test_vector_length_displacement_is_refused_on_the_structured_path(raw_hex: str) -> None:
+def test_vector_length_displacement_is_recorded_on_the_structured_path(raw_hex: str) -> None:
+    """``str z0, [x0, #1, mul vl]`` keeps the displacement in its units."""
     ins = _decode(raw_hex, "structured")
-    assert ins.parsed is False
-    assert "vector lengths" in (ins.not_parsed_detail or "")
+    assert ins.parsed is True, ins.not_parsed_detail
+    (acc,) = ins.memory
+    assert acc.displacement == 0
+    assert acc.displacement_in_vl_units is True
+    assert acc.vl_scaled is True
+    assert acc.width is None
 
 
 @pytest.mark.needs_disassembler
@@ -347,10 +352,16 @@ def test_every_row_is_also_compared_by_register_name_width_and_implicitness() ->
 
 
 @pytest.mark.parametrize("source", ("text", "structured"))
-def test_sme_za_store_is_refused_with_the_same_detail(source: str) -> None:
+def test_sme_za_store_is_a_vector_length_scaled_write(source: str) -> None:
+    """``str za[w12, 0], [x16]`` writes SVL bytes through x16 on both paths."""
     ins = _decode("006220e1", source)
-    assert not ins.parsed
-    assert ins.not_parsed_detail == "register operand 'za' is not in the model"
+    assert ins.parsed
+    (mem,) = ins.memory
+    assert mem.direction == MemoryDirection.WRITE
+    assert mem.base is not None and mem.base.family == "x16"
+    assert mem.vl_scaled
+    assert mem.width is None
+    assert "za" in {reg.family for reg in ins.regs_read}
 
 
 @pytest.mark.parametrize("source", ("text", "structured"))

@@ -253,9 +253,14 @@ RISCV_BUILDS = [(rel, path) for rel, path in BUILDS if "riscv" in rel]
     RISCV_BUILDS,
     ids=[rel for rel, _path in RISCV_BUILDS],
 )
-def test_riscv_builds_are_not_assessed(rel, path):
-    """RISC-V 64 has no engine model yet; the guard reports it, never clean."""
-    from blint.lib.memsafe.runner import analyze_binary
+def test_riscv_builds_without_disassembly_are_not_assessed(rel, path):
+    """A run without disassembly assesses nothing, on RISC-V 64 like anywhere else.
+
+    The engine models RISC-V 64 now, so the not-assessed reason these
+    builds carry is the missing metadata disassembly and no longer the
+    architecture; the run still finds nothing and is never clean.
+    """
+    from blint.lib.memsafe.runner import NotAssessedReason, analyze_binary
 
     metadata = parse(str(path), False)
     report = analyze_binary(str(path), metadata, rules="default", min_confidence="medium")
@@ -266,5 +271,7 @@ def test_riscv_builds_are_not_assessed(rel, path):
     assert record.functions_analysed == 0, rel
     attributed = (metadata.get("languages") or {}).get("functions") or {}
     assert record.functions_known > 0 or attributed.get(GO, 0) > 0, rel
-    assert record.not_assessed_counts["unknown-architecture"] == 1, rel
+    (entry,) = record.not_assessed
+    assert entry.scope == "binary", rel
+    assert entry.reason is NotAssessedReason.NOT_DISASSEMBLED, rel
     assert sum(record.not_assessed_counts.values()) == 1, rel

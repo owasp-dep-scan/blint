@@ -462,6 +462,12 @@ RISCV_LP64D = CallingConvention(
 # survive and $f0-$f19 do not; the stack is 8-byte aligned at a call. In the hard-float o32 build named floats go in $f12 and $f14 (the
 # even/odd pairs $f12/$f13, $f14/$f15 for doubles); variadic and
 # unprototyped calls pass floats under the integer rules.
+#
+# The fixed-role registers carry two spellings: the memory-safety operand
+# model names $28, $29, $30 and $31 by their roles (gp, sp, fp, ra) while
+# the call-argument model numbers them (r28 to r31), so both sets stand
+# and each reader clobbers or preserves the registers its own model
+# produces.
 MIPS_O32 = CallingConvention(
     name="mips-o32",
     integer_argument_registers=("r4", "r5", "r6", "r7"),
@@ -470,14 +476,14 @@ MIPS_O32 = CallingConvention(
     float_argument_registers=("f12", "f14"),
     float_return_registers=("f0", "f2"),
     caller_saved=frozenset(
-        {f"r{i}" for i in range(1, 16)} | {"r24", "r25", "r31", "hi", "lo"} | {f"f{i}" for i in range(20)}
+        {f"r{i}" for i in range(1, 16)} | {"r24", "r25", "r31", "ra", "hi", "lo"} | {f"f{i}" for i in range(20)}
     ),
     callee_saved=frozenset(
-        {f"r{i}" for i in range(16, 24)} | {"r28", "r29", "r30"} | {f"f{i}" for i in range(20, 32)}
+        {f"r{i}" for i in range(16, 24)} | {"r28", "r29", "r30", "gp", "sp", "fp"} | {f"f{i}" for i in range(20, 32)}
     ),
-    stack_pointer="r29",
-    frame_pointer="r30",
-    link_register="r31",
+    stack_pointer="sp",
+    frame_pointer="fp",
+    link_register="ra",
     stack_alignment=8,
     variadic=VariadicRule.INTEGER_CONVENTION,
     notes=(
@@ -496,7 +502,8 @@ MIPS_O32 = CallingConvention(
 # $f12-$f19 carry named floats; $2 (+$3) returns and $f0 returns floats;
 # $2-$11, $24, $25 are caller-saved, $16-$23, $28, $29, $30 survive, and
 # the call writes $31; under n64 $f24-$f31 are callee-saved and $f0-$f23
-# are not; the stack is 16-byte aligned.
+# are not; the stack is 16-byte aligned. The fixed-role registers carry
+# both spellings, as on o32.
 MIPS_N64 = CallingConvention(
     name="mips-n64",
     integer_argument_registers=tuple(f"r{i}" for i in range(4, 12)),
@@ -505,14 +512,14 @@ MIPS_N64 = CallingConvention(
     float_argument_registers=tuple(f"f{i}" for i in range(12, 20)),
     float_return_registers=("f0", "f2"),
     caller_saved=frozenset(
-        {f"r{i}" for i in range(1, 16)} | {"r24", "r25", "r31", "hi", "lo"} | {f"f{i}" for i in range(24)}
+        {f"r{i}" for i in range(1, 16)} | {"r24", "r25", "r31", "ra", "hi", "lo"} | {f"f{i}" for i in range(24)}
     ),
     callee_saved=frozenset(
-        {f"r{i}" for i in range(16, 24)} | {"r28", "r29", "r30"} | {f"f{i}" for i in range(24, 32)}
+        {f"r{i}" for i in range(16, 24)} | {"r28", "r29", "r30", "gp", "sp", "fp"} | {f"f{i}" for i in range(24, 32)}
     ),
-    stack_pointer="r29",
-    frame_pointer="r30",
-    link_register="r31",
+    stack_pointer="sp",
+    frame_pointer="fp",
+    link_register="ra",
     stack_alignment=16,
     variadic=VariadicRule.INTEGER_CONVENTION,
     notes=(
@@ -1094,11 +1101,17 @@ def mips_callee_saved_tokens() -> frozenset[str]:
     ``$16``-``$23``, ``$28`` (gp), ``$29`` (sp) and ``$30`` (fp) keep their
     values across a call, under both the o32 and n64 conventions; the
     spelling includes the ABI names because a listing can print either.
+    The convention carries both spellings of the fixed-role registers
+    (the numbered r28 to r30 and the roles gp, sp, fp), so a numbered
+    family becomes its ``$number`` and a role its ``$role``.
     """
     tokens: set[str] = set()
     for record in (MIPS_O32, MIPS_N64):
         for family in record.callee_saved:
             number = family[1:]
-            tokens.add(f"${number}")
+            if number.isdigit():
+                tokens.add(f"${number}")
+            else:
+                tokens.add(f"${family}")
     tokens.update({"$gp", "$sp", "$fp", "$s8"})
     return frozenset(tokens)

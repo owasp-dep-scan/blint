@@ -709,13 +709,21 @@ def _leak_findings(ctx: FunctionContext, enumeration, discarded_sites: set[int])
                             live.pop(ident, None)
                 continue
             if ins.kind is InstructionKind.COND_BRANCH:
-                from blint.lib.memsafe.transfer import zero_test_facts
+                from blint.lib.memsafe.transfer import (
+                    mips_branch_facts,
+                    riscv_branch_facts,
+                    zero_test_facts,
+                )
 
                 if ins.mnemonic in ("cbz", "cbnz"):
                     facts = zero_test_facts(state, ins, fx.ctx)
+                elif fx.ctx.arch == "riscv64":
+                    facts = riscv_branch_facts(state, ins, fx.ctx)
+                elif fx.ctx.arch == "mips64":
+                    facts = mips_branch_facts(state, ins, fx.ctx)
                 else:
                     facts = state.flags
-                condition = _condition_of_branch(ins)
+                condition = _condition_of_branch(ins, fx.ctx)
                 if facts is not None and condition is not None:
                     op, _signed = condition
                     if op in ("==", "!="):
