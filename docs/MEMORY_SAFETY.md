@@ -179,6 +179,7 @@ parts of the binary the rules were run over and which they could not be.
 | `complete` | True when `not_assessed` is empty. |
 | `rules_run` | The ids of the rules run on this binary. Empty when no rule was selected or the binary was not assessed. |
 | `budget` | The two limits and the instructions the binary used. |
+| `mitigation_coverage` | The per-binary mitigation coverage ratios the engine pass recovered, or `null` when no engine pass ran (the ratios need disassembly and the recovered frames, so a run without an engine pass reports `not_determined` instead of clean zeros). Each ratio has `state` (`measured`, `no_candidates` for an empty denominator, or `not_applicable`), `protected`, `out_of`, the first 64 `unprotected` risky functions by name, `unprotected_count` and `not_recovered` (denominator functions without a name). A `not_applicable` ratio (`return_protection` outside AArch64 and PowerPC, `landing_pads` on architectures with no landing-pad instruction, `cfg` outside PE) has `null` counts and a `not_determined` reason instead of `0/N`. C runtime and compiler glue (`_start`, `_init`, `_fini`, `__libc_csu_init`, `frame_dummy`, the TM-clone helpers and the like, matched by exact name, so stripped binaries keep theirs) is outside every denominator and counted in `crt_glue_excluded`. `canary` counts functions that call the stack-check failure routine (`__stack_chk_fail`, `__stack_chk_fail_local`, `__security_check_cookie`), whether or not the guard load was recognised (segment slot, GOT or binding slot named `__stack_chk_guard`, the AArch64 thread-pointer slot, or `__security_cookie`), out of the functions whose frame holds an array (from the debug information) or whose frame address escapes, which is the compiler's own `-fstack-protector-strong` rule; without debug information the ratio carries `lower_bound: true` because only escaped frames could be counted. `fortify` is per function: the denominator is the functions that directly call a fortifiable libc function or its `__*_chk` form (each distinct callee once, indirect-call hints never), and a function is protected when at least one such callee is a `__*_chk` form; `landing_pads` counts functions that start with `endbr64`, `endbr32`, `bti` or `lpad`, out of the exported and address-taken functions (the note names what the denominator holds); `return_protection` counts non-leaf functions with a PAC sign and authenticate pair, an `x18` shadow-call-stack slot, or PowerPC `hashst`/`hashchk`, out of the non-leaf functions; `cfg` counts indirect calls through the guard dispatch pointer, out of all indirect calls in PE images; `stack_clash` counts large-frame functions with probes, out of the functions whose frame exceeds the probe interval. |
 
 Reasons:
 
@@ -196,11 +197,39 @@ Reasons:
 | `analysis-error` | A rule raised an error on the function. The error is in `detail` and in the log; the function is not counted as clean. |
 | `crosses-code-range` | The function's decoded extent crosses a boundary between the code range kinds of a hybrid ARM64EC or ARM64X image, so no single architecture owns its bytes. It is named in `disassembly_skipped_functions` at parse time and never decoded with one architecture. |
 | `outside-code-range` | The function of a hybrid ARM64EC or ARM64X image starts at an address no CHPE code range covers, so the image itself names no instruction set for it. It is named in `disassembly_skipped_functions` at parse time like `crosses-code-range`. |
+| `device-code` | A binary-level note, not a whole-binary verdict: the binary carries GPU device code (a CUDA fatbin container, a clang offload bundle or offload image, a SPIR-V module, or an ELF object of the CUDA or AMDGPU machine type), which is identified in the metadata's `gpu_code_objects` and not analysed. The host functions beside it are assessed as usual, so this entry may sit beside per-function entries, which no other binary-level reason may do. |
 
 When the binary as a whole is not assessed, a binary-level entry replaces the
 per-function entries and `functions_analysed` is 0. Such an entry counts once
 under its reason in `not_assessed_counts`. Otherwise `functions_analysed` plus
-the function-level entries equals `functions_known`.
+the function-level entries equals `functions_known`; the `device-code` note
+never takes part in that arithmetic, because it says nothing about the host
+functions.
+
+## WebAssembly modules and the meaning of a defect
+
+A WebAssembly module has none of the runtime defenses a native ELF or PE
+build can lean on inside its linear memory. There is no NX: writable
+data stays executable-reachable, and more importantly every byte of
+linear memory the module can address, its stack, its heap and its
+constant data included, sits in one flat, always-readable and
+always-writable region with no guard pages between them. There is no
+ASLR: addresses inside linear memory are deterministic across runs and
+across engines, so a defect that corrupts memory reaches the byte it
+aims for every time. A stack-buffer overflow in a module that was not
+linked `--stack-first` (blint reports the placement in
+`wasm_posture.stack_placement`) can run straight into the module's
+own data and heap instead of trapping, and the corrupted value is as
+exploitable as in native code. The engine's structured control flow and
+its checked `call_indirect` bound the forward edge, but they say nothing
+about memory safety: the published attacks on real wasm binaries are
+ordinary C and C++ memory errors inside linear memory. See Lehmann,
+Kinder and Pradel, "Everything Old is New Again: Binary Security of
+WebAssembly", USENIX Security 2020, which measured the absence of these
+defenses in shipped modules. A module whose posture block reports a
+shipped sanitizer, `SAFE_HEAP` instrumentation or a trap-only UBSan
+build carries instrumentation that belongs in a debug build; those
+facts are reported, never counted as defects.
 
 ## The rules
 
@@ -919,12 +948,23 @@ a hint that names an address but never accesses it and cannot fault),
 | `partial_word` | MIPS `lwl`/`lwr`/`ldl`/`ldr`/`swl`/`swr`/`sdl`/`sdr`: `to-ea` or `from-ea` says which part of the aligned word the access covers, worked out from the endianness. |
 | `address_unknown` | The address depends on a value the operand text does not show, such as an x86 `bt` with a register bit offset into memory. |
 | `tag_only` | The access reads or writes an AArch64 memory tag and no data (`stg`, `st2g`, `ldg`). |
+| `vl_scaled`, `vl_unit_divisor`, `vl_unit_count`, `displacement_in_vl_units` | The SVE and SME accesses whose reach scales with the run-time vector length: one contiguous vector load, store, fill or spill moves one vector per active element (`vl_scaled`, `vl_unit_count` vectors at once on `ld2d` and kin), and a `[sp, #1, mul vl]` displacement counts vector lengths (`displacement_in_vl_units`), not bytes. The byte width stays `None`: the binary states no width, and the engine reads the access as a known-unknown extent, never a fixed one. |
+| `element_addressed`, `base_is_vector`, `index_is_vector`, `element_container_bytes` | The SVE gathers and scatters: each active element of the vector (`base_is_vector` when the vector itself is the base, `index_is_vector` when it is the index) addresses one access of its own, whose elements are `element_container_bytes` wide. The per-element width may be stated while the element count is the vector length, so the engine keeps the whole access a known-unknown too. |
 
 `RegisterUse.zero_extends` marks a write that clears the bits of the register
 above the written part: 32-bit general-purpose writes on `x86_64`, VEX-encoded
 `xmm`/`ymm` writes, AArch64 `w` writes and scalar SIMD writes. A write without
 it on x86 or AArch64 keeps the upper bits; on RISC-V, MIPS and PowerPC every
 write is a full-register write and the flag is never set.
+
+The vector registers (`z0`..`z31`, `p0`..`p15`) resolve as register families
+the same way the scalar ones do, and the SVE loads and stores that move them
+(`ld1b`, `st1d`, `ld2w`, `prfb` and relatives) are recorded on both builder
+paths with the same vector-length facts. The broadcast loads (`ld1rd` and kin)
+are the one fixed-width exception: they read one stated element and copy it to
+every lane. Predicate-management instructions (`ptrue`, `pfalse`, `pnext` and
+kin) move no bytes and stay unmodelled, where the conservative step covers
+them.
 
 ### Semantics that need care
 

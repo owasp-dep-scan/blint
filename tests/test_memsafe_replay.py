@@ -49,6 +49,7 @@ def decision_at(path, address):
 ASSEMBLY_ENTRY = 0x1000
 
 
+@pytest.mark.memsafe_corpus
 def test_the_settled_observations_equal_the_replayed_state_at_every_call():
     """On every fixture function of the four committed builds, the state
     the fixed point keeps at each call is the state the replay reads
@@ -74,6 +75,7 @@ def test_the_settled_observations_equal_the_replayed_state_at_every_call():
     assert checked > 2000
 
 
+@pytest.mark.memsafe_corpus
 def test_every_settled_edge_state_is_the_replayed_block_exit():
     """The fixed point's stored exit on every edge is what its source
     block's settled entry state gives when replayed through the block

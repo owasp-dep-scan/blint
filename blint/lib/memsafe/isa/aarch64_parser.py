@@ -164,11 +164,126 @@ def _parse_reg_list(token: str) -> tuple[tuple[RegisterUse, ...], int | None] | 
     return tuple(regs), lane
 
 
+# The z0-z31 and p0-p15 families; ZA and ZT0 are not vector-length registers
+# of this kind (ZA scales, ZT0 is fixed) and have their own handling.
+_SVE_FAMILY = re.compile(r"^[zp]\d+$")
+_SVE_PREDICATE = re.compile(r"^pn?\d+(/[zm])?$", re.IGNORECASE)
+# The element size the SVE mnemonic suffix names (``ld1d`` moves 8 bytes
+# per element; ``q`` names the 16-byte quadword).
+_SVE_ELEMENT_BYTES = {"b": 1, "h": 2, "s": 4, "d": 8, "q": 16}
+
+
+# ``ld1w``, ``ldff1sb``, ``ld1rqd``, ``stnt1h``: the root names the access
+# shape, the optional ``s`` a sign extension, the last letter the memory
+# element size.
+_SVE_MNEMONIC = re.compile(
+    r"^(?P<root>ld1rq|ld1ro|ld1r|ldff1|ldnf1|ldnt1|stnt1|ld1|st1|ld[234]|st[234])"
+    r"(?P<signed>s?)(?P<element>[bhwdq])$"
+)
+# The ZA array and tile operands of the SME memory forms: ``za[w12, 0]``
+# and ``za0h.s[w12, 0]``, naming the slice register and the slice offset.
+_ZA_SLICE = re.compile(
+    r"^za\d*[hv]?(?:\.[bhsdq])?\[\s*(?P<slice>w\d+)\s*,\s*[^\],]+\]$", re.IGNORECASE
+)
+
+
+def _sve_memory_element_bytes(mnemonic: str) -> int | None:
+    """The bytes of one memory element an SVE or SME mnemonic names."""
+    match = _SVE_MNEMONIC.match(mnemonic)
+    if match is None:
+        return None
+    return _SVE_ELEMENT_BYTES.get(match.group("element").replace("w", "s"))
+
+
+def _parse_za_operand(token: str) -> tuple[RegisterUse, RegisterUse] | None:
+    """Parse a ZA slice operand into the ZA register and its slice register.
+
+    ``{za0h.s[w12, 0]}`` (the braces of the tile loads and stores) and the
+    bare ``za[w12, 0]`` of ``ldr`` and ``str`` both resolve; any other
+    spelling returns None.
+    """
+    tok = (token or "").strip()
+    if tok.startswith("{") and tok.endswith("}"):
+        tok = tok[1:-1].strip()
+    match = _ZA_SLICE.match(tok)
+    if match is None:
+        return None
+    slice_reg = lookup_aarch64_register(match.group("slice"))
+    za = lookup_aarch64_register("za")
+    if slice_reg is None or za is None:
+        return None
+    return za, slice_reg
+
+
+def _mark_register_spill(memory: list[MemoryAccess], reg: RegisterUse) -> None:
+    """Mark the access of ``ldr``/``str`` on a Z, P or ZA register as vector-length scaled.
+
+    A ``z`` register holds VL bytes, a ``p`` register VL/8 bytes and ZA
+    SVL x SVL bytes, none of which the binary states, so the access has no
+    byte width; ZT0 is a fixed 64 bytes and keeps its width.
+    """
+    family = reg.family
+    if family == "za" or _SVE_FAMILY.match(family):
+        memory[-1] = _vl_scaled_register_access(
+            memory[-1], divisor=8 if family[:1] == "p" else 1
+        )
+
+
+def _vl_scaled_register_access(mem: MemoryAccess, divisor: int = 1, count: int = 1) -> MemoryAccess:
+    """Mark an access whose byte extent depends on the vector length."""
+    return replace(
+        mem,
+        width=None,
+        vl_scaled=True,
+        vl_unit_divisor=divisor,
+        vl_unit_count=count,
+    )
+
+
+def _is_predicate_token(token: str) -> bool:
+    """Whether the operand token names a governing SVE predicate register."""
+    return _SVE_PREDICATE.match((token or "").strip()) is not None
+
+
+def _vl_index_facts(token: str) -> dict[str, object]:
+    """The vector-length facts an index register spelling carries.
+
+    ``[x2, z3.d]`` addresses one access per active element of z3, so
+    the total reach scales with the vector length no matter which
+    element size the load moves; the elements are the container the
+    spelling names (``z3.d`` holds 8-byte elements).
+    """
+    low = (token or "").strip().lower()
+    if not low.startswith(("z", "p")):
+        return {}
+    return {
+        "element_addressed": True,
+        "index_is_vector": True,
+        "element_container_bytes": vector_element_bytes(low) or 0,
+    }
+
+
+def _vl_base_facts(token: str) -> dict[str, object]:
+    """The vector-length facts a base register spelling carries.
+
+    ``[z2.d]`` uses each active element of the vector as one address,
+    the gather with the vector itself for a base.
+    """
+    low = (token or "").strip().lower()
+    if not low.startswith(("z", "p")):
+        return {}
+    return {
+        "element_addressed": True,
+        "base_is_vector": True,
+        "element_container_bytes": vector_element_bytes(low) or 0,
+    }
+
+
 def parse_aarch64_memory(expr: str, address: int = 0) -> MemoryAccess | None:
     """Parse an AArch64 memory operand.
 
     Supports:
-    - ``[base]``
+    - ``[base]`` and the vector-base gather ``[z2.d]``
     - ``[base, #disp]``
     - ``[base, #disp]!`` (pre-indexed writeback)
     - ``[base], #disp`` (post-indexed writeback by immediate)
@@ -176,6 +291,7 @@ def parse_aarch64_memory(expr: str, address: int = 0) -> MemoryAccess | None:
       is ``offset_register``, ``index`` stays None and the address is the
       base alone)
     - ``[base, index]`` and ``[base, index, lsl/sxtw/uxtw/sxtx #n]``
+    - ``[base, #imm, mul vl]`` (the displacement counts vector lengths)
     - ``#imm`` (PC-relative literal address resolved against ``address``)
     """
     text = (expr or "").strip()
@@ -208,6 +324,7 @@ def parse_aarch64_memory(expr: str, address: int = 0) -> MemoryAccess | None:
     base = lookup_aarch64_register(inner_parts[0])
     if base is None:
         return None
+    base_facts = _vl_base_facts(inner_parts[0])
 
     # Pre-indexed: [base, #disp]! or [base]!
     if tail == "!":
@@ -262,24 +379,48 @@ def parse_aarch64_memory(expr: str, address: int = 0) -> MemoryAccess | None:
 
     # No tail: [base], [base, #disp], [base, index], [base, index, mod]
     if len(inner_parts) == 1:
-        return MemoryAccess(base=base, displacement=0, direction=MemoryDirection.READ)
+        return MemoryAccess(
+            base=base,
+            displacement=0,
+            direction=MemoryDirection.READ,
+            **base_facts,
+        )
 
     if len(inner_parts) == 2:
         disp = parse_signed_int(inner_parts[1])
         if disp is not None:
-            return MemoryAccess(base=base, displacement=disp, direction=MemoryDirection.READ)
-        idx_reg = lookup_aarch64_register(inner_parts[1])
-        if idx_reg is not None:
             return MemoryAccess(
-                base=base,
-                index=idx_reg,
-                scale=1,
-                displacement=0,
-                direction=MemoryDirection.READ,
+                base=base, displacement=disp, direction=MemoryDirection.READ, **base_facts
             )
-        return None
+        idx_reg = lookup_aarch64_register(inner_parts[1])
+        if idx_reg is None:
+            return None
+        return MemoryAccess(
+            base=base,
+            index=idx_reg,
+            scale=1,
+            displacement=0,
+            direction=MemoryDirection.READ,
+            **base_facts,
+            **_vl_index_facts(inner_parts[1]),
+        )
 
-    # len(inner_parts) == 3: [base, index, shift/extend]
+    # len(inner_parts) == 3: [base, index, shift/extend], or the
+    # SVE [base, #imm, mul vl] whose displacement counts vector lengths.
+    # The count is kept in its units, not as a byte offset, exactly as
+    # the structured result reports it.
+    if inner_parts[2].strip().lower() == "mul vl":
+        units = parse_signed_int(inner_parts[1])
+        if units is None:
+            return None
+        return MemoryAccess(
+            base=base,
+            displacement=0,
+            direction=MemoryDirection.READ,
+            vl_scaled=True,
+            displacement_in_vl_units=units != 0,
+            vl_displacement=units,
+        )
     idx_reg = lookup_aarch64_register(inner_parts[1])
     mod = _parse_shift_extend(inner_parts[2])
     if idx_reg is None or mod is None:
@@ -292,6 +433,8 @@ def parse_aarch64_memory(expr: str, address: int = 0) -> MemoryAccess | None:
         displacement=0,
         direction=MemoryDirection.READ,
         shift_op=shift_op,
+        **base_facts,
+        **_vl_index_facts(inner_parts[1]),
     )
 
 
@@ -315,7 +458,7 @@ def _finalize_mem(
 
 def _is_sve_register(reg: RegisterUse) -> bool:
     """True for SVE ``z`` and ``p`` registers, whose size depends on the vector length."""
-    return reg.family[:1] in ("z", "p")
+    return _SVE_FAMILY.match(reg.family) is not None
 
 
 def _scalar_width(spec_width: int | None, reg: RegisterUse) -> int | None:
@@ -611,7 +754,8 @@ def parse_aarch64(
     elif pat == "load":
         if len(ops) != 2:
             return _fail(f"expected 2 operands for {mnemonic}")
-        rt = lookup_aarch64_register(ops[0])
+        za_operand = _parse_za_operand(ops[0])
+        rt = za_operand[0] if za_operand else lookup_aarch64_register(ops[0])
         if rt is None:
             return _fail(f"invalid target register for {mnemonic}: {ops[0]}")
         width = _scalar_width(spec.mem_width, rt)
@@ -624,6 +768,9 @@ def parse_aarch64(
             allow_literal=mnemonic in _LITERAL_LOAD_MNEMONICS,
         ):
             return _fail(f"invalid memory operand for {mnemonic}: {ops[1]}")
+        _mark_register_spill(memory, rt)
+        if za_operand:
+            regs_read.append(za_operand[1])
         regs_written.append(rt)
 
     elif pat == "load_pair":
@@ -641,15 +788,104 @@ def parse_aarch64(
     elif pat == "store":
         if len(ops) != 2:
             return _fail(f"expected 2 operands for {mnemonic}")
-        rt = lookup_aarch64_register(ops[0])
+        za_operand = _parse_za_operand(ops[0])
+        rt = za_operand[0] if za_operand else lookup_aarch64_register(ops[0])
         if rt is None:
-            if ops[0].lower().startswith("za"):
-                return _fail("register operand 'za' is not in the model")
             return _fail(f"invalid source register for {mnemonic}: {ops[0]}")
         width = _scalar_width(spec.mem_width, rt)
         if not _attach_mem(ops[1], width=width, direction=MemoryDirection.WRITE):
             return _fail(f"invalid memory operand for {mnemonic}: {ops[1]}")
+        _mark_register_spill(memory, rt)
         regs_read.append(rt)
+        if za_operand:
+            regs_read.append(za_operand[1])
+
+    elif pat in ("sve_load", "sve_store"):
+        # ``ld1b { z0.b }, p0/z, [x1]`` and ``st1w { z0.s }, p0, [x1, x2, lsl #2]``:
+        # a vector register list, the governing predicate, the address. The
+        # access moves one vector per active element, so no byte width is
+        # stated anywhere and the model keeps the reach VL-scaled; a
+        # gather's vector index (``[x2, z3.d]``) already carries its
+        # per-element facts from the memory parser.
+        if len(ops) not in (2, 3):
+            return _fail(f"expected 2 or 3 operands for {mnemonic}")
+        za_operand = _parse_za_operand(ops[0])
+        if za_operand is not None:
+            # An SME tile slice (``{za0h.s[w12, 0]}``): the tile is written
+            # by a load or read by a store.
+            regs = (za_operand[0],)
+        else:
+            rlist = _parse_reg_list(ops[0])
+            if rlist is None:
+                rt = lookup_aarch64_register(ops[0])
+                if rt is None:
+                    return _fail(f"invalid register list for {mnemonic}: {ops[0]}")
+                regs = (rt,)
+            else:
+                regs = rlist[0]
+        rest = ops[1:]
+        if rest and _is_predicate_token(rest[0]):
+            pred = lookup_aarch64_register(rest[0].split("/", 1)[0])
+            if pred is None:
+                return _fail(f"invalid predicate register for {mnemonic}: {rest[0]}")
+            regs_read.append(pred)
+            rest = rest[1:]
+        if len(rest) != 1:
+            return _fail(f"invalid memory operand for {mnemonic}: {ops[-1]}")
+        direction = MemoryDirection.WRITE if pat == "sve_store" else MemoryDirection.READ
+        if not _attach_mem(rest[0], width=None, direction=direction):
+            return _fail(f"invalid memory operand for {mnemonic}: {rest[0]}")
+        if za_operand is not None:
+            regs_read.append(za_operand[1])
+        if pat == "sve_store":
+            regs_read.extend(regs)
+        else:
+            regs_written.extend(regs)
+        mem = memory[-1]
+        element_bytes = _sve_memory_element_bytes(mnemonic)
+        root = _SVE_MNEMONIC.match(mnemonic)
+        root_name = root.group("root") if root else ""
+        if root_name in ("ld1rq", "ld1ro"):
+            # The quadword and octoword broadcasts read 16 or 32 bytes.
+            memory[-1] = replace(mem, width=16 if root_name == "ld1rq" else 32, vl_scaled=False)
+        elif root_name == "ld1r":
+            # One element is read and copied to every lane.
+            memory[-1] = replace(mem, width=element_bytes, vl_scaled=False)
+        elif mem.element_addressed:
+            # A gather or scatter makes one access per active element, each
+            # as wide as the mnemonic's memory element.
+            container = mem.element_container_bytes
+            index = mem.index
+            if element_bytes == 16:
+                # ``ld1q`` and ``st1q`` move quadwords through the doubleword
+                # elements of the vector base; an omitted index is xzr.
+                container = 16
+                if index is None:
+                    index = lookup_aarch64_register("xzr")
+                    regs_read.append(index)
+            memory[-1] = replace(
+                mem,
+                width=element_bytes,
+                vl_scaled=False,
+                element_container_bytes=container,
+                index=index,
+            )
+        else:
+            # A contiguous access moves one vector per active element and
+            # a multi-vector form moves one per register of the list. A
+            # narrower memory element than the register element (``ld1b
+            # {z0.s}``) makes the unit VL divided by the ratio.
+            register_bytes = (
+                vector_element_bytes(regs[0].name) if za_operand is None and regs else None
+            )
+            ratio = (
+                register_bytes // element_bytes
+                if register_bytes and element_bytes and register_bytes > element_bytes
+                else 1
+            )
+            memory[-1] = _vl_scaled_register_access(
+                mem, divisor=ratio, count=len(regs) if za_operand is None else 1
+            )
 
     elif pat == "store_pair":
         if len(ops) != 3:
@@ -772,23 +1008,32 @@ def parse_aarch64(
                 partial_writes.update(r.name for r in reg_tuple)
 
     elif pat == "prefetch":
-        if len(ops) != 2:
-            return _fail(f"expected 2 operands for {mnemonic}")
-        prf_imm = parse_signed_int(ops[0])
+        if len(ops) not in (2, 3):
+            return _fail(f"expected 2 or 3 operands for {mnemonic}")
+        # The SVE forms keep the governing predicate between the hint and
+        # the address (``prfb pldl1keep, p0, [x1]``).
+        hint_at, mem_at = 0, 1
+        if len(ops) == 3 and _is_predicate_token(ops[1]):
+            pred = lookup_aarch64_register(ops[1].split("/", 1)[0])
+            if pred is None:
+                return _fail(f"invalid predicate register for {mnemonic}: {ops[1]}")
+            regs_read.append(pred)
+            hint_at, mem_at = 0, 2
+        prf_imm = parse_signed_int(ops[hint_at])
         if prf_imm is None:
-            prf_imm = AARCH64_PREFETCH_OPS.get(ops[0].strip().lower())
+            prf_imm = AARCH64_PREFETCH_OPS.get(ops[hint_at].strip().lower())
         if prf_imm is not None:
             immediates.append(Immediate(value=prf_imm))
-        elif not _is_sysreg_name(ops[0]):
-            return _fail(f"invalid prefetch op: {ops[0]}")
+        elif not _is_sysreg_name(ops[hint_at]):
+            return _fail(f"invalid prefetch op: {ops[hint_at]}")
         # A prefetch is a hint: it names an address but accesses no bytes.
         if not _attach_mem(
-            ops[1],
+            ops[mem_at],
             width=None,
             direction=MemoryDirection.PREFETCH,
             allow_literal=mnemonic in _LITERAL_LOAD_MNEMONICS,
         ):
-            return _fail(f"invalid memory operand for {mnemonic}: {ops[1]}")
+            return _fail(f"invalid memory operand for {mnemonic}: {ops[mem_at]}")
 
     elif pat == "dc":
         if len(ops) != 2:

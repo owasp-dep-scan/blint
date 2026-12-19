@@ -26,7 +26,7 @@ from blint.lib.memsafe.model import Confidence, Severity, TraceRole
 from blint.lib.memsafe.registry import FunctionContext
 from blint.lib.memsafe.replay import state_before
 from blint.lib.memsafe.state import Pointer, RegionKind
-from blint.lib.memsafe.transfer import zero_test_facts
+from blint.lib.memsafe.transfer import mips_branch_facts, riscv_branch_facts, zero_test_facts
 
 # -- NULL-001 --------------------------------------------------------------------
 
@@ -108,9 +108,13 @@ def _guard_sites(ctx):
         # comparison from the compared location's own content.
         if ins.mnemonic in ("cbz", "cbnz"):
             facts = zero_test_facts(state, ins, fx.ctx)
+        elif fx.ctx.arch == "riscv64":
+            facts = riscv_branch_facts(state, ins, fx.ctx)
+        elif fx.ctx.arch == "mips64":
+            facts = mips_branch_facts(state, ins, fx.ctx)
         else:
             facts = state.flags
-        condition = _condition_of_branch(ins)
+        condition = _condition_of_branch(ins, fx.ctx)
         if facts is None or condition is None:
             continue
         op, _signed = condition

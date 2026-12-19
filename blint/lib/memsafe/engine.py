@@ -20,7 +20,7 @@ from blint.lib.abi import (
     extract_evidence,
     resolve_convention,
 )
-from blint.lib.call_names import call_name_lookup
+from blint.lib.call_names import call_name_lookup, mips_gp_base
 from blint.lib.cfg import build_function_cfg
 from blint.lib.disassembler import (
     build_addr_to_name_map,
@@ -96,6 +96,11 @@ _COLD_SUFFIX = re.compile(r"^(?P<base>.+)\.cold(?:\.\d+)?$")
 
 def fragment_base_name(symbol_name: str) -> str | None:
     """The function a ``foo.cold`` or ``foo.cold.N`` symbol is a fragment of."""
+    if not isinstance(symbol_name, str):
+        # A symbol table can carry bytes where a name is expected (an
+        # ELF symbol whose bytes are no valid UTF-8); it names no
+        # fragment.
+        return None
     match = _COLD_SUFFIX.match(symbol_name)
     return match.group("base") if match else None
 
@@ -343,10 +348,13 @@ def analyze_function(
         # the import a call lands on by that name alone. A PIE calls
         # its imports through a register the GOT slot was loaded into;
         # the walk tracks that register so the copy and heap rules see
-        # the same import name the observation carries.
+        # the same import name the observation carries. MIPS names its
+        # calls through the GOT the same way, seeded with the ``_gp``
+        # value the binary's own tables state.
         fill_noreturn_calls(instructions, lookup, thumb=arch == "arm32")
+        gp_base = mips_gp_base(parsed_obj) if arch == "mips64" else None
         for call_address, import_name in import_names_of_calls(
-            instructions, lookup, thumb=arch == "arm32"
+            instructions, lookup, thumb=arch == "arm32", mips_gp_base=gp_base
         ).items():
             import_names[call_address] = import_name.name
             import_libraries[call_address] = import_name.library

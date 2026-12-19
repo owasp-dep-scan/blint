@@ -524,6 +524,8 @@ def _build(
         "load_struct",
         "load_struct_rep",
         "store_struct",
+        "sve_load",
+        "sve_store",
         "prefetch",
     ):
         mem = _memory(sins, spec=spec)
@@ -706,22 +708,27 @@ def _memory(sins: Any, *, spec: AArch64Spec) -> MemoryAccess | None:
                     break
         if writeback_offset is None and offset_register is None:
             raise NotMapped("the structured result carries no post-index offset")
-    # A displacement counted in vector lengths and per-element addressing
-    # have no byte address the model can name.
-    if acc.displacement_in_vl_units and acc.displacement != 0:
-        raise NotMapped("the displacement counts vector lengths, which the model cannot hold")
-    if acc.element_addressed:
-        raise NotMapped("each active element makes its own access, which the model cannot hold")
+    # A displacement counted in vector lengths scales with the run-time
+    # vector length: the model keeps the unit count and the divisor
+    # rather than a byte displacement, and the engine reads the access
+    # as a known-unknown width.
+    vl_displacement = bool(acc.displacement_in_vl_units and acc.displacement != 0)
     extend = acc.index_extend.lower()
     shift_flag = any(op.role == "shift" and op.imm for op in sins.operands)
+    # The SVE addressing forms carry the shift on the access (``index_extend``
+    # ``lsl`` with ``index_shift``) and list no shift operand.
     shift_op: str | None = (
-        extend if extend and extend != "lsl" else ("lsl" if shift_flag else None)
+        extend
+        if extend and extend != "lsl"
+        else ("lsl" if shift_flag or (extend == "lsl" and acc.index_shift) else None)
     )
     return MemoryAccess(
         base=base,
         index=index,
         scale=acc.scale if index is not None else 1,
-        displacement=0 if writeback == WritebackMode.POST else acc.displacement,
+        displacement=0
+        if (writeback == WritebackMode.POST or vl_displacement)
+        else acc.displacement,
         width=None
         if acc.vl_scaled or direction == MemoryDirection.PREFETCH
         else acc.width_bytes or spec.mem_width,
@@ -733,6 +740,15 @@ def _memory(sins: Any, *, spec: AArch64Spec) -> MemoryAccess | None:
         offset_register=offset_register,
         signed=spec.signed,
         tag_only=acc.allocation_tags_only,
+        vl_scaled=bool(acc.vl_scaled),
+        vl_unit_divisor=int(getattr(acc, "vl_unit_divisor", 1) or 1),
+        vl_unit_count=int(getattr(acc, "vl_unit_count", 1) or 1),
+        displacement_in_vl_units=vl_displacement,
+        vl_displacement=acc.displacement if vl_displacement else 0,
+        element_addressed=bool(acc.element_addressed),
+        base_is_vector=bool(getattr(acc, "base_is_vector", False)),
+        index_is_vector=bool(getattr(acc, "index_is_vector", False)),
+        element_container_bytes=int(getattr(acc, "element_container_bytes", 0) or 0),
     )
 
 

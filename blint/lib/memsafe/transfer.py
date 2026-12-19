@@ -1,5 +1,5 @@
 """Instruction semantics for the memory-safety engine, x86-64, i386,
-AArch64 and ARM32.
+AArch64, ARM32, RISC-V 64 and MIPS64.
 
 Every transfer function reads the operand model in
 ``blint.lib.memsafe.isa.model``: the registers read and written with
@@ -21,6 +21,29 @@ and IT-block facts the decoder carries: a conditional instruction's
 effect is the join of the state with and without it, so a conditional
 store may or may not write and a conditional return keeps the
 fall-through alive.
+
+The RISC-V 64 handlers read the same model with no flags register of
+their own: a branch compares its two registers directly and carries
+its comparison on the instruction alone, ``auipc`` names the data
+object at the PC-relative address the decoder resolved, and an
+``auipc``-based load reads the GOT slot's link-time word through the
+same read-only memory view the ARM32 literal pools use. The word forms
+(``addw`` and kin) wrap at 32 bits and sign-extend into the 64-bit
+register.
+
+The MIPS64 handlers read the same model with no flags register either:
+a branch compares its own registers, whose relation the mnemonic
+states, and every branch and jump carries a delay slot, the
+instruction after it, which runs before the transfer takes effect on
+both edges. The driver applies the slot to the states a conditional
+branch hands its successors; here the branch itself changes nothing.
+The 32-bit arithmetic wraps at 32 bits and sign-extends into the
+register, ``lui`` writes the shifted immediate the decoder stored, and
+``$zero`` reads as constant zero and discards its writes, so a source
+the model dropped reads zero. The partial-word pairs (``lwl``/``lwr``
+and their store twins) keep the bytes outside the accessed part, which
+no value the engine carries can state, so they fall to the
+conservative step like any other unmodelled instruction.
 
 Anything the engine does not model here falls back to the same
 conservative step: every register the instruction writes goes unknown,
@@ -82,9 +105,19 @@ if TYPE_CHECKING:
 X86_SP = "rsp"
 I386_SP = "esp"
 AARCH64_SP = "sp"
+RISCV_SP = "x2"
+MIPS_SP = "sp"
 
-# The stack pointer's register family per architecture.
-SP_FAMILIES = {"x86_64": X86_SP, "i386": I386_SP, "aarch64": AARCH64_SP, "arm32": AARCH64_SP}
+# The stack pointer's register family per architecture. The MIPS operand
+# model names the fixed-role registers by their roles, so $29 is ``sp``.
+SP_FAMILIES = {
+    "x86_64": X86_SP,
+    "i386": I386_SP,
+    "aarch64": AARCH64_SP,
+    "arm32": AARCH64_SP,
+    "riscv64": RISCV_SP,
+    "mips64": MIPS_SP,
+}
 
 # The x86-64 register a variable shift counts by.
 X86_COUNT_REGISTER = "rcx"
@@ -213,9 +246,10 @@ class StepOutcome:
 Handler = Callable[[AbstractState, Instruction, TransferContext, StepOutcome], bool]
 
 # How far past the register positions a call's stack arguments are read,
-# in slots. The function-summary pass never names a position beyond the
-# register arguments of the 64-bit targets today; on the stack-passing
-# conventions the outgoing slots are the arguments themselves.
+# in slots. On the 64-bit register conventions (System V, AAPCS64) the
+# function-summary pass never names a position beyond the register
+# arguments today; on the stack-passing conventions, Win64, RISC-V
+# lp64d and MIPS n64 the outgoing slots are the arguments themselves.
 STACK_ARGUMENT_SLOTS = 8
 
 
@@ -257,8 +291,9 @@ def entry_state(ctx: TransferContext) -> AbstractState:
     """The state at function entry: one unknown per integer parameter.
 
     On the stack-passing conventions (i386 cdecl, stdcall and
-    fastcall, and the ARM32 stack positions) the parameters beyond the
-    registers sit above the entry stack pointer, in the slots the
+    fastcall, the ARM32 stack positions, and the stack slots past the
+    eight register arguments on RISC-V and MIPS) the parameters beyond
+    the registers sit above the entry stack pointer, in the slots the
     caller filled. They are written into the frame and recorded as
     spill slots, so a parameter's own object is bounded the same way a
     spilled argument register bounds one.
@@ -281,25 +316,34 @@ def entry_state(ctx: TransferContext) -> AbstractState:
             Pointer(Region(RegionKind.FRAME), domain.constant(first, width)),
             STACK_ARGUMENT_SLOTS * (width // 8) + ctx.convention.stack.home_area_bytes,
         )
-    if ctx.arch in ("i386", "arm32"):
+    if ctx.arch in ("i386", "arm32", "riscv64", "mips64"):
         entry_sp_bytes = 0 if ctx.convention.link_register is not None else width // 8
         first = ctx.convention.stack.first_offset
         slot = ctx.convention.stack.slot_size
         named = len(ctx.convention.integer_argument_registers)
-        for position in range(named, STACK_ARGUMENT_SLOTS):
+        # The stack-passing conventions read STACK_ARGUMENT_SLOTS slots
+        # above the registers; on RISC-V and MIPS n64 the register
+        # arguments and the stack slots are two halves of one
+        # sixteen-position layout, so the stack slots follow the eight
+        # registers instead of sharing the range with them.
+        last = named + STACK_ARGUMENT_SLOTS if ctx.arch in ("riscv64", "mips64") else STACK_ARGUMENT_SLOTS
+        for position in range(named, last):
             offset = entry_sp_bytes + first + slot * (position - named)
             value = parameter_value(position, width, **_parameter_input(ctx, position))
             state.write_frame_slot(offset, slot, value)
             state.record_spill(offset, slot)
             ctx.parameters[position] = value
             _mark_parameter_object(state, ctx, position)
-        # Each integer callee-saved register holds a cell at entry, so
-        # the returns' comparison sees a register the function never
-        # touched as the one that came in, and one a save-and-restore
-        # hands back as it came in too.
-        for family in sorted(ctx.convention.callee_saved):
-            if family != ctx.convention.stack_pointer and not family.startswith("q"):
-                state.write_register(family, domain.unknown(width))
+        if ctx.arch in ("i386", "arm32"):
+            # Each integer callee-saved register holds a cell at entry,
+            # so the returns' comparison sees a register the function
+            # never touched as the one that came in, and one a
+            # save-and-restore hands back as it came in too. The 64-bit
+            # targets compare nothing here: the ABI keeps their
+            # callee-saved registers standing without a per-return check.
+            for family in sorted(ctx.convention.callee_saved):
+                if family != ctx.convention.stack_pointer and not family.startswith("q"):
+                    state.write_register(family, domain.unknown(width))
     if ctx.driver_irp:
         _seed_driver_irp(state, ctx)
     return state
@@ -436,7 +480,9 @@ def argument_layout(
 
     The 64-bit System V and AAPCS64 targets keep the register positions
     alone, as they always have: a stack position there stays out of the
-    list. Win64 lists its stack positions after the four registers.
+    list. Win64 lists its stack positions after the four registers, and
+    RISC-V lp64d and MIPS n64 their own after the eight, at the offsets
+    the convention's stack rule names.
 
     On i386 and ARM32, ``widths`` names the byte width of each integer
     argument of a prototype the API table describes, and the positions
@@ -448,7 +494,8 @@ def argument_layout(
 
     ``tail`` marks a jump that hands the function's own return address
     to the callee: on i386 that address already sits at the stack
-    pointer, so the arguments start one word above it.
+    pointer, so the arguments start one word above it. A RISC-V or MIPS
+    tail jump pushes nothing, so its stack slots keep their offsets.
     """
     registers = ctx.convention.integer_argument_registers
     if ctx.arch not in ("i386", "arm32"):
@@ -460,6 +507,13 @@ def argument_layout(
             if tail:
                 first += ctx.ptr_width // 8
             return [("stack", first + slot_size * position) for position in range(STACK_ARGUMENT_SLOTS)]
+        if ctx.arch in ("riscv64", "mips64"):
+            slot_size = ctx.convention.stack.slot_size
+            first = ctx.convention.stack.first_offset
+            layout = [("reg", family) for family in registers]
+            for position in range(len(registers), len(registers) + STACK_ARGUMENT_SLOTS):
+                layout.append(("stack", first + slot_size * (position - len(registers))))
+            return layout
         if ctx.convention.variadic is VariadicRule.STACK and callee_name:
             named = variadic_named_parameters(callee_name)
             if named is not None:
@@ -619,6 +673,10 @@ def step(state: AbstractState, ins: Instruction, ctx: TransferContext) -> StepOu
     elif ctx.arch == "arm32":
         split = split_arm32_mnemonic(ins.mnemonic)
         handler = _ARM32_HANDLERS.get(split[0]) if split is not None else None
+    elif ctx.arch == "riscv64":
+        handler = _RISCV_HANDLERS.get(ins.mnemonic)
+    elif ctx.arch == "mips64":
+        handler = _MIPS_HANDLERS.get(ins.mnemonic)
     else:
         handler = _AARCH64_HANDLERS.get(ins.mnemonic)
     # A guarded ARM32 instruction may not run: its effect is the join
@@ -1038,16 +1096,37 @@ def _resolve_address(state: AbstractState, mem: MemoryAccess, ctx: TransferConte
     return address
 
 
+def _vl_access(mem: MemoryAccess) -> bool:
+    """Whether the access's reach scales with the run-time vector length.
+
+    A contiguous SVE load or store covers one vector per active
+    element and a gather or scatter addresses one access per element,
+    so neither has a byte width the engine could name: the length the
+    vector register runs at decides how many bytes move.
+    """
+    return mem.vl_scaled or mem.element_addressed
+
+
 def _whole_extent(mem: MemoryAccess) -> bool:
     """Whether an access covers more than its one ``width``-byte cell."""
-    return mem.count_register is not None or mem.width is None
+    return mem.count_register is not None or mem.width is None or _vl_access(mem)
 
 
 def _load_content(state: AbstractState, mem: MemoryAccess, ctx: TransferContext, width: int | None = None) -> StateValue:
     """What a load reads: the slot's value or pointer, else unknown.
 
-    A pointer comes back only from a full-width read.
+    A pointer comes back only from a full-width read. A load whose
+    reach scales with the run-time vector length has no full width to
+    read: the content is the per-element size of unknown bytes, never
+    a fixed pointer-width slot, and the frame slots the vector may
+    cover give up their pointers.
     """
+    if width is None and _vl_access(mem):
+        pointer = _resolve_address(state, mem, ctx)
+        if state.frame_pointers_read(pointer, None):
+            state.escape_unknown()
+        through = _through_input_flags(state, mem, ctx)
+        return domain.unknown((mem.width or ctx.ptr_width) * 8, **domain.input_flags(through))
     size = width or mem.width or 8
     pointer = _resolve_address(state, mem, ctx)
     if ctx.objc_selector_refs:
@@ -2190,12 +2269,15 @@ def _aarch64_load_store(state: AbstractState, ins: Instruction, ctx: TransferCon
 
     A pair access splits its width between its two registers, the first
     register at the lower address. Loaded bits extend to each
-    destination in the sense the access names.
+    destination in the sense the access names. The vector-length forms
+    (the SVE loads and stores and the gathers) refuse here: their
+    reach scales with the run-time vector length, so the fixed-slot
+    rules below would name a width the binary does not state.
     """
     if len(ins.memory) != 1:
         return False
     mem = ins.memory[0]
-    if mem.width is None or mem.count_register is not None:
+    if mem.width is None or mem.count_register is not None or _vl_access(mem):
         return False
     anchor = _address_anchor(state, mem, ctx)
     if mem.direction in WRITES:
@@ -3080,4 +3162,995 @@ _ARM32_HANDLERS: dict[str, Handler] = {
     # cmn writes only the flags, and keeps no facts. cbz and cbnz
     # carry their own comparison, which the branch narrowing reads.
     **dict.fromkeys(("cmn", "b", "bx", "bxj", "nop", "it", "cbz", "cbnz", "dmb", "dsb", "isb"), _no_state_change),
+}
+
+
+# -- RISC-V 64 ---------------------------------------------------------------
+
+
+# The RISC-V word forms: the operation computes at 32 bits and the result
+# sign-extends into the 64-bit register (``addiw rd, rs, 0`` is ``sext.w``).
+_RISCV_WORD_FORMS = frozenset(
+    {
+        "addw", "addiw", "subw", "mulw", "negw", "divw", "divuw", "remw", "remuw",
+        "slliw", "srliw", "sraiw", "sllw", "srlw", "sraw",
+    }
+)
+
+# The register-immediate and register-register logic and arithmetic, by
+# the operation they perform. A RISC-V form never mixes its operand
+# kinds: an entry with an immediate in the printed form is one of
+# these, a form of two registers the other, so the handler tells the
+# immediate forms by the immediate alone.
+_RISCV_ALU_OPS = {
+    "add": "add",
+    "addi": "add",
+    "addw": "add",
+    "addiw": "add",
+    "sub": "sub",
+    "subw": "sub",
+    "and": "and",
+    "andi": "and",
+    "or": "or",
+    "ori": "or",
+    "xor": "xor",
+    "xori": "xor",
+}
+
+# The shifts by an immediate or a register amount.
+_RISCV_SHIFTS = {
+    "sll": "shl",
+    "slli": "shl",
+    "srl": "shr",
+    "srli": "shr",
+    "sra": "sar",
+    "srai": "sar",
+    "sllw": "shl",
+    "slliw": "shl",
+    "srlw": "shr",
+    "srliw": "shr",
+    "sraw": "sar",
+    "sraiw": "sar",
+}
+
+# The narrowing extensions, by the sense and the bits they read.
+_RISCV_EXTENDS = {
+    "sext.w": (True, 32),
+    "sext.b": (True, 8),
+    "sext.h": (True, 16),
+    "zext.b": (False, 8),
+    "zext.h": (False, 16),
+    "zext.w": (False, 32),
+}
+
+# The branch pseudos that compare one register against zero, with the
+# operator and the signedness of the comparison. The canonical forms
+# (``beq`` and kin) name both registers, and the operator map in the
+# driver carries their conditions.
+_RISCV_ZERO_BRANCHES = {
+    "beqz": ("==", False),
+    "bnez": ("!=", False),
+    "blez": ("<=", True),
+    "bgez": (">=", True),
+    "bltz": ("<", True),
+    "bgtz": (">", True),
+}
+
+
+def _register_branch_facts(
+    state: AbstractState, ins: Instruction, ctx: TransferContext, zero_forms: frozenset[str]
+) -> CompareFacts | None:
+    """What a branch of the no-flags architectures compares.
+
+    RISC-V and MIPS branches carry their comparison on the instruction
+    alone: no flags register stands behind them, so the facts the
+    driver narrows with come from the branch and leave the state
+    alone. The zero pseudos (RISC-V ``beqz``, MIPS ``beqz``) compare
+    their one register against zero; the canonical forms compare their
+    two registers in the order printed, whose mnemonics state the
+    relation directly. A canonical form whose other register was x0 or
+    $zero says nothing (which of the printed operands the zero register
+    stood in is lost when the model drops it), and so does a form the
+    table does not name.
+    """
+    reads = _non_flag_reads(ins)
+    if not reads:
+        return None
+    if ins.mnemonic in zero_forms:
+        loc = None if _is_sp(reads[0].family, ctx) else Location.register(reads[0].family)
+        return CompareFacts(
+            kind="cmp",
+            left=_read_value(state, reads[0], ctx),
+            right=domain.constant(0, reads[0].width),
+            left_loc=loc,
+            signed=None,
+            operation=COMPARE_SUBTRACT,
+        )
+    if len(reads) < 2:
+        return None
+    loc = None if _is_sp(reads[0].family, ctx) else Location.register(reads[0].family)
+    other = None if _is_sp(reads[1].family, ctx) else Location.register(reads[1].family)
+    return CompareFacts(
+        kind="cmp",
+        left=_read_value(state, reads[0], ctx),
+        right=_read_value(state, reads[1], ctx),
+        left_loc=loc,
+        right_loc=other,
+        signed=None,
+        operation=COMPARE_SUBTRACT,
+    )
+
+
+def riscv_branch_facts(state: AbstractState, ins: Instruction, ctx: TransferContext) -> CompareFacts | None:
+    """What a RISC-V conditional branch compares."""
+    return _register_branch_facts(state, ins, ctx, frozenset(_RISCV_ZERO_BRANCHES))
+
+
+_MIPS_ZERO_BRANCHES = frozenset(
+    {"beqz", "bnez", "beqzl", "bnezl", "bgez", "bgezal", "bgtz", "blez", "bltz", "bltzal",
+     "bgezl", "bgezall", "bgtzl", "blezl", "bltzl", "bltzall", "beqzc", "bnezc"}
+)
+
+
+def mips_branch_facts(state: AbstractState, ins: Instruction, ctx: TransferContext) -> CompareFacts | None:
+    """What a MIPS conditional branch compares.
+
+    The zero pseudos (``beqz`` and kin) read one register, and the
+    two-register forms read both in the order printed. The FP condition
+    branches (``bc1f`` and kin) read a condition bit of width zero,
+    which the model keeps out of the register reads, so they compare
+    nothing the driver could narrow with.
+    """
+    return _register_branch_facts(state, ins, ctx, _MIPS_ZERO_BRANCHES)
+
+
+def _riscv_move(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
+    """mv, li and lui: a register copy or a constant.
+
+    A move whose printed source was x0 reads constant zero, the way
+    ``mv rd, zero`` spells it.
+    """
+    destinations = _destinations(ins)
+    if not destinations:
+        return True
+    dest = destinations[0]
+    if ins.immediates:
+        _write_family(state, dest, domain.constant(ins.immediates[-1].value, dest.width), ctx)
+        return True
+    sources = _non_flag_reads(ins)
+    if not sources:
+        _write_family(state, dest, domain.constant(0, dest.width), ctx)
+        return True
+    _write_family(state, dest, _read_content(state, sources[0], ctx), ctx)
+    return True
+
+
+def _riscv_auipc(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
+    """auipc: the PC-relative base the decoder resolved.
+
+    The destination reads as a pointer to the data object at the
+    address the instruction computes, the way AArch64's ``adrp`` does.
+    """
+    destinations = _destinations(ins)
+    resolved = next(
+        (imm.resolved_address for imm in ins.immediates if imm.resolved_address is not None),
+        None,
+    )
+    if not destinations or resolved is None:
+        return False
+    _write_family(
+        state, destinations[0], Pointer(Region(RegionKind.DATA, resolved), domain.constant(0, ctx.ptr_width)), ctx
+    )
+    return True
+
+
+def _source_operands(ins: Instruction, zero_names: frozenset[str]) -> list[RegisterUse | None] | None:
+    """The register operands after the destination, by printed position.
+
+    The model omits the zero register from the reads and deduplicates a
+    register named twice, so the reads alone cannot say which operand
+    slot a register fills: ``add a0, a1, zero`` and ``add a0, a1, a1``
+    both show the one read ``a1``. This reads the operand text instead.
+    A slot that was the zero register is ``None``, a register is its
+    read, and an immediate fills no slot. A token the text does not let
+    the model resolve answers ``None`` for the whole list, and the
+    caller leaves its result unknown.
+    """
+    tokens = [t.strip().lower() for t in ins.operand_text.split(",")]
+    by_name = {r.name: r for r in _non_flag_reads(ins)}
+    slots: list[RegisterUse | None] = []
+    for token in tokens[1:]:
+        if token in zero_names:
+            slots.append(None)
+        elif token in by_name:
+            slots.append(by_name[token])
+        else:
+            try:
+                int(token, 0)
+            except ValueError:
+                return None
+    return slots
+
+
+_RISCV_ZERO_NAMES = frozenset({"zero", "x0"})
+_MIPS_ZERO_NAMES = frozenset({"$zero", "$0"})
+
+
+def _slot_value(
+    state: AbstractState,
+    slot: RegisterUse | None,
+    width: int,
+    ctx: TransferContext,
+    content: bool = False,
+    plain: bool = False,
+):
+    """The value of one operand slot: constant zero for the zero register.
+
+    ``content`` keeps a pointer whole, ``plain`` reads the integer
+    without treating the read as a use that escapes a frame pointer (a
+    comparison against zero), and neither is the arithmetic reading.
+    """
+    if slot is None:
+        return domain.constant(0, width)
+    if content:
+        return _read_content(state, slot, ctx)
+    return _read_value(state, slot, ctx) if plain else _data_value(state, slot, ctx)
+
+
+def _riscv_alu(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
+    """add, sub, and, or, xor, the shifts, and their word forms.
+
+    A word form computes at 32 bits and sign-extends into the register;
+    the printed operand that was x0 reads constant zero. An ``addi``
+    the decoder resolved against an ``auipc`` (the ``la`` idiom) names
+    the data object at the address the pair built.
+    """
+    destinations = _destinations(ins)
+    if not destinations:
+        # The destination was x0, whose writes the register file discards.
+        return True
+    dest = destinations[0]
+    if ins.mnemonic == "addi" and ins.pc_relative_target is not None:
+        _write_family(
+            state, dest, Pointer(Region(RegionKind.DATA, ins.pc_relative_target), domain.constant(0, ctx.ptr_width)), ctx
+        )
+        return True
+    word = ins.mnemonic in _RISCV_WORD_FORMS
+    width = 32 if word else ctx.ptr_width
+    arithmetic = ins.mnemonic in _RISCV_ALU_OPS
+    slots = _source_operands(ins, _RISCV_ZERO_NAMES)
+    if slots is None or len(slots) != (1 if ins.immediates else 2):
+        _write_family(state, dest, domain.unknown(dest.width), ctx)
+        return True
+    full = arithmetic and width == ctx.ptr_width
+    left = _slot_value(state, slots[0], width, ctx, full)
+    if ins.immediates:
+        right = domain.constant(ins.immediates[-1].value, width)
+    else:
+        right = _slot_value(state, slots[1], width, ctx, full)
+    if arithmetic:
+        operation = _RISCV_ALU_OPS[ins.mnemonic]
+        if operation in ("add", "sub"):
+            result = _arithmetic(state, left, right, operation == "sub", width, ctx.ptr_width)
+        else:
+            result = _bitwise(state, operation, left, right, width)
+    else:
+        operation = _RISCV_SHIFTS[ins.mnemonic]
+        count = right.as_constant() if isinstance(right, domain.Value) else None
+        if count is None:
+            result = domain.unknown(width, **_content_flags(left))
+        else:
+            # The shift amount wraps to its register width's bits.
+            count &= 63 if width == 64 else 31
+            shifted = _at_width(left, width) if isinstance(left, domain.Value) else domain.unknown(width)
+            result = _shift(operation, shifted, count) if count else shifted
+    if isinstance(result, domain.Value) and width != dest.width:
+        result = domain.sign_extend(_at_width(result, width), dest.width)
+    _write_family(state, dest, result, ctx)
+    return True
+
+
+def _riscv_slt(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
+    """slt, sltu, their immediates, and the zero and sign pseudos.
+
+    The comparison decides between the constants 0 and 1 whenever the
+    operands' ranges settle it, and the destination reads unknown where
+    they do not.
+    """
+    destinations = _destinations(ins)
+    if not destinations:
+        return True
+    dest = destinations[0]
+    mnemonic = ins.mnemonic
+    slots = _source_operands(ins, _RISCV_ZERO_NAMES)
+    pseudo = mnemonic in ("seqz", "snez", "sltz", "sgtz")
+    if slots is None or len(slots) != (1 if pseudo or ins.immediates else 2):
+        _write_family(state, dest, domain.unknown(dest.width), ctx)
+        return True
+    width = ctx.ptr_width
+    zero = domain.constant(0, width)
+    if mnemonic in ("seqz", "snez"):
+        op, signed = ("==" if mnemonic == "seqz" else "!="), False
+        left, right = _slot_value(state, slots[0], width, ctx, plain=True), zero
+    elif mnemonic in ("sltz", "sgtz"):
+        op, signed = ("<" if mnemonic == "sltz" else ">"), True
+        left, right = _slot_value(state, slots[0], width, ctx, plain=True), zero
+    else:
+        op, signed = "<", mnemonic in ("slt", "slti")
+        left = _slot_value(state, slots[0], width, ctx)
+        if ins.immediates:
+            # sltiu's immediate is sign-extended to the register width
+            # before the unsigned compare; the constant holds the same
+            # bit pattern either way.
+            right = domain.constant(ins.immediates[-1].value, width)
+        else:
+            right = _slot_value(state, slots[1], width, ctx)
+    decided = domain.compare(left, op, right, signed=signed)
+    value = (
+        domain.constant(1, dest.width)
+        if decided is True
+        else domain.constant(0, dest.width) if decided is False else domain.unknown(dest.width, **_content_flags(left))
+    )
+    _write_family(state, dest, value, ctx)
+    return True
+
+
+def _riscv_extend(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
+    """sext and zext: the low bits of the source, extended in their sense."""
+    destinations = _destinations(ins)
+    if not destinations:
+        return True
+    dest = destinations[0]
+    reads = _non_flag_reads(ins)
+    signed, bits = _RISCV_EXTENDS[ins.mnemonic]
+    value = _data_value(state, reads[0], ctx) if reads else domain.constant(0, dest.width)
+    _write_family(state, dest, _extend_from(value, bits, signed, dest.width), ctx)
+    return True
+
+
+def _riscv_neg(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
+    """neg and negw: zero minus the source; the word form wraps at 32 bits."""
+    destinations = _destinations(ins)
+    if not destinations:
+        return True
+    dest = destinations[0]
+    width = 32 if ins.mnemonic == "negw" else ctx.ptr_width
+    reads = _non_flag_reads(ins)
+    right = _data_value(state, reads[0], ctx) if reads else domain.constant(0, width)
+    result = _arithmetic(state, domain.constant(0, width), right, True, width, ctx.ptr_width)
+    if isinstance(result, domain.Value) and width != dest.width:
+        result = domain.sign_extend(_at_width(result, width), dest.width)
+    _write_family(state, dest, result, ctx)
+    return True
+
+
+def _riscv_load_store(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
+    """The single loads and stores of every width, integers and floats.
+
+    A load whose address the decoder resolved against an ``auipc``
+    (the GOT reads) takes its word out of the binary through the same
+    read-only memory view the ARM32 literal pools use: a slot whose
+    word is a link-time constant reads that constant, and a slot the
+    loader fills keeps the conservative reading. Loaded bits extend in
+    the sense the access names (``lw`` sign-extends, ``lwu`` does not).
+    """
+    if len(ins.memory) != 1:
+        return False
+    mem = ins.memory[0]
+    if mem.width is None or mem.count_register is not None:
+        return False
+    anchor = _address_anchor(state, mem, ctx)
+    if mem.direction in WRITES:
+        sources = _data_reads(ins)
+        pointer = _resolve_address(state, mem, ctx)
+        if sources:
+            _note_spill(state, pointer, mem.width, sources[0], ctx)
+            content = _read_content(state, sources[0], ctx)
+        else:
+            content = _source_from_address(state, mem, ctx)
+        _store_through(state, pointer, mem.width, content, ctx, anchor)
+        return True
+    destinations = _destinations(ins)
+    if not destinations:
+        return False
+    dest = destinations[0]
+    size = mem.width
+    pool = _riscv_slot_word(state, mem, size, dest, ctx)
+    if pool is not None:
+        _write_family(state, dest, pool, ctx)
+        return True
+    through = _through_input_flags(state, mem, ctx)
+    pointer = _resolve_address(state, mem, ctx)
+    loaded = _with_through(state.load_through(pointer, size, anchor), through)
+    if isinstance(loaded, Pointer) and size * 8 == ctx.ptr_width and dest.width == ctx.ptr_width:
+        _write_family(state, dest, loaded, ctx)
+        return True
+    if state.frame_pointers_read(pointer, None if _whole_extent(mem) else size):
+        state.escape_unknown()
+    if isinstance(loaded, domain.Value) and loaded.is_unknown:
+        word = _mapped_word(pointer, size, ctx)
+        if word is not None:
+            _write_family(
+                state,
+                dest,
+                domain.with_input_flags(_fit(word, dest.width, mem.signed), domain.input_flags(loaded)),
+                ctx,
+            )
+            return True
+    if isinstance(loaded, domain.Value):
+        _write_family(state, dest, _fit(_fit(loaded, size * 8, False), dest.width, mem.signed), ctx)
+    else:
+        _write_family(state, dest, domain.unknown(dest.width, **domain.input_flags(through)), ctx)
+    return True
+
+
+def _riscv_slot_word(
+    state: AbstractState, mem: MemoryAccess, size: int, dest: RegisterUse, ctx: TransferContext
+) -> domain.Value | None:
+    """The constant an ``auipc``-based load reads out of the binary.
+
+    The load's resolved address names the slot, whose word the binary
+    holds when nothing can change it: a GOT entry for a symbol this
+    file defines through a relative relocation, a literal the linker
+    placed. A word outside the mapped bytes, or one a load-time
+    relocation rewrites, leaves the load at its conservative reading.
+    """
+    if mem.pc_relative_address is None or ctx.memory is None:
+        return None
+    if dest.family == RISCV_SP or dest.width > ctx.ptr_width:
+        return None
+    word = _immutable_word(ctx, mem.pc_relative_address, size)
+    if word is None:
+        return None
+    return _fit(word, dest.width, mem.signed)
+
+
+def _riscv_call_link(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
+    """jal and jalr: the destination reads the return address.
+
+    The link write lands after the jump reads its base, and the
+    address is the instruction after this one. The driver applies the
+    call's own effect around its calls, so this handler is what the
+    direct step reads.
+    """
+    destinations = _destinations(ins)
+    if not destinations:
+        # The destination was x0: a jump, and no link write stands.
+        return True
+    content = domain.constant(ins.address + ins.size, ctx.ptr_width)
+    for reg in destinations:
+        _write_family(state, reg, content, ctx)
+    return True
+
+
+def _riscv_unknown_result(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
+    """mul's high and narrow forms, the divisions, ``not``, and the
+    float moves and conversions: the destination reads unknown, keeping
+    the input flags of what the instruction read."""
+    destinations = _destinations(ins)
+    if not destinations:
+        return True
+    picked = [_data_value(state, reg, ctx) for reg in _data_reads(ins)]
+    flags = _merged_flags(picked)
+    for reg in destinations:
+        _write_family(state, reg, domain.unknown(reg.width, **flags), ctx)
+    return True
+
+
+_RISCV_HANDLERS: dict[str, Handler] = {
+    "mv": _riscv_move,
+    "li": _riscv_move,
+    "lui": _riscv_move,
+    "auipc": _riscv_auipc,
+    **dict.fromkeys(_RISCV_ALU_OPS, _riscv_alu),
+    **dict.fromkeys(_RISCV_SHIFTS, _riscv_alu),
+    **dict.fromkeys(("slt", "slti", "sltu", "sltiu", "seqz", "snez", "sltz", "sgtz"), _riscv_slt),
+    **dict.fromkeys(_RISCV_EXTENDS, _riscv_extend),
+    "neg": _riscv_neg,
+    "negw": _riscv_neg,
+    "mul": _aarch64_mul,
+    **dict.fromkeys(
+        (
+            "mulh", "mulhu", "mulhsu", "mulw", "div", "divu", "divw", "divuw",
+            "rem", "remu", "remw", "remuw", "not",
+        ),
+        _riscv_unknown_result,
+    ),
+    # The float arithmetic, conversions and register moves: no float
+    # value is a pointer, and the destination reads unknown.
+    **dict.fromkeys(
+        (
+            "fmv.s", "fmv.d", "fmv.h", "fmv.x.w", "fmv.w.x", "fmv.x.d", "fmv.d.x",
+            "fmv.x.h", "fmv.h.x", "fabs.s", "fabs.d", "fneg.s", "fneg.d",
+            "fsqrt.s", "fsqrt.d", "fclass.s", "fclass.d", "fadd.s", "fadd.d",
+            "fsub.s", "fsub.d", "fmul.s", "fmul.d", "fdiv.s", "fdiv.d",
+            "fmin.s", "fmin.d", "fmax.s", "fmax.d", "fminm.s", "fminm.d",
+            "fmaxm.s", "fmaxm.d", "fsgnj.s", "fsgnj.d", "fsgnjn.s", "fsgnjn.d",
+            "fsgnjx.s", "fsgnjx.d", "feq.s", "feq.d", "flt.s", "flt.d",
+            "fle.s", "fle.d", "fltq.s", "fltq.d", "fleq.s", "fleq.d",
+            "fmadd.s", "fmadd.d", "fmsub.s", "fmsub.d", "fnmsub.s", "fnmsub.d",
+            "fnmadd.s", "fnmadd.d", "csrr",
+        ),
+        _riscv_unknown_result,
+    ),
+    **dict.fromkeys(
+        (
+            "lb", "lbu", "lh", "lhu", "lw", "lwu", "ld",
+            "sb", "sh", "sw", "sd", "flh", "fsh", "flw", "fsw", "fld", "fsd",
+        ),
+        _riscv_load_store,
+    ),
+    # The float conversions round with the mode register, whose value
+    # the engine does not track; the destination reads unknown.
+    **dict.fromkeys(
+        (
+            "fcvt.w.s", "fcvt.wu.s", "fcvt.l.s", "fcvt.lu.s", "fcvt.s.w",
+            "fcvt.s.wu", "fcvt.s.l", "fcvt.s.lu", "fcvt.w.d", "fcvt.wu.d",
+            "fcvt.l.d", "fcvt.lu.d", "fcvt.d.w", "fcvt.d.wu", "fcvt.d.l",
+            "fcvt.d.lu", "fcvt.s.d", "fcvt.d.s", "fcvt.h.s", "fcvt.s.h",
+            "fcvt.h.d", "fcvt.d.h", "fround.s", "fround.d", "froundnx.s",
+            "froundnx.d", "fcvtmod.w.d",
+        ),
+        _riscv_unknown_result,
+    ),
+    # Branches, jumps and returns change no value: the driver reads the
+    # branches' comparisons from the instructions themselves, and the
+    # call effect applies to the calls.
+    **dict.fromkeys(
+        (
+            "beq", "bne", "blt", "bge", "bltu", "bgeu", "bgt", "ble", "bgtu", "bleu",
+            "beqz", "bnez", "blez", "bgez", "bltz", "bgtz",
+            "j", "jr", "ret", "nop", "fence", "fence.i", "fence.tso", "pause",
+            "csrw", "csrs", "csrc", "csrwi", "csrsi", "csrci",
+            "csrrw", "csrrs", "csrrc", "csrrwi", "csrrsi", "csrrci",
+        ),
+        _no_state_change,
+    ),
+    "jal": _riscv_call_link,
+    "jalr": _riscv_call_link,
+}
+
+
+# -- MIPS64 -------------------------------------------------------------------
+
+
+# The 32-bit arithmetic of MIPS64: the operation computes at 32 bits and
+# the result sign-extends into the 64-bit register (MIPS64 ISA manual,
+# "the arithmetic overflow... the 32-bit word result is sign-extended").
+# The ``d`` prefixed forms compute at the full width.
+_MIPS_WORD_FORMS = frozenset({"add", "addi", "addu", "addiu", "sub", "subu", "neg", "negu"})
+
+# The register-immediate and register-register arithmetic and logic, by
+# the operation they perform. A form never mixes its operand kinds: an
+# entry with an immediate in the printed form is one of these, a form of
+# two registers the other, so the handler tells the immediate forms by
+# the immediate alone.
+_MIPS_ALU_OPS = {
+    "add": "add",
+    "addi": "add",
+    "addu": "add",
+    "addiu": "add",
+    "dadd": "add",
+    "daddi": "add",
+    "daddu": "add",
+    "daddiu": "add",
+    "sub": "sub",
+    "subu": "sub",
+    "dsub": "sub",
+    "dsubu": "sub",
+    "and": "and",
+    "andi": "and",
+    "or": "or",
+    "ori": "or",
+    "xor": "xor",
+    "xori": "xor",
+}
+
+# The logical immediates are zero-extended to the register width, never
+# sign-extended (andi, ori, xori of the ISA manual).
+_MIPS_LOGICAL_IMMEDIATES = frozenset({"andi", "ori", "xori"})
+
+# The shifts by an immediate or a register amount, with the width the
+# operation computes at, the sense the result extends in, and the extra
+# amount the ``32`` suffixed forms add to the encoded field they record.
+# The 32-bit forms shift the low word and sign-extend the 32-bit result
+# into the register, ``srl`` and ``srlv`` included (the result is
+# negative when the amount is 0 mod 32 and bit 31 is set). The
+# doubleword forms shift the register and extend nothing.
+_MIPS_SHIFTS = {
+    "sll": ("shl", 32, "sign", 0),
+    "srl": ("shr", 32, "sign", 0),
+    "sra": ("sar", 32, "sign", 0),
+    "sllv": ("shl", 32, "sign", 0),
+    "srlv": ("shr", 32, "sign", 0),
+    "srav": ("sar", 32, "sign", 0),
+    "dsll": ("shl", 64, None, 0),
+    "dsrl": ("shr", 64, None, 0),
+    "dsra": ("sar", 64, None, 0),
+    "dsll32": ("shl", 64, None, 32),
+    "dsrl32": ("shr", 64, None, 32),
+    "dsra32": ("sar", 64, None, 32),
+    "dsllv": ("shl", 64, None, 0),
+    "dsrlv": ("shr", 64, None, 0),
+    "dsrav": ("sar", 64, None, 0),
+}
+
+# The narrowing extensions, by the bits they read. ``seb`` and ``seh``
+# sign-extend the low byte and halfword into the register.
+_MIPS_EXTENDS = {"seb": 8, "seh": 16}
+
+
+def _mips_move(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
+    """move, li and lui: a register copy or a constant.
+
+    A move whose printed source was $zero reads constant zero, the way
+    ``move rd, zero`` spells it, and ``li`` is ``daddiu rd, $zero, imm``
+    on the printed form too. ``lui``'s immediate holds the shifted value
+    the decoder stored, sign-extended the ISA manual's way.
+    """
+    destinations = _destinations(ins)
+    if not destinations:
+        return True
+    dest = destinations[0]
+    if ins.immediates:
+        _write_family(state, dest, domain.constant(ins.immediates[-1].value, dest.width), ctx)
+        return True
+    sources = _non_flag_reads(ins)
+    if not sources:
+        _write_family(state, dest, domain.constant(0, dest.width), ctx)
+        return True
+    _write_family(state, dest, _read_content(state, sources[0], ctx), ctx)
+    return True
+
+
+def _mips_alu(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
+    """add, sub, and, or, xor, the shifts, and their word forms.
+
+    A 32-bit form computes at 32 bits and sign-extends into the
+    register; a logical immediate is zero-extended; a shift computes at
+    the width its form names and extends in the sense the table gives,
+    the ``32`` suffixed doubleword forms shifting by 32 more than their
+    recorded field. A printed operand that was $zero reads constant
+    zero, and a shift by an unknown amount leaves the destination
+    unknown with the source's flags.
+    """
+    destinations = _destinations(ins)
+    if not destinations:
+        return True
+    dest = destinations[0]
+    word = ins.mnemonic in _MIPS_WORD_FORMS
+    width = 32 if word else ctx.ptr_width
+    arithmetic = ins.mnemonic in _MIPS_ALU_OPS
+    slots = _source_operands(ins, _MIPS_ZERO_NAMES)
+    if slots is None or len(slots) != (1 if ins.immediates else 2):
+        _write_family(state, dest, domain.unknown(dest.width), ctx)
+        return True
+    if arithmetic:
+        if ins.immediates:
+            value = ins.immediates[-1].value
+            if ins.mnemonic in _MIPS_LOGICAL_IMMEDIATES:
+                # The logical immediates are 16-bit patterns; the sign the
+                # printed text carries says nothing about the bits above.
+                value &= 0xFFFF
+            right = domain.constant(value, width)
+        else:
+            right = _slot_value(state, slots[1], width, ctx)
+        left = _slot_value(state, slots[0], width, ctx, content=True)
+        operation = _MIPS_ALU_OPS[ins.mnemonic]
+        if operation in ("add", "sub"):
+            result = _arithmetic(state, left, right, operation == "sub", width, ctx.ptr_width)
+        else:
+            result = _bitwise(state, operation, left, right, width)
+        if isinstance(result, domain.Value) and width != dest.width:
+            result = domain.sign_extend(_at_width(result, width), dest.width)
+        _write_family(state, dest, result, ctx)
+        return True
+    operation, bits, extend, extra = _MIPS_SHIFTS[ins.mnemonic]
+    left = _slot_value(state, slots[0], bits, ctx)
+    if ins.immediates:
+        # The encoded field holds 0 to 31 and the ``32`` forms add 32,
+        # so the immediate forms need no wrap.
+        count = ins.immediates[-1].value + extra
+    else:
+        amount = _slot_value(state, slots[1], bits, ctx).as_constant()
+        if amount is None:
+            _write_family(state, dest, domain.unknown(dest.width, **_content_flags(left)), ctx)
+            return True
+        # A register amount wraps to the shift-field bits of its width.
+        count = amount & (63 if bits == 64 else 31)
+    shifted = _shift(operation, _at_width(left, bits), count) if count else _at_width(left, bits)
+    if isinstance(shifted, domain.Value) and shifted.width < dest.width:
+        shifted = (
+            domain.sign_extend(shifted, dest.width)
+            if extend == "sign"
+            else domain.zero_extend(shifted, dest.width)
+        )
+    _write_family(state, dest, shifted, ctx)
+    return True
+
+
+def _mips_slt(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
+    """slt, sltu and their immediates.
+
+    The comparison decides between the constants 0 and 1 whenever the
+    operands' ranges settle it, and the destination reads unknown where
+    they do not. ``sltiu``'s immediate is sign-extended to the register
+    width before the unsigned compare; the constant holds the same bit
+    pattern either way.
+    """
+    destinations = _destinations(ins)
+    if not destinations:
+        return True
+    dest = destinations[0]
+    slots = _source_operands(ins, _MIPS_ZERO_NAMES)
+    if slots is None or len(slots) != (1 if ins.immediates else 2):
+        _write_family(state, dest, domain.unknown(dest.width), ctx)
+        return True
+    width = ctx.ptr_width
+    op, signed = "<", ins.mnemonic in ("slt", "slti")
+    left = _slot_value(state, slots[0], width, ctx)
+    if ins.immediates:
+        right = domain.constant(ins.immediates[-1].value, width)
+    else:
+        right = _slot_value(state, slots[1], width, ctx)
+    decided = domain.compare(left, op, right, signed=signed)
+    value = (
+        domain.constant(1, dest.width)
+        if decided is True
+        else domain.constant(0, dest.width) if decided is False else domain.unknown(dest.width, **_content_flags(left))
+    )
+    _write_family(state, dest, value, ctx)
+    return True
+
+
+def _mips_extend(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
+    """seb and seh: the low bits of the source, sign-extended."""
+    destinations = _destinations(ins)
+    if not destinations:
+        return True
+    dest = destinations[0]
+    reads = _non_flag_reads(ins)
+    value = _data_value(state, reads[0], ctx) if reads else domain.constant(0, dest.width)
+    _write_family(state, dest, _extend_from(value, _MIPS_EXTENDS[ins.mnemonic], True, dest.width), ctx)
+    return True
+
+
+def _mips_neg(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
+    """neg and negu: zero minus the source; the word form wraps at 32 bits."""
+    destinations = _destinations(ins)
+    if not destinations:
+        return True
+    dest = destinations[0]
+    width = 32 if ins.mnemonic in _MIPS_WORD_FORMS else ctx.ptr_width
+    reads = _non_flag_reads(ins)
+    right = _data_value(state, reads[0], ctx) if reads else domain.constant(0, width)
+    result = _arithmetic(state, domain.constant(0, width), right, True, width, ctx.ptr_width)
+    if isinstance(result, domain.Value) and width != dest.width:
+        result = domain.sign_extend(_at_width(result, width), dest.width)
+    _write_family(state, dest, result, ctx)
+    return True
+
+
+def _mips_conditional_move(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
+    """movn, movz and the FP condition moves: the join of both outcomes.
+
+    The destination keeps its value when the condition fails and takes
+    the source when it holds, and the condition the FP forms read is a
+    condition bit the engine does not track, so both readings stand.
+    The model reads the destination it keeps first, so the source is
+    the first read that names another register.
+    """
+    destinations = _destinations(ins)
+    if not destinations:
+        return True
+    dest = destinations[0]
+    sources = _non_flag_reads(ins)
+    if not sources:
+        return False
+    kept = _read_value(state, dest, ctx)
+    taken_read = next((r for r in sources if r.family != dest.family), sources[0])
+    taken = _data_value(state, taken_read, ctx)
+    if isinstance(kept, domain.Value):
+        merged = _strip_source(domain.join(kept, taken))
+    else:
+        merged = domain.unknown(dest.width, **_content_flags(kept))
+    _write_family(state, dest, merged, ctx)
+    return True
+
+
+def _mips_load_store(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
+    """The single loads and stores of every width, integers and floats.
+
+    Loaded bits extend in the sense the access names (``lw`` and ``lb``
+    sign-extend into the register, ``lwu`` and ``lbu`` do not), the way
+    the RISC-V loads read. A conditional store (``sc``, ``scd``) stores
+    like an ordinary one and leaves its success bit unknown: the link
+    may have been broken between the load and the store.
+    """
+    if len(ins.memory) != 1:
+        return False
+    mem = ins.memory[0]
+    if mem.width is None or mem.count_register is not None or mem.partial_word:
+        return False
+    anchor = _address_anchor(state, mem, ctx)
+    if mem.direction in WRITES:
+        sources = _data_reads(ins)
+        pointer = _resolve_address(state, mem, ctx)
+        if sources:
+            _note_spill(state, pointer, mem.width, sources[0], ctx)
+            content = _read_content(state, sources[0], ctx)
+        else:
+            content = _source_from_address(state, mem, ctx)
+        _store_through(state, pointer, mem.width, content, ctx, anchor)
+        for dest in _destinations(ins):
+            _write_family(state, dest, domain.unknown(dest.width, **_content_flags(content)), ctx)
+        return True
+    destinations = _destinations(ins)
+    if not destinations:
+        return False
+    dest = destinations[0]
+    size = mem.width
+    through = _through_input_flags(state, mem, ctx)
+    pointer = _resolve_address(state, mem, ctx)
+    loaded = _with_through(state.load_through(pointer, size, anchor), through)
+    if isinstance(loaded, Pointer) and size * 8 == ctx.ptr_width and dest.width == ctx.ptr_width:
+        _write_family(state, dest, loaded, ctx)
+        return True
+    if state.frame_pointers_read(pointer, None if _whole_extent(mem) else size):
+        state.escape_unknown()
+    if isinstance(loaded, domain.Value) and loaded.is_unknown:
+        word = _mapped_word(pointer, size, ctx)
+        if word is not None:
+            _write_family(
+                state,
+                dest,
+                domain.with_input_flags(_fit(word, dest.width, mem.signed), domain.input_flags(loaded)),
+                ctx,
+            )
+            return True
+    if isinstance(loaded, domain.Value):
+        _write_family(state, dest, _fit(_fit(loaded, size * 8, False), dest.width, mem.signed), ctx)
+    else:
+        _write_family(state, dest, domain.unknown(dest.width, **domain.input_flags(through)), ctx)
+    return True
+
+
+def _mips_call_link(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
+    """jal, bal, jalr and the R6 call forms: the destination reads the return address.
+
+    The link write lands after the jump reads its base, and the address
+    is the instruction after this one. The driver applies the call's own
+    effect around its calls, so this handler is what the direct step
+    reads; a destination of $zero (``jalr $zero, $rs``) keeps no link.
+    """
+    destinations = _destinations(ins)
+    content = domain.constant(ins.address + ins.size, ctx.ptr_width)
+    for reg in destinations:
+        _write_family(state, reg, content, ctx)
+    return True
+
+
+def _mips_unknown_result(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
+    """The products, quotients and bit fields: every destination reads unknown.
+
+    ``mul``'s word product and the ``hi``/``lo`` accumulator, the
+    divisions, the count-leading forms, the bit-field extract and
+    insert, the byte swaps and rotates, ``rdhwr``'s TLS pointer, and the
+    float arithmetic, moves and conversions: no result of these is a
+    pointer the engine can name, and each keeps the input flags of what
+    the instruction read.
+    """
+    destinations = _destinations(ins)
+    if not destinations:
+        return True
+    picked = [_data_value(state, reg, ctx) for reg in _data_reads(ins)]
+    flags = _merged_flags(picked)
+    for reg in destinations:
+        _write_family(state, reg, domain.unknown(reg.width, **flags), ctx)
+    return True
+
+
+_MIPS_HANDLERS: dict[str, Handler] = {
+    "move": _mips_move,
+    "li": _mips_move,
+    "lui": _mips_move,
+    **dict.fromkeys(_MIPS_ALU_OPS, _mips_alu),
+    **dict.fromkeys(_MIPS_SHIFTS, _mips_alu),
+    **dict.fromkeys(("slt", "slti", "sltu", "sltiu"), _mips_slt),
+    **dict.fromkeys(_MIPS_EXTENDS, _mips_extend),
+    "neg": _mips_neg,
+    "negu": _mips_neg,
+    "dnegu": _mips_neg,
+    # nor and not are the complement, which the domain does not carry;
+    # the destination reads unknown, keeping the input flags.
+    **dict.fromkeys(("nor", "not"), _mips_unknown_result),
+    **dict.fromkeys(("movn", "movz", "movf", "movt"), _mips_conditional_move),
+    **{f"{op}.{fmt}": _mips_conditional_move for op in ("movn", "movz", "movf", "movt") for fmt in ("s", "d")},
+    # The products, quotients and their accumulator: ``hi`` and ``lo``
+    # are destinations of the model's implicit writes, and the
+    # three-register divide forms read their quotient the same way.
+    **dict.fromkeys(
+        (
+            "mul", "mult", "multu", "dmult", "dmultu", "madd", "maddu", "msub", "msubu",
+            "div", "divu", "ddiv", "ddivu", "baddu",
+            "clz", "dclz", "clo", "dclo",
+            "ext", "dext", "dextm", "dextu", "ins", "dins", "dinsm", "dinsu",
+            "wsbh", "dsbh", "dshd", "rotr", "drotr", "rotrv", "drotrv", "drotr32",
+            "rdhwr", "mfhi", "mflo", "mthi", "mtlo",
+        ),
+        _mips_unknown_result,
+    ),
+    # The float arithmetic, moves and conversions round with the control
+    # register, whose value the engine does not track; the destination
+    # reads unknown, keeping the input flags.
+    **dict.fromkeys(
+        (
+            "mfc1", "dmfc1", "mfhc1", "mtc1", "dmtc1", "mthc1",
+            "mov.s", "mov.d", "abs.s", "abs.d", "neg.s", "neg.d",
+            "sqrt.s", "sqrt.d", "cvt.d.s", "cvt.s.d", "cvt.s.w", "cvt.d.w",
+            "cvt.w.s", "cvt.w.d", "cvt.l.s", "cvt.l.d", "cvt.s.l", "cvt.d.l",
+            "trunc.w.s", "trunc.w.d", "trunc.l.s", "trunc.l.d",
+            "add.s", "add.d", "sub.s", "sub.d", "mul.s", "mul.d", "div.s", "div.d",
+        ),
+        _mips_unknown_result,
+    ),
+    **dict.fromkeys(
+        (f"{op}.{fmt}" for op in ("madd", "msub", "nmadd", "nmsub") for fmt in ("s", "d")),
+        _mips_unknown_result,
+    ),
+    **dict.fromkeys(
+        (
+            "lb", "lbu", "lh", "lhu", "lw", "lwu", "ll", "ld", "lld",
+            "sb", "sh", "sw", "sd", "sc", "scd",
+            "lwc1", "lwxc1", "ldc1", "ldxc1", "swc1", "swxc1", "sdc1", "sdxc1",
+        ),
+        _mips_load_store,
+    ),
+    # The partial-word pairs keep the bytes outside the accessed part,
+    # which no value the engine carries can state: the conservative
+    # step writes the register unknown and forgets what a partial store
+    # may change.
+    **dict.fromkeys(("lwl", "lwr", "ldl", "ldr", "swl", "swr", "sdl", "sdr"), None),
+    "pref": _no_state_change,
+    # The FP comparisons write a condition bit, the model's width-zero
+    # flag register, and change no value the engine carries.
+    **dict.fromkeys(
+        (
+            f"c.{cond}.{fmt}"
+            for cond in (
+                "f", "un", "eq", "ueq", "olt", "ult", "ole", "ule", "sf", "ngle",
+                "seq", "ngl", "lt", "nge", "le", "ngt",
+            )
+            for fmt in ("s", "d")
+        ),
+        _no_state_change,
+    ),
+    # Branches, jumps and returns change no value: the driver reads the
+    # branches' comparisons from the instructions themselves, applies
+    # the delay slot to its edge states, and applies the call effect to
+    # the calls.
+    **dict.fromkeys(
+        (
+            "beq", "bne", "beql", "bnel", "beqz", "bnez", "beqzl", "bnezl",
+            "bgez", "bgtz", "blez", "bltz", "bgezl", "bgtzl", "blezl", "bltzl",
+            "bc1f", "bc1t", "bc1fl", "bc1tl",
+            "beqzc", "bnezc", "bc",
+            "b", "j", "jr", "jr.hb", "jic", "nop", "ssnop", "ehb", "pause",
+            "sync", "syscall", "break", "sdbbp",
+            "teq", "tne", "tge", "tgeu", "tlt", "tltu",
+            "teqi", "tnei", "tgei", "tgeiu", "tlti", "tltiu",
+        ),
+        _no_state_change,
+    ),
+    "jal": _mips_call_link,
+    "bal": _mips_call_link,
+    "jalx": _mips_call_link,
+    "jalr": _mips_call_link,
+    "jalr.hb": _mips_call_link,
+    "balc": _mips_call_link,
+    "jialc": _mips_call_link,
+    "bgezal": _mips_call_link,
+    "bltzal": _mips_call_link,
+    "bgezall": _mips_call_link,
+    "bltzall": _mips_call_link,
 }

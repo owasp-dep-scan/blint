@@ -36,7 +36,7 @@ from blint.lib.memsafe.model import (
 # ``unknown-architecture`` and never borrows another architecture's model.
 # Extend this set only when the analysis has passed its tests for the
 # architecture on the memory-safety fixtures.
-MODELLED_ARCHITECTURES = frozenset({"x86_64", "aarch64", "i386", "arm32"})
+MODELLED_ARCHITECTURES = frozenset({"x86_64", "aarch64", "i386", "arm32", "riscv64", "mips64"})
 
 # The platforms a rule can claim: a binary format together with the system
 # it targets. ELF splits in two because Android's bionic, linker and

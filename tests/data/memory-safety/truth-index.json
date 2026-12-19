@@ -1890,6 +1890,42 @@
   "negatives_total": 20
  },
  {
+  "binary": "bin/zig/linux-mips64el-gnu/plain-O0/binary__bin25_arch_mips64.so",
+  "stripped": "stripped/zig/linux-mips64el-gnu/plain-O0/binary__bin25_arch_mips64.so",
+  "truth": "truth/zig/linux-mips64el-gnu/plain-O0/binary__bin25_arch_mips64.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 13,
+  "negatives_total": 13
+ },
+ {
+  "binary": "bin/zig/linux-mips64el-gnu/plain-O2/binary__bin25_arch_mips64.so",
+  "stripped": "stripped/zig/linux-mips64el-gnu/plain-O2/binary__bin25_arch_mips64.so",
+  "truth": "truth/zig/linux-mips64el-gnu/plain-O2/binary__bin25_arch_mips64.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 12,
+  "negatives_total": 13
+ },
+ {
+  "binary": "bin/zig/linux-riscv64-gnu/plain-O0/binary__bin24_arch_riscv64.so",
+  "stripped": "stripped/zig/linux-riscv64-gnu/plain-O0/binary__bin24_arch_riscv64.so",
+  "truth": "truth/zig/linux-riscv64-gnu/plain-O0/binary__bin24_arch_riscv64.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 13,
+  "negatives_total": 13
+ },
+ {
+  "binary": "bin/zig/linux-riscv64-gnu/plain-O2/binary__bin24_arch_riscv64.so",
+  "stripped": "stripped/zig/linux-riscv64-gnu/plain-O2/binary__bin24_arch_riscv64.so",
+  "truth": "truth/zig/linux-riscv64-gnu/plain-O2/binary__bin24_arch_riscv64.json",
+  "expected_present": 0,
+  "expected_total": 0,
+  "negatives_present": 12,
+  "negatives_total": 13
+ },
+ {
   "binary": "bin/zig/linux-x86_64-gnu/plain-O0/binary__bin01_libc_call_sizes.so",
   "stripped": "stripped/zig/linux-x86_64-gnu/plain-O0/binary__bin01_libc_call_sizes.so",
   "truth": "truth/zig/linux-x86_64-gnu/plain-O0/binary__bin01_libc_call_sizes.json",

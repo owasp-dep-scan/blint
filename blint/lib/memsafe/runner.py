@@ -109,9 +109,13 @@ def architecture_of(metadata: Mapping[str, Any]) -> str:
         return "i386"
     # The engine models 32-bit ARM and Thumb under one name; the raw
     # triple head (``arm``, ``thumbv7``) would otherwise read as an
-    # architecture with no model.
+    # architecture with no model. MIPS64 reads the same way: the
+    # triple head spells the endianness (``mips64el``) where the
+    # engine's model is one architecture either way.
     if arch.startswith(("arm", "thumb")) and not arch.startswith(("aarch64", "arm64")):
         return "arm32"
+    if arch.startswith("mips64"):
+        return "mips64"
     return arch
 
 
@@ -813,6 +817,19 @@ def _analyse_functions(
                 detail=f"no measured precision on {platform}",
             )
         )
+    mitigation = _mitigation_coverage_of(
+        ref, metadata, engines, disassembled, file_path, debug_dirs
+    )
+    gpu = metadata.get("gpu_code_objects") or {}
+    if gpu.get("objects"):
+        not_assessed.append(
+            NotAssessed(
+                scope="binary",
+                reason=NotAssessedReason.DEVICE_CODE,
+                detail=f"{len(gpu['objects'])} GPU code component(s) identified, "
+                "not analysed",
+            )
+        )
     coverage = CoverageRecord(
         binary=ref,
         functions_known=len(all_starts),
@@ -824,8 +841,215 @@ def _analyse_functions(
             else [rule.metadata.rule_id for rule in selected]
         ),
         budget=BudgetUse(budget.max_function, budget.max_binary, budget.binary_used - used_before),
+        mitigation_coverage=mitigation,
     )
     return coverage, findings, below, suppressed
+
+
+def _mitigation_coverage_of(
+    ref: BinaryRef,
+    metadata: Mapping[str, Any],
+    engines: Mapping[str, _EnginePass],
+    disassembled: Mapping[int, Mapping[str, Any]],
+    file_path: str,
+    debug_dirs: list[str] | None,
+) -> dict[str, Any] | None:
+    """The per-binary mitigation coverage ratios, from the engine pass.
+
+    Every ratio needs disassembly and the recovered frames, so the
+    coverage exists only where an engine pass produced analyses; a
+    binary whose rules never needed the engine, or whose architecture
+    has no model, reports the ratio as not determined. The debug
+    variables name the frame's arrays for the canary denominator.
+    """
+    from blint.lib.debuginfo.reader import read_debug_info
+    from blint.lib.memsafe.coverage import coverage_for_function, summarize_coverage
+    from blint.lib.memsafe.engine import exported_function_addresses
+
+    analyses: dict[int, Any] = {}
+    call_names: dict[int, str] = {}
+    for engine in engines.values():
+        analyses.update(engine.analyses or {})
+        call_names.update(engine.call_names or {})
+    if not analyses and not disassembled:
+        return None
+    if not analyses:
+        # Disassembly without an engine pass: the ratios stay not
+        # determined, because the frames the canary denominator needs
+        # come from the engine pass.
+        return {
+            "ratios": None,
+            "not_determined": "no engine pass ran, so no frame was recovered",
+            "functions_disassembled": len(disassembled),
+        }
+    debug_variables: list[Any] = []
+    if file_path:
+        parsed_obj = next((e.parsed_obj for e in engines.values() if e.parsed_obj), None)
+        info = None
+        with contextlib.suppress(Exception):
+            info = read_debug_info(
+                file_path, lief_obj=parsed_obj, debug_dirs=debug_dirs
+            )
+        if info is not None:
+            debug_variables = [
+                v for v in (getattr(info, "variables", None) or [])
+                if getattr(v, "kind", "") == "variable"
+            ]
+    exported_names: dict[int, str] = {}
+    parsed_obj = None
+    for engine in engines.values():
+        if engine.parsed_obj is not None:
+            parsed_obj = engine.parsed_obj
+            break
+    if parsed_obj is not None:
+        import lief
+
+        with contextlib.suppress(Exception):
+            exported = exported_function_addresses(parsed_obj)
+            name_by_address: dict[int, str] = {}
+            if isinstance(parsed_obj, lief.ELF.Binary):
+                for symbol in parsed_obj.dynamic_symbols:
+                    if symbol.type == lief.ELF.Symbol.TYPE.FUNC and symbol.value and symbol.name:
+                        name_by_address[int(symbol.value) & ~1] = symbol.name
+            elif isinstance(parsed_obj, lief.MachO.Binary):
+                for symbol in parsed_obj.exported_symbols:
+                    if symbol.value and symbol.name:
+                        name_by_address[int(symbol.value)] = symbol.name
+            elif isinstance(parsed_obj, lief.PE.Binary) and parsed_obj.has_exports:
+                base = int(parsed_obj.optional_header.imagebase)
+                for entry in parsed_obj.get_export().entries:
+                    name_by_address[base + int(entry.address)] = entry.name
+            for address in exported:
+                name = name_by_address.get(address)
+                if name:
+                    exported_names[int(address)] = name
+    facts: list[dict[str, Any]] = []
+    arch = ref.architecture
+    taken_names: set[str] = set()
+    if parsed_obj is not None and isinstance(parsed_obj, lief.ELF.Binary):
+        taken_names = _address_taken_functions(parsed_obj, metadata, disassembled)
+    for start, analysis in sorted(analyses.items()):
+        record = disassembled.get(start)
+        if record is None or not analysis.converged:
+            continue
+        fact = coverage_for_function(
+            name=str(record.get("name") or f"{start:#x}"),
+            record=record,
+            analysis=analysis,
+            arch=arch,
+            format=ref.format,
+            debug_variables=debug_variables,
+            call_names=call_names,
+            start=start,
+        )
+        if fact is not None:
+            facts.append(fact)
+    if not facts:
+        return {
+            "ratios": None,
+            "not_determined": "no assessed function had disassembly to read",
+            "functions_disassembled": len(disassembled),
+        }
+    denominator_names = set(exported_names.values()) | taken_names
+    block = summarize_coverage(
+        facts,
+        exported_names=denominator_names,
+        address_taken=len(taken_names),
+        arch=arch,
+        format=ref.format,
+        array_facts_recovered=bool(debug_variables),
+    )
+    block["functions_covered"] = len(facts)
+    return block
+
+
+def _address_taken_functions(
+    parsed_obj: Any,
+    metadata: Mapping[str, Any],
+    disassembled: Mapping[int, Mapping[str, Any]],
+) -> set[str]:
+    """The functions whose addresses the binary's data references.
+
+    An absolute relocation whose addend, or whose symbol's value, lands
+    inside a known function's range takes that function's address: the
+    callback tables, the vtables and the initializer arrays. The
+    ranges come from the function list the parse recorded (byte sizes
+    included); a function without a size is bounded by the next known
+    start. Only ELF relocations are read; a binary whose relocation
+    sections are stripped gives an empty set, and the ratio's
+    denominator note says so.
+    """
+    ranges = []
+    entries = _function_entries(metadata)
+    if entries:
+        ordered = sorted(entries)
+        for index, (address, function) in enumerate(ordered):
+            size = int(function.get("size") or 0)
+            if not size:
+                size = (
+                    (ordered[index + 1][0] - address)
+                    if index + 1 < len(ordered)
+                    else 0
+                )
+            if size > 0:
+                ranges.append((address, address + size, str(function.get("name") or "")))
+    else:
+        ordered = sorted(start for start in disassembled if start)
+        for index, start in enumerate(ordered):
+            size = (ordered[index + 1] - start) if index + 1 < len(ordered) else 0
+            if size > 0:
+                name = str((disassembled.get(start) or {}).get("name") or "")
+                if name:
+                    ranges.append((start, start + size, name))
+    if not ranges:
+        return set()
+    taken: set[str] = set()
+    with contextlib.suppress(Exception):
+        candidates: list[int] = []
+        for reloc in parsed_obj.relocations:
+            addend = getattr(reloc, "addend", None)
+            if isinstance(addend, int) and addend:
+                candidates.append(addend)
+            symbol = getattr(reloc, "symbol", None)
+            value = int(getattr(symbol, "value", 0) or 0)
+            if value:
+                candidates.append(value)
+        for candidate in candidates:
+            for low, high, name in ranges:
+                if low <= candidate < high and name:
+                    taken.add(name)
+                    break
+    if not taken and not parsed_obj.is_pie:
+        # A position-fixed executable bakes the function addresses into
+        # its data bytes with no relocation to name them; the data
+        # sections are scanned for the 8-byte words the ranges start.
+        import struct
+
+        starts = {low: name for low, high, name in ranges}
+        with contextlib.suppress(Exception):
+            for section in parsed_obj.sections:
+                name = str(section.name or "")
+                if not name.startswith((".data", ".rodata", ".got")):
+                    continue
+                data = section.content.tobytes()
+                for index in range(0, len(data) - 7, 8):
+                    word = struct.unpack_from("<Q", data, index)[0]
+                    hit = starts.get(word)
+                    if hit:
+                        taken.add(hit)
+    return taken
+
+
+def _function_entries(metadata: Mapping[str, Any]) -> list[tuple[int, Mapping[str, Any]]]:
+    """(start, record) for every function the parse recorded."""
+    entries: list[tuple[int, Mapping[str, Any]]] = []
+    for entry in metadata.get("functions") or []:
+        address = entry.get("address")
+        if not address:
+            continue
+        with contextlib.suppress(ValueError):
+            entries.append((int(str(address), 16), entry))
+    return entries
 
 
 def _run_rules(selected: list[RegisteredRule], context: FunctionContext) -> list[Finding]:

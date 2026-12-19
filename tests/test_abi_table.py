@@ -192,8 +192,12 @@ def test_mips_o32_and_n64_fields():
     assert MIPS_O32.stack_alignment == 8
     assert MIPS_O32.integer_return_registers == ("r2", "r3")
     assert MIPS_O32.float_argument_registers == ("f12", "f14")
-    assert MIPS_O32.link_register == "r31"
-    assert MIPS_O32.stack_pointer == "r29"
+    # The link register and the fixed-role registers carry the role
+    # spellings the memory-safety operand model prints ($29 is sp, $31
+    # is ra); the numbered spellings stand beside them so one table
+    # serves the call-argument model too.
+    assert MIPS_O32.link_register == "ra"
+    assert MIPS_O32.stack_pointer == "sp"
     assert MIPS_N64.integer_argument_registers == tuple(f"r{i}" for i in range(4, 12))
     assert MIPS_N64.stack.first_offset == 0
     assert MIPS_N64.stack.slot_size == 8
@@ -203,9 +207,10 @@ def test_mips_o32_and_n64_fields():
     for record in (MIPS_O32, MIPS_N64):
         assert record.variadic is VariadicRule.INTEGER_CONVENTION
     # o32: $f20-$f31 survive; n64: $f24-$f31 survive. $31 is written by the
-    # call; hi and lo are caller-saved.
-    gprs_saved = {f"r{i}" for i in range(16, 24)} | {"r28", "r29", "r30"}
-    gprs_volatile = {f"r{i}" for i in range(1, 16)} | {"r24", "r25", "r31", "hi", "lo"}
+    # call; hi and lo are caller-saved. $28, $29 and $30 survive under both
+    # spellings, numbered (r28 to r30) and by role (gp, sp, fp).
+    gprs_saved = {f"r{i}" for i in range(16, 24)} | {"r28", "r29", "r30", "gp", "sp", "fp"}
+    gprs_volatile = {f"r{i}" for i in range(1, 16)} | {"r24", "r25", "r31", "ra", "hi", "lo"}
     assert MIPS_O32.callee_saved == gprs_saved | {f"f{i}" for i in range(20, 32)}
     assert MIPS_O32.caller_saved == gprs_volatile | {f"f{i}" for i in range(20)}
     assert MIPS_N64.callee_saved == gprs_saved | {f"f{i}" for i in range(24, 32)}

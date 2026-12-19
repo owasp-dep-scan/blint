@@ -133,6 +133,7 @@ class TestUniversalMacho:
         assert other.functions_known > 0
 
 
+@pytest.mark.memsafe_corpus
 @pytest.mark.needs_disassembler
 class TestBinLsSlices:
     """The macOS system binary carries three slices (x86_64, arm64e and the

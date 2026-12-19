@@ -33,9 +33,10 @@ AARCH64_ELF = SUBSET / "bin/zig/linux-aarch64-gnu/plain-O2/binary__bin01_libc_ca
 PE_DLL = SUBSET / "bin/zig/windows-x86_64-gnu/plain-O2/binary__bin01_libc_call_sizes.dll"
 MACHO = SUBSET / "bin/apple/macos-arm64/plain-O2/binary__bin01_libc_call_sizes.dylib"
 WASM = SUBSET / "bin/zig/wasm32-wasi/plain-O2/binary__bin01_libc_call_sizes.wasm"
-# A RISC-V 64 library: a decoder exists for it, but the analysis has no
-# model. The i386 and ARM32 builds in the fixture tree carry models now.
-RISCV_ELF = DATA / "call-forms/riscv64-plt.so"
+# A PowerPC 64 LE library: a decoder exists for it, but the analysis
+# has no model. The i386, ARM32, RISC-V 64 and MIPS64 builds in the
+# fixture tree carry models now.
+PPC64_ELF = DATA / "call-forms/ppc64le-thunks.so"
 
 
 
@@ -121,9 +122,9 @@ def test_no_rule_enabled_gives_no_findings_and_a_complete_coverage_record(parsed
 
 
 def test_unknown_architecture_is_not_assessed_not_clean(parsed, clean_registry):
-    metadata = parsed(RISCV_ELF)
-    assert architecture_of(metadata) == "riscv64"
-    report = analyze_binary(str(RISCV_ELF), metadata)
+    metadata = parsed(PPC64_ELF)
+    assert architecture_of(metadata) == "ppc64le"
+    report = analyze_binary(str(PPC64_ELF), metadata)
 
     (record,) = report.coverage
     assert report.findings == ()
@@ -133,13 +134,13 @@ def test_unknown_architecture_is_not_assessed_not_clean(parsed, clean_registry):
     (entry,) = record.not_assessed
     assert entry.scope == "binary"
     assert entry.reason is NotAssessedReason.UNKNOWN_ARCHITECTURE
-    assert "riscv64" in entry.detail
+    assert "ppc64le" in entry.detail
     assert record.not_assessed_counts["unknown-architecture"] == 1
 
 
 def test_a_registered_rule_never_runs_on_an_unmodelled_architecture(parsed, clean_registry):
     toy_rule()
-    report = analyze_binary(str(RISCV_ELF), parsed(RISCV_ELF))
+    report = analyze_binary(str(PPC64_ELF), parsed(PPC64_ELF))
     assert report.findings == ()
     assert report.rules == ()
     assert report.coverage[0].rules_run == ()

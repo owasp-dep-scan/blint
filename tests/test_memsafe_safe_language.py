@@ -195,6 +195,7 @@ def test_language_convention_helper():
     )
 
 
+@pytest.mark.memsafe_corpus
 def test_go_conventions_converge():
     """Every Go function the attribution named gets a modelled ABI.
 
@@ -229,6 +230,7 @@ def test_go_conventions_converge():
         assert counts[NotAssessedReason.ABI_NOT_MODELLED.value] == 0
 
 
+@pytest.mark.memsafe_corpus
 def test_rust_crossings_in_traces():
     """The FFI crossings are named in the traces of the findings they carry.
 
@@ -341,6 +343,7 @@ def test_go_unsafe_add_reported_on_unoptimised_build():
     assert findings_on(noopt, "badUnsafeAdd")
 
 
+@pytest.mark.memsafe_corpus
 def test_go_crossings_in_metadata():
     """Both Go builds name the cgo crossing in their metadata.
 
@@ -379,6 +382,7 @@ def test_go_bundled_allocators_and_facts_travel_together():
     assert rust_facts["bounds_checks"] is True
 
 
+@pytest.mark.memsafe_corpus
 def test_rust_crossings_in_metadata():
     """Both Rust builds list the extern C calls when DWARF gives their language.
 

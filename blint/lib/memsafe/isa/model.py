@@ -136,6 +136,33 @@ class MemoryAccess:
     address_unknown: bool = False
     # Memory-tagging stores (``stg``, ``st2g``) change allocation tags only.
     tag_only: bool = False
+    # SVE and SME accesses whose reach scales with the run-time vector
+    # length. ``vl_scaled`` marks the contiguous loads, stores, fills and
+    # spills (``ld1b``, ``st1d``, ``str z8, [sp, #1, mul vl]``): the byte
+    # count is at most ``vl_unit_count`` units of ``VL / vl_unit_divisor``
+    # bytes, fewer when the predicate's inactive lanes skip, so ``width``
+    # stays None and the engine reads the access as a known-unknown
+    # width, never a fixed one. ``displacement_in_vl_units`` says the
+    # displacement counts vector lengths (the byte displacement is
+    # ``displacement * VL / vl_unit_divisor``). ``element_addressed``
+    # marks the gathers, scatters and prefetches (``ld1b z0.d, p0/z,
+    # [x0, z1.d]``): each active element makes its own access at the
+    # base plus the element index, where ``base_is_vector`` says the
+    # base is an element of a vector register and ``index_is_vector``
+    # that the index is, and the elements are ``element_container_bytes``
+    # wide.
+    vl_scaled: bool = False
+    vl_unit_divisor: int = 1
+    vl_unit_count: int = 1
+    displacement_in_vl_units: bool = False
+    # The immediate of a ``mul vl`` displacement, in those units (``#3``
+    # of ``[x1, #3, mul vl]``); ``displacement`` stays 0 for such an access
+    # because no byte count is known.
+    vl_displacement: int = 0
+    element_addressed: bool = False
+    base_is_vector: bool = False
+    index_is_vector: bool = False
+    element_container_bytes: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -161,6 +188,15 @@ class MemoryAccess:
             "partial_word": self.partial_word,
             "address_unknown": self.address_unknown,
             "tag_only": self.tag_only,
+            "vl_scaled": self.vl_scaled,
+            "vl_unit_divisor": self.vl_unit_divisor,
+            "vl_unit_count": self.vl_unit_count,
+            "displacement_in_vl_units": self.displacement_in_vl_units,
+            "vl_displacement": self.vl_displacement,
+            "element_addressed": self.element_addressed,
+            "base_is_vector": self.base_is_vector,
+            "index_is_vector": self.index_is_vector,
+            "element_container_bytes": self.element_container_bytes,
         }
 
 

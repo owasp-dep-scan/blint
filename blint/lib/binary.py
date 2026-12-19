@@ -195,6 +195,7 @@ from blint.lib.binary_wasm import (  # noqa: F401
     parse_wasm_metadata,
     trim_wasm_instruction_streams,
 )
+from blint.lib.build_records import attach_build_records
 from blint.lib.codesign_macho import (  # noqa: F401
     SUPERBLOB_MAGIC,
     parse_superblob,
@@ -226,6 +227,7 @@ from blint.lib.funcdisc.unwind import (
     merge_discovered_functions,
     reconcile_function_extents,
 )
+from blint.lib.gpu_objects import attach_gpu_objects
 from blint.lib.import_attribution import (
     UNATTRIBUTED_LIBRARY,
     analyze_link_hygiene,
@@ -265,6 +267,7 @@ from blint.lib.pe_layout import (  # noqa: F401
 )
 from blint.lib.pe_usermode_surface import collect_rpc_interfaces
 from blint.lib.pe_vulnerable_drivers import match_vulnerable_driver
+from blint.lib.sanitize_facts import attach_sanitize_facts
 from blint.lib.similarity import attach_function_hashes, compute_import_hash
 from blint.lib.stack_strings import analyze_stack_strings
 from blint.lib.swift_metadata import merge_swift_functions, parse_swift_metadata
@@ -1679,6 +1682,43 @@ def parse(
                 from blint.lib.code_slices import disassemble_universal_slices
 
                 disassemble_universal_slices(exe_file, metadata)
+        if isinstance(metadata.get("memory_safety"), dict):
+            # The shipped-sanitizer and C++ hardening facts read the symbol
+            # tables and attach on every run; the kind-encoded trap counts
+            # and the auto-var-init pattern stores read the disassembly, so
+            # without it the code-derived answers stay "not determined".
+            try:
+                attach_sanitize_facts(metadata, parsed_obj)
+            except Exception as exc:
+                LOG.debug("Sanitizer facts failed for %s: %s", exe_file, exc)
+        if parsed_obj is not None:
+            # The nested GPU code components (fatbins, offload bundles,
+            # SPIR-V modules, GPU ELF objects) are identified on every run:
+            # they say the device code is there and nothing about it is
+            # analysed.
+            try:
+                attach_gpu_objects(metadata, parsed_obj)
+            except Exception as exc:
+                LOG.debug("GPU object identification failed for %s: %s", exe_file, exc)
+        if isinstance(parsed_obj, lief.ELF.Binary):
+            # The build records (annobin notes, recorded switches, producer
+            # strings) are read on every ELF. The code evidence beside them
+            # (the stack-clash verdict, the pattern stores) exists only when
+            # the image was disassembled, and is absent when an earlier step
+            # left no memory-safety block at all.
+            disassembly_facts = None
+            memory_safety = metadata.get("memory_safety")
+            if disassemble and isinstance(memory_safety, dict):
+                clash = memory_safety.get("stack_clash_protection") or {}
+                checks = memory_safety.get("sanitizer_checks") or {}
+                disassembly_facts = {
+                    "stack_clash_status": clash.get("status"),
+                    "pattern_init": bool(checks.get("pattern_init_likely")),
+                }
+            try:
+                attach_build_records(metadata, parsed_obj, exe_file, disassembly_facts)
+            except Exception as exc:
+                LOG.debug("Build records failed for %s: %s", exe_file, exc)
         # The kernel object namespace paths are recovered from strings, so unlike
         # the IOCTL surface they are available whether or not the image was
         # disassembled. They are collected for every PE, not just drivers: for a

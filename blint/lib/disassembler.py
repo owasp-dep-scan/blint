@@ -48,7 +48,7 @@ from blint.lib.funcdisc.complete import (
 )
 from blint.lib.indicators import (
     CRYPTO_INDICATORS,
-    GPU_INDICATORS,
+    GPU_RUNTIME_API_PREFIXES,
     SECURITY_INDICATORS,
     SYSCALL_INDICATORS,
 )
@@ -4239,11 +4239,86 @@ def _pe_function_extents(metadata: dict) -> list[tuple[int, int]]:
     return extents
 
 
+def _mips_entry_values(records, gp_base: int | None) -> dict[str, int]:
+    """The register values MIPS PIC code starts from, by model family.
+
+    ``$t9`` (family r25) carries the callee's own address on entry, the
+    duty the caller owes this ABI and the seed the prologue's ``gp``
+    computation adds to; ``$gp`` holds the module's ``_gp``, which
+    ``gp_base`` states. Empty for other architectures and for a MIPS
+    binary with no GOT to anchor ``$gp`` on.
+    """
+    if not records:
+        return {}
+    from blint.lib.memsafe.isa.decode import normalize_arch
+
+    if normalize_arch(str(getattr(records[0], "arch", "") or "")) not in ("mips32", "mips64"):
+        return {}
+    values: dict[str, int] = {"r25": int(getattr(records[0], "address", 0) or 0)}
+    if gp_base:
+        values["gp"] = int(gp_base)
+    return values
+
+
+def _track_mips_values(record, values: dict[str, int], carriers: dict[str, int]) -> None:
+    """Follow the MIPS register values a record computes, and name its slots.
+
+    ``lui`` writes the shifted immediate the model stores, the add and
+    move forms combine the values their sources carry, and every other
+    write of a tracked register forgets it. A load of one full word
+    through a register whose value is known reads a GOT slot the binary
+    may name: the slot address rides on ``carriers`` for the ``jalr``
+    that calls through it, the way the pc-relative carriers do. The
+    prologues that pass their computed ``$gp`` through a frame slot and
+    load it back lose the thread there, and the calls past that reload
+    run under the conservative effect: a slot's bytes the tracker
+    cannot account for name no call.
+    """
+    from blint.lib.memsafe.isa.model import MemoryDirection
+
+    mnemonic = str(getattr(record, "mnemonic", "") or "").lower()
+    if not record.parsed:
+        return
+    written = [w for w in record.regs_written if not w.implicit and w.width >= 32]
+    reads = [r for r in record.regs_read if not r.implicit]
+    result: int | None = None
+    if mnemonic == "lui" and len(written) == 1 and record.immediates:
+        result = int(record.immediates[0].value)
+    elif mnemonic in ("addiu", "daddiu", "addi", "daddi") and len(written) == 1 and record.immediates and reads:
+        base = values.get(reads[0].family)
+        if base is not None:
+            result = (base + int(record.immediates[-1].value)) & 0xFFFFFFFFFFFFFFFF
+    elif mnemonic in ("addu", "daddu", "add", "dadd") and len(written) == 1 and len(reads) >= 2:
+        first, second = values.get(reads[0].family), values.get(reads[1].family)
+        if first is not None and second is not None:
+            result = (first + second) & 0xFFFFFFFFFFFFFFFF
+    elif mnemonic == "li" and len(written) == 1 and record.immediates:
+        result = int(record.immediates[-1].value)
+    elif mnemonic == "move" and len(written) == 1 and len(reads) == 1:
+        result = values.get(reads[0].family)
+    if result is not None:
+        values[written[0].family] = result
+    else:
+        for reg in written:
+            values.pop(reg.family, None)
+        if mnemonic in ("ld", "lw") and len(written) == 1 and len(record.memory) == 1:
+            access = record.memory[0]
+            base = values.get(access.base.family) if access.base is not None else None
+            if (
+                access.direction is MemoryDirection.READ
+                and access.index is None
+                and base is not None
+                and written[0].width == access.width * 8
+            ):
+                carriers[written[0].family] = (base + access.displacement) & 0xFFFFFFFFFFFFFFFF
+
+
 def import_names_of_calls(
     records,
     import_name_lookup: dict,
     thumb: bool = False,
     callee_saved: "frozenset[str] | None" = None,
+    mips_gp_base: int | None = None,
 ) -> "dict[int, ImportName]":
     """The import at every call record's address, register-carried forms included.
 
@@ -4262,6 +4337,17 @@ def import_names_of_calls(
     from PE import tables. Any other control transfer, and an instruction
     a branch in the function targets, starts a path on which no carried
     register is known.
+
+    MIPS names its calls the same way through ``mips_gp_base``: position-
+    independent code loads the call's GOT slot into a register with
+    ``ld rd, disp($gp)`` (or through a register the prologue built from
+    ``$t9``), and ``jalr rd`` calls through it. The tracker seeds ``$t9``
+    with the function's own address, the caller's duty on this ABI, and
+    ``$gp`` with the value ``mips_gp_base`` states, then follows the
+    arithmetic the prologue runs, so the load's slot address is known
+    where the seed and the code agree. A value a path merge or a call
+    could have changed is dropped, and an address the lookup does not
+    name leaves the call unnamed.
     """
     from blint.lib.memsafe.isa.model import InstructionKind
 
@@ -4278,17 +4364,23 @@ def import_names_of_calls(
     names: dict[int, ImportName] = {}
     carriers: dict[str, int] = {}
     address_registers: dict[str, int] = {}
+    mips_values = _mips_entry_values(records, mips_gp_base)
     for record in records:
         if record.address in branch_targets:
             carriers.clear()
             address_registers.clear()
+            mips_values.clear()
         _track_slot_load(record, carriers, address_registers)
+        _track_mips_values(record, mips_values, carriers)
         found = import_name_of_call_or_carrier(record, carriers, import_name_lookup, thumb)
         if found is not None:
             names[record.address] = found
         if record.kind in (InstructionKind.CALL, InstructionKind.INDIRECT_CALL):
             # The call returns here on the same path; only the registers the
-            # callee preserves keep what they carried.
+            # callee preserves keep what they carried. The tracker's own
+            # values drop what a call could change ($t9 is caller-saved),
+            # so a later prologue cannot add a stale address into a slot.
+            mips_values.pop("r25", None)
             for table in (carriers, address_registers):
                 for family in [family for family in table if family not in callee_saved]:
                     del table[family]
@@ -5241,10 +5333,17 @@ def disassemble_functions(
                 for indicator in CRYPTO_INDICATORS
                 if len(indicator) > 3
             )
+            # A GPU launch is a call into the GPU runtime APIs, named by
+            # the resolved call targets. The device instruction mnemonics
+            # are no longer a test here: ordinary host code spells those
+            # short words by accident, and the device code itself is
+            # identified from the nested code objects instead.
             has_gpu_call = any(
-                f"{indicator} " in lower_assembly
-                for indicator in GPU_INDICATORS
-                if len(indicator) > 3
+                any(name.startswith(GPU_RUNTIME_API_PREFIXES) for name in callee_names)
+                for callee_names in (
+                    [str(c) for c in direct_calls],
+                    [str(t.get("name") or "") for t in direct_call_targets],
+                )
             )
             function_type = _classify_function(
                 instruction_metrics,

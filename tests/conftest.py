@@ -8,24 +8,36 @@ directory via BLINT_CACHE_DIR, which ParseCache reads at construction time.
 """
 
 import importlib.util
+import os
 
 import pytest
 
 _HAS_DISASSEMBLER = importlib.util.find_spec("nyxstone") is not None
 
 
-def pytest_collection_modifyitems(config, items):
-    """Skip tests marked needs_disassembler where nyxstone is not installed.
+_CORPUS_TESTS = os.environ.get("BLINT_MEMSAFE_CORPUS_TESTS") == "1"
 
-    The Windows CI jobs install blint without the extended group, so nothing
-    there is disassembled; those tests still run everywhere nyxstone is.
+
+def pytest_collection_modifyitems(config, items):
+    """Skip the tests this machine or run is not set up for.
+
+    Tests marked needs_disassembler are skipped where nyxstone is not
+    installed: the Windows CI jobs install blint without the extended
+    group, so nothing there is disassembled.
+
+    Tests marked memsafe_corpus analyse whole fixture binaries or sweep the
+    fixture builds. They run locally with BLINT_MEMSAFE_CORPUS_TESTS=1 and
+    never in CI.
     """
-    if _HAS_DISASSEMBLER:
-        return
-    skip = pytest.mark.skip(reason="nyxstone is not installed, so nothing is disassembled")
+    skip_disassembly = pytest.mark.skip(reason="nyxstone is not installed, so nothing is disassembled")
+    skip_corpus = pytest.mark.skip(
+        reason="memory-safety corpus tests run only with BLINT_MEMSAFE_CORPUS_TESTS=1"
+    )
     for item in items:
-        if "needs_disassembler" in item.keywords:
-            item.add_marker(skip)
+        if not _HAS_DISASSEMBLER and "needs_disassembler" in item.keywords:
+            item.add_marker(skip_disassembly)
+        if not _CORPUS_TESTS and "memsafe_corpus" in item.keywords:
+            item.add_marker(skip_corpus)
 
 
 @pytest.fixture(autouse=True)

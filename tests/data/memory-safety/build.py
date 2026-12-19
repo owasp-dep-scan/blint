@@ -85,6 +85,12 @@ TARGETS = [
      "link_cmd": ["zig", "ld.lld", "-shared"]},
     {"toolchain": "zig", "name": "linux-i386-gnu", "args": ["-target", "x86-linux-gnu"],
      "format": "elf", "arch": "i386", "ext": ".so", "link": "shared"},
+    {"toolchain": "zig", "name": "linux-riscv64-gnu", "args": ["-target", "riscv64-linux-gnu"],
+     "format": "elf", "arch": "riscv64", "ext": ".so", "link": "shared"},
+    # The n64 ABI suffix picks the doubleword ABI zig's glibc names;
+    # the plain gnu triple reads as n32 there.
+    {"toolchain": "zig", "name": "linux-mips64el-gnu", "args": ["-target", "mips64el-linux-gnuabi64"],
+     "format": "elf", "arch": "mips64el", "ext": ".so", "link": "shared"},
     # GCC's ARM builds are Thumb-2 (Debian's default for the triple);
     # BIN17_THUMB picks the IT-block asm forms in bin17.
     {"toolchain": "gcc", "name": "linux-armhf-gnu", "args": ["-DBIN17_THUMB"],
@@ -118,6 +124,8 @@ ALL = "all"
 BINARY = "binary"  # only the src/binary fixtures except the C++ one
 BIN17 = ["binary__bin17_arch_i386_arm32"]
 STACK_CLASH = ["binary__bin21_gcc_stack_clash"]
+BIN24 = ["binary__bin24_arch_riscv64"]
+BIN25 = ["binary__bin25_arch_mips64"]
 
 # What is committed: per target and optimisation level, the fixtures built.
 # The C++ fixtures link libc++ statically on ELF and carry the mingw runtime
@@ -146,6 +154,10 @@ COMMITTED: dict[str, dict[str, str | list[str]]] = {
     "linux-aarch64-gnu": {"O0": CORE, "O2": CORE},
     "linux-armhf-gnu": {"O0": BINARY, "O2": BINARY},
     "linux-i386-gnu": {"O0": BINARY, "O2": BINARY},
+    # The RISC-V 64 builds carry the architecture traps of bin24.
+    "linux-riscv64-gnu": {"O0": BIN24, "O2": BIN24},
+    # The MIPS64 builds carry the architecture traps of bin25.
+    "linux-mips64el-gnu": {"O0": BIN25, "O2": BIN25},
     # The gcc Thumb-2 build of the armhf target carries the bin17
     # forms the ARM-state zig build cannot show.
     "gcc/linux-armhf-gnu": {"O0": BIN17, "O2": BIN17},
@@ -166,6 +178,10 @@ def committed(target: str, opt: str, fixture: str, toolchain: str = "") -> bool:
         return False
     if isinstance(rule, list):
         return fixture in rule
+    if fixture.endswith(("arch_riscv64", "arch_mips64")):
+        # The RISC-V 64 and MIPS64 fixtures are committed for their own
+        # targets alone, whose builds their tests read.
+        return False
     if rule == BINARY:
         return fixture.startswith("binary__") and "cpp_families" not in fixture
     return rule == ALL or not fixture.startswith("cpp__") and "cpp_families" not in fixture

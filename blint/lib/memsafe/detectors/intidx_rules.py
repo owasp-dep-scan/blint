@@ -1156,7 +1156,7 @@ def _has_unsigned_compare(ctx: FunctionContext, family: str, before_address: int
         ins = fx.instructions[last]
         if ins.kind is not InstructionKind.COND_BRANCH:
             continue
-        condition = _condition_of_branch(ins)
+        condition = _condition_of_branch(ins, fx.ctx)
         if condition is None or condition[1]:
             continue
         state = state_before(fx, ins.address)
