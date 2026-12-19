@@ -1,0 +1,22 @@
+docs/API.md
+  s_6d9f98048bd091::t_639094a83fa28f 219-240,244-295
+  s_6d9f98048bd091::t_e72ebc2d93672b 241-243
+AGENTS.md
+  s_6d9f98048bd091::t_fba39f71ab27b8 119-155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "33a8747016846e061b5d0b51351b08922281cc26",
+  "prompts": {},
+  "sessions": {
+    "s_6d9f98048bd091": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_27d2d9b0-f966-481a-ba57-bee6a0a05fe0",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
