@@ -1,0 +1,29 @@
+tests/test_memsafe_review_platform_android.py
+  s_4103536ba0bfe0::t_b6a9e731febfc2 12-13,67-68,87,95
+tests/test_memsafe_review_platform_pe_carriers.py
+  s_4103536ba0bfe0::t_c613dc765806d2 89
+tests/test_memsafe_review_platform_arm64e.py
+  s_4103536ba0bfe0::t_c613dc765806d2 29,66
+tests/test_memsafe_review_platform_pdata.py
+  s_4103536ba0bfe0::t_eeae761a2618a7 90,104
+tests/test_memsafe_review_platform_stdio.py
+  s_4103536ba0bfe0::t_eeae761a2618a7 33
+tests/test_memsafe_platform.py
+  s_4103536ba0bfe0::t_15f03d9f590a44 475-478
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cd48b7377330b338368eab8b80f060d460c6ab80",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
