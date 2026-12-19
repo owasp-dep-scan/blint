@@ -1,0 +1,26 @@
+blint/lib/memsafe/isa/wasm_parser.py
+  s_6e293940e60e25::t_705c934d017cff 461,489,520,541,556-602,607-676
+  s_6e293940e60e25::t_170864b6b2b6e9 458-460
+  s_6e293940e60e25::t_7ffb2223253bc9 462-464,486-488
+  s_6e293940e60e25::t_7c2cfa50efeb08 490-492,517-519
+  s_6e293940e60e25::t_3f662f2009ae72 521-523,538-540
+  s_6e293940e60e25::t_d7f645f0372d7c 542-544,553-555
+  s_6e293940e60e25::t_c446eef5d55f0f 603-606
+  s_6e293940e60e25::t_9c8be8887825ba 677-679
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b2bfb4ce1d75741c7145c3abf0d53be30f41f0c7",
+  "prompts": {},
+  "sessions": {
+    "s_6e293940e60e25": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_8a76af28-914a-433e-9491-5488aaf549b0",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

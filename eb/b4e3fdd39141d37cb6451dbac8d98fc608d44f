@@ -1,0 +1,23 @@
+tests/test_memsafe_budgets.py
+  s_6d9f98048bd091::t_fa740c058113d5 77-82
+  s_6d9f98048bd091::t_a3e34ebe430fa9 124-126
+  s_6d9f98048bd091::t_692ce74f3da610 140-141
+  s_6d9f98048bd091::t_db6dc366eff803 1-42,45-47,51-76,83-123,127-139,142-146
+  s_6d9f98048bd091::t_c2059c7b53a614 43-44,48-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ebb4e3fdd39141d37cb6451dbac8d98fc608d44f",
+  "prompts": {},
+  "sessions": {
+    "s_6d9f98048bd091": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_27d2d9b0-f966-481a-ba57-bee6a0a05fe0",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+blint/lib/memsafe/engine.py
+  h_6a4cc5cdf68def 99-103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c75b89d55da87586a0fcf0af4a1c542360f7c523",
+  "prompts": {},
+  "humans": {
+    "h_6a4cc5cdf68def": {
+      "author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

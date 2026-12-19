@@ -1,0 +1,20 @@
+blint/lib/memsafe/engine.py
+  s_6d9f98048bd091::t_cfaae4aa5b0f64 115-117,124,130,132,143
+  s_6d9f98048bd091::t_4052261fdc7c9c 108-113,118-123,129,131,140-142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "625edba5955c54e822e0c3af97d9eb96547dbc66",
+  "prompts": {},
+  "sessions": {
+    "s_6d9f98048bd091": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_27d2d9b0-f966-481a-ba57-bee6a0a05fe0",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

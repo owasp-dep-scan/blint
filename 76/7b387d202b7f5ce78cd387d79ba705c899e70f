@@ -1,0 +1,31 @@
+tests/data/memory-safety/build.py
+  s_4671ef3f9a91a8::t_2aca0a636f2e80 88-89,123,152-153,174-177
+tests/data/memory-safety/src/binary/bin24_arch_riscv64.c
+  s_4671ef3f9a91a8::t_07bfb37bea7e31 1-104
+tests/data/memory-safety/truth-index.json
+  s_6e293940e60e25::t_a7ca10c189522a 1892-1909
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "767b387d202b7f5ce78cd387d79ba705c899e70f",
+  "prompts": {},
+  "sessions": {
+    "s_4671ef3f9a91a8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_5fa6478d-705a-48b3-b219-bfa09a2a24dd",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    },
+    "s_6e293940e60e25": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_8a76af28-914a-433e-9491-5488aaf549b0",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

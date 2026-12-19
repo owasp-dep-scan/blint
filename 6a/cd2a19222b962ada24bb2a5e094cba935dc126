@@ -1,0 +1,90 @@
+blint/lib/binary.py
+  s_ed4a3ade3f6350::t_90813d931f24f1 239-243
+  s_ed4a3ade3f6350::t_812c25ea99464e 1704-1708
+  s_ed4a3ade3f6350::t_caf200f22d1784 1344-1346
+blint/lib/memsafe/summaries.py
+  s_ed4a3ade3f6350::t_2d152978003910 111-113,163-167,172-185,189,689-694,1901-1906,1954,1983,2035,2078,2104,2123
+blint/lib/memsafe/runner.py
+  s_ed4a3ade3f6350::t_2d152978003910 471,1012-1014
+  s_ed4a3ade3f6350::t_b3c7701b281408 463-470,472
+blint/lib/memsafe/detectors/stack_rules.py
+  s_ed4a3ade3f6350::t_2bd4890600afab 336-343
+  s_ed4a3ade3f6350::t_b9a902c116f733 371-373
+blint/lib/memsafe/engine.py
+  s_ed4a3ade3f6350::t_2d152978003910 218,380-381
+blint/lib/memsafe/transfer.py
+  s_ed4a3ade3f6350::t_2d152978003910 150-154
+  s_ed4a3ade3f6350::t_adc98f01a8db4b 53,421-425,452-471,1701-1704,1715,1977-1978
+blint/lib/memsafe/detectors/copy_rules.py
+  s_ed4a3ade3f6350::t_08ad6f0712af3f 31
+blint/lib/sarif.py
+  s_ed4a3ade3f6350::t_5ff3cc2590e7dc 380-382,392-396
+blint/lib/memsafe/safe_language.py
+  s_ed4a3ade3f6350::t_5a30f836fece7e 319-325,403-404,406-412
+  s_ed4a3ade3f6350::t_183b7a575f8e73 251-288,292-297,300-303,305-309
+  s_ed4a3ade3f6350::t_80a9f00c8b8230 350-354
+  s_ed4a3ade3f6350::t_82a496fbba2ef6 143-147,157,159-161,191-204,210-216,221-250,310-318,326-328,331,401-402,413-415
+blint/lib/memsafe/detectors/__init__.py
+  s_ed4a3ade3f6350::t_71afc90c463f31 27-30,36-42
+blint/lib/memsafe/detectors/intidx_rules.py
+  s_ed4a3ade3f6350::t_e70b33200457e2 53-55
+  s_ed4a3ade3f6350::t_f4a8257d915a6e 582,587-594,657-659
+  s_ed4a3ade3f6350::t_b9a902c116f733 32-52,56-63,70-75,78,82-84,86-100,565-578
+  s_ed4a3ade3f6350::t_5ff3cc2590e7dc 605-607
+  s_ed4a3ade3f6350::t_99c9045baf2853 579-581
+  s_ed4a3ade3f6350::t_e6dd927feda5c5 595-597,602-604
+  s_ed4a3ade3f6350::t_03807553a313f7 608-610
+  s_ed4a3ade3f6350::t_3e50958bb2f6f5 598-601,611
+blint/lib/languages.py
+  s_ed4a3ade3f6350::t_023bd46329de80 1062
+  s_ed4a3ade3f6350::t_812c25ea99464e 190,205-207,341-343,345,347,658-661,665-666,677-680,684-685,754,759-798,813-814,818,825-827,835-837,844,848-849,851,856,860-862,880-883,885-892,896-903,912-916,938-942,976-997,999,1001,1005,1010-1011,1084,1090,1125,1266,1301-1380,1384,1386-1387,1391,1393-1395,1397-1422,1452,1457-1459,1461,1463,1471,1477,1483-1487,1493-1498
+  s_ed4a3ade3f6350::t_929872c858a74c 23,152-168,173,180-181,850,1058-1061,1063-1064,1067-1068,1070-1072,1077-1083,1085-1089,1091-1104,1109,1115-1119,1122-1124,1126-1130,1152-1153,1159,1161-1164,1170,1184,1196,1265,1267-1270,1286-1292,1381-1383
+blint/lib/memsafe/detectors/common.py
+  s_ed4a3ade3f6350::t_e140adcb874375 526-534,536-539
+  s_ed4a3ade3f6350::t_16bd0d27abdc2f 121,512-513
+blint/lib/memsafe/driver.py
+  s_ed4a3ade3f6350::t_2d152978003910 682-707,743,780
+  s_ed4a3ade3f6350::t_a3a4ae6a36c2aa 886
+blint/data/memsafe/apis.yml
+  s_ed4a3ade3f6350::t_4bcfc1fb6e76de 847,5132,5135,5428-5429
+blint/lib/abi.py
+  s_ed4a3ade3f6350::t_3d347fe5a9df94 715,720,723,731
+blint/lib/binary_macho.py
+  s_ed4a3ade3f6350::t_9026676dea92da 856-857
+blint/lib/code_slices.py
+  s_ed4a3ade3f6350::t_32e0ef0d857fd9 306-327
+blint/lib/disassembler.py
+  s_ed4a3ade3f6350::t_82f56d538e2a82 936-940,3972-3981,3984-3989,3993-4023,4026-4027,4034,4082,4084,4092,4147,4149,4155,4338-4339,4441-4445,4716-4717
+blint/lib/memsafe/cfa.py
+  s_ed4a3ade3f6350::t_1dafc25b453adb 1116-1117,1119
+blint/lib/memsafe/detectors/families.py
+  s_ed4a3ade3f6350::t_49488142cb46b4 43
+blint/lib/memsafe/detectors/return_rules.py
+  s_ed4a3ade3f6350::t_b16043ba3ca393 1300-1303,1593-1594
+blint/lib/memsafe/detectors/string_rules.py
+  s_ed4a3ade3f6350::t_07860f0ae57c6f 714-715
+blint/lib/memsafe/effects.py
+  s_ed4a3ade3f6350::t_8ce2bd4c772695 421-425
+blint/lib/memsafe/frames.py
+  s_ed4a3ade3f6350::t_8fd22645894132 1278,1281-1285,1287,1289-1290,1891-1898
+blint/lib/memsafe/isa/structured.py
+  s_ed4a3ade3f6350::t_59185c03fe7de5 330-333
+blint/lib/memsafe/model.py
+  s_ed4a3ade3f6350::t_239823150926a8 370-373,390-391,406-407,419-420,862
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6acd2a19222b962ada24bb2a5e094cba935dc126",
+  "prompts": {},
+  "sessions": {
+    "s_ed4a3ade3f6350": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_98bf5655-791f-41e8-915b-cee2641158b2",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

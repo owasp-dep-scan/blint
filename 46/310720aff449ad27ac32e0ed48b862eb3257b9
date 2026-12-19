@@ -1,0 +1,32 @@
+tests/test_memsafe_language_corpus.py
+  s_6e293940e60e25::t_7b3309d5838df0 256-263,274-276
+tests/test_memsafe_arch64_soundness.py
+  s_6e293940e60e25::t_79d94a4d96badb 102,112,126-154
+  s_6e293940e60e25::t_d94ad56dc89ee3 92-95,347
+  s_6e293940e60e25::t_a03aabc5a9ceee 125,168,188,206,249,274-285,295,318,344,357,407-417,445,476,506,525,550
+  s_6e293940e60e25::t_ee5413c4884d78 78,363,369-400
+  s_6e293940e60e25::t_da320dcdb0bce9 257-265,556-620
+  s_6e293940e60e25::t_f81e7940e10290 1-77,79-91,96-101,103-111,113-124,155-167,169-187,189-205,207-248,250-256,266-273,286-294,296-317,319-343,345-346,348-356,358-362,364-368,401-406,418-444,446-475,477-505,507-524,526-549,551-555
+blint/lib/memsafe/registry.py
+  s_6e293940e60e25::t_9097ecae98cb5a 39
+tests/test_memsafe_outputs.py
+  s_6e293940e60e25::t_6e94466c4674c6 32-35,139,141-142,153
+tests/test_memsafe_run.py
+  s_6e293940e60e25::t_35278212e7057b 36-39,125-127,137,143
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "46310720aff449ad27ac32e0ed48b862eb3257b9",
+  "prompts": {},
+  "sessions": {
+    "s_6e293940e60e25": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_8a76af28-914a-433e-9491-5488aaf549b0",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

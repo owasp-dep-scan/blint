@@ -1,0 +1,34 @@
+tests/data/memory-safety/truth.py
+  s_ed4a3ade3f6350::t_f963833776e47a 154-156,161-174,177,187-191,195-199,203,218-220,359
+  s_ed4a3ade3f6350::t_dd8f6ea2a406aa 209-217
+  s_ed4a3ade3f6350::t_a35b61cc005c44 81-82
+  s_ed4a3ade3f6350::t_06b975c94ce67b 89-90,153,181-183,237,385-387
+  s_ed4a3ade3f6350::t_1955916d983ea0 192-194
+  s_ed4a3ade3f6350::t_5321558a5f0887 224-236
+  s_ed4a3ade3f6350::t_67e50a4795eb7c 64-80,83-84,147,149-152,160,179-180
+  s_ed4a3ade3f6350::t_090f9c0f6b47bc 260-262,310,340-358,360
+tests/data/memory-safety/manifest.json
+  s_ed4a3ade3f6350::t_81ae0e9556391b 3219-3250
+tests/data/memory-safety/src/lang/go/main.go
+  s_ed4a3ade3f6350::t_b731913f75a47f 1-60
+tests/data/memory-safety/src/lang/rust/Cargo.toml
+  s_ed4a3ade3f6350::t_baa696746110a3 1-12
+tests/data/memory-safety/src/lang/rust/src/ffi_fixtures.rs
+  s_ed4a3ade3f6350::t_c76823644b4c35 1-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ad25c3582fc84add6f30e872931a6f19d64c291d",
+  "prompts": {},
+  "sessions": {
+    "s_ed4a3ade3f6350": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_98bf5655-791f-41e8-915b-cee2641158b2",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

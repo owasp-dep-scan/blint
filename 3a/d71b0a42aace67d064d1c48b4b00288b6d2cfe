@@ -1,0 +1,38 @@
+blint/lib/memsafe/transfer.py
+  s_6e293940e60e25::t_cf0503c256203d 3270,3291,3307-3318,3383,3424,3437,3477,3540,3554
+  s_6e293940e60e25::t_c04cb03443af99 3380-3381
+  s_6e293940e60e25::t_42f8353d625491 302,307-313,320-329
+  s_6e293940e60e25::t_7a8c169be55096 2,25-33,94,97-103,232-235,277-282,466-468,480-481,493-499,659-660,3123-3269,3271-3290,3292-3306,3319-3379,3382,3384-3423,3425-3436,3438-3476,3478-3539,3541-3553,3555-3611
+blint/lib/memsafe/summaries.py
+  s_6e293940e60e25::t_c8ea622b02ede8 55,1258-1259,1303-1304,1629-1632
+blint/lib/memsafe/detectors/fd_rules.py
+  s_6e293940e60e25::t_5adc98e32543ca 712,716-717,720
+blint/lib/memsafe/detectors/intidx_rules.py
+  s_6e293940e60e25::t_eb17716988364e 1159
+blint/lib/memsafe/frames.py
+  s_4671ef3f9a91a8::t_d94f2d106c48b0 63-68,105-109,116,118-120,134-136,140-141,327-328,335
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3ad71b0a42aace67d064d1c48b4b00288b6d2cfe",
+  "prompts": {},
+  "sessions": {
+    "s_4671ef3f9a91a8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_5fa6478d-705a-48b3-b219-bfa09a2a24dd",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    },
+    "s_6e293940e60e25": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_8a76af28-914a-433e-9491-5488aaf549b0",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

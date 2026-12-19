@@ -1,0 +1,70 @@
+tests/test_memsafe_model.py
+  s_ed4a3ade3f6350::t_d246a3211628dc 28
+  s_ed4a3ade3f6350::t_7996646b4db3d3 21,433-445
+tests/test_memsafe_platform_parity.py
+  s_ed4a3ade3f6350::t_8e3ca587a3b4a6 5-321,406-421,428
+  s_ed4a3ade3f6350::t_41dee87f3687d8 398-404,422-427,429
+  s_ed4a3ade3f6350::t_a4e60922c7943f 1-4,322-397,405,430
+tests/data/memory-safety/README.md
+  s_ed4a3ade3f6350::t_2b55e09b58dbca 138-142
+  s_ed4a3ade3f6350::t_e3bf884765c61c 130-131
+  s_ed4a3ade3f6350::t_31599befc0f77c 120-129,132-133,143-148
+  s_ed4a3ade3f6350::t_e70b33200457e2 134-137
+tests/data/memory-safety/guard-after-access/guard_after_access.s
+  s_ed4a3ade3f6350::t_90e33a14ac0e77 1-33
+tests/test_memsafe_platform_corpus.py
+  s_ed4a3ade3f6350::t_d67b54c7973878 113-114,121
+  s_ed4a3ade3f6350::t_f3ef85e6bbbec2 131
+  s_ed4a3ade3f6350::t_c4598defa3daab 54-56,60,62,67,69,87,94,104-112,115-120,122-130,132-156
+  s_ed4a3ade3f6350::t_4839d1bee53312 42,79,164,169,177,182,187,192,196-222
+  s_ed4a3ade3f6350::t_0e331db5992c41 1-41,43-53,57-59,61,63-66,68,70-78,80-86,88-93,95-103,157-163,165-168,170-176,178-181,183-186,188-191,193-195
+tests/data/memory-safety/large-function/wide_branch.c
+  s_ed4a3ade3f6350::t_5fab795e490547 1-25
+tests/test_memsafe_platform.py
+  s_ed4a3ade3f6350::t_71afc90c463f31 465-472,474-475
+  s_ed4a3ade3f6350::t_960cddf59a9b7c 473
+  s_ed4a3ade3f6350::t_0b0304b8afe13e 29
+  s_ed4a3ade3f6350::t_1988ef1edf191c 399-402
+  s_ed4a3ade3f6350::t_0e27bfca9bba78 488-537
+  s_ed4a3ade3f6350::t_e70576ba53a521 548-555,567
+  s_ed4a3ade3f6350::t_50f8565751f561 40,540,570-599
+  s_ed4a3ade3f6350::t_e70b33200457e2 41,388,561,568,600-615
+  s_ed4a3ade3f6350::t_43131463a00865 97,132-133,373-387,389-398,403-412,538-539,541-547,556-560,562-566,569
+tests/data/memory-safety/objc/selectors.m
+  s_ed4a3ade3f6350::t_ef24bee494f1c0 10-17
+  s_ed4a3ade3f6350::t_87326da2ee8f1c 1-9
+  s_ed4a3ade3f6350::t_af80f53e7ed194 18-28
+tests/data/memory-safety/allocators/allocators.c
+  s_ed4a3ade3f6350::t_58c8b5eb95ab0e 1-12
+  s_ed4a3ade3f6350::t_7d4e6b0b407cb6 13
+tests/data/memory-safety/guard-after-access/named_mid_symbol.c
+  s_ed4a3ade3f6350::t_7532afde9fbe90 1-6
+tests/test_memsafe_safe_language.py
+  s_ed4a3ade3f6350::t_0e27bfca9bba78 349-367
+  s_ed4a3ade3f6350::t_eb26e2016b5f0d 400,461-483,485-488
+  s_ed4a3ade3f6350::t_2b55e09b58dbca 191-192,391-399,401-460,484
+  s_ed4a3ade3f6350::t_203fcef9b526a0 266-271,368-390
+tests/test_memsafe_language_corpus.py
+  s_ed4a3ade3f6350::t_e517a27eabd67c 228,232-237
+  s_ed4a3ade3f6350::t_9fc20af3efb12a 46
+  s_ed4a3ade3f6350::t_a1d0f4e72cc07f 1-45,47-66,68-108,111-112,114-134,139-227,229-231,243-244,247
+  s_ed4a3ade3f6350::t_4bcdd0a331e950 67
+  s_ed4a3ade3f6350::t_d5d01fd52c4619 109-110,113,135-138
+  s_ed4a3ade3f6350::t_4df831ddc76aa4 238-242,245-246,248-262
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "43bfcbc8b898e2de8f7e63276c26a3b2026dee6c",
+  "prompts": {},
+  "sessions": {
+    "s_ed4a3ade3f6350": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_98bf5655-791f-41e8-915b-cee2641158b2",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

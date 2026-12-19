@@ -1,0 +1,23 @@
+blint/lib/disassembler.py
+  s_ed4a3ade3f6350::t_d319e8087ebe3f 4048,4055
+tests/test_memsafe_safe_language.py
+  s_ed4a3ade3f6350::t_a6f8ffb829eec3 199,201-203,205-225,227-228
+  s_ed4a3ade3f6350::t_800969f443e336 58-95
+  s_ed4a3ade3f6350::t_3249d1f7db3096 20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2c732e530f7362d5c86380b80ac7259a0963c116",
+  "prompts": {},
+  "sessions": {
+    "s_ed4a3ade3f6350": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_98bf5655-791f-41e8-915b-cee2641158b2",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

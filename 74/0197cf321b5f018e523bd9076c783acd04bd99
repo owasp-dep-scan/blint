@@ -1,0 +1,51 @@
+blint/lib/binary.py
+  s_6e293940e60e25::t_19eacf8d357567 230
+  s_6e293940e60e25::t_7a62c96211644d 1691-1696
+docs/MEMORY_SAFETY.md
+  s_6e293940e60e25::t_7b4357b7fb5933 200,205-207
+blint/lib/gpu_objects.py
+  s_6e293940e60e25::t_39fb8c4b2378bf 194,215,230-240,242
+  s_6e293940e60e25::t_4979e138849874 122
+  s_6e293940e60e25::t_7283ef8fe7b8dc 29
+  s_6e293940e60e25::t_09c414813464ee 1-28,30-45,48-50,95,104-121,123-193,227,243-330
+  s_6e293940e60e25::t_22cafba6a570ce 97-103
+  s_6e293940e60e25::t_25a9763dbe7d99 46-47,51-94,96
+  s_6e293940e60e25::t_c008133b7bb5d4 195-214,216-226,228-229,241
+tests/test_gpu_objects.py
+  s_6e293940e60e25::t_a4de0498b130c4 41-42
+  s_6e293940e60e25::t_f27e9e9f451e30 68-69
+  s_6e293940e60e25::t_341ca2c1f0bfce 1-30,33-40,43-67,70-88,94-162,164-208
+  s_6e293940e60e25::t_d1a262187b5cbd 163
+  s_6e293940e60e25::t_19eacf8d357567 31-32
+  s_6e293940e60e25::t_4da9a6a1f89575 89-93
+  s_6e293940e60e25::t_8ca91a986f24f2 209-231
+blint/lib/indicators.py
+  s_6e293940e60e25::t_c7b797b44fa7d4 169-190
+blint/lib/memsafe/model.py
+  s_6e293940e60e25::t_646a8cb82431d2 732
+  s_6e293940e60e25::t_b358931bf2c9f6 136-139
+  s_6e293940e60e25::t_ccd171570785cb 722-731,733-738,752-753
+docs/METADATA.md
+  s_6e293940e60e25::t_d4f95f76a2b80a 142
+blint/lib/memsafe/runner.py
+  s_6e293940e60e25::t_5e1dcc6940ceeb 819-828
+blint/lib/disassembler.py
+  s_6e293940e60e25::t_caa2318cf1a9c3 5244-5248,5250-5254
+  s_6e293940e60e25::t_50e92427784500 51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "740197cf321b5f018e523bd9076c783acd04bd99",
+  "prompts": {},
+  "sessions": {
+    "s_6e293940e60e25": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_8a76af28-914a-433e-9491-5488aaf549b0",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

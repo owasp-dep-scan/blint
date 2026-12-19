@@ -1,0 +1,19 @@
+tests/test_memsafe_arch64_soundness.py
+  s_6e293940e60e25::t_e45f87b76e897e 1,6-17,626-1259
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5aaf1cf54ef40253a04ba53e89762b34f668f94a",
+  "prompts": {},
+  "sessions": {
+    "s_6e293940e60e25": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_8a76af28-914a-433e-9491-5488aaf549b0",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}

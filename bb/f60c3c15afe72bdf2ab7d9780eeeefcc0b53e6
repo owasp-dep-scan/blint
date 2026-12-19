@@ -1,0 +1,21 @@
+blint/lib/binary_wasm.py
+  s_6e293940e60e25::t_44a0e7e6a9bf8c 272-274
+  s_6e293940e60e25::t_9368032851f770 242-243,245-247
+  s_6e293940e60e25::t_b9bbb5bde13b92 212-236,238-240
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bbf60c3c15afe72bdf2ab7d9780eeeefcc0b53e6",
+  "prompts": {},
+  "sessions": {
+    "s_6e293940e60e25": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_8a76af28-914a-433e-9491-5488aaf549b0",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
