@@ -116,6 +116,43 @@ Primary workflows:
 4. Ignore tiny low-information function hashes unless there is a strong reason to keep them.
 5. When changing query shape, also consider indexes in `blint-db/blint_db/handlers/sqlite_handler.py`.
 
+### Add a memory-safety rule
+
+The rules live in `blint/lib/memsafe/detectors/`, one registration per rule in that package's `__init__.py`; nothing else lists them.
+
+1. Write the detector as a function from `FunctionContext` to findings. It reads engine observations, API summaries and frame objects; it never decides from an analysed function's name, and it raises `FunctionNotAssessed` rather than guessing. Every finding carries a trace whose steps name the buffer origin, the extent, the length and the sink; a finding without a trace is rejected.
+2. Write the negative control before the detector: a look-alike fixture in `tests/data/memory-safety` the rule must stay silent on, and the labelled fixture it must fire on. Expected values come from the disassembly, the source or the build flags, written as literals.
+3. Ship the rule disabled (`default_enabled=False`) with a `precision_note` saying what is missing. Enable it only when the corpus gate (`tests/scripts/memsafe_gate.py`) shows at least 90% precision on every architecture, format, optimisation level and strip state the rule claims, with no negative-control hit, and a hand-read sample of its findings on the precision arms is at least 90% correct. The gate baseline moves with the change that explains it.
+4. Claim only measured targets: `architectures`, `formats` and `platforms` in the registration list what the gate and the arms review passed; an unclaimed target is recorded as not assessed for that rule, never silently clean. A default-on rule claims only the measured platforms.
+5. If the rule reads a library behaviour that is not in `blint/data/memsafe/apis.yml`, add the entry with its evidence, and keep `tests/test_memsafe_api_summaries.py` green.
+
+### Claim a platform for memory-safety
+
+`MEASURED_PLATFORMS` in `blint/lib/memsafe/registry.py` names the platforms a default-on rule may claim. A platform joins that set only when the corpus tiers build for it and a precision arm exists for it: add the arm to the corpus with its provenance and digests, run the default rules over it, read the findings by hand against the disassembly (and the source where the arm has debug information), and record the sample and its verdicts. `elf-android` is the open case: the engine and the platform detection exist and the arms now carry Android libraries, but no hand-read sample has been recorded, so the default-on rules do not claim it and an Android binary records them as not assessed with `platform-not-claimed`.
+
+### Add an architecture to the engine
+
+`MODELLED_ARCHITECTURES` in `blint/lib/memsafe/registry.py` gates every rule. A new architecture joins when:
+
+1. the ISA tables and transfer functions cover it (`blint/lib/memsafe/isa/`, with the soundness tests `tests/test_memsafe_arch*_soundness.py` built from nyxstone-assembled literals), and the ABI convention resolves (`blint/lib/abi.py`, checked by `tests/test_abi_table.py`);
+2. the per-architecture observation dumps of the existing architectures are unchanged (the engine must not move for the others);
+3. the corpus sweep over that architecture's builds shows no negative-control hit, and a rule joins its claim only when the gate passes there at 90%, stripped and unstripped, at both optimisation levels.
+
+An architecture without a model is recorded per function as `unknown-architecture`; no architecture ever borrows another's model.
+
+### Add a memory-safety fixture
+
+The subset under `tests/data/memory-safety` mirrors the local corpus checkout (`~/sandbox/blint-memsafe-corpus` by default, overridable with `BLINT_MEMSAFE_CORPUS`; its README describes the builds and the truth files).
+
+1. Add the source under the corpus `src/` tree with its `@expect` / `@nofinding` labels, rebuild with the corpus's `tools/build.py`, and derive truth with `tools/truth.py`; `tools/selftest.py <build>` must pass before anything else moves.
+2. Copy the binaries, the stripped twins and their truth files into `tests/data/memory-safety/` (`bin/`, `stripped/`, `truth/`), keeping the names the build script generates, and register them in `truth-index.json` and `manifest.json`.
+3. New fixture types belong in `.gitattributes`; files `.gitignore` covers are added with `git add -f`. Keep the subset inside the size budget its README states; leave combinations out rather than grow it.
+4. Heavy tests that analyse whole real binaries carry `@pytest.mark.memsafe_corpus` (they run only with `BLINT_MEMSAFE_CORPUS_TESTS=1`, never in CI) and, when they disassemble, `@pytest.mark.needs_disassembler`. A test that merely reads committed fixture metadata stays unmarked.
+
+### Update the memory-safety gate baseline
+
+`tests/scripts/memsafe_gate.py` compares a run with `tests/data/memory-safety/gate-baseline.json`, one entry per (rule, format, architecture, optimisation level, strip state). Rewrite the baseline only in the change that explains it, with `--write-baseline`, once, at the end of the work: a default-on rule fails the gate on any negative-control hit, disabling a rule moves its cells, and the pull request must state the before and after numbers and every baseline change. The gate does not run in CI.
+
 ## Local validation commands
 
 ```bash

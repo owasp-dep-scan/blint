@@ -1,0 +1,1483 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "blint memory-safety output and hardening metadata facts",
+  "description": "The contract of the <name>-memory-safety.json document blint writes with --memory-safety (blint/lib/memsafe/output.py), and the metadata facts blocks the dep-scan hardening posture reads. The metadata blocks are described as named definitions so consumers can validate a block on its own: securityProperties and securityPropertiesGaps (blint/lib/binary.py, binary_pe.py, binary_macho.py), memorySafety (blint/lib/binary_elf.py for ELF, binary_pe.py for the PE fortify verdict; Mach-O carries no memory_safety block), buildRecords (blint/lib/build_records.py, ELF only), sanitizerChecks with trapChecks (blint/lib/sanitize_facts.py) and wasmPosture (blint/lib/binary_wasm.py). Addresses are integers inside blint and lowercase 0x strings in JSON; the memory-safety document holds no version keyword beyond the format_version and blint_version blint itself writes.",
+  "type": "object",
+  "properties": {
+    "format_version": {
+      "const": "1",
+      "description": "Version of the document layout, from FORMAT_VERSION in blint/lib/memsafe/model.py."
+    },
+    "blint_version": {
+      "type": "string",
+      "description": "The blint release that wrote the document (blint.lib.utils.get_version)."
+    },
+    "binary": {
+      "description": "The analysed file as a whole, or null when the run produced no coverage record. The slices of a universal Mach-O are named by the coverage records, so this entry's slice is always null.",
+      "oneOf": [
+        {"type": "null"},
+        {
+          "allOf": [
+            {"$ref": "#/$defs/binaryRef"},
+            {"properties": {"slice": {"const": null}}}
+          ]
+        }
+      ]
+    },
+    "min_confidence": {
+      "$ref": "#/$defs/confidence",
+      "description": "The --min-confidence threshold the findings were filtered on."
+    },
+    "rules": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/ruleMetadata"},
+      "description": "Metadata of the rules that ran."
+    },
+    "findings": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/finding"},
+      "description": "Every finding at or above min_confidence, ordered by binary, address, then rule."
+    },
+    "findings_below_min_confidence": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Findings the rules produced that min_confidence filtered out, so a quiet result can be told from a filtered one."
+    },
+    "suppressed": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/suppressedFinding"},
+      "description": "Findings the safe-language gate held back, with the language and reason."
+    },
+    "coverage": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/coverageRecord"},
+      "description": "One record per binary, or per slice of a universal Mach-O."
+    }
+  },
+  "required": [
+    "format_version",
+    "blint_version",
+    "binary",
+    "min_confidence",
+    "rules",
+    "findings",
+    "findings_below_min_confidence",
+    "suppressed",
+    "coverage"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "confidence": {
+      "type": "string",
+      "enum": ["high", "medium", "low"],
+      "description": "How sure a finding is; --min-confidence filters on this order."
+    },
+    "severity": {
+      "type": "string",
+      "enum": ["critical", "high", "medium", "low", "info"],
+      "description": "The severity vocabulary the rules in blint/data/rules.yml use."
+    },
+    "traceRole": {
+      "type": "string",
+      "enum": [
+        "buffer-origin",
+        "extent",
+        "length",
+        "sink",
+        "alloc",
+        "free",
+        "use",
+        "check",
+        "call",
+        "return",
+        "source",
+        "index",
+        "format",
+        "input",
+        "crossing"
+      ],
+      "description": "What one trace step contributes: buffer-origin, extent, length and sink for the buffer rules; alloc, free and use for the heap events; check for a tested branch; call and return between functions; source, index, format and input for the copy, index, format-string and integer rules; crossing for the call that passes from Rust, Go or Swift into C or C++."
+    },
+    "hexAddress": {
+      "type": "string",
+      "pattern": "^0x[0-9a-f]+$",
+      "description": "An address or start offset as blint renders it: lowercase, 0x-prefixed, no padding."
+    },
+    "ruleId": {
+      "type": "string",
+      "pattern": "^BLINT-MS-[A-Z][A-Z0-9]*-[0-9]{3}$",
+      "description": "A memory-safety rule id, for example BLINT-MS-COPY-001."
+    },
+    "findingToken": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "description": "128 bits of sha256 as 32 lowercase hex digits, the width of every blint finding id."
+    },
+    "sliceRef": {
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Position of the slice in the universal Mach-O's fat order."
+        },
+        "architecture": {"type": "string"}
+      },
+      "required": ["index", "architecture"],
+      "additionalProperties": false
+    },
+    "binaryRef": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "The path blint's runner opened the file at, absolute after command-line resolution, with the separators of the analysing platform."
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Digest of the analysed file's bytes, lowercased."
+        },
+        "format": {
+          "type": "string",
+          "description": "elf, pe, macho or wasm."
+        },
+        "architecture": {"type": "string"},
+        "slice": {
+          "oneOf": [
+            {"type": "null"},
+            {"$ref": "#/$defs/sliceRef"}
+          ],
+          "description": "Null for a single-architecture file."
+        }
+      },
+      "required": ["path", "sha256", "format", "architecture", "slice"],
+      "additionalProperties": false
+    },
+    "functionRef": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": ["string", "null"],
+          "description": "Symbol-table or debug-information name when known."
+        },
+        "start": {"$ref": "#/$defs/hexAddress"},
+        "shape": {
+          "type": ["string", "null"],
+          "description": "Digest of the function's mnemonic sequence, when its name is synthetic or missing."
+        },
+        "identity": {
+          "type": "string",
+          "pattern": "^(sym:.+|shape:.+|addr:0x[0-9a-f]+)$",
+          "description": "What a fingerprint hashes for this function: sym:<name>, shape:<digest> or addr:<start>."
+        }
+      },
+      "required": ["name", "start", "shape", "identity"],
+      "additionalProperties": false
+    },
+    "sourcePosition": {
+      "type": "object",
+      "properties": {
+        "file": {"type": "string"},
+        "line": {"type": "integer", "minimum": 1},
+        "column": {"type": ["integer", "null"], "minimum": 1}
+      },
+      "required": ["file", "line", "column"],
+      "additionalProperties": false
+    },
+    "traceStep": {
+      "type": "object",
+      "properties": {
+        "address": {"$ref": "#/$defs/hexAddress"},
+        "function_start": {"$ref": "#/$defs/hexAddress"},
+        "function_name": {
+          "type": ["string", "null"],
+          "description": "Filled for a step in a function other than the finding's own."
+        },
+        "function_shape": {"type": ["string", "null"]},
+        "role": {"$ref": "#/$defs/traceRole"},
+        "instruction": {"type": "string"},
+        "caller": {
+          "type": ["string", "null"],
+          "description": "The safe-language caller of a crossing step."
+        },
+        "callee": {
+          "type": ["string", "null"],
+          "description": "The C or C++ callee of a crossing step."
+        }
+      },
+      "required": [
+        "address",
+        "function_start",
+        "function_name",
+        "function_shape",
+        "role",
+        "instruction",
+        "caller",
+        "callee"
+      ],
+      "additionalProperties": false
+    },
+    "finding": {
+      "type": "object",
+      "properties": {
+        "rule_id": {"$ref": "#/$defs/ruleId"},
+        "cwe": {"type": "integer", "minimum": 1},
+        "title": {"type": "string", "minLength": 1},
+        "severity": {"$ref": "#/$defs/severity"},
+        "confidence": {"$ref": "#/$defs/confidence"},
+        "finding_id": {
+          "$ref": "#/$defs/findingToken",
+          "description": "Names the finding in one build: it hashes the file digest, the rule, the CWE, the reported address and the trace's address-role pairs."
+        },
+        "fingerprint": {
+          "$ref": "#/$defs/findingToken",
+          "description": "Names the defect across rebuilds: it hashes the rule, each trace function's identity and each step's offset and role, and no absolute address or file digest. Pair findings across builds on this, not on finding_id."
+        },
+        "binary": {"$ref": "#/$defs/binaryRef"},
+        "function": {"$ref": "#/$defs/functionRef"},
+        "address": {"$ref": "#/$defs/hexAddress"},
+        "source": {
+          "oneOf": [
+            {"type": "null"},
+            {"$ref": "#/$defs/sourcePosition"}
+          ],
+          "description": "Position in source, from debug information when the binary carries it."
+        },
+        "trace": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/traceStep"},
+          "description": "The instructions that establish the finding; never empty. One step's address equals the finding's address."
+        }
+      },
+      "required": [
+        "rule_id",
+        "cwe",
+        "title",
+        "severity",
+        "confidence",
+        "finding_id",
+        "fingerprint",
+        "binary",
+        "function",
+        "address",
+        "source",
+        "trace"
+      ],
+      "additionalProperties": false
+    },
+    "suppressedFinding": {
+      "type": "object",
+      "properties": {
+        "rule_id": {"$ref": "#/$defs/ruleId"},
+        "cwe": {"type": "integer", "minimum": 1},
+        "address": {"$ref": "#/$defs/hexAddress"},
+        "function": {"type": "string", "minLength": 1},
+        "language": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The language whose safe-language gate held the finding back."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What the gate read."
+        }
+      },
+      "required": ["rule_id", "cwe", "address", "function", "language", "reason"],
+      "additionalProperties": false
+    },
+    "notAssessedReason": {
+      "type": "string",
+      "enum": [
+        "unknown-architecture",
+        "no-cfg",
+        "decoder-disagreement",
+        "budget-exhausted",
+        "unsupported-instruction",
+        "not-disassembled",
+        "analysis-error",
+        "crosses-code-range",
+        "outside-code-range",
+        "abi-not-modelled",
+        "encrypted-text",
+        "platform-not-claimed",
+        "device-code"
+      ],
+      "description": "Every reason of the NotAssessedReason enum in blint/lib/memsafe/model.py."
+    },
+    "notAssessed": {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "type": "string",
+          "enum": ["function", "binary", "rule"]
+        },
+        "reason": {"$ref": "#/$defs/notAssessedReason"},
+        "address": {
+          "oneOf": [{"type": "null"}, {"$ref": "#/$defs/hexAddress"}],
+          "description": "Start address of an unassessed function; null for a binary- or rule-scope entry."
+        },
+        "name": {
+          "type": ["string", "null"],
+          "description": "Function name, or the rule id of a rule-scope entry."
+        },
+        "detail": {"type": ["string", "null"]}
+      },
+      "required": ["scope", "reason", "address", "name", "detail"],
+      "allOf": [
+        {
+          "if": {"properties": {"scope": {"const": "function"}}},
+          "then": {"properties": {"address": {"$ref": "#/$defs/hexAddress"}}}
+        },
+        {
+          "if": {"properties": {"scope": {"enum": ["binary", "rule"]}}},
+          "then": {"properties": {"address": {"type": "null"}}}
+        },
+        {
+          "if": {"properties": {"scope": {"const": "rule"}}},
+          "then": {"properties": {"name": {"$ref": "#/$defs/ruleId"}}}
+        }
+      ],
+      "additionalProperties": false
+    },
+    "budgetUse": {
+      "type": "object",
+      "properties": {
+        "max_function_instructions": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Per-function instruction limit; 0 turns it off."
+        },
+        "max_binary_instructions": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Per-binary instruction limit; 0 turns it off."
+        },
+        "binary_instructions_used": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "What this record's binary or slice spent; the slices of a universal binary share one limit and their counts add up to the file's total."
+        }
+      },
+      "required": [
+        "max_function_instructions",
+        "max_binary_instructions",
+        "binary_instructions_used"
+      ],
+      "additionalProperties": false
+    },
+    "mitigationRatio": {
+      "description": "One per-binary mitigation ratio (canary, fortify, landing_pads, return_protection, cfg, stack_clash), from summarize_coverage in blint/lib/memsafe/coverage.py. measured counts are real, possibly zero; no_candidates means the denominator was empty. The note fields are added per ratio: lower_bound and lower_bound_reason on canary when no debug information named the frame arrays, denominator_note on landing_pads.",
+      "type": "object",
+      "properties": {
+        "state": {"type": "string", "enum": ["measured", "no_candidates"]},
+        "protected": {"type": "integer", "minimum": 0},
+        "out_of": {"type": "integer", "minimum": 0},
+        "unprotected": {
+          "type": "array",
+          "items": {"type": "string"},
+          "maxItems": 64,
+          "description": "The unprotected risky functions by name, sorted, capped at 64."
+        },
+        "unprotected_count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The full count before the cap."
+        },
+        "not_recovered": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Denominator functions whose name the evidence could not give."
+        },
+        "lower_bound": {
+          "type": "boolean",
+          "description": "canary only: true when the denominator holds only the functions whose frame address escapes."
+        },
+        "lower_bound_reason": {
+          "type": "string",
+          "description": "canary only, beside lower_bound."
+        },
+        "denominator_note": {
+          "type": "string",
+          "description": "landing_pads only: exported and address-taken functions, or exported functions when the relocations gave no address-taken set."
+        }
+      },
+      "required": [
+        "state",
+        "protected",
+        "out_of",
+        "unprotected",
+        "unprotected_count",
+        "not_recovered"
+      ],
+      "additionalProperties": true
+    },
+    "notApplicableRatio": {
+      "description": "A ratio the binary's architecture or format cannot have, from _not_applicable in blint/lib/memsafe/coverage.py.",
+      "type": "object",
+      "properties": {
+        "state": {"const": "not_applicable"},
+        "protected": {"type": "null"},
+        "out_of": {"type": "null"},
+        "unprotected": {"type": "array", "maxItems": 0},
+        "unprotected_count": {"type": "null"},
+        "not_recovered": {"type": "null"},
+        "not_determined": {"type": "string"}
+      },
+      "required": [
+        "state",
+        "protected",
+        "out_of",
+        "unprotected",
+        "unprotected_count",
+        "not_recovered",
+        "not_determined"
+      ],
+      "additionalProperties": false
+    },
+    "mitigationCoverage": {
+      "description": "The CoverageRecord's mitigation_coverage, from _mitigation_coverage_of in blint/lib/memsafe/runner.py and summarize_coverage in blint/lib/memsafe/coverage.py. Null when no engine pass ran over the binary and nothing was disassembled.",
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "properties": {
+            "ratios": {"type": "null"},
+            "not_determined": {"type": "string"},
+            "functions_disassembled": {"type": "integer", "minimum": 0}
+          },
+          "required": ["ratios", "not_determined", "functions_disassembled"],
+          "additionalProperties": false,
+          "description": "Disassembly without an engine pass, or no assessed function with readable disassembly: every ratio stays not determined."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "ratios": {
+              "type": "object",
+              "properties": {
+                "canary": {
+                  "oneOf": [
+                    {"$ref": "#/$defs/mitigationRatio"},
+                    {"$ref": "#/$defs/notApplicableRatio"}
+                  ]
+                },
+                "fortify": {
+                  "oneOf": [
+                    {"$ref": "#/$defs/mitigationRatio"},
+                    {"$ref": "#/$defs/notApplicableRatio"}
+                  ]
+                },
+                "landing_pads": {
+                  "oneOf": [
+                    {"$ref": "#/$defs/mitigationRatio"},
+                    {"$ref": "#/$defs/notApplicableRatio"}
+                  ]
+                },
+                "return_protection": {
+                  "oneOf": [
+                    {"$ref": "#/$defs/mitigationRatio"},
+                    {"$ref": "#/$defs/notApplicableRatio"}
+                  ]
+                },
+                "cfg": {
+                  "oneOf": [
+                    {"$ref": "#/$defs/mitigationRatio"},
+                    {"$ref": "#/$defs/notApplicableRatio"}
+                  ]
+                },
+                "stack_clash": {
+                  "oneOf": [
+                    {"$ref": "#/$defs/mitigationRatio"},
+                    {"$ref": "#/$defs/notApplicableRatio"}
+                  ]
+                }
+              },
+              "required": [
+                "canary",
+                "fortify",
+                "landing_pads",
+                "return_protection",
+                "cfg",
+                "stack_clash"
+              ],
+              "additionalProperties": false
+            },
+            "crt_glue_excluded": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "C runtime and compiler glue functions left out of every denominator."
+            },
+            "functions_covered": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Assessed functions whose disassembly the ratios could read."
+            }
+          },
+          "required": ["ratios", "crt_glue_excluded", "functions_covered"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "coverageRecord": {
+      "type": "object",
+      "properties": {
+        "binary": {"$ref": "#/$defs/binaryRef"},
+        "complete": {
+          "type": "boolean",
+          "description": "True when nothing was left unanalysed in this binary or slice."
+        },
+        "functions_known": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Functions blint found in the binary."
+        },
+        "functions_analysed": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Functions the rules ran over to the end."
+        },
+        "not_assessed_counts": {
+          "type": "object",
+          "properties": {
+            "unknown-architecture": {"type": "integer", "minimum": 0},
+            "no-cfg": {"type": "integer", "minimum": 0},
+            "decoder-disagreement": {"type": "integer", "minimum": 0},
+            "budget-exhausted": {"type": "integer", "minimum": 0},
+            "unsupported-instruction": {"type": "integer", "minimum": 0},
+            "not-disassembled": {"type": "integer", "minimum": 0},
+            "analysis-error": {"type": "integer", "minimum": 0},
+            "crosses-code-range": {"type": "integer", "minimum": 0},
+            "outside-code-range": {"type": "integer", "minimum": 0},
+            "abi-not-modelled": {"type": "integer", "minimum": 0},
+            "encrypted-text": {"type": "integer", "minimum": 0},
+            "platform-not-claimed": {"type": "integer", "minimum": 0},
+            "device-code": {"type": "integer", "minimum": 0}
+          },
+          "required": [
+            "unknown-architecture",
+            "no-cfg",
+            "decoder-disagreement",
+            "budget-exhausted",
+            "unsupported-instruction",
+            "not-disassembled",
+            "analysis-error",
+            "crosses-code-range",
+            "outside-code-range",
+            "abi-not-modelled",
+            "encrypted-text",
+            "platform-not-claimed",
+            "device-code"
+          ],
+          "additionalProperties": false,
+          "description": "Entries per reason, every reason present with 0 when unused. A record holds either function entries or the one binary-level entry, never both, so the counts are of one kind; rule-scope entries are listed in not_assessed and not counted here."
+        },
+        "not_assessed": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/notAssessed"}
+        },
+        "rules_run": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/ruleId"}
+        },
+        "budget": {
+          "oneOf": [{"type": "null"}, {"$ref": "#/$defs/budgetUse"}]
+        },
+        "mitigation_coverage": {"$ref": "#/$defs/mitigationCoverage"}
+      },
+      "required": [
+        "binary",
+        "complete",
+        "functions_known",
+        "functions_analysed",
+        "not_assessed_counts",
+        "not_assessed",
+        "rules_run",
+        "budget",
+        "mitigation_coverage"
+      ],
+      "additionalProperties": false
+    },
+    "ruleMetadata": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/ruleId"},
+        "cwe": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "integer", "minimum": 1},
+          "description": "The weaknesses the rule can report, most specific first; a finding names the one that applies."
+        },
+        "family": {
+          "type": "string",
+          "description": "The family segment of the rule id."
+        },
+        "title": {"type": "string", "minLength": 1},
+        "default_enabled": {"type": "boolean"},
+        "precision_note": {
+          "type": "string",
+          "description": "Why the rule is off by default; empty for a default-on rule."
+        }
+      },
+      "required": [
+        "id",
+        "cwe",
+        "family",
+        "title",
+        "default_enabled",
+        "precision_note"
+      ],
+      "additionalProperties": false
+    },
+    "securityProperties": {
+      "description": "metadata[\"security_properties\"], the at-a-glance mitigation summary (blint/lib/binary.py construct_security_properties). Every format carries nx, w_xor_x, pie and is_signed; the rest is format-specific and a property the format has no answer for is omitted rather than false: relro, canary and stripped on ELF and Mach-O; the CET, FORTIFY, stack-clash and packing mirrors on ELF; the load-config, debug-directory and signature properties on PE; the codesign flags, PAC and typed-allocation properties on Mach-O. Consumers add properties additively, so unknown keys are allowed.",
+      "type": "object",
+      "properties": {
+        "nx": {"type": "boolean"},
+        "w_xor_x": {"type": "boolean"},
+        "pie": {"type": "boolean"},
+        "is_signed": {"type": "boolean"},
+        "relro": {
+          "type": "string",
+          "enum": ["no", "partial", "full"],
+          "description": "ELF and the formats without segments, from parse_relro; never present for Mach-O or PE."
+        },
+        "canary": {"type": "boolean"},
+        "stripped": {"type": "boolean"},
+        "fortified": {
+          "type": "boolean",
+          "description": "Mirrored from the fortify fact when its status is fortified, unfortified (ELF) or not fortified (PE); omitted when it was not determined."
+        },
+        "cet_ibt": {
+          "type": "boolean",
+          "description": "ELF x86 mirror of memory_safety.cet.ibt."
+        },
+        "cet_shadow_stack": {
+          "type": "boolean",
+          "description": "ELF x86 mirror of memory_safety.cet.shstk, or the PE EX_DLLCHARACTERISTICS CET_COMPAT bit."
+        },
+        "cet_shadow_stack_strict": {
+          "type": "boolean",
+          "description": "PE only, beside a true cet_shadow_stack: the CET_COMPAT_STRICT_MODE bit."
+        },
+        "packed": {
+          "type": "boolean",
+          "description": "True when the entropy analysis rates the packing likelihood high or medium."
+        },
+        "stack_clash_protection": {
+          "type": "boolean",
+          "description": "ELF only, under --disassemble: the stack-clash verdict, false also for partial."
+        },
+        "typed_allocation": {
+          "type": "boolean",
+          "description": "Mach-O mirror of the typed_allocation fact, only for a binary that allocates through libmalloc."
+        },
+        "pac": {
+          "type": "boolean",
+          "description": "Mach-O only: the slice is built for arm64e-style pointer authentication."
+        },
+        "hardened_runtime": {
+          "type": "boolean",
+          "description": "Mach-O only, from the primary CodeDirectory flags when the SuperBlob parsed."
+        },
+        "library_validation": {
+          "type": "boolean",
+          "description": "Mach-O only, beside hardened_runtime."
+        },
+        "get_task_allow": {
+          "type": "boolean",
+          "description": "Mach-O only, beside hardened_runtime."
+        },
+        "memory_integrity_enforcement": {
+          "type": "boolean",
+          "description": "Mach-O only, presence-only: the checked-allocations entitlement without soft mode."
+        },
+        "memory_integrity_soft_mode": {
+          "type": "boolean",
+          "description": "Mach-O only, presence-only: checked-allocations in soft mode."
+        },
+        "aslr": {"type": "boolean", "description": "PE: DYNAMIC_BASE."},
+        "high_entropy_va": {"type": "boolean", "description": "PE: HIGH_ENTROPY_VA."},
+        "dep": {"type": "boolean", "description": "PE: NX_COMPAT."},
+        "force_integrity": {"type": "boolean", "description": "PE: FORCE_INTEGRITY."},
+        "seh": {
+          "type": "boolean",
+          "description": "PE x86 only: NO_SEH absent from DLLCharacteristics."
+        },
+        "safe_seh": {
+          "type": "boolean",
+          "description": "PE x86 only: the load configuration's SEHandlerCount is above zero."
+        },
+        "cfg": {
+          "type": "boolean",
+          "description": "PE: the GuardFlags CF_INSTRUMENTED bit."
+        },
+        "control_flow_guard": {
+          "type": "boolean",
+          "description": "PE cross-format alias of cfg."
+        },
+        "xfg": {"type": "boolean", "description": "PE: the XFG GuardFlags bit."},
+        "forward_edge_cfi": {
+          "type": "boolean",
+          "description": "PE: cfg or xfg."
+        },
+        "rfg": {"type": "boolean", "description": "PE: RF_INSTRUMENTED."},
+        "retpoline": {"type": "boolean", "description": "PE GuardFlags bit."},
+        "cast_guard": {"type": "boolean", "description": "PE GuardFlags bit."},
+        "safe_delay_load": {"type": "boolean", "description": "PE GuardFlags bit."},
+        "cfg_export_suppression": {"type": "boolean", "description": "PE GuardFlags bit."},
+        "eh_cont": {
+          "type": "boolean",
+          "description": "PE: the EH_CONTINUATION_TABLE_PRESENT GuardFlags bit, the /guard:ehcont property."
+        },
+        "gs_canary": {
+          "type": "boolean",
+          "description": "PE: SecurityCookie is set and not marked unused."
+        },
+        "dll_search_system32": {
+          "type": "boolean",
+          "description": "PE: /DEPENDENTLOADFLAG asks the loader to resolve dependencies from System32 only."
+        },
+        "enclave": {
+          "type": "boolean",
+          "description": "PE, presence-only: the image carries an enclave configuration pointer."
+        },
+        "debug_info": {
+          "type": "string",
+          "enum": ["full", "codeview_only", "none"],
+          "description": "PE only, from the debug directory."
+        },
+        "debug_info_pdb_path": {
+          "type": "string",
+          "description": "PE only, beside debug_info full: the CodeView PDB path."
+        },
+        "arm64ec": {"type": "boolean", "description": "PE machine type."},
+        "arm64x": {"type": "boolean", "description": "PE machine type."},
+        "authenticode_scope": {
+          "type": "string",
+          "description": "PE only; embedded while catalog signing is unresolved, with the gap recorded in securityPropertiesGaps."
+        },
+        "signed_page_hashes": {
+          "type": "boolean",
+          "description": "PE only, from the code_signature block's per-signature page hashes."
+        }
+      },
+      "required": ["nx", "w_xor_x", "pie", "is_signed"],
+      "additionalProperties": true
+    },
+    "securityPropertiesGaps": {
+      "description": "metadata[\"security_properties_gaps\"]: properties the format could carry but blint does not compute yet, or whose source could not be read, so their absence from security_properties never reads as checked and clean. Mach-O always lists has_nx_stack and has_nx_heap, plus code_signature_detail when a present signature blob failed to parse; PE lists names from its unreadable sources: dll_characteristics (metadata predating the structured block), load_configuration, debug_info, cet_shadow_stack, authenticode_scope and signed_page_hashes.",
+      "type": "array",
+      "items": {"type": "string"}
+    },
+    "fortifyFact": {
+      "description": "The {status, reason, symbols} FORTIFY fact, from parse_elf_fortify (ELF) and apply_pe_chk_call_facts (PE).",
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["fortified", "unfortified", "not fortified", "not determined"]
+        },
+        "reason": {
+          "type": ["string", "null"],
+          "description": "Machine-readable reason for a not-determined or not-fortified answer, for example musl_fortify_is_inline, static_calls_not_visible, static_libc_calls_its_own_wrappers, bionic_wrappers_need_known_sizes, no_fortifiable_imports, no_chk_call_named or no_chk_call_names."
+        },
+        "symbols": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "The __*_chk wrapper names the evidence names."
+        }
+      },
+      "required": ["status", "reason", "symbols"],
+      "additionalProperties": false
+    },
+    "cetFact": {
+      "description": "The x86 ELF CET bits of the GNU property note, from _decode_x86_cet in blint/lib/binary_elf.py. A note absent or without the bits reports false, not unknown.",
+      "type": "object",
+      "properties": {
+        "ibt": {"type": "boolean"},
+        "shstk": {"type": "boolean"}
+      },
+      "required": ["ibt", "shstk"],
+      "additionalProperties": false
+    },
+    "branchProtectionInstructions": {
+      "description": "Instruction evidence for AArch64 branch protection, from parse_branch_protection_instructions or its not-determined placeholder. Counts are null while the status is not determined.",
+      "type": "object",
+      "properties": {
+        "status": {"type": "string", "enum": ["measured", "not determined"]},
+        "landing_pad_function_count": {"type": ["integer", "null"], "minimum": 0},
+        "pac_signed_nonleaf_function_count": {"type": ["integer", "null"], "minimum": 0},
+        "gcs_instruction_count": {"type": ["integer", "null"], "minimum": 0}
+      },
+      "required": [
+        "status",
+        "landing_pad_function_count",
+        "pac_signed_nonleaf_function_count",
+        "gcs_instruction_count"
+      ],
+      "additionalProperties": false
+    },
+    "riscvCfiInstructions": {
+      "description": "Instruction evidence for RISC-V Zicfilp/Zicfiss, from parse_riscv_cfi_instructions or its not-determined placeholder.",
+      "type": "object",
+      "properties": {
+        "status": {"type": "string", "enum": ["measured", "not determined"]},
+        "landing_pad_function_count": {"type": ["integer", "null"], "minimum": 0},
+        "shadow_stack_instruction_count": {"type": ["integer", "null"], "minimum": 0}
+      },
+      "required": [
+        "status",
+        "landing_pad_function_count",
+        "shadow_stack_instruction_count"
+      ],
+      "additionalProperties": false
+    },
+    "stackClashFact": {
+      "description": "The stack-clash verdict, from parse_stack_clash_protection in blint/lib/binary_elf.py. Exists only under --disassemble, for every ELF whose memory_safety block exists.",
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["protected", "unprotected", "partial", "not determined"]
+        },
+        "reason": {
+          "type": ["string", "null"],
+          "description": "no_function_with_page_crossing_frame when the status is not determined."
+        },
+        "probed_function_count": {"type": "integer", "minimum": 0},
+        "unprobed_function_count": {"type": "integer", "minimum": 0},
+        "probed_functions": {
+          "type": "array",
+          "items": {"type": "string"},
+          "maxItems": 32,
+          "description": "Sorted function names, capped at 32."
+        },
+        "unprobed_functions": {
+          "type": "array",
+          "items": {"type": "string"},
+          "maxItems": 32
+        }
+      },
+      "required": [
+        "status",
+        "reason",
+        "probed_function_count",
+        "unprobed_function_count",
+        "probed_functions",
+        "unprobed_functions"
+      ],
+      "additionalProperties": false
+    },
+    "trapChecks": {
+      "description": "The kind-encoded trap checks (UBSan traps, -fbounds-safety, kCFI) counted from the function bytes, from blint/lib/sanitize_facts.py. determined true carries the counts, zeros included; determined false carries a reason and no counts, with any traps the printed disassembly shows as a lower_bound.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "determined": {"const": true},
+            "bounds_checks": {"type": "integer", "minimum": 0},
+            "overflow_checks": {"type": "integer", "minimum": 0},
+            "kcfi_checks": {"type": "integer", "minimum": 0},
+            "kinds": {
+              "type": "object",
+              "additionalProperties": {"type": "integer", "minimum": 0},
+              "description": "Trap kind spelling to count: clang's UBSan check names, kcfi, or kind_0xNN for an ordinal the table does not know."
+            },
+            "functions_with_checks": {"type": "integer", "minimum": 0},
+            "functions_disassembled": {"type": "integer", "minimum": 0},
+            "traps_outside_function_extents": {"type": "integer", "minimum": 0},
+            "bytes_scanned": {"type": "integer", "minimum": 0},
+            "text_bytes": {"type": "integer", "minimum": 0},
+            "per_function": {
+              "type": "object",
+              "additionalProperties": {"$ref": "#/$defs/perFunctionTraps"},
+              "description": "Traps attributed to a function, capped at 64 entries."
+            }
+          },
+          "required": [
+            "determined",
+            "bounds_checks",
+            "overflow_checks",
+            "kcfi_checks",
+            "kinds",
+            "functions_with_checks",
+            "functions_disassembled",
+            "traps_outside_function_extents",
+            "bytes_scanned",
+            "text_bytes",
+            "per_function"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "determined": {"const": false},
+            "reason": {"type": "string"},
+            "lower_bound": {
+              "type": "object",
+              "properties": {
+                "bounds_checks": {"type": "integer", "minimum": 0},
+                "overflow_checks": {"type": "integer", "minimum": 0},
+                "kcfi_checks": {"type": "integer", "minimum": 0},
+                "kinds": {
+                  "type": "object",
+                  "additionalProperties": {"type": "integer", "minimum": 0}
+                },
+                "per_function": {
+                  "type": "object",
+                  "additionalProperties": {"$ref": "#/$defs/perFunctionTraps"}
+                }
+              },
+              "required": [
+                "bounds_checks",
+                "overflow_checks",
+                "kcfi_checks",
+                "kinds",
+                "per_function"
+              ],
+              "additionalProperties": false,
+              "description": "Traps the printed disassembly of the disassembled functions shows; the compiler's trap blocks past the function extents stay out."
+            }
+          },
+          "required": ["determined", "reason"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "perFunctionTraps": {
+      "type": "object",
+      "properties": {
+        "kinds": {
+          "type": "object",
+          "additionalProperties": {"type": "integer", "minimum": 0}
+        },
+        "bounds": {"type": "integer", "minimum": 0},
+        "overflow": {"type": "integer", "minimum": 0},
+        "kcfi": {"type": "integer", "minimum": 0}
+      },
+      "required": ["kinds", "bounds", "overflow", "kcfi"],
+      "additionalProperties": false
+    },
+    "sanitizerChecks": {
+      "description": "metadata[\"memory_safety\"][\"sanitizer_checks\"], from attach_sanitize_facts in blint/lib/sanitize_facts.py. Present on every binary whose memory_safety block exists; the trap counts read the executable bytes on an ELF and say not determined elsewhere.",
+      "type": "object",
+      "properties": {
+        "shipped_sanitizers": {
+          "type": "object",
+          "propertyNames": {
+            "enum": ["asan", "hwasan", "msan", "tsan", "ubsan_runtime", "coverage", "libfuzzer"]
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {"type": "string"},
+            "maxItems": 3,
+            "description": "Matching symbol prefixes and up to four example symbols per marker."
+          },
+          "description": "Empty when no sanitizer runtime or instrumentation is in the symbol tables."
+        },
+        "shipped_sanitizer_count": {"type": "integer", "minimum": 0},
+        "cxx_hardening": {
+          "type": "object",
+          "properties": {
+            "glibcxx_assertions": {
+              "type": "object",
+              "properties": {
+                "present": {"const": true},
+                "confidence": {"const": "strong"},
+                "symbols": {
+                  "type": "array",
+                  "items": {"type": "string"},
+                  "maxItems": 4
+                }
+              },
+              "required": ["present", "confidence", "symbols"],
+              "additionalProperties": false
+            },
+            "libcxx_hardening": {
+              "type": "object",
+              "properties": {
+                "present": {"const": true},
+                "confidence": {"const": "likely"},
+                "evidence": {
+                  "type": "array",
+                  "items": {"type": "string", "enum": ["verbose_abort_calls", "trap_messages"]}
+                },
+                "symbols": {
+                  "type": "array",
+                  "items": {"type": "string"},
+                  "maxItems": 4
+                }
+              },
+              "required": ["present", "confidence", "evidence", "symbols"],
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": true,
+          "description": "Empty when no C++ standard library hardening evidence shows."
+        },
+        "trap_checks": {"$ref": "#/$defs/trapChecks"},
+        "pattern_init_likely": {
+          "type": "boolean",
+          "description": "Present only beside counted trap checks: the disassembly fills locals with clang's 0xAA pattern value."
+        }
+      },
+      "required": [
+        "shipped_sanitizers",
+        "shipped_sanitizer_count",
+        "cxx_hardening",
+        "trap_checks"
+      ],
+      "additionalProperties": true
+    },
+    "memorySafety": {
+      "description": "metadata[\"memory_safety\"], the format-neutral memory-safety facts. Written for every ELF (parse_memory_safety in blint/lib/binary_elf.py) and, with only the fortify and sanitizer_checks keys, for a PE disassembled enough to name its check calls (apply_pe_chk_call_facts in blint/lib/binary_pe.py). Mach-O writes no memory_safety block. The stack-clash fact joins the ELF block only under --disassemble, as do the measured instruction counts and sanitizer_checks' counted traps.",
+      "anyOf": [
+        {"$ref": "#/$defs/elfMemorySafety"},
+        {"$ref": "#/$defs/peMemorySafety"}
+      ]
+    },
+    "memorySafetyFacts": {
+      "description": "The keys both formats share, plus the ELF-only facts.",
+      "type": "object",
+      "properties": {
+        "sanitizers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["hwasan", "asan", "ubsan", "tsan", "msan"]
+          },
+          "description": "Sanitizer runtimes the symbol tables name, sorted; absence is no runtime evidence, not proof of no instrumentation."
+        },
+        "cfi": {
+          "type": "boolean",
+          "description": "The __cfi_check symbol or a <function>.cfi jump-table thunk is in the symbol tables."
+        },
+        "fortify": {"$ref": "#/$defs/fortifyFact"},
+        "cet": {
+          "$ref": "#/$defs/cetFact",
+          "description": "x86 ELF only."
+        },
+        "branch_protection": {
+          "type": "object",
+          "properties": {
+            "note": {
+              "type": "object",
+              "properties": {
+                "bti": {"type": "boolean"},
+                "pac": {"type": "boolean"},
+                "gcs": {"type": "boolean"}
+              },
+              "required": ["bti", "pac", "gcs"],
+              "additionalProperties": false,
+              "description": "The AArch64 GNU property note's feature bits, false when the note exists without them."
+            },
+            "instructions": {"$ref": "#/$defs/branchProtectionInstructions"}
+          },
+          "required": ["note", "instructions"],
+          "additionalProperties": false,
+          "description": "AArch64 ELF only."
+        },
+        "pauth_abi": {
+          "type": "object",
+          "properties": {
+            "platform": {"type": "integer", "minimum": 0},
+            "version": {"type": "integer", "minimum": 0}
+          },
+          "required": ["platform", "version"],
+          "additionalProperties": false,
+          "description": "AArch64 ELF only, when the PAuth ABI property note exists."
+        },
+        "memtag": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "type": ["string", "null"],
+              "enum": ["sync", "async", null],
+              "description": "Null when the image requests no mode, so no request never reads as synchronous."
+            },
+            "heap": {"type": "boolean"},
+            "stack": {"type": "boolean"},
+            "globals": {"type": "boolean"}
+          },
+          "required": ["mode", "heap", "stack", "globals"],
+          "additionalProperties": false,
+          "description": "AArch64 ELF only, from the MemTag ABI dynamic tags."
+        },
+        "riscv_cfi": {
+          "type": "object",
+          "properties": {
+            "note": {
+              "type": "object",
+              "properties": {
+                "landing_pad_unlabeled": {"type": "boolean"},
+                "shadow_stack": {"type": "boolean"},
+                "landing_pad_func_sig": {"type": "boolean"}
+              },
+              "required": [
+                "landing_pad_unlabeled",
+                "shadow_stack",
+                "landing_pad_func_sig"
+              ],
+              "additionalProperties": false
+            },
+            "instructions": {"$ref": "#/$defs/riscvCfiInstructions"}
+          },
+          "required": ["note", "instructions"],
+          "additionalProperties": false,
+          "description": "RISC-V ELF only."
+        },
+        "kcfi": {
+          "type": "object",
+          "properties": {
+            "status": {"type": "string", "enum": ["measured", "not determined"]},
+            "check_count": {"type": ["integer", "null"], "minimum": 0}
+          },
+          "required": ["status", "check_count"],
+          "additionalProperties": false,
+          "description": "x86-64, AArch64 and RISC-V ELF; measured only under --disassemble."
+        },
+        "stack_clash_protection": {"$ref": "#/$defs/stackClashFact"},
+        "sanitizer_checks": {"$ref": "#/$defs/sanitizerChecks"}
+      },
+      "additionalProperties": true
+    },
+    "elfMemorySafety": {
+      "description": "The ELF block: parse_memory_safety in blint/lib/binary_elf.py always states the symbol facts and the fortify answer.",
+      "allOf": [{"$ref": "#/$defs/memorySafetyFacts"}],
+      "required": ["sanitizers", "cfi", "fortify"],
+      "additionalProperties": true
+    },
+    "peMemorySafety": {
+      "description": "The PE block: apply_pe_chk_call_facts in blint/lib/binary_pe.py writes the fortify verdict, and attach_sanitize_facts adds sanitizer_checks, once --disassemble named the image's check calls. Without that naming the block is absent, which is the not-determined answer.",
+      "allOf": [{"$ref": "#/$defs/memorySafetyFacts"}],
+      "required": ["fortify"],
+      "additionalProperties": true
+    },
+    "annobinNote": {
+      "description": "One classic .gnu.build.attributes note, from _decode_classic_note in blint/lib/build_records.py.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "open or func, or the raw note type as a hex string."
+        },
+        "name": {"type": "string", "description": "The build attribute."},
+        "ranges": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "The low-high address range the note covers, when its description names one."
+        },
+        "kind": {"type": "string", "enum": ["numeric", "bool", "string"]},
+        "setting": {
+          "type": "string",
+          "description": "The attribute name a numeric note restates."
+        },
+        "value": {"type": ["integer", "boolean", "string"]}
+      },
+      "required": ["type", "name", "kind", "value"],
+      "additionalProperties": true
+    },
+    "annobinStringNote": {
+      "description": "One CODE:value[ filename] string of .annobin.notes, from _parse_string_note in blint/lib/build_records.py.",
+      "type": "object",
+      "properties": {
+        "code": {"type": "string"},
+        "value": {"type": "string"},
+        "fact": {
+          "type": ["string", "null"],
+          "description": "The fact the code maps to, when one is verified: fortify, glibcxx_assertions, pic, stack_protector, stack_clash, short_enums, frame_pointer, i686_stack_realign, aarch64_bti, aarch64_abi, ppc64_abi, x86_64_abi or profiling."
+        },
+        "file": {
+          "type": "string",
+          "description": "The file name the note names, when it carries one."
+        }
+      },
+      "required": ["code", "value", "fact"],
+      "additionalProperties": true
+    },
+    "compileUnitRecord": {
+      "description": "One compile unit's language, producer and hardening switches, from _records_from_compile_units in blint/lib/build_records.py.",
+      "type": "object",
+      "properties": {
+        "name": {"type": ["string", "null"]},
+        "language": {"type": ["string", "null"]},
+        "language_code": {"type": "integer"},
+        "producer": {"type": "string"},
+        "switches": {
+          "type": "object",
+          "additionalProperties": {"type": "string"},
+          "description": "The hardening switches the producer records, last switch of a kind winning."
+        }
+      },
+      "required": ["name", "language"],
+      "additionalProperties": true
+    },
+    "buildRecordFact": {
+      "description": "One summary fact: the value and where the answer came from, from _fact in blint/lib/build_records.py. source is record (a build record says so), code (the instructions or symbols show it) or not determined (nothing said either way).",
+      "type": "object",
+      "properties": {
+        "value": {
+          "description": "The stated value, or null when not determined.",
+          "type": ["boolean", "integer", "string", "null"]
+        },
+        "source": {
+          "type": "string",
+          "enum": ["record", "code", "not determined"]
+        },
+        "origin": {
+          "type": "string",
+          "description": "The record or code evidence that stated it, for example annobin_strings, gcc_command_line, canary_symbols or elf_type."
+        },
+        "detail": {
+          "type": "object",
+          "description": "origins when several records agreed, or conflicting_values when records disagree and no value is stated."
+        }
+      },
+      "required": ["value", "source"],
+      "additionalProperties": true
+    },
+    "buildRecordsSummary": {
+      "description": "metadata[\"build_records\"][\"summary\"], from summarize_facts in blint/lib/build_records.py. A fact carries a value only when every record that speaks to it agrees.",
+      "type": "object",
+      "properties": {
+        "facts": {
+          "type": "object",
+          "properties": {
+            "fortify": {"$ref": "#/$defs/buildRecordFact"},
+            "stack_protector": {"$ref": "#/$defs/buildRecordFact"},
+            "stack_clash": {"$ref": "#/$defs/buildRecordFact"},
+            "cf_protection": {"$ref": "#/$defs/buildRecordFact"},
+            "pic": {"$ref": "#/$defs/buildRecordFact"},
+            "pie": {"$ref": "#/$defs/buildRecordFact"},
+            "glibcxx_assertions": {"$ref": "#/$defs/buildRecordFact"},
+            "auto_var_init": {"$ref": "#/$defs/buildRecordFact"},
+            "flex_arrays": {"$ref": "#/$defs/buildRecordFact"},
+            "hardened": {"$ref": "#/$defs/buildRecordFact"},
+            "optimization": {"$ref": "#/$defs/buildRecordFact"}
+          },
+          "required": [
+            "fortify",
+            "stack_protector",
+            "stack_clash",
+            "cf_protection",
+            "pic",
+            "pie",
+            "glibcxx_assertions",
+            "auto_var_init",
+            "flex_arrays",
+            "hardened",
+            "optimization"
+          ],
+          "additionalProperties": true
+        },
+        "gcc_command_line": {
+          "type": "string",
+          "description": "The recorded .GCC.command.line strings joined with spaces, when any was recorded."
+        },
+        "producer_compilers": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "The distinct DW_AT_producer strings, sorted."
+        },
+        "conflicts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {"type": "integer", "minimum": 0}
+            }
+          },
+          "description": "Per fact, the values each record source stated, for every fact the records disagree on."
+        }
+      },
+      "required": ["facts"],
+      "additionalProperties": true
+    },
+    "buildRecords": {
+      "description": "metadata[\"build_records\"], attached on every ELF by attach_build_records in blint/lib/build_records.py. When no record of any kind exists the block carries only sources as an empty list and the all-not-determined summary.",
+      "type": "object",
+      "properties": {
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "annobin_notes",
+              "gcc_command_line",
+              "comment",
+              "dwarf_producers",
+              "gnu_property_note",
+              "go_build_settings"
+            ]
+          }
+        },
+        "annobin": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "properties": {
+                "notes": {
+                  "type": "array",
+                  "items": {"$ref": "#/$defs/annobinNote"}
+                },
+                "note_count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Present beside notes."
+                },
+                "string_notes": {
+                  "type": "array",
+                  "items": {"$ref": "#/$defs/annobinStringNote"}
+                }
+              },
+              "additionalProperties": true
+            }
+          ],
+          "description": "Null when neither annobin section exists."
+        },
+        "compile_units": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/compileUnitRecord"}
+        },
+        "go_build_settings": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "properties": {
+                "race": {"type": "boolean"},
+                "msan": {"type": "boolean"},
+                "asan": {"type": "boolean"},
+                "buildmode": {"type": "string"},
+                "CGO_ENABLED": {"type": "integer"},
+                "compiler": {"type": "string"}
+              },
+              "additionalProperties": true
+            }
+          ],
+          "description": "The Go build settings blint parsed, or null for a non-Go binary."
+        },
+        "summary": {"$ref": "#/$defs/buildRecordsSummary"}
+      },
+      "required": ["sources", "summary"],
+      "additionalProperties": true
+    },
+    "wasmProducer": {
+      "description": "One entry of the wasm report's toolchain block, decoded from the producers custom section: a plain name, or a name with its version.",
+      "oneOf": [
+        {"type": "string"},
+        {
+          "type": "object",
+          "properties": {
+            "name": {"type": "string"},
+            "version": {"type": "string"}
+          },
+          "required": ["name"],
+          "additionalProperties": true
+        }
+      ]
+    },
+    "wasmPosture": {
+      "description": "metadata[\"wasm_posture\"], from wasm_posture_facts in blint/lib/binary_wasm.py; null when the module could not be modelled. Name lists are sorted and capped at 6 entries.",
+      "type": "object",
+      "properties": {
+        "stack_placement": {
+          "type": "object",
+          "properties": {
+            "stack_pointer_initial": {
+              "type": ["integer", "null"],
+              "description": "The initial value of __stack_pointer, when the evidence is strong."
+            },
+            "stack_pointer_source": {
+              "type": ["string", "null"],
+              "enum": ["name_section", "sole_mutable_global", null],
+              "description": "Where the initial value was read from."
+            },
+            "lowest_data_offset": {"type": ["integer", "null"], "minimum": 0},
+            "stack_first": {
+              "type": ["boolean", "null"],
+              "description": "True when the stack starts at or below every data offset, so an overflow traps instead of corrupting data; null when nothing was measured."
+            },
+            "data_segment_count": {"type": "integer", "minimum": 0}
+          },
+          "required": [
+            "stack_pointer_initial",
+            "stack_pointer_source",
+            "lowest_data_offset",
+            "stack_first",
+            "data_segment_count"
+          ],
+          "additionalProperties": false
+        },
+        "stack_protector": {
+          "type": "boolean",
+          "description": "A __stack_chk_guard or __stack_chk_fail name (any underscore spelling) is in the module."
+        },
+        "ubsan_handlers": {
+          "type": "array",
+          "items": {"type": "string"},
+          "maxItems": 6
+        },
+        "trap_instruction_count": {"type": "integer", "minimum": 0},
+        "safe_heap": {
+          "type": "array",
+          "items": {"type": "string"},
+          "maxItems": 6,
+          "description": "Emscripten SAFE_HEAP names."
+        },
+        "stack_overflow_check": {
+          "type": "array",
+          "items": {"type": "string"},
+          "maxItems": 6,
+          "description": "Emscripten stack-overflow check names."
+        },
+        "memory_count": {"type": "integer", "minimum": 0},
+        "memory64": {"type": "boolean"},
+        "shared_memory": {"type": "boolean"},
+        "bulk_memory_ops": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "memory.copy, memory.fill and memory.init instructions counted over the module's functions."
+        },
+        "producers": {
+          "type": "object",
+          "properties": {
+            "languages": {
+              "type": "array",
+              "items": {"$ref": "#/$defs/wasmProducer"},
+              "description": "The producers section's language entries."
+            },
+            "processed_by": {
+              "type": "array",
+              "items": {"$ref": "#/$defs/wasmProducer"},
+              "description": "The producers section's tool entries."
+            }
+          },
+          "required": ["languages", "processed_by"],
+          "additionalProperties": false,
+          "description": "The producers section's languages and tools."
+        }
+      },
+      "required": [
+        "stack_placement",
+        "stack_protector",
+        "ubsan_handlers",
+        "trap_instruction_count",
+        "safe_heap",
+        "stack_overflow_check",
+        "memory_count",
+        "memory64",
+        "shared_memory",
+        "bulk_memory_ops",
+        "producers"
+      ],
+      "additionalProperties": true
+    }
+  }
+}
