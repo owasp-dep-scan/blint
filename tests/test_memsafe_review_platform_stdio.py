@@ -30,7 +30,7 @@ DLL = Path(__file__).resolve().parent / "data" / "memory-safety" / "pe-stdio" / 
 
 def test_both_wrapper_shapes_get_the_sprintf_checks():
     metadata = parse(str(DLL), True)
-    report = analyze_binary(str(DLL), metadata, rules="default", min_confidence="medium")
+    report = analyze_binary(str(DLL), metadata, rules="BLINT-MS-COPY-002,BLINT-MS-COPY-005", min_confidence="medium")
     assert sorted((f.rule_id, f.address) for f in report.findings) == [
         # snprintf(buf[16], 64, "%s", in) through each shape.
         ("BLINT-MS-COPY-002", 0x1800012CF),

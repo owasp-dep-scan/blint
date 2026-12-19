@@ -23,16 +23,22 @@ from blint.lib.memsafe.detectors import (
 from blint.lib.memsafe.model import RuleMetadata
 from blint.lib.memsafe.registry import _RULES, MEASURED_PLATFORMS, register_rule
 
-_X86_64_AARCH64 = ("x86_64", "aarch64")
+# Architectures a production rule claims when the corpus gate has passed on
+# them. A rule that ships disabled keeps the pair its gate measured first;
+# extending it is measured the same way as enablement.
+_DEFAULT_ON_ARCHITECTURES = ("x86_64", "aarch64", "arm32")
+_DISABLED_ARCHITECTURES = ("x86_64", "aarch64")
 # The formats every production rule was measured on by the tier-1 corpus
 # and the platform tables. WebAssembly and Dalvik have no native
 # instruction model and are recorded as not assessed before a rule runs.
 _MEASURED_FORMATS = ("elf", "pe", "macho")
 
 
-def _register(metadata: RuleMetadata, detector, architectures=_X86_64_AARCH64) -> None:
+def _register(metadata: RuleMetadata, detector, architectures=None) -> None:
     if metadata.rule_id in _RULES:
         return
+    if architectures is None:
+        architectures = _DEFAULT_ON_ARCHITECTURES if metadata.default_enabled else _DISABLED_ARCHITECTURES
     register_rule(
         metadata,
         detector,
@@ -53,7 +59,11 @@ def _copy_rules() -> None:
             (121, 122, 787),
             "COPY",
             "A copy whose length exceeds the destination's proven extent",
-            True,
+            False,
+            "Ships disabled: none of its 8 findings on the precision arms was "
+            "right. It missed the length guard in front of an inlined memcpy "
+            "size ladder (sqlite3) and the frame padding below a Windows "
+            "arm64 stack cookie (msalruntime, HarfBuzzSharp).",
         ),
         copy_rules.detect_copy_001,
     )
@@ -114,7 +124,10 @@ def _heap_rules() -> None:
             (415,),
             "HEAP",
             "A second free of a pointer freed on every path to it",
-            True,
+            False,
+            "Ships disabled: both findings on the precision arms were wrong. "
+            "A call returning two pointers in a register pair read as one "
+            "pointer freed twice.",
         ),
         heap_rules.detect_heap_002,
     )
@@ -125,7 +138,7 @@ def _heap_rules() -> None:
             "HEAP",
             "A free of a frame or data address",
             False,
-            "Ships disabled: 74% precision on the subset gate (84 findings), "
+            "Ships disabled: 72% precision on the subset gate (86 findings), "
             "below the 90% bar of decision 0006. The unmatched findings are "
             "duplicate inlined copies of one labelled free and frees on "
             "lines the optimiser marked absent; the scorer consumes one "
@@ -303,7 +316,7 @@ def _intidx_rules() -> None:
             "An access at or past the constant size of its heap allocation",
             True,
             "Enabled on measurement: 100% precision on the subset gate "
-            "(8 findings, no negative-control hits), 100% on the "
+            "(10 findings, no negative-control hits), 100% on the "
             "tier-1 corpus spot run, and no finding in the hand-read "
             "precision-arm sample.",
         ),
@@ -317,7 +330,7 @@ def _intidx_rules() -> None:
             "A signed index from input checked only from above",
             False,
             "Ships disabled until its precision clears the 90% bar of "
-            "decision 0006: 3% on the subset gate (26 negative-control "
+            "decision 0006: 3% on the subset gate (36 negative-control "
             "hits) and 3% on the tier-1 corpus; sampled arm findings "
             "are length-bounded loop counters and constant offsets.",
         ),
@@ -331,7 +344,7 @@ def _intidx_rules() -> None:
             "A heap allocation size from input with no upper bound",
             False,
             "Ships disabled until its precision clears the 90% bar of "
-            "decision 0006: 26% on the subset gate (8 negative-control "
+            "decision 0006: 29% on the subset gate (8 negative-control "
             "hits) and 7% on the tier-1 corpus; arm findings are "
             "string-length-derived sizes.",
         ),
@@ -347,7 +360,7 @@ def _intidx_rules() -> None:
             "Ships disabled until measured: an address taken from "
             "input bytes is not proven an object by any check the "
             "binary can show, so the hand-read sample decides. "
-            "Measured: 33% on the subset gate (24 findings, none "
+            "Measured: 38% on the subset gate (26 findings, none "
             "on a negative control), 2% on the tier-1 corpus, and thousands of "
             "ordinary field and function-pointer accesses in the "
             "arm sample.",
@@ -415,7 +428,10 @@ def _string_rules() -> None:
             (475,),
             "COPY",
             "A copy overlaps its source in the same object",
-            True,
+            False,
+            "Ships disabled: on the precision arms its one finding was wrong "
+            "(libpng16 on arm64, a struct copy into a fresh heap block read "
+            "as the frame local it was copied from).",
         ),
         string_rules.detect_copy_005,
     )
@@ -428,7 +444,11 @@ def _return_rules() -> None:
             (787,),
             "RET",
             "A snprintf result is used as an offset without a buffer-size check",
-            True,
+            False,
+            "Ships disabled: none of its 10 findings on the precision arms was "
+            "right. It does not see a buffer sized from a measuring snprintf "
+            "call (the mingw printf wrapper in curl) or from the lengths of "
+            "every field (libxml2's nanohttp).",
         ),
         return_rules.detect_ret_001,
     )
@@ -458,7 +478,11 @@ def _return_rules() -> None:
             (690,),
             "NULL",
             "A result that may be NULL is used before a NULL check",
-            True,
+            False,
+            "Ships disabled: every finding read on the precision arms was "
+            "wrong (coreutils shred, busybox, libcurl): the callers rule "
+            "the NULL result out through the data they pass, which the "
+            "rule does not see.",
         ),
         return_rules.detect_null_002,
     )
@@ -497,8 +521,8 @@ def _stack_rules() -> None:
             "STACK",
             "A frame address is returned, stored outside the frame, or passed to putenv",
             False,
-            "Ships disabled: 49% precision on the subset gate builds "
-            "(122 findings). The unmatched findings are returns of "
+            "Ships disabled: 62% precision on the subset gate builds "
+            "(96 findings). The unmatched findings are returns of "
             "struct values and leftover return registers in void "
             "functions, beside true escapes the corpus labels under "
             "other CWEs.",
@@ -511,7 +535,10 @@ def _stack_rules() -> None:
             (770,),
             "STACK",
             "A dynamic stack allocation in a loop whose stack pointer is not restored",
-            True,
+            False,
+            "Ships disabled: 6 of 10 findings correct on the precision arms. "
+            "The x86-64 findings were right; the four AArch64 findings were "
+            "VLAs or strdupa calls whose loop restores sp each iteration.",
         ),
         stack_rules.detect_stack_003,
     )
@@ -522,8 +549,8 @@ def _stack_rules() -> None:
             "UNINIT",
             "A frame slot is read before any store to it on every path",
             False,
-            "Ships disabled: 6% precision on the subset gate builds "
-            "(164 findings). The unmatched findings are mostly "
+            "Ships disabled: 7% precision on the subset gate builds "
+            "(148 findings). The unmatched findings are mostly "
             "compiler-generated outlined functions and incoming "
             "argument slots the frame layout does not separate.",
         ),
@@ -580,8 +607,8 @@ def _fd_rules() -> None:
             "HEAP",
             "An allocation result is discarded, or leaks on a path to a return",
             False,
-            "Ships disabled: 8% precision on the subset gate builds "
-            "(48 findings). The discarded-result half is precise on "
+            "Ships disabled: 11% precision on the subset gate builds "
+            "(38 findings). The discarded-result half is precise on "
             "the labelled cases; the leak half fires on allocations "
             "handed off through stores the path walk cannot see.",
         ),

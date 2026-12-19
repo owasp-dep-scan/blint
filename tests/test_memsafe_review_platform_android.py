@@ -9,7 +9,8 @@ with Homebrew clang 23.1.7 (``--target=aarch64-linux-gnu -fuse-ld=lld -O1
 64 bytes into an 8-byte stack buffer: ``bl memcpy`` at 0x1630 (Android)
 and 0x1034c (Linux).
 
-The default-on rules were measured on Linux, Windows and macOS builds
+COPY-001, the rule that reports the copy, ships disabled, so the Linux
+test asks for it by name. The default-on rules were measured on Linux, Windows and macOS builds
 only, so on Android each is recorded as not assessed with the reason
 ``platform-not-claimed`` instead of applying the Linux measurement.
 """
@@ -63,7 +64,8 @@ def test_default_on_rules_claim_only_measured_platforms():
 
 
 def test_linux_build_keeps_its_finding():
-    report = analyze_binary(str(LINUX), parse(str(LINUX), True))
+    # COPY-001 ships disabled, so the test asks for it by name.
+    report = analyze_binary(str(LINUX), parse(str(LINUX), True), rules="BLINT-MS-COPY-001")
     assert ("BLINT-MS-COPY-001", 0x1034C) in {(f.rule_id, f.address) for f in report.findings}
     (coverage,) = report.coverage
     assert not [e for e in coverage.not_assessed if e.scope == "rule"]
@@ -82,7 +84,7 @@ def test_android_build_records_default_rules_as_not_assessed():
         if rule.detector is not None and rule.metadata.default_enabled
     }
     assert set(rule_entries) == default_on
-    entry = rule_entries["BLINT-MS-COPY-001"]
+    entry = rule_entries["BLINT-MS-COPY-002"]
     assert entry.reason.value == "platform-not-claimed"
     assert entry.detail == "no measured precision on elf-android"
     # The record round-trips through its JSON form.
@@ -90,7 +92,7 @@ def test_android_build_records_default_rules_as_not_assessed():
     sarif = build_sarif([], memory_safety=[report])
     notes = sarif["runs"][0]["invocations"][0]["toolExecutionNotifications"]
     assert any(
-        note.get("properties", {}).get("ruleId") == "BLINT-MS-COPY-001"
+        note.get("properties", {}).get("ruleId") == "BLINT-MS-COPY-002"
         and note["properties"]["reason"] == "platform-not-claimed"
         for note in notes
     )

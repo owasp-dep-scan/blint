@@ -61,6 +61,7 @@ run them into separate reports directories.
              "title": "...", "default_enabled": true, "precision_note": ""}],
   "findings": [],
   "findings_below_min_confidence": 0,
+  "suppressed": [],
   "coverage": [{"binary": {"...": "..."}, "complete": true, "functions_known": 21,
                 "functions_analysed": 21, "not_assessed_counts": {"...": 0},
                 "not_assessed": [], "rules_run": [], "budget": {"...": 0}}]
@@ -68,7 +69,7 @@ run them into separate reports directories.
 ```
 
 `rules` holds the metadata of the rules that ran. `findings` holds every
-finding, ordered by address and then rule, with no cap per rule. `coverage`
+finding, ordered per binary (path and slice) and within a binary by address and then rule, with no cap per rule. `coverage`
 holds one record per binary, or per slice of a universal Mach-O.
 
 ## The finding
@@ -179,20 +180,20 @@ parts of the binary the rules were run over and which they could not be.
 | `complete` | True when `not_assessed` is empty. |
 | `rules_run` | The ids of the rules run on this binary. Empty when no rule was selected or the binary was not assessed. |
 | `budget` | The two limits and the instructions the binary used. |
-| `mitigation_coverage` | The per-binary mitigation coverage ratios the engine pass recovered, or `null` when no engine pass ran (the ratios need disassembly and the recovered frames, so a run without an engine pass reports `not_determined` instead of clean zeros). Each ratio has `state` (`measured`, `no_candidates` for an empty denominator, or `not_applicable`), `protected`, `out_of`, the first 64 `unprotected` risky functions by name, `unprotected_count` and `not_recovered` (denominator functions without a name). A `not_applicable` ratio (`return_protection` outside AArch64 and PowerPC, `landing_pads` on architectures with no landing-pad instruction, `cfg` outside PE) has `null` counts and a `not_determined` reason instead of `0/N`. C runtime and compiler glue (`_start`, `_init`, `_fini`, `__libc_csu_init`, `frame_dummy`, the TM-clone helpers and the like, matched by exact name, so stripped binaries keep theirs) is outside every denominator and counted in `crt_glue_excluded`. `canary` counts functions that call the stack-check failure routine (`__stack_chk_fail`, `__stack_chk_fail_local`, `__security_check_cookie`), whether or not the guard load was recognised (segment slot, GOT or binding slot named `__stack_chk_guard`, the AArch64 thread-pointer slot, or `__security_cookie`), out of the functions whose frame holds an array (from the debug information) or whose frame address escapes, which is the compiler's own `-fstack-protector-strong` rule; without debug information the ratio carries `lower_bound: true` because only escaped frames could be counted. `fortify` is per function: the denominator is the functions that directly call a fortifiable libc function or its `__*_chk` form (each distinct callee once, indirect-call hints never), and a function is protected when at least one such callee is a `__*_chk` form; `landing_pads` counts functions that start with `endbr64`, `endbr32`, `bti` or `lpad`, out of the exported and address-taken functions (the note names what the denominator holds); `return_protection` counts non-leaf functions with a PAC sign and authenticate pair, an `x18` shadow-call-stack slot, or PowerPC `hashst`/`hashchk`, out of the non-leaf functions; `cfg` counts indirect calls through the guard dispatch pointer, out of all indirect calls in PE images; `stack_clash` counts large-frame functions with probes, out of the functions whose frame exceeds the probe interval. |
+| `mitigation_coverage` | The per-binary mitigation coverage ratios the engine pass recovered. When the binary has disassembly but no engine analyses the block reads `{"ratios": null, "not_determined": "...", "functions_disassembled": N}`; when there is neither, the key is `null`. A measured block also carries `functions_covered`. Each ratio has `state` (`measured`, `no_candidates` for an empty denominator, or `not_applicable`), `protected`, `out_of`, the first 64 `unprotected` risky functions by name, `unprotected_count` and `not_recovered` (denominator functions without a name). A `not_applicable` ratio (`return_protection` outside AArch64 and PowerPC, `landing_pads` on architectures with no landing-pad instruction, `cfg` outside PE) has `null` counts and a `not_determined` reason instead of `0/N`. C runtime and compiler glue (`_start`, `_init`, `_fini`, `__libc_csu_init`, `frame_dummy`, the TM-clone helpers and the like, matched by exact name, so stripped binaries keep theirs) is outside every denominator and counted in `crt_glue_excluded`. `canary` counts functions that call the stack-check failure routine (`__stack_chk_fail`, `__stack_chk_fail_local`, `__security_check_cookie`; the failure-call name pattern also matches the `__GSHandlerCheck` routines), whether or not the guard load was recognised (segment slot, GOT or binding slot named `__stack_chk_guard`, the AArch64 thread-pointer slot, or `__security_cookie`), out of the functions whose frame holds an array (from the debug information) or whose frame address escapes, which is the compiler's own `-fstack-protector-strong` rule; without debug information the ratio carries `lower_bound: true` because only escaped frames could be counted. `fortify` is per function: the denominator is the functions that directly call a fortifiable libc function or its `__*_chk` form (each distinct callee once, indirect-call hints never), and a function is protected when at least one such callee is a `__*_chk` form; `landing_pads` counts functions that start with `endbr64`, `endbr32`, `bti` or `lpad` and, on AArch64, a `paciasp`/`pacibsp` first instruction or a landing-pad `hint`, out of the exported and address-taken functions (the note names what the denominator holds); `return_protection` counts non-leaf functions with a PAC sign and authenticate pair, an `x18` shadow-call-stack slot, or PowerPC `hashst`/`hashchk`, out of the non-leaf functions; `cfg` counts indirect calls through the guard dispatch pointer, out of all indirect calls in PE images; `stack_clash` counts large-frame functions with probes, out of the functions whose frame exceeds the probe interval. |
 
 Reasons:
 
 | Reason | Meaning |
 | ------ | ------- |
-| `unknown-architecture` | The binary has no instruction model, or no selected rule claims this architecture. One binary-level entry, no analysed functions, when the whole binary has no model; one entry per function when only the selected rules do not claim it. This covers every architecture outside `MODELLED_ARCHITECTURES` (x86-64, AArch64, i386 and ARM32), WebAssembly, managed .NET images and Dalvik files. ARM64EC and ARM64X images keep their own architecture name but are analysed per function: each function decodes as one of the modelled instruction sets through its code range. No architecture borrows another's model, and a rule that does not claim an architecture is recorded as not assessed for that rule, never silently clean. |
+| `unknown-architecture` | The binary has no instruction model, or no selected rule claims this architecture. One binary-level entry, no analysed functions, when the whole binary has no model; one entry per function when only the selected rules do not claim it. This covers every architecture outside `MODELLED_ARCHITECTURES` (x86-64, AArch64, i386, ARM32, RISC-V 64 and MIPS64), WebAssembly, managed .NET images and Dalvik files. ARM64EC and ARM64X images keep their own architecture name but are analysed per function: each function decodes as one of the modelled instruction sets through its code range. No architecture borrows another's model, and a rule that does not claim an architecture is recorded as not assessed for that rule, never silently clean. |
 | `not-disassembled` | A function that was found but not disassembled, or, as one binary-level entry, a binary with no disassembly (nyxstone missing, or a universal Mach-O slice that was not disassembled: an unparseable slice, or a file parsed without `--disassemble`). A single encrypted Mach-O slice records every known function with `encrypted-text` instead. |
 | `encrypted-text` | A Mach-O slice whose `LC_ENCRYPTION_INFO` or `LC_ENCRYPTION_INFO_64` has `cryptid` not zero (App Store FairPlay encryption). Its text is never decoded; every function the metadata knows is listed with this reason and a detail naming the `cryptid`. |
 | `abi-not-modelled` | The function's language has its own calling convention and this architecture's convention is not in `blint.lib.abi`. A Go function on an architecture without a Go ABI record, or a Swift function on one without the Swift convention, is recorded here rather than read under the C convention. |
 | `platform-not-claimed` | No selected rule claims the binary's format or platform. The rule registry records per-format and per-platform claims beside the per-architecture ones; a format or platform a rule does not claim is not assessed for that rule, never silently clean. Each selected rule that does not claim the platform also gets one `rule` entry with this reason. |
 | `no-cfg` | The function has no control-flow graph. |
 | `budget-exhausted` | A work limit was reached. |
-| `decoder-disagreement` | Two decoders disagree on the function's instructions. Nothing produces it yet; it is for a cross-check between decoders. |
+| `decoder-disagreement` | The engine could not decode the function's or a cold fragment's bytes with nyxstone (its `decode failure` reason). A cross-check between two decoders would be a second producer. |
 | `unsupported-instruction` | A rule or parser met an instruction it cannot model (`UNSUPPORTED_INSTRUCTION_REASON` in `blint.lib.memsafe.isa.model`). A function with a not-parsed instruction is never partially assessed. |
 | `analysis-error` | A rule raised an error on the function. The error is in `detail` and in the log; the function is not counted as clean. |
 | `crosses-code-range` | The function's decoded extent crosses a boundary between the code range kinds of a hybrid ARM64EC or ARM64X image, so no single architecture owns its bytes. It is named in `disassembly_skipped_functions` at parse time and never decoded with one architecture. |
@@ -243,55 +244,58 @@ did not converge on, or could not build a CFG for, is not assessed with its
 reason and no detector runs on it.
 
 Each rule claims specific architectures. An unclaimed architecture is
-recorded as not assessed for that rule. Today most rules claim x86-64 and
-AArch64; `BLINT-MS-INT-001`, `BLINT-MS-IDX-001` and `BLINT-MS-IDX-002` claim
-x86-64 only, because on AArch64 at `-O0` the engine's branch narrowing does
-not reach a reloaded slot, so checked twins read as unchecked there. i386
-and ARM32 join a rule's claim only when its corpus gate passes there, and
-the engine pass itself runs on all four modelled architectures.
+recorded as not assessed for that rule. The default-on rules claim x86-64,
+AArch64 and ARM32; the rules that ship disabled keep the x86-64
+and AArch64 pair their gate measured first, except `BLINT-MS-INT-001`,
+`BLINT-MS-IDX-001` and `BLINT-MS-IDX-002`, which claim x86-64 only because
+on AArch64 at `-O0` the engine's branch narrowing does not reach a reloaded
+slot, so checked twins read as unchecked there. i386 and MIPS64 stay
+unclaimed: i386 failed the gate in its measurement, and RISC-V 64 and
+MIPS64 have no hand-read precision sample. The engine pass itself runs on all six modelled
+architectures.
 
 | Rule | CWE | Confidence | Default | Precision (subset gate) |
 | ---- | --- | ---------- | ------- | ----------------------- |
-| `BLINT-MS-COPY-001` | 121, 122, 787 | high | on | 100% (76 findings) |
-| `BLINT-MS-COPY-002` | 121, 787 | high | on | 100% (40 findings) |
-| `BLINT-MS-COPY-003` | 120 | medium | off | 80% (92 findings) |
+| `BLINT-MS-COPY-001` | 121, 122, 787 | high | off | 100% (72 findings) |
+| `BLINT-MS-COPY-002` | 121, 787 | high | on | 100% (42 findings) |
+| `BLINT-MS-COPY-003` | 120 | medium | off | 79% (86 findings) |
 | `BLINT-MS-COPY-004` | 805 | medium | off | 50% (32 findings) |
 | `BLINT-MS-STR-001` | 131 | high | on | 100% (50 findings) |
 | `BLINT-MS-STR-002` | 170 | medium | off | 83% (24 findings) |
 | `BLINT-MS-SIZE-001` | 467 | medium | off | 100% (1 findings) |
-| `BLINT-MS-COPY-005` | 475 | high | on | 100% (44 findings) |
-| `BLINT-MS-RET-001` | 787 | high | on | 100% (34 findings) |
+| `BLINT-MS-COPY-005` | 475 | high | off | 100% (44 findings) |
+| `BLINT-MS-RET-001` | 787 | high | off | 100% (36 findings) |
 | `BLINT-MS-RET-002` | 252 | medium | on | 100% (24 findings) |
 | `BLINT-MS-UNINIT-002` | 457 | medium | on | 100% (10 findings) |
-| `BLINT-MS-NULL-002` | 690 | medium | on | 100% (52 findings) |
+| `BLINT-MS-NULL-002` | 690 | medium | off | 100% (52 findings) |
 | `BLINT-MS-NULL-003` | 253 | high | on | 100% (10 findings) |
 | `BLINT-MS-FMT-002` | 685 | low | off | 62% (16 findings) |
-| `BLINT-MS-STACK-002` | 562, 825 | high | off | 59% (102 findings) |
-| `BLINT-MS-STACK-003` | 770 | high | on | 95% (44 findings) |
-| `BLINT-MS-UNINIT-001` | 457, 908 | low | off | 2% (517 findings) |
+| `BLINT-MS-STACK-002` | 562, 825 | high | off | 62% (96 findings) |
+| `BLINT-MS-STACK-003` | 770 | high | off | 95% (44 findings) |
+| `BLINT-MS-UNINIT-001` | 457, 908 | low | off | 7% (148 findings) |
 | `BLINT-MS-FD-001` | 416, 415 | high | off | 56% (36 findings) |
 | `BLINT-MS-FD-002` | 672, 1341 | medium | off | 91% (22 findings) |
 | `BLINT-MS-HEAP-007` | 416, 415 | medium | off | 33% (30 findings) |
-| `BLINT-MS-HEAP-008` | 401 | high/low | off | 8% (52 findings) |
+| `BLINT-MS-HEAP-008` | 401 | high/low | off | 11% (38 findings) |
 | `BLINT-MS-IDX-003` | 122, 787, 125 | high | on | 100% (10 findings) |
-| `BLINT-MS-IDX-004` | 129, 839 | medium | off | 2% (1599 findings) |
-| `BLINT-MS-INT-004` | 789 | medium | off | 27% (88 findings) |
-| `BLINT-MS-PTR-001` | 822 | low | off | 11% (94 findings) |
-| `BLINT-MS-PTR-002` | 469 | medium | off | 50% (24 findings) |
+| `BLINT-MS-IDX-004` | 129, 839 | medium | off | 3% (984 findings) |
+| `BLINT-MS-INT-004` | 789 | medium | off | 29% (84 findings) |
+| `BLINT-MS-PTR-001` | 822 | low | off | 38% (26 findings) |
+| `BLINT-MS-PTR-002` | 469 | medium | off | 60% (20 findings) |
 | `BLINT-MS-API-001` | 242 | low (info) | on (review) | counted apart |
 | `BLINT-MS-API-002` | 676 | low (info) | on (review) | counted apart |
 | `BLINT-MS-HEAP-001` | 416 | high | off | 71% (62 findings) |
-| `BLINT-MS-HEAP-002` | 415 | high | on | 100% (8 findings) |
-| `BLINT-MS-HEAP-003` | 590 | high | off | 74% (84 findings) |
+| `BLINT-MS-HEAP-002` | 415 | high | off | 100% (8 findings) |
+| `BLINT-MS-HEAP-003` | 590 | high | off | 72% (86 findings) |
 | `BLINT-MS-HEAP-004` | 761 | high | on | 100% (10 findings) |
 | `BLINT-MS-HEAP-005` | 762 | high | on | 100% (42 findings) |
 | `BLINT-MS-HEAP-006` | 401 | medium | off | 75% (16 findings) |
-| `BLINT-MS-NULL-001` | 690 | medium | off | 19% (62 findings) |
-| `BLINT-MS-FMT-001` | 134 | medium | off | 100% (124 findings) |
+| `BLINT-MS-NULL-001` | 690 | medium | off | 21% (58 findings) |
+| `BLINT-MS-FMT-001` | 134 | medium | off | 100% (132 findings) |
 | `BLINT-MS-INT-001` | 190, 680 | medium | off | 75% (8 findings, x86_64 only) |
 | `BLINT-MS-INT-002` | 195 | medium | off | 100% (8 findings) |
 | `BLINT-MS-INT-003` | 197 | medium | off | 100% (6 findings) |
-| `BLINT-MS-IDX-001` | 129, 787, 125 | medium | off | 88% (16 findings, x86_64 only) |
+| `BLINT-MS-IDX-001` | 129, 787, 125 | medium | off | 100% (13 findings, x86_64 only) |
 | `BLINT-MS-IDX-002` | 193 | low | off | no findings on the subset (x86_64 only) |
 | `BLINT-MS-STACK-001` | 789, 770 | medium | off | 67% (24 findings) |
 
@@ -364,8 +368,8 @@ arguments in `rax, rbx, rcx, rdi, rsi, r8, r9, r10, r11` on amd64 and
 `x0`-`x15` on arm64, with `r14`/`x28` holding the goroutine pointer) except
 the stack-based `.abi0` wrappers; Swift functions use the Swift convention
 that keeps `self` in `r13`/`x20` and the error result in `r12`/`x21`; Rust
-uses the C ABI. RISC-V 64 has no engine model yet, so its builds record the
-binary-level `unknown-architecture` reason rather than borrowing another
+uses the C ABI. RISC-V 64 is modelled and assessed like the other modelled
+architectures rather than borrowing another
 model.
 
 Platform runtimes and families are part of the API table and the engine:
@@ -491,44 +495,48 @@ counted apart everywhere. A rule that is off by default says why in its
 
 #### Per-platform claims and measured precision
 
-The default-on rules claim x86-64 and AArch64 on Linux, on the Windows PE
-(mingw and MSVC) and on macOS (arm64, arm64e and x86-64) tier-1 builds at
-both optimisation levels, plain and stripped. Every finding those builds
-produced matched a labelled line, with no negative-control hit.
-The counts below are the findings from both strip states and both levels; a
-rule with no finding there is marked `no findings`. The 13 hand-read Linux,
-Windows, macOS, Rust and Go precision arms listed in
-`310-327-329-precision-review.md` produced no finding for any enabled rule.
-The corpus holds no Android precision arm, because its README notes that
-F-Droid and Termux publish stripped libraries without separate symbols. The
-Android column is what the default-on rules found on the tier-1 Android
-builds when run there; without a precision arm the default-on rules do not claim
-`elf-android`, and an Android binary records each of them as not assessed
-with `platform-not-claimed`.
-Rules off by default are not default-on on any platform; their precision in
-the table above is the Linux subset measurement.
+The default-on rules claim x86-64, AArch64 and ARM32 on Linux, and
+x86-64 and AArch64 on the Windows PE (mingw and MSVC) and on macOS (arm64,
+arm64e and x86-64) tier-1 builds at both optimisation levels, plain and
+stripped. The Windows PE, macOS and Android columns count the findings of
+those tier-1 builds, every one of which matched a labelled line with no
+negative-control hit; a rule with no finding there is marked `no
+findings`.
 
-| Rule | Windows PE | macOS | Android | Precision arms |
-| ---- | ---------- | ----- | ------- | -------------- |
-| `BLINT-MS-COPY-001` | 100% (18) | 100% (36) | 100% (16) | no findings |
-| `BLINT-MS-COPY-002` | 100% (32) | 100% (36) | 100% (24) | no findings |
-| `BLINT-MS-COPY-005` | 100% (4) | 100% (24) | 100% (16) | no findings |
-| `BLINT-MS-STR-001` | 100% (6) | 100% (12) | 100% (8) | no findings |
-| `BLINT-MS-RET-001` | no findings | 100% (12) | 100% (8) | no findings |
-| `BLINT-MS-RET-002` | 100% (8) | 100% (12) | 100% (8) | no findings |
-| `BLINT-MS-UNINIT-002` | no findings | 100% (12) | 100% (8) | no findings |
-| `BLINT-MS-NULL-002` | 100% (16) | 100% (12) | 100% (8) | no findings |
-| `BLINT-MS-NULL-003` | no findings | 100% (12) | 100% (8) | no findings |
-| `BLINT-MS-STACK-003` | 100% (16) | 100% (12) | 100% (8) | no findings |
-| `BLINT-MS-IDX-003` | 100% (12) | 100% (6) | 100% (4) | no findings |
-| `BLINT-MS-HEAP-002` | no findings | no findings | no findings | no findings |
-| `BLINT-MS-HEAP-004` | 100% (10) | 100% (6) | 100% (4) | no findings |
-| `BLINT-MS-HEAP-005` | no findings | 100% (36) | 100% (24) | no findings |
-| `BLINT-MS-API-001` | counted apart | counted apart | counted apart | counted apart |
-| `BLINT-MS-API-002` | counted apart | counted apart | counted apart | counted apart |
+The precision-arms column is the hand-read review of real binaries:
+Debian (amd64, arm64, armhf), Alpine, Fedora, Homebrew and Windows
+(x86-64 and arm64) packages, scanned with the shipped defaults (medium
+confidence, budgets of 20000 and 2000000 instructions). Each finding was
+read against the disassembly and, where known, the upstream source. Every
+rule that produced a wrong finding there ships disabled; the rules still
+on produced no finding on those binaries, so their precision rests on the
+tier-1 measurement. The corpus also carries Android precision arms (three
+F-Droid packages' native libraries, see its README), but no Android sample
+has been read, so no rule claims `elf-android` and an Android binary
+records each of them as not assessed with `platform-not-claimed`.
 
-`ARM32` and `i386` are modelled by the engine but are not claimed by the
-default-on rules, so the Android armv7 and Windows i386 tier-1 builds are
+| Rule | Windows PE | macOS | Android | Precision arms | Default |
+| ---- | ---------- | ----- | ------- | -------------- | ------- |
+| `BLINT-MS-COPY-001` | 100% (18) | 100% (36) | 100% (16) | 0 of 8 correct | off |
+| `BLINT-MS-COPY-002` | 100% (32) | 100% (36) | 100% (24) | no findings | on |
+| `BLINT-MS-COPY-005` | 100% (4) | 100% (24) | 100% (16) | 0 of 1 correct | off |
+| `BLINT-MS-STR-001` | 100% (6) | 100% (12) | 100% (8) | no findings | on |
+| `BLINT-MS-RET-001` | no findings | 100% (12) | 100% (8) | 0 of 10 correct | off |
+| `BLINT-MS-RET-002` | 100% (8) | 100% (12) | 100% (8) | no findings | on |
+| `BLINT-MS-UNINIT-002` | no findings | 100% (12) | 100% (8) | no findings | on |
+| `BLINT-MS-NULL-002` | 100% (16) | 100% (12) | 100% (8) | 0 of 3 read correct (10 findings) | off |
+| `BLINT-MS-NULL-003` | no findings | 100% (12) | 100% (8) | no findings | on |
+| `BLINT-MS-STACK-003` | 100% (16) | 100% (12) | 100% (8) | 6 of 10 correct | off |
+| `BLINT-MS-IDX-003` | 100% (12) | 100% (6) | 100% (4) | no findings | on |
+| `BLINT-MS-HEAP-002` | no findings | no findings | no findings | 0 of 2 correct | off |
+| `BLINT-MS-HEAP-004` | 100% (10) | 100% (6) | 100% (4) | no findings | on |
+| `BLINT-MS-HEAP-005` | no findings | 100% (36) | 100% (24) | no findings | on |
+| `BLINT-MS-API-001` | counted apart | counted apart | counted apart | counted apart | on (review) |
+| `BLINT-MS-API-002` | counted apart | counted apart | counted apart | counted apart | on (review) |
+
+`i386` is modelled by the engine but is not claimed by the default-on rules
+(its gate measurement failed in the earlier package), and MIPS64 has no
+precision arm, so the Android armv7-era and Windows i386 tier-1 builds are
 recorded as `unknown-architecture` rather than silently clean. The platform
 parity test (`tests/test_memsafe_platform_parity.py`, corpus checkout only)
 compares each platform's findings with the Linux build of the same fixture
@@ -709,8 +717,9 @@ objects, and a global with no symbol is of unknown origin. At
 different offsets the rule needs a proven minimum length larger than
 the distance, so `strcpy(t->a, t->b)` between struct members and a
 `memcpy` of unknown length stay silent; `memmove` never fires, and
-copies between objects of unknown origin stay silent. All
-four claim x86-64 and AArch64 today.
+copies between objects of unknown origin stay silent. STR-001
+claims x86-64, AArch64 and ARM32; STR-002, SIZE-001 and COPY-005 keep the
+x86-64 and AArch64 pair.
 
 ### Return values and contracts: RET, UNINIT-002, NULL-002, NULL-003, FMT-002
 
@@ -740,7 +749,9 @@ the FP argument registers), counting a register as set when the
 call's own block, a spill in the entry block, or a dominating block
 writes it, and staying silent when a non-dominating reaching path
 might have written it; long-double conversions are not counted.
-All six claim x86-64 and AArch64 today.
+RET-002, UNINIT-002 and NULL-003 claim x86-64, AArch64 and ARM32;
+RET-001, NULL-002 and FMT-002 ship disabled and keep the x86-64 and
+AArch64 pair.
 
 ### Stack lifetimes and uninitialised reads: STACK-002, STACK-003, UNINIT-001
 
@@ -766,8 +777,8 @@ reported. `UNINIT-001` walks the
 enumerated paths: a scalar frame slot read with no store to it on
 every path, when no writing call could have filled it, and a
 callee that reads through its parameter over a frame object with
-an unstored byte in the read extent. All three claim x86-64 and
-AArch64 today; `STACK-003` is the only one enabled by default.
+an unstored byte in the read extent. All three ship
+disabled and keep the x86-64 and AArch64 pair.
 
 ### Files, descriptors, realloc and leaks: FD-001, FD-002, HEAP-007, HEAP-008
 
@@ -832,9 +843,10 @@ provenance is followed through inlined copies whose vector moves drop
 the flag, and a base that reaches a function-entry argument register
 is a parameter pointer, never a finding. `PTR-002` fires where a
 subtraction between pointers into different objects is used as a
-length or index. All five claim x86-64 and AArch64 today. `IDX-003`
-ships enabled; the other four ship disabled on their measured
-precision.
+length or index. IDX-004, INT-004, PTR-001 and PTR-002 keep the
+x86-64 and AArch64 pair; INT-001, IDX-001 and IDX-002 claim x86-64
+only. `IDX-003` ships enabled and claims x86-64, AArch64 and ARM32; the
+others ship disabled on their measured precision.
 
 ## The corpus gate
 
@@ -1009,9 +1021,9 @@ decrement it, `ctr`.
 ### Architectures the engine models
 
 `MODELLED_ARCHITECTURES` names what the engine assesses: `x86_64`,
-`aarch64`, `i386` and `arm32` today. Everything else stays "unknown
-architecture" at the whole-binary level, RISC-V 64, MIPS and PowerPC 64 LE
-included, and no architecture borrows another's model. On i386 the engine
+`aarch64`, `i386`, `arm32`, `riscv64` and `mips64` today. Everything else
+stays "unknown architecture" at the whole-binary level, MIPS 32, PowerPC
+64 LE and s390x included, and no architecture borrows another's model. On i386 the engine
 tracks the integer registers and the stack; the x87 stack is read as
 unknown (a store from `st0` forgets the destination rather than naming
 its content) and `fs`/`gs` bases stay unknown. A callee may pop bytes past
@@ -1254,7 +1266,9 @@ validated in the tests against the official schema committed under
 `tests/data/sarif/`. The option works without `--memory-safety` and then holds
 only the checks and reviews.
 
-- **Rules** (`tool.driver.rules`) are those that appear in the results. A
+- **Rules** (`tool.driver.rules`) are the memory-safety rules that ran,
+  whether or not they produced a result; the check and review rules are
+  those that appear in the results. A
   memory-safety rule has `defaultConfiguration.enabled` set to its default
   enablement, `properties.precisionNote` (why a rule is off by default),
   `properties.family`, `properties.cwe`, GitHub-style `external/cwe/cwe-N` tags
@@ -1296,8 +1310,10 @@ only the checks and reviews.
 - **Coverage.** `run.properties.memorySafetyCoverage` holds the coverage
   records. `invocations[0].toolExecutionNotifications` has one warning
   (`BLINT-NOT-ASSESSED`) for each binary or slice that was not assessed as a
-  whole, and one note (`BLINT-PARTIAL-COVERAGE`) for each binary with functions
-  not assessed, with the counts per reason. An input that blint failed to
+  whole, one note (`BLINT-NOT-ASSESSED`) for each rule-scope entry (a
+  selected rule that ran on none of the binary's functions), and one note
+  (`BLINT-PARTIAL-COVERAGE`) for each binary with functions not assessed,
+  with the counts per reason. An input that blint failed to
   analyse is an `error` notification (`BLINT-UNIT-FAILED`) and makes
   `executionSuccessful` false; one it recognised and skipped is a `note`
   (`BLINT-UNIT-SKIPPED`).

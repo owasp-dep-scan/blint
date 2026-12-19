@@ -87,7 +87,7 @@ def test_msvc_x64_leaf_without_pdata_is_analysed():
     assert {"name": "sub_1000", "address": "0x1000", "source": "pdata-gap"} in metadata[
         "discovered_functions"
     ]
-    report = analyze_binary(str(X64_DLL), metadata, rules="default", min_confidence="medium")
+    report = analyze_binary(str(X64_DLL), metadata, rules="BLINT-MS-COPY-005,BLINT-MS-STR-001", min_confidence="medium")
     assert sorted((f.rule_id, f.address) for f in report.findings) == [
         ("BLINT-MS-COPY-005", 0x180001013),
         ("BLINT-MS-STR-001", 0x1800010F4),
@@ -101,7 +101,7 @@ def test_msvc_arm64_leaf_and_split_function_are_analysed():
     assert "0x1800035a8::sub_35a8" in functions
     assert functions["0x180003678::sub_3678"]["instruction_count"] == 21
     assert not any("36a4" in key or "36c0" in key for key in functions)
-    report = analyze_binary(str(ARM64_DLL), metadata, rules="default", min_confidence="medium")
+    report = analyze_binary(str(ARM64_DLL), metadata, rules="BLINT-MS-COPY-005,BLINT-MS-STR-001", min_confidence="medium")
     assert sorted((f.rule_id, f.address) for f in report.findings) == [
         ("BLINT-MS-COPY-005", 0x1800035BC),
         ("BLINT-MS-STR-001", 0x1800036B4),

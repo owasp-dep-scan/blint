@@ -77,13 +77,18 @@ def test_copy_rules_are_registered_with_claims_and_defaults():
     rules = registered_rules()
     copy_001 = rules["BLINT-MS-COPY-001"]
     assert copy_001.metadata.cwe == (121, 122, 787)
-    assert copy_001.metadata.default_enabled is True
+    assert copy_001.metadata.default_enabled is False
+    assert copy_001.metadata.precision_note
     assert copy_001.needs_engine is True
     assert copy_001.claims("x86_64") and copy_001.claims("aarch64")
-    assert not copy_001.claims("arm32")
     copy_002 = rules["BLINT-MS-COPY-002"]
     assert copy_002.metadata.cwe == (121, 787)
     assert copy_002.metadata.default_enabled is True
+    # A rule that ships disabled keeps the pair its gate measured first.
+    assert not copy_001.claims("arm32") and not copy_001.claims("riscv64")
+    # A default-on rule also claims ARM32, and no rule claims RISC-V 64 or i386.
+    assert copy_002.claims("arm32")
+    assert not copy_002.claims("riscv64") and not copy_002.claims("i386")
     for rule_id in ("BLINT-MS-COPY-003", "BLINT-MS-COPY-004"):
         rule = rules[rule_id]
         assert rule.metadata.default_enabled is False
@@ -853,10 +858,12 @@ def test_reference_release_may_frees_stay_silent(build):
 
 
 def test_unclaimed_architecture_is_not_assessed_not_clean():
-    report = _arm32_report("binary__bin01_libc_call_sizes")
+    # No rule claims i386, although the engine models it.
+    path = SUBSET / "bin" / "zig" / "linux-i386-gnu" / "plain-O0" / "binary__bin01_libc_call_sizes.so"
+    report = analyze_binary(str(path), parse(str(path), True), rules="all", min_confidence="low")
     assert report.findings == ()
     (record,) = report.coverage
-    assert record.binary.architecture == "arm32"
+    assert record.binary.architecture == "i386"
     assert record.functions_analysed == 0
     assert record.not_assessed
     assert all(

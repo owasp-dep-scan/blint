@@ -105,13 +105,31 @@ def fragment_base_name(symbol_name: str) -> str | None:
     return match.group("base") if match else None
 
 
+# The most recent parsed objects and their local function symbols, so the
+# per-function cold-fragment lookups of one binary walk the symbol table
+# only once (see ``_local_function_symbols``).
+_LOCAL_SYMBOL_CACHE: dict[int, tuple[Any, list[Any]]] = {}
+
+
 def _local_function_symbols(parsed_obj: Any) -> list[Any]:
-    """The ELF local function symbols with a size, the shape GCC gives fragments."""
+    """The ELF local function symbols with a size, the shape GCC gives fragments.
+
+    The walk over the whole symbol table is computed once per parsed
+    object and kept in a small module-level cache: every function's
+    cold-fragment lookup asks for the same list, and a binary with many
+    functions beside many symbols would otherwise pay the product. LIEF
+    objects take no Python attributes, so the cache lives beside them;
+    each entry holds the object itself, which keeps its id valid, and
+    only the most recent objects are kept.
+    """
     import lief
 
     if not isinstance(parsed_obj, lief.ELF.Binary):
         return []
-    return [
+    cached = _LOCAL_SYMBOL_CACHE.get(id(parsed_obj))
+    if cached is not None:
+        return cached[1]
+    symbols = [
         symbol
         for symbol in parsed_obj.symbols
         if symbol.type == lief.ELF.Symbol.TYPE.FUNC
@@ -119,6 +137,10 @@ def _local_function_symbols(parsed_obj: Any) -> list[Any]:
         and symbol.size > 0
         and symbol.value
     ]
+    _LOCAL_SYMBOL_CACHE[id(parsed_obj)] = (parsed_obj, symbols)
+    while len(_LOCAL_SYMBOL_CACHE) > 4:
+        _LOCAL_SYMBOL_CACHE.pop(next(iter(_LOCAL_SYMBOL_CACHE)))
+    return symbols
 
 
 def exported_function_addresses(parsed_obj: Any) -> frozenset[int]:

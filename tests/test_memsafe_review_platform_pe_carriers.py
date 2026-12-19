@@ -86,7 +86,7 @@ def test_win32_entries_apply_to_a_pe_without_a_c_runtime_import():
 
 def test_double_free_through_a_callee_saved_carrier_is_found():
     metadata = parse(str(DLL), True)
-    report = analyze_binary(str(DLL), metadata, rules="default", min_confidence="medium")
+    report = analyze_binary(str(DLL), metadata, rules="all", min_confidence="medium")
     double_frees = {
         (f.rule_id, f.address) for f in report.findings if f.rule_id == "BLINT-MS-HEAP-002"
     }

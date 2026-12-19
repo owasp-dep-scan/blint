@@ -472,7 +472,10 @@ def test_production_rules_claim_the_measured_formats():
     assert rules
     for rule_id, rule in rules.items():
         assert rule.formats == frozenset({"elf", "pe", "macho"}), rule_id
-        assert rule.architectures and rule.architectures <= {"x86_64", "aarch64"}, rule_id
+        # Default-on rules add ARM32, measured on the armhf corpus cells;
+        # no rule claims RISC-V 64, MIPS64 or i386.
+        allowed = {"x86_64", "aarch64", "arm32"} if rule.metadata.default_enabled else {"x86_64", "aarch64"}
+        assert rule.architectures and rule.architectures <= allowed, rule_id
 
 
 def test_driver_irp_input_buffer_appears_in_a_finding_trace():

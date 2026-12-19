@@ -26,7 +26,7 @@ HERE = Path(__file__).resolve().parent / "data" / "memory-safety" / "arm64e"
 def _report(arch: str):
     path = HERE / f"pac_epilogue_{arch}.dylib"
     metadata = parse(str(path), True)
-    return metadata, analyze_binary(str(path), metadata, rules="default", min_confidence="medium")
+    return metadata, analyze_binary(str(path), metadata, rules="all", min_confidence="medium")
 
 
 @pytest.mark.parametrize(("arch", "second_free"), [("arm64", 0x504), ("arm64e", 0x570)])
@@ -63,5 +63,5 @@ def test_last_text_function_without_a_size_stops_at_the_end_of_text():
     metadata = parse(str(binary), True)
     function = metadata["disassembled_functions"]["0x13e0::_input_getline_e20"]
     assert function["instruction_count"] == (0x1438 - 0x13E0) // 4
-    report = analyze_binary(str(binary), metadata, rules="default", min_confidence="medium")
+    report = analyze_binary(str(binary), metadata, rules="all", min_confidence="medium")
     assert report.coverage[0].not_assessed == ()

@@ -216,3 +216,73 @@ not read the terminal, and it does not turn a failure into a clean
 result: missing inputs raise, blintdb failures raise, and empty
 discoveries come back with the reason in `coverage`, never as an empty
 document that reads like a successful scan.
+
+## The contract dep-scan reads
+
+dep-scan consumes blint through this API and through the JSON documents
+blint writes. The fields below are the contract: a change to one of them
+is a breaking change for dep-scan. The JSON Schema in
+`blint/data/schema/memory-safety.schema.json` describes the same shapes
+machine-readably, and the tests validate real output against it. The
+dep-scan files named below are where each field is read on dep-scan's
+`master` branch.
+
+- `blint.api.analyze_many(...)` (`packages/xbom-lib/src/xbom_lib/blint.py`):
+  the per-unit `metadata`, `findings`, `reviews`, the batch `coverage`
+  and `unmatched`, and each unit's `memory_safety` report. dep-scan
+  inspects the `analyze_many` signature for a `memory_safety` parameter
+  and degrades when an installed blint lacks it. `blint.api.sbom(...)`
+  supplies the CycloneDX document and its `coverage.notes`.
+- `blint.lib.memsafe.registry.registered_rules`
+  (`depscan/lib/memory_safety_review.py`): the rule ids and the
+  `precision_note` of each rule, which is how dep-scan explains the rules
+  a default run left out. Importing the registry alone sees an empty
+  table; the rules register when the runner module is imported, which
+  dep-scan's `blint.api` import does first in the same process.
+- `blint.config.ignore_directories` (`depscan/lib/bom.py`) and
+  `blint.config.BLINTDB_LOC` / `BLINTDB_REFRESH` (the doctor and the
+  blintdb path).
+- The per-binary `<name>-memory-safety.json` document
+  (`packages/analysis-lib/src/analysis_lib/evidence/adapters/blint_memory_safety.py`):
+  the document-level `binary.path` (which must be under the source root),
+  `blint_version` and `format_version`; `rules[]` with `id`, `cwe`,
+  `default_enabled`, `precision_note` and the `(review)` marker in
+  `title`; `findings[]`; `findings_below_min_confidence` and
+  `min_confidence`; and `coverage[]`. Each finding must carry `rule_id`,
+  `severity`, `confidence`, `fingerprint`, `cwe`, `address` and a
+  `function` with a non-synthetic `name` or an `identity`; dep-scan also
+  reads `finding_id`, `title`, `binary` (architecture, sha256, slice),
+  `source` (`file`, `line`, `column`) and `trace` (`role`, `instruction`,
+  `function_name`) when present. Findings whose rule title carries
+  `(review)` are counted as reviews, never defects.
+- The memory-safety coverage records (same adapter):
+  `binary.architecture`, `binary.sha256`, `binary.slice`,
+  `functions_known`, `functions_analysed`, `complete`, `rules_run`,
+  `not_assessed_counts`, `budget.binary_instructions_used` and the
+  `not_assessed[]` entries (`reason`, `detail`, `name`, `scope`). A
+  coverage record naming no rule that ran is treated as "not assessed",
+  not as clean.
+- The metadata dict of each analyzed unit, in memory
+  (`packages/xbom-lib/src/xbom_lib/blint.py`): `file_path`,
+  `hashes.sha256`, `exe_type`, `arch` or `machine_type`,
+  `security_properties` (with `nx`, `w_xor_x`, `pie`, `relro`, `canary`,
+  `stripped`, `is_signed`, `hardened_runtime`, `aslr`, `dep`, `cfg`,
+  `control_flow_guard`, `cet_ibt`, `cet_shadow_stack`, `fortified`),
+  `security_properties_gaps`, and the `memory_safety` facts block
+  (`sanitizers`, `cfi`, `fortify` with `status`, `cet` with `ibt` and
+  `shstk`, `stack_clash_protection` with `status`). It also reads the
+  names in `functions[]`, `symtab_symbols[]` and `dynamic_symbols[]` for
+  the symbol digest. The digest dep-scan writes (`binary-facts.json`) is
+  read again by `packages/analysis-lib/src/analysis_lib/evidence/adapters/blint.py`.
+- The CycloneDX SBOM blint writes: `metadata.tools` (the blint version)
+  and `metadata.component` with its nested `components`
+  (`depscan/lib/pipeline.py`).
+
+blint also writes fields dep-scan does not read today: `blint.sarif`,
+the document's `suppressed[]` list, the coverage record's
+`mitigation_coverage` block, and the metadata blocks `build_records` and
+`sanitizer_checks` (with its `trap_checks`). The JSON Schema describes
+them as part of this release's output. dep-scan also reads one key blint
+never writes, `memory_safety.cet.shadow_stack`: blint's ELF writer emits
+`ibt` and `shstk`, so that fallback in dep-scan always reads nothing and
+its other two sources decide.
