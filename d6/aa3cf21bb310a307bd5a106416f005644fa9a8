@@ -1,0 +1,37 @@
+tests/test_code_slices.py
+  s_4103536ba0bfe0::t_1f1e376a2532da 136
+pyproject.toml
+  s_4103536ba0bfe0::t_dfdd5f7d895c15 128
+tests/test_memsafe_review_p21_uninit_reads.py
+  s_4103536ba0bfe0::t_1f1e376a2532da 40
+tests/test_memsafe_determinism.py
+  s_4103536ba0bfe0::t_1f1e376a2532da 64
+tests/test_memsafe_frame_fixtures.py
+  s_4103536ba0bfe0::t_1f1e376a2532da 212
+tests/test_memsafe_detectors.py
+  s_4103536ba0bfe0::t_1f1e376a2532da 625,652
+tests/test_memsafe_safe_language.py
+  s_4103536ba0bfe0::t_1f1e376a2532da 198,233,346,385
+tests/test_memsafe_platform.py
+  s_4103536ba0bfe0::t_1f1e376a2532da 491
+tests/conftest.py
+  s_4103536ba0bfe0::t_dfdd5f7d895c15 11,18-20,22-26,28-30,32-35,37-40
+tests/test_memsafe_replay.py
+  s_4103536ba0bfe0::t_1f1e376a2532da 52,78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d6aa3cf21bb310a307bd5a106416f005644fa9a8",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}

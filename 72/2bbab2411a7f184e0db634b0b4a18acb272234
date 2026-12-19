@@ -1,0 +1,26 @@
+blint/lib/gpu_objects.py
+  s_4103536ba0bfe0::t_e4d662afdfbc44 8-9,34-39,41-51,56-59,123,131-137,141-142,144,146,150-153,161-162,164-165,180-182,187-195,197-198,201,203-204,206,209-217,262-265,268,270-276,285-327,341,343-348,358,377-380
+tests/data/gpu/README.md
+  s_4103536ba0bfe0::t_e00ac97aa6bd15 1-28
+tests/test_gpu_objects.py
+  s_4103536ba0bfe0::t_69e3d4d0b66a8e 152-153,156,158,162-279
+  s_4103536ba0bfe0::t_89e8f8938093de 61,134,136-137,140,143-146,148-151,280-285
+blint/lib/indicators.py
+  s_4103536ba0bfe0::t_bbd68c88ce8710 175-176,178-181,183-185,187-192
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "722bbab2411a7f184e0db634b0b4a18acb272234",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
