@@ -1,0 +1,19 @@
+blint/lib/memsafe/detectors/__init__.py
+  s_6d9f98048bd091::t_fc2b1d8aa34b01 26-30,37,40-41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "90b479a6f127735b41720de0076117c46cc51049",
+  "prompts": {},
+  "sessions": {
+    "s_6d9f98048bd091": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_27d2d9b0-f966-481a-ba57-bee6a0a05fe0",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
