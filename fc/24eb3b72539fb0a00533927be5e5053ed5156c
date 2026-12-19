@@ -1,0 +1,21 @@
+tests/test_memsafe_schema.py
+  s_6d9f98048bd091::t_606f800ab1fcce 1-185
+blint/data/schema/memory-safety.schema.json
+  s_6d9f98048bd091::t_25c75334048085 1-1483
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fc24eb3b72539fb0a00533927be5e5053ed5156c",
+  "prompts": {},
+  "sessions": {
+    "s_6d9f98048bd091": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_27d2d9b0-f966-481a-ba57-bee6a0a05fe0",
+        "model": "GLM-5.3"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
