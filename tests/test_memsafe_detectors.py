@@ -622,6 +622,7 @@ def test_null001_labelled(build):
     assert _rules_in(report, "good_checked_malloc") == set()
 
 
+@pytest.mark.memsafe_corpus
 def test_heap005_cpp_families():
     # The C++ fixtures commit for x86_64 -O2 in the subset.
     report = _report("x86_64-O2", "binary__bin08_cpp_families")
@@ -648,6 +649,7 @@ def test_heap005_cpp_families():
     assert "BLINT-MS-HEAP-001" in use_after
 
 
+@pytest.mark.memsafe_corpus
 def test_heap005_cwe762_fixture():
     report = _report("x86_64-O2", "cpp__cwe762_mismatched_family")
     assert "BLINT-MS-HEAP-005" in _rules_in(report, "bad_free_of_new()")

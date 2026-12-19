@@ -61,6 +61,7 @@ def _all_analyses_serialised() -> list[str]:
     return lines
 
 
+@pytest.mark.memsafe_corpus
 def test_a_process_with_a_different_hash_seed_gives_the_same_bytes():
     """The same analyses run in a subprocess with a different
     ``PYTHONHASHSEED`` produce byte-identical output."""

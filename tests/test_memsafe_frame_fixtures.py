@@ -209,6 +209,7 @@ def _every_binary():
         yield str(path), FRAMES_ARCHES[arch], arch
 
 
+@pytest.mark.memsafe_corpus
 def test_every_object_inside_a_dwarf_local_is_bounded_to_its_end():
     """No bound or extent stops short of a local the debug information places.
 

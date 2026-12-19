@@ -488,6 +488,7 @@ def test_driver_irp_input_buffer_appears_in_a_finding_trace():
         assert input_step.address == finding.address
         assert input_step.instruction
 
+@pytest.mark.memsafe_corpus
 def test_windows_pe_unwind_recovers_frames_and_findings():
     """The PE .pdata unwind rows drive frame recovery on Windows x86-64.
 

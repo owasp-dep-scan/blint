@@ -37,6 +37,7 @@ def _uninit(path: Path) -> set[tuple[int, str]]:
     return {(f.address, f.function.name or "") for f in report.findings if f.rule_id == "BLINT-MS-UNINIT-001"}
 
 
+@pytest.mark.memsafe_corpus
 @pytest.mark.parametrize("tree", ["bin", "stripped"])
 def test_unknown_length_copy_from_a_stored_prefix_is_silent(tree):
     found = {address for address, _name in _uninit(ROOT / tree / CPP)}
