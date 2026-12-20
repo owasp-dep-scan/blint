@@ -341,7 +341,7 @@ A native PE's parent component is named from its `OriginalFilename` VERSIONINFO 
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `internal:filename_original` | The `OriginalFilename` the binary declares.                                                                                                        |
 | `internal:filename_on_disk`  | The on-disk name, carried only when it differs from the resource; a mismatch is evidence, not noise.                                               |
-| `internal:version_source`    | `version_info` (the resource), `package_identity` (a manifest), `deployment_identity` (ClickOnce), `assembly_version`/`package_version` (managed). |
+| `internal:version_source`    | `version_info` (the resource, only while the version still comes from it: a native file whose purl a `--src-dir-boms` build BOM supplied reports `package_version`), `package_identity` (a manifest), `deployment_identity` (ClickOnce), `assembly_version`/`package_version` (managed). |
 | `internal:signer_cn`         | The Authenticode signer common name, when a signature block parsed.                                                                                |
 | `internal:signing_class`     | The W2.4 signing class (`commercial_ov`, `microsoft_1st_party`, `self_signed`, ...). Absent when undetermined; absence never reads as `unsigned`.  |
 

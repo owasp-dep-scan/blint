@@ -77,6 +77,22 @@ from blint.lib.utils import (
 from blint.logger import LOG
 
 
+def _overlay_purl_for(
+    symbols_purl_map: dict | None, name: str, generic_purl: str
+) -> str | None:
+    """The build-BOM overlay purl for a file name, or None when it has no entry.
+
+    The overlay holds unversioned ``pkg:nuget/<name>`` keys, so the lookup is
+    tried under the generic purl and under the NuGet key.
+    """
+    if not symbols_purl_map:
+        return None
+    for key in (generic_purl, f"pkg:nuget/{name}"):
+        if overlay := symbols_purl_map.get(key):
+            return overlay
+    return None
+
+
 def default_parent(src_dirs: list[str], symbols_purl_map: dict | None = None) -> Component:
     """
     Creates a default parent Component object for the given source directories.
@@ -117,13 +133,11 @@ def default_parent(src_dirs: list[str], symbols_purl_map: dict | None = None) ->
     # function produces, and the NuGet key the map actually holds. A hit
     # is evidence — a BOM naming the package — not a filename guess, which
     # is why it may still yield a `pkg:nuget` purl here.
-    for key in (purl, f"pkg:nuget/{name}"):
-        if symbols_purl_map and symbols_purl_map.get(key):
-            purl = symbols_purl_map[key]
-            pkg_type = Type.library
-            if "@" in purl:
-                version = purl.split("@")[-1]
-            break
+    if overlay := _overlay_purl_for(symbols_purl_map, name, purl):
+        purl = overlay
+        pkg_type = Type.library
+        if "@" in purl:
+            version = purl.split("@")[-1]
     component = Component(type=pkg_type, name=name, version=version, purl=purl)
     component.bom_ref = RefType(purl)
     return component
@@ -2949,10 +2963,14 @@ def upgrade_parent_to_original_filename(
     stem = stem.strip() or original_filename
     properties = [
         Property(name="internal:filename_original", value=original_filename),
-        Property(name="internal:version_source", value="version_info"),
     ]
+    # default_parent may already have taken the overlay purl under the
+    # on-disk name; the same lookup says so, whatever the purl's type.
+    on_disk_overlay = _overlay_purl_for(
+        symbols_purl_map, parent.name, PackageURL(type="generic", name=parent.name).to_string()
+    )
+    overlay_hit = bool(on_disk_overlay) and on_disk_overlay == str(parent.purl or "")
     renamed = bool(on_disk and on_disk.lower() != original_filename.lower())
-    overlay_hit = False
     if renamed:
         properties.append(Property(name="internal:filename_on_disk", value=on_disk))
         # Re-key the overlay lookup under the resource name; the on-disk
@@ -2977,6 +2995,14 @@ def upgrade_parent_to_original_filename(
             parent.purl = PackageURL(type="generic", name=stem).to_string()
             parent.bom_ref = RefType(parent.purl)
     parent.name = stem
+    # The version is the package's when the overlay supplied the purl and
+    # the resource's otherwise.
+    properties.append(
+        Property(
+            name="internal:version_source",
+            value="package_version" if overlay_hit else "version_info",
+        )
+    )
     parent.properties = (parent.properties or []) + properties
     return parent
 

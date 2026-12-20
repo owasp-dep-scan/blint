@@ -233,6 +233,104 @@ def test_original_filename_overlay_reaches_both_names():
     assert parent.version.root == "2.5.0"
 
 
+def _native_metadata(on_disk: str, original: str) -> dict:
+    return {
+        "file_path": f"/scan/{on_disk}",
+        "name": on_disk,
+        "version_info": {"strings": {"0": {"OriginalFilename": original}}},
+    }
+
+
+def _native_parent(on_disk: str, original: str, overlay: dict | None):
+    from blint.lib.sbom import upgrade_parent_to_original_filename
+
+    parent = default_parent([f"/scan/{on_disk}"], overlay)
+    parent.properties = []
+    upgrade_parent_to_original_filename(parent, _native_metadata(on_disk, original), overlay)
+    return parent, {p.name: p.value for p in parent.properties}
+
+
+def test_original_filename_overlay_under_resource_stem_is_package_version():
+    overlay = {"pkg:nuget/Foo": "pkg:nuget/Foo@2.3.4"}
+    parent, props = _native_parent("vendor.dll", "Foo.dll", overlay)
+    assert parent.purl == "pkg:nuget/Foo@2.3.4"
+    assert parent.version.root == "2.3.4"
+    assert props["internal:version_source"] == "package_version"
+
+
+def test_original_filename_overlay_taken_under_on_disk_name_is_package_version():
+    """default_parent took the overlay purl under the on-disk name, and the
+    resource names the same file (no rename), so no second lookup happens."""
+    overlay = {"pkg:nuget/Foo": "pkg:nuget/Foo@2.3.4"}
+    parent, props = _native_parent("Foo.dll", "Foo.dll", overlay)
+    assert parent.purl == "pkg:nuget/Foo@2.3.4"
+    assert props["internal:version_source"] == "package_version"
+
+
+def test_original_filename_rename_keeps_the_on_disk_overlay_identity():
+    """Only the on-disk name has an overlay entry. The package identity the
+    build BOM gave the file stays, and its version is the package's."""
+    overlay = {"pkg:nuget/vendor": "pkg:nuget/vendor@4.1.0"}
+    parent, props = _native_parent("vendor.dll", "Foo.dll", overlay)
+    assert parent.name == "Foo"
+    assert parent.purl == "pkg:nuget/vendor@4.1.0"
+    assert parent.version.root == "4.1.0"
+    assert props["internal:filename_on_disk"] == "vendor.dll"
+    assert props["internal:version_source"] == "package_version"
+
+
+def test_original_filename_without_overlay_hit_keeps_version_info():
+    overlay = {"pkg:nuget/Unrelated": "pkg:nuget/Unrelated@1.0.0"}
+    for table in (None, overlay):
+        parent, props = _native_parent("vendor.dll", "Foo.dll", table)
+        assert parent.purl == "pkg:generic/Foo"
+        assert parent.version is None
+        assert props["internal:version_source"] == "version_info"
+    parent, props = _native_parent("Foo.dll", "Foo.dll", None)
+    assert props["internal:version_source"] == "version_info"
+
+
+def test_version_source_follows_the_overlay_on_every_identity_path():
+    """Invariant over the parents the overlay scenarios produce: a version
+    that came from the overlay says package_version, and the other sources
+    appear only when the version came from them."""
+    from blint.lib.sbom import upgrade_parent_to_assembly_identity
+
+    overlay = {
+        "pkg:nuget/Foo": "pkg:nuget/Foo@2.3.4",
+        "pkg:nuget/Managed": "pkg:nuget/Managed@5.0.1",
+    }
+    cases = []
+    for on_disk, original, table in (
+        ("vendor.dll", "Foo.dll", overlay),
+        ("Foo.dll", "Foo.dll", overlay),
+        ("vendor.dll", "Foo.dll", None),
+        ("vendor.dll", "Foo.dll", {}),
+        ("Foo.dll", "Foo.dll", None),
+    ):
+        parent, props = _native_parent(on_disk, original, table)
+        cases.append((parent, props, table))
+    for name, table in (("Managed", overlay), ("Other", overlay), ("Managed", None)):
+        parent = default_parent([f"/scan/{name}.dll"], table)
+        parent.properties = []
+        upgrade_parent_to_assembly_identity(
+            parent, {"name": name, "version": "1.0.0.0"}, table
+        )
+        cases.append((parent, {p.name: p.value for p in parent.properties}, table))
+    for parent, props, table in cases:
+        source = props["internal:version_source"]
+        overlay_purls = set((table or {}).values())
+        if str(parent.purl) in overlay_purls:
+            assert source == "package_version", parent.purl
+            assert parent.version.root == str(parent.purl).split("@")[-1]
+        else:
+            assert source in {"version_info", "assembly_version"}, parent.purl
+            if source == "version_info":
+                assert parent.version is None
+            else:
+                assert parent.version.root == "1.0.0.0"
+
+
 def test_original_filename_absent_keeps_filename():
     from blint.lib.sbom import upgrade_parent_to_original_filename
 
