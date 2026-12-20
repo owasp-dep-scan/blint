@@ -1,0 +1,23 @@
+pyproject.toml
+  s_4103536ba0bfe0::t_49c610b754c46b 3
+Info.plist
+  s_4103536ba0bfe0::t_49c610b754c46b 12
+file_version_info.txt
+  s_4103536ba0bfe0::t_49c610b754c46b 10-11,35,40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0dc8f61773ec7d9e7ebccc190060856d20023380",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
