@@ -1,0 +1,23 @@
+docs/CUSTOM_PROPERTIES.md
+  s_4103536ba0bfe0::t_d15deeace0b926 344
+tests/test_sbom_purl.py
+  s_4103536ba0bfe0::t_28b9b7926fc3e3 236-333
+blint/lib/sbom.py
+  s_4103536ba0bfe0::t_d15deeace0b926 80-95,136-140,2967-2972,2998-3005
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3e331529616c24648b1cbbd5b40e4cf8e409e0af",
+  "prompts": {},
+  "sessions": {
+    "s_4103536ba0bfe0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5042ca09-950d-4459-9876-d8af3a8c84cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhu Subramanian <prabhu@appthreat.com>"
+    }
+  }
+}
