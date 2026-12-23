@@ -33,9 +33,11 @@ function, for the detectors and for the escape rules in
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections import deque
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from itertools import accumulate
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from blint.lib.abi import CallingConvention
 from blint.lib.cfg import build_function_cfg
@@ -238,6 +240,60 @@ class FrameObject:
     decl_line: int | None = None
 
 
+class _ObjectIndex:
+    """A frame's objects ordered by start, so an offset is looked up by bisection.
+
+    A frame can hold thousands of objects, and the engine asks for the
+    object at an address every time a call may write through one. The
+    furthest end among the objects up to each position says where a
+    search can stop.
+    """
+
+    def __init__(self, objects: list[FrameObject]) -> None:
+        self.source = objects
+        self.count = len(objects)
+        spans: list[tuple[int, int, int, FrameObject]] = []
+        verified: list[tuple[int, int, int, FrameObject]] = []
+        for position, obj in enumerate(objects):
+            if obj.extent is not None:
+                span = (obj.start, position, obj.start + obj.extent, obj)
+                spans.append(span)
+                verified.append(span)
+            elif obj.bound is not None:
+                spans.append((obj.start, position, obj.start + obj.bound, obj))
+        # Of two objects with one start the first listed is the answer: it
+        # sorts last here, where the search runs downwards, and first
+        # among the verified ones, where it runs upwards.
+        self.spans = sorted(spans, key=lambda span: (span[0], -span[1]))
+        self.verified = sorted(verified, key=lambda span: (span[0], span[1]))
+        self.starts = [span[0] for span in self.spans]
+        self.reach = self._furthest_ends(self.spans)
+        self.verified_reach = self._furthest_ends(self.verified)
+
+    @staticmethod
+    def _furthest_ends(spans: list[tuple[int, int, int, FrameObject]]) -> list[int]:
+        """The greatest end among the spans up to and including each one."""
+        return list(accumulate((span[2] for span in spans), max))
+
+    def nearest(self, offset: int) -> FrameObject | None:
+        """The object starting nearest below ``offset`` whose span holds it."""
+        position = bisect_right(self.starts, offset) - 1
+        while position >= 0 and self.reach[position] > offset:
+            _start, _listed, end, obj = self.spans[position]
+            if offset < end:
+                return obj
+            position -= 1
+        return None
+
+    def lowest_verified(self, offset: int) -> FrameObject | None:
+        """The lowest object with a verified extent that holds ``offset``."""
+        position = bisect_right(self.verified_reach, offset)
+        if position == len(self.verified):
+            return None
+        start, _listed, _end, obj = self.verified[position]
+        return obj if start <= offset else None
+
+
 @dataclass
 class FrameLayout:
     """The recovered frame of one function."""
@@ -272,6 +328,16 @@ class FrameLayout:
     cfa_agrees: bool | None = None
     disagreements: list[str] = field(default_factory=list)
     unassessed: list[str] = field(default_factory=list)
+    # Not a field: the serialised layout and its comparisons leave the index out.
+    _index: ClassVar[_ObjectIndex | None] = None
+
+    def _object_index(self) -> _ObjectIndex:
+        """The lookup index over ``objects``, rebuilt when the list is replaced or grows."""
+        index = self._index
+        if index is None or index.source is not self.objects or index.count != len(self.objects):
+            index = _ObjectIndex(self.objects)
+            self.__dict__["_index"] = index
+        return index
 
     @property
     def alloca_addresses(self) -> frozenset[int]:
@@ -290,24 +356,11 @@ class FrameLayout:
         piece; :meth:`verified_object_containing` gives the enclosing
         object when one is verified.
         """
-        found = None
-        for obj in self.objects:
-            end = obj.start + obj.extent if obj.extent is not None else (obj.start + obj.bound if obj.bound is not None else None)
-            if end is None:
-                continue
-            if obj.start <= offset < end and (found is None or obj.start > found.start):
-                found = obj
-        return found
+        return self._object_index().nearest(offset)
 
     def verified_object_containing(self, offset: int) -> FrameObject | None:
         """The lowest object with a verified extent whose bytes hold ``offset``."""
-        found = None
-        for obj in self.objects:
-            if obj.extent is None:
-                continue
-            if obj.start <= offset < obj.start + obj.extent and (found is None or obj.start < found.start):
-                found = obj
-        return found
+        return self._object_index().lowest_verified(offset)
 
     def object_at_offset(self, offset: int) -> FrameObject | None:
         """The object whose start is exactly ``offset``, if there is one."""

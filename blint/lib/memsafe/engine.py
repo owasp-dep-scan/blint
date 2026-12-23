@@ -318,7 +318,7 @@ def analyze_function(
             converged=False,
             reason=reason or "abi_not_modelled",
         )
-    lookup = dict(import_lookup) if import_lookup else call_name_lookup(parsed_obj)
+    lookup = import_lookup if import_lookup else call_name_lookup(parsed_obj)
     try:
         instructions = decode_binary_function(
             parsed_obj,

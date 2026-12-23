@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+from collections import ChainMap
 from dataclasses import dataclass, field
 
 from blint.lib.languages import CROSSING_LANGUAGES, GO, SAFE_LANGUAGES, C
@@ -448,8 +449,8 @@ def panic_functions_of(analysis: object, call_names: dict[int, str], import_name
     fixed_point = getattr(analysis, "fixed_point", None)
     if fixed_point is None:
         return PanicSinks()
-    names = dict(getattr(fixed_point, "call_names", None) or {})
-    names.update(call_names or {})
+    # A view, not a copy: both maps name every function of the binary.
+    names = ChainMap(call_names or {}, getattr(fixed_point, "call_names", None) or {})
     for first, last in fixed_point.blocks:
         carriers: dict[str, int] = {}
         address_registers: dict[str, int] = {}

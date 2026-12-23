@@ -45,8 +45,10 @@ definitions.
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Collection, Iterable, Mapping
+from collections import deque
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
+from itertools import islice
 from typing import Any
 
 from blint.lib.memsafe.apis import ApiSummaryProvider, MemoryReader, format_argument_is_constant
@@ -318,6 +320,47 @@ def _elf_is_executable(parsed_obj: Any) -> bool:
 # -- the chained provider --------------------------------------------------------
 
 
+class _SummaryView(Mapping[int, "CallSummary | None"]):
+    """The summaries one component's analyses run under, without copying them.
+
+    ``ledger`` holds, per function address, the position its summary was
+    added at and the summary. The pass only ever appends to it, so its
+    length when the view is made marks the summaries the view answers
+    with, and later additions stay invisible to it. ``overlay`` holds the
+    component's own summaries of the round before. Every function's
+    provider keeps its view, so a copy of the summaries in each would cost
+    time and memory quadratic in the number of functions.
+    """
+
+    __slots__ = ("_ledger", "_limit", "_overlay")
+
+    def __init__(
+        self,
+        ledger: Mapping[int, tuple[int, CallSummary]],
+        overlay: Mapping[int, CallSummary | None] | None = None,
+    ) -> None:
+        self._ledger = ledger
+        self._limit = len(ledger)
+        self._overlay = dict(overlay or {})
+
+    def __getitem__(self, address: int) -> CallSummary | None:
+        if address in self._overlay:
+            return self._overlay[address]
+        position, summary = self._ledger[address]
+        if position >= self._limit:
+            raise KeyError(address)
+        return summary
+
+    def __iter__(self) -> Iterator[int]:
+        for address in islice(self._ledger, self._limit):
+            if address not in self._overlay:
+                yield address
+        yield from self._overlay
+
+    def __len__(self) -> int:
+        return sum(1 for _address in self)
+
+
 class FunctionSummaryProvider:
     """The provider the pass runs the engine with.
 
@@ -335,7 +378,7 @@ class FunctionSummaryProvider:
         fallback: ApiSummaryProvider,
     ) -> None:
         self._targets = targets
-        self._summaries = dict(summaries)
+        self._summaries = summaries if isinstance(summaries, _SummaryView) else dict(summaries)
         self._fallback = fallback
 
     @property
@@ -1392,6 +1435,75 @@ def _join_writes(left: WriteLength | None, right: WriteLength) -> WriteLength:
 # -- the free facts over paths ---------------------------------------------------
 
 
+def _block_successors(fx: Any) -> dict[int, list[int]]:
+    """The settled blocks' successors the walk reached, by block."""
+    return {
+        block: [succ for succ in fx.edge_states.get(block, {}) if succ in fx.entry_states]
+        for block in sorted(fx.entry_states)
+    }
+
+
+def _every_path_facts(
+    successors: Mapping[int, list[int]],
+    gained: Mapping[tuple[int, int], set[int]],
+    param_count: int,
+) -> dict[int, set[int]]:
+    """The facts that hold on every path to each block's start.
+
+    ``gained`` names what each edge adds to the facts at its source
+    block; nothing removes a fact. The entry block starts with none and
+    every other block with all, and each block meets over its incoming
+    edges. A block is read again only when the facts at its start shrank,
+    which happens at most ``param_count`` times, so the cost follows the
+    number of edges.
+    """
+    facts = {block: set(range(param_count)) for block in successors}
+    if 0 in facts:
+        facts[0] = set()
+    work = deque(successors)
+    queued = set(work)
+    while work:
+        block = work.popleft()
+        queued.discard(block)
+        for succ in successors[block]:
+            if succ == 0:
+                # The function is also entered from its caller there, with
+                # nothing done yet.
+                continue
+            met = facts[succ] & (facts[block] | gained[(block, succ)])
+            if met != facts[succ]:
+                facts[succ] = met
+                if succ not in queued:
+                    queued.add(succ)
+                    work.append(succ)
+    return facts
+
+
+def _some_path_facts(
+    successors: Mapping[int, list[int]],
+    apply_block: Callable[[int, set[int]], set[int]],
+) -> dict[int, set[int]]:
+    """The facts that hold on some path to each block's start.
+
+    Every block starts with none and joins what ``apply_block`` makes of
+    the facts at each predecessor's start.
+    """
+    facts: dict[int, set[int]] = {block: set() for block in successors}
+    work = deque(successors)
+    queued = set(work)
+    while work:
+        block = work.popleft()
+        queued.discard(block)
+        leaving = apply_block(block, facts[block])
+        for succ in successors[block]:
+            if not leaving <= facts[succ]:
+                facts[succ] = facts[succ] | leaving
+                if succ not in queued:
+                    queued.add(succ)
+                    work.append(succ)
+    return facts
+
+
 def _free_facts(fx: Any, walk: _Walk, param_count: int) -> tuple[set[int], set[int]]:
     """The parameters freed on every path to a return, and on some path.
 
@@ -1404,6 +1516,13 @@ def _free_facts(fx: Any, walk: _Walk, param_count: int) -> tuple[set[int], set[i
     return does. Both facts move in one direction, so the iteration
     terminates.
     """
+    # The caller regains control where the function returns, and where
+    # a tail jump hands it to a callee that comes back: those are the
+    # return points, and the every-path fact meets over all of them. A
+    # function with none never comes back, and no free fact matters.
+    return_points = _return_points(walk)
+    if not return_points:
+        return set(), set()
     # The NULL-guard's zero edge proves the object absent, which counts
     # toward the every-path free of a parameter the function frees; for
     # anything else the branch tests a flag or a counter, and proves
@@ -1414,101 +1533,60 @@ def _free_facts(fx: Any, walk: _Walk, param_count: int) -> tuple[set[int], set[i
         for param, _certain in events
         if param is not None
     }
-    blocks = sorted(fx.entry_states)
-    must_in: dict[int, set[int]] = {block: set(range(param_count)) for block in blocks}
-    may_in: dict[int, set[int]] = {block: set() for block in blocks}
-    if 0 in must_in:
-        must_in[0] = set()
-    edge_out: dict[tuple[int, int], tuple[set[int], set[int]]] = {}
-    for _round in range(len(blocks) + 2):
-        changed = False
-        for block in blocks:
-            for succ in fx.edge_states.get(block, {}):
-                facts = _block_edge_facts(
-                    fx, block, succ, walk, must_in[block], may_in[block], param_count, freed_somewhere
-                )
-                if edge_out.get((block, succ)) != facts:
-                    edge_out[(block, succ)] = facts
-                    changed = True
-        for block in blocks:
-            preds = [src for (src, dst) in edge_out if dst == block]
-            if not preds:
-                continue
-            # The entry block is also entered from the caller, with
-            # nothing freed, so its must-facts stay empty; a back edge
-            # into it still brings the frees some path made.
-            joined_must: set[int] = set() if block == 0 else set(range(param_count))
-            joined_may: set[int] = set()
-            for src in preds:
-                out_must, out_may = edge_out[(src, block)]
-                joined_must &= out_must
-                joined_may |= out_may
-            if joined_must != must_in[block]:
-                must_in[block] = joined_must
-                changed = True
-            if joined_may != may_in[block]:
-                may_in[block] = joined_may
-                changed = True
-        if not changed:
-            break
-    # The caller regains control where the function returns, and where
-    # a tail jump hands it to a callee that comes back: those are the
-    # return points, and the every-path fact meets over all of them. A
-    # function with none never comes back, and no free fact matters.
-    return_points = _return_points(walk)
-    if not return_points:
-        return set(), set()
+    successors = _block_successors(fx)
+    events_of = {block: _block_free_events(fx, block, walk) for block in successors}
+    certain = {
+        block: {param for param, sure in events if sure and param is not UNCERTAIN_FREE}
+        for block, events in events_of.items()
+    }
+    gained = {
+        (block, succ): certain[block] | _absent_on_edge(fx, block, succ, walk, freed_somewhere)
+        for block, succs in successors.items()
+        for succ in succs
+    }
+
+    def may_after(block: int, facts: set[int]) -> set[int]:
+        """The may facts at the block's end, its free events applied in order."""
+        out = set(facts)
+        for param, _certain in events_of[block]:
+            if param is UNCERTAIN_FREE:
+                # Any object the function holds may be that pointer.
+                out = set(range(param_count))
+            else:
+                out.add(param)
+        return out
+
+    must_in = _every_path_facts(successors, gained, param_count)
+    may_in = _some_path_facts(successors, may_after)
     return_must: set[int] = set(range(param_count))
     return_may: set[int] = set()
     for block in sorted(return_points):
-        out_must, out_may = _block_edge_facts(
-            fx, block, None, walk, must_in[block], may_in[block], param_count, freed_somewhere
-        )
-        return_must &= out_must
-        return_may |= out_may
+        return_must &= must_in[block] | certain[block]
+        return_may |= may_after(block, may_in[block])
     return return_must, return_may
 
 
-def _block_edge_facts(
-    fx: Any,
-    block: int,
-    succ: int | None,
-    walk: _Walk,
-    in_must: set[int],
-    in_may: set[int],
-    param_count: int,
-    freed_somewhere: set[int] = frozenset(),
-) -> tuple[set[int], set[int]]:
-    """The free facts on one edge out of a block, its events applied.
-
-    A certain free sets both facts for its parameter. A may-only free
-    sets the may fact. An uncertain free, of a pointer the state could
-    not name, sets the may fact for every parameter: any object the
-    function holds may be that pointer. A prior certain free is never
-    undone, because the object was already freed on that path. A
-    NULL-guard branch's zero edge carries the proof that the guarded
-    parameter's object is absent.
-    """
-    out_must = set(in_must)
-    out_may = set(in_may)
+def _block_free_events(fx: Any, block: int, walk: _Walk) -> list[tuple[int | None, bool]]:
+    """The free events of one block, in instruction order."""
     first, last = fx.blocks[block]
-    for index in range(first, last + 1):
-        for param, certain in walk.free_events.get(fx.instructions[index].address, []):
-            if param is UNCERTAIN_FREE:
-                out_may = set(range(param_count))
-                continue
-            out_may.add(param)
-            if certain:
-                out_must.add(param)
-    if succ is not None:
-        guard = walk.guards.get(fx.instructions[last].address)
-        if guard is not None:
-            param, zero_edge = guard
-            kind = next((k for dst, k in fx.successors.get(block, ()) if dst == succ), "")
-            holds_zero = (kind == "conditional") == (zero_edge == "taken")
-            if holds_zero and param in freed_somewhere:
-                out_must = out_must | {param}
-    return out_must, out_may
+    return [
+        event
+        for index in range(first, last + 1)
+        for event in walk.free_events.get(fx.instructions[index].address, ())
+    ]
+
+
+def _absent_on_edge(
+    fx: Any, block: int, succ: int, walk: _Walk, freed_somewhere: set[int]
+) -> set[int]:
+    """The parameter whose object a NULL-guard proves absent on one edge, if any."""
+    guard = walk.guards.get(fx.instructions[fx.blocks[block][1]].address)
+    if guard is None:
+        return set()
+    param, zero_edge = guard
+    kind = next((k for dst, k in fx.successors.get(block, ()) if dst == succ), "")
+    holds_zero = (kind == "conditional") == (zero_edge == "taken")
+    return {param} if holds_zero and param in freed_somewhere else set()
 
 
 def _written_facts(
@@ -1533,45 +1611,24 @@ def _written_facts(
     """
     if events is None:
         events = walk.write_events
-    blocks = sorted(fx.entry_states)
-    written_in: dict[int, set[int]] = {block: set(range(param_count)) for block in blocks}
-    if 0 in written_in:
-        written_in[0] = set()
-    edge_out: dict[tuple[int, int], set[int]] = {}
-    for _round in range(len(blocks) + 2):
-        changed = False
-        for block in blocks:
-            for succ in fx.edge_states.get(block, {}):
-                if assume is not None and not _edge_allowed(fx, block, succ, assume):
-                    continue
-                out = set(written_in[block])
-                first, last = fx.blocks[block]
-                for index in range(first, last + 1):
-                    out |= events.get(fx.instructions[index].address, set())
-                if edge_out.get((block, succ)) != out:
-                    edge_out[(block, succ)] = out
-                    changed = True
-        for block in blocks:
-            preds = [src for (src, dst) in edge_out if dst == block]
-            if not preds or block == 0:
-                continue
-            joined: set[int] = set(range(param_count))
-            for pred in preds:
-                joined &= edge_out[(pred, block)]
-            if joined != written_in[block]:
-                written_in[block] = joined
-                changed = True
-        if not changed:
-            break
-    return_points = _return_points(walk)
-    exact_everywhere: set[int] = set(range(param_count))
-    for block in sorted(return_points):
-        out = set(written_in[block])
+    successors = _block_successors(fx)
+    written: dict[int, set[int]] = {}
+    for block in successors:
         first, last = fx.blocks[block]
-        for index in range(first, last + 1):
-            out |= events.get(fx.instructions[index].address, set())
-        exact_everywhere &= out
-    return exact_everywhere
+        written[block] = set().union(
+            *(events.get(fx.instructions[index].address, ()) for index in range(first, last + 1))
+        )
+    if assume is not None:
+        successors = {
+            block: [succ for succ in succs if _edge_allowed(fx, block, succ, assume)]
+            for block, succs in successors.items()
+        }
+    gained = {(block, succ): written[block] for block, succs in successors.items() for succ in succs}
+    written_in = _every_path_facts(successors, gained, param_count)
+    everywhere: set[int] = set(range(param_count))
+    for block in sorted(_return_points(walk)):
+        everywhere &= written_in[block] | written[block]
+    return everywhere
 
 
 def _edge_allowed(fx: Any, block: int, succ: int, assume: tuple[int, bool]) -> bool:
@@ -1937,6 +1994,7 @@ def analyze_binary(
     # after every component it reaches, so callees are summarised
     # before their callers.
     steps_taken = 0
+    ledger: dict[int, tuple[int, CallSummary]] = {}
     for component in components:
         if max_steps and steps_taken >= max_steps:
             out.budget_hit = True
@@ -1949,6 +2007,7 @@ def analyze_binary(
                 targets,
                 fallback,
                 out,
+                ledger,
                 arch_target,
                 call_names=call_names,
                 debug_info=debug_info,
@@ -1978,6 +2037,7 @@ def _analyse_component(
     targets: CallTargets,
     fallback: ApiSummaryProvider,
     out: BinaryAnalysis,
+    ledger: dict[int, tuple[int, CallSummary]],
     arch_target: str,
     *,
     call_names: Mapping[int, str] | None,
@@ -2005,9 +2065,11 @@ def _analyse_component(
     until they stop changing or the bound is hit. On the bound every
     member falls back to no summary. The analyses of a stable round
     are the final ones: they already ran under the settled provider.
+
+    ``ledger`` lists the summaries of the components before this one in
+    the order they were added, for the views the providers read; the
+    component's own are added to it once they are final.
     """
-    members = set(component)
-    outside = {address: summary for address, summary in out.summaries.items() if address not in members}
     previous: dict[int, CallSummary | None] = {}
     analyses: dict[int, FunctionAnalysis] = {}
     # The round whose summaries first agreed with the round before in
@@ -2019,7 +2081,7 @@ def _analyse_component(
         iteration += 1
         if settled_at is None and iteration > MAX_COMPONENT_ITERATIONS:
             break
-        provider = FunctionSummaryProvider(targets, {**outside, **previous}, fallback)
+        provider = FunctionSummaryProvider(targets, _SummaryView(ledger, previous), fallback)
         current: dict[int, CallSummary | None] = {}
         statuses: dict[int, str] = {}
         for address in sorted(component):
@@ -2057,15 +2119,17 @@ def _analyse_component(
             current == previous or not recursive or iteration - settled_at >= MAX_COMPONENT_ITERATIONS
         ):
             for address in sorted(component):
-                if current[address] is not None:
-                    out.summaries[address] = current[address]
+                summary = current[address]
+                if summary is not None:
+                    out.summaries[address] = summary
+                    ledger[address] = (len(ledger), summary)
                 out.summary_status[address] = statuses[address]
                 out.analyses[address] = analyses[address]
             return settled_at
         previous = current
     # The bound: no member keeps a summary, and every member's analysis
     # runs again under the provider without the component's summaries.
-    provider = FunctionSummaryProvider(targets, outside, fallback)
+    provider = FunctionSummaryProvider(targets, _SummaryView(ledger), fallback)
     for address in sorted(component):
         analysis = _analyse_one(
             parsed_obj,

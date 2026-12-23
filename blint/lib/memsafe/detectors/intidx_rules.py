@@ -11,6 +11,9 @@ state proves: an unknown index says nothing either way.
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
+from itertools import accumulate
+
 from blint.lib.memsafe.detectors import common
 from blint.lib.memsafe.detectors.copy_rules import _backward_chain, _frame_piece, _plain_entry
 from blint.lib.memsafe.detectors.nullfmt_rules import _dominators
@@ -43,11 +46,11 @@ def _metadata_address(value) -> int | None:
     return None
 
 
-def _exported_function_starts(ctx) -> set[int]:
+def _exported_function_starts(metadata) -> set[int]:
     """Function starts the binary exports, the strongest real-definition evidence."""
     starts: set[int] = set()
     for bucket in ("functions", "exports", "symtab_symbols", "dynamic_symbols"):
-        for entry in ctx.metadata.get(bucket) or ():
+        for entry in metadata.get(bucket) or ():
             if not isinstance(entry, dict):
                 continue
             address = _metadata_address(
@@ -59,6 +62,61 @@ def _exported_function_starts(ctx) -> set[int]:
             if entry.get("is_exported") or "EXPORTED" in flags.upper():
                 starts.add(address)
     return starts
+
+
+class _FunctionRanges:
+    """The binary's sized functions and exported starts, ordered for lookup."""
+
+    def __init__(self, metadata) -> None:
+        self.exported = _exported_function_starts(metadata)
+        self.exported_order = sorted(self.exported)
+        ranges = []
+        for entry in metadata.get("functions") or ():
+            if not isinstance(entry, dict):
+                continue
+            start = _metadata_address(entry.get("address"))
+            size = entry.get("size")
+            if start is None or not isinstance(size, int) or size <= 0:
+                continue
+            ranges.append((start, start + size))
+        self.ranges = sorted(ranges)
+        self.starts = [start for start, _end in self.ranges]
+        # The furthest end among the ranges up to each one: a search
+        # downwards stops where none left can reach the address.
+        self.reach = list(accumulate((end for _start, end in self.ranges), max))
+
+    def containing(self, address: int):
+        """Every range that starts below ``address`` and ends past it."""
+        position = bisect_left(self.starts, address) - 1
+        while position >= 0 and self.reach[position] > address:
+            if self.ranges[position][1] > address:
+                yield self.ranges[position]
+            position -= 1
+
+    def exports_inside(self, start: int, end: int, besides: int) -> bool:
+        """Whether an exported function other than ``besides`` starts strictly inside a range."""
+        first = bisect_right(self.exported_order, start)
+        count = bisect_left(self.exported_order, end) - first
+        if start < besides < end and besides in self.exported:
+            count -= 1
+        return count > 0
+
+
+def _function_ranges(ctx) -> _FunctionRanges:
+    """The binary's function ranges, built once and kept on the shared summary provider.
+
+    Reading them from the metadata for every function a rule looks at
+    made the rules quadratic in the number of functions.
+    """
+    provider = getattr(ctx, "summary_provider", None)
+    cached = getattr(provider, "_function_ranges", None)
+    if cached is None:
+        cached = _FunctionRanges(ctx.metadata)
+        try:
+            object.__setattr__(provider, "_function_ranges", cached)
+        except Exception:
+            pass
+    return cached
 
 
 def _is_fragment(ctx) -> bool:
@@ -75,27 +133,15 @@ def _is_fragment(ctx) -> bool:
     function stays a fragment.
     """
     start = ctx.function.start
-    exported = _exported_function_starts(ctx)
-    for entry in ctx.metadata.get("functions") or ():
-        if not isinstance(entry, dict):
-            continue
-        other = _metadata_address(entry.get("address"))
-        size = entry.get("size")
-        if other is None or not isinstance(size, int) or size <= 0:
-            continue
-        end = other + size
-        if not (other < start < end):
-            continue
+    functions = _function_ranges(ctx)
+    for other, end in functions.containing(start):
         # A coherent function range contains its own export at most and
         # no other exported function start inside it. An unwind-gap
         # size that swallows a whole run of exported functions is not a
         # containing function.
-        contained_exports = {
-            address
-            for address in exported
-            if other <= address < end and address not in (other, start)
-        }
-        if contained_exports or (start in exported and other not in exported):
+        if functions.exports_inside(other, end, start) or (
+            start in functions.exported and other not in functions.exported
+        ):
             continue
         return True
     return False

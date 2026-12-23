@@ -11,12 +11,14 @@ that reaches it.
 
 from __future__ import annotations
 
+import contextlib
 import re
 
 from blint.lib.memsafe.detectors import common
 from blint.lib.memsafe.isa.model import InstructionKind, MemoryDirection
 from blint.lib.memsafe.model import Confidence, Severity, TraceRole
 from blint.lib.memsafe.registry import FunctionContext
+from blint.lib.memsafe.replay import BlockReplay
 from blint.lib.memsafe.state import Pointer, RegionKind
 
 COPY_002_NAMES = frozenset(
@@ -656,7 +658,31 @@ def _same_pointer(left, right) -> bool:
     )
 
 
-def _slot_survives_call(fx, call, slot: int) -> bool:
+# The blocks whose replayed states one function's chains keep.
+_REPLAYED_BLOCKS = 16
+
+
+def _block_replay(ctx, fx, block):
+    """The shared replay of one block, for the definition chains of one function.
+
+    The rules start a chain at every access and argument they look at,
+    and each chain reads states at instruction after instruction.
+    """
+    cached = getattr(ctx, "_block_replays", None)
+    if cached is None or cached[0] is not fx:
+        cached = (fx, {})
+        with contextlib.suppress(Exception):
+            object.__setattr__(ctx, "_block_replays", cached)
+    replays = cached[1]
+    replay = replays.pop(block, None) or BlockReplay(fx, block)
+    # The most recently used block goes last, and the first one is dropped.
+    replays[block] = replay
+    if len(replays) > _REPLAYED_BLOCKS:
+        del replays[next(iter(replays))]
+    return replay
+
+
+def _slot_survives_call(fx, replay, index: int, slot: int) -> bool:
     """Whether the engine keeps a frame slot's content across one call.
 
     The fixed point forgets a slot a callee may write (its address
@@ -664,11 +690,10 @@ def _slot_survives_call(fx, call, slot: int) -> bool:
     slot holding the same content before and after the call keeps
     its definition from before it.
     """
-    from blint.lib.memsafe.replay import state_after, state_before
     from blint.lib.memsafe.state import _canonical_offset
 
-    before = state_before(fx, call.address)
-    after = state_after(fx, call.address)
+    before = replay.before(index)
+    after = replay.after(index)
     if before is None or after is None:
         return False
     key = _canonical_offset(slot, fx.ctx.ptr_width)
@@ -689,12 +714,11 @@ _CYCLE = ("cycle", None)
 _NULL = ("null", None)
 
 
-def _constant_written(fx, ins, family=None, slot=None):
+def _constant_written(fx, replay, index: int, family=None, slot=None):
     """The constant one instruction leaves in a register or frame slot, if any."""
     from blint.lib.memsafe import domain
-    from blint.lib.memsafe.replay import state_after
 
-    state = state_after(fx, ins.address)
+    state = replay.after(index)
     if state is None:
         return None
     if family is not None:
@@ -784,10 +808,10 @@ def _chain_from(
     null_neutral,
 ):
     """One block's part of :func:`_backward_chain`, from ``index`` back."""
-    from blint.lib.memsafe.replay import state_before
     from blint.lib.memsafe.transfer import _resolve_address
 
     first = fx.blocks[block][0]
+    replay = _block_replay(ctx, fx, block)
     while index >= first:
         budget[0] -= 1
         if budget[0] < 0:
@@ -802,7 +826,7 @@ def _chain_from(
             if slot is not None:
                 # A slot keeps its definition across a call only when
                 # the engine shows the callee left it alone.
-                if _slot_survives_call(fx, ins, slot):
+                if _slot_survives_call(fx, replay, index + 1, slot):
                     continue
                 return _UNKNOWN
             if current in preserve:
@@ -812,7 +836,7 @@ def _chain_from(
             return ("call", ins.address)
         if slot is not None:
             # Looking for the store that filled the slot.
-            state = state_before(fx, ins.address)
+            state = replay.before(index + 1)
             if state is None:
                 continue
             for mem in ins.memory:
@@ -842,7 +866,7 @@ def _chain_from(
                     if (
                         null_neutral
                         and not sources
-                        and _constant_written(fx, ins, slot=slot) == 0
+                        and _constant_written(fx, replay, index + 1, slot=slot) == 0
                     ):
                         return _NULL
                     return _UNKNOWN
@@ -857,7 +881,7 @@ def _chain_from(
             # The length was adjusted after the call that produced
             # it (``strlen(s) + 1`` is not the source's length).
             return _UNKNOWN
-        constant = _constant_written(fx, ins, family=current)
+        constant = _constant_written(fx, replay, index + 1, family=current)
         if constant is not None:
             # ``xor eax, eax``, ``mov w0, #0``, a load of a constant:
             # the value is defined here, not moved from anywhere.
@@ -874,7 +898,7 @@ def _chain_from(
                 return _UNKNOWN
             current = reads[0].family
             continue
-        state = state_before(fx, ins.address)
+        state = replay.before(index + 1)
         found_slot = None
         if state is not None:
             for mem in ins.memory:
