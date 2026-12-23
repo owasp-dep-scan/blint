@@ -1,0 +1,42 @@
+blint/lib/memsafe/driver.py
+  s_2d6747e974cd3c::t_2c71feef2ac78d 520-522
+blint/lib/memsafe/engine.py
+  s_2d6747e974cd3c::t_2c71feef2ac78d 321
+blint/lib/memsafe/frames.py
+  s_2d6747e974cd3c::t_2c71feef2ac78d 36,39-40,243-296,333-337,340,359,363
+  s_2d6747e974cd3c::t_90ce83c465d7c7 331-332,338-339
+tests/test_memsafe_scaling.py
+  s_2d6747e974cd3c::t_68c2c6ca7ed38b 36-38,41-43,59,62,73-76,92-95,101-105,109-111,114-118,137-139,194-196,222-224,243-245,258-259,301-303
+  s_2d6747e974cd3c::t_2b6f2ea9f91559 1-35,39-40,44-58,60-61,63-72,77-91,96-100,106-108,112-113,119-136,140-143,154-161,163-193,197-221,225-242,246-257,260-300,304-307
+  s_2d6747e974cd3c::t_1bccd8c6add0ef 144-153,162
+  s_2d6747e974cd3c::t_45478cabdcf779 308-357
+blint/lib/memsafe/detectors/copy_rules.py
+  s_2d6747e974cd3c::t_88485654fb2f1d 661-685,695-696,717,721,814,829,839,869,884,901
+  s_2d6747e974cd3c::t_22a62c25bc9ba5 14,21
+blint/lib/memsafe/safe_language.py
+  s_2d6747e974cd3c::t_42a499472369d0 452-453
+  s_2d6747e974cd3c::t_2b6f2ea9f91559 19
+blint/lib/memsafe/summaries.py
+  s_2d6747e974cd3c::t_2c71feef2ac78d 48-49,51,323-363,381,1438-1506,1519-1525,1536-1560,1564-1565,1569-1570,1572-1589,1614-1616,1618-1631,1997,2010,2040,2068-2071,2084,2122-2125,2132
+blint/lib/memsafe/replay.py
+  s_2d6747e974cd3c::t_88485654fb2f1d 353-414
+blint/lib/memsafe/detectors/intidx_rules.py
+  s_2d6747e974cd3c::t_2c71feef2ac78d 14-16,49,53,67-110,112-121,136-137,142-144
+  s_2d6747e974cd3c::t_474bc8699284aa 111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "38e3abaad5528ec77c00f0cba60a74d4c6dbfc41",
+  "prompts": {},
+  "sessions": {
+    "s_2d6747e974cd3c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6e197072-7144-4f6f-85ae-2445691d5135",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
