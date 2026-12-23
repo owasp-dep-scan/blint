@@ -517,7 +517,9 @@ def analyze_cfg(
             instructions=instructions,
             index_of=dict(index_of),
             ctx=ctx,
-            call_names=dict(call_names) if call_names is not None else None,
+            # Shared, not copied: the map names every function of the binary
+            # and every function's fixed point keeps it.
+            call_names=call_names,
         )
         if ctx.frame is not None and ctx.frame.alloca_sites:
             _settle_alloca_extents(ctx.frame, analysis.fixed_point)

@@ -350,6 +350,68 @@ def state_after(
     return state
 
 
+# How many instructions back from the furthest one read a BlockReplay keeps.
+REPLAY_WINDOW = 128
+
+
+class BlockReplay:
+    """The states inside one settled block, for a reader that asks at many instructions.
+
+    :meth:`before` and :meth:`after` answer as :func:`state_before` and
+    :func:`state_after` do, which replay the block from its start for
+    every question. This keeps the states of the last
+    :data:`REPLAY_WINDOW` instructions it stepped, so a walk backwards
+    over a block steps each instruction once, and a later question
+    further on continues from where the replay stands. It reads the
+    fixed point as it is, so it is only for readers that run after the
+    fixed point is final.
+    """
+
+    def __init__(self, fx: FixedPoint, block: int) -> None:
+        self.fx = fx
+        self.block = block
+        self._restart()
+
+    def _restart(self) -> None:
+        self._low = self.fx.blocks[self.block][0]
+        # The states before the instructions from ``_low`` on; None is
+        # the point past an event that ends the block's walk.
+        self._states: list[AbstractState | None] = []
+        entry = self.fx.entry_states.get(self.block)
+        self._states.append(entry.copy() if entry is not None else None)
+
+    def _state_at(self, index: int) -> AbstractState | None:
+        """The kept state before the instruction at ``index``, stepping up to it."""
+        if index < self._low:
+            self._restart()
+        while self._low + len(self._states) <= index:
+            state = self._states[-1]
+            if state is None:
+                return None
+            position = self._low + len(self._states) - 1
+            state = state.copy()
+            event = _step_replay(state, self.fx.instructions[position], self.fx, self.block, None)
+            ended = event in (_NO_RETURN, _TAIL_CALL, _RETURN)
+            self._states.append(None if ended else state)
+            if len(self._states) >= 2 * REPLAY_WINDOW:
+                del self._states[:REPLAY_WINDOW]
+                self._low += REPLAY_WINDOW
+        return self._states[index - self._low]
+
+    def before(self, index: int) -> AbstractState | None:
+        """A copy of the state before the instruction at ``index``."""
+        state = self._state_at(index)
+        return state.copy() if state is not None else None
+
+    def after(self, index: int) -> AbstractState | None:
+        """The state after the instruction at ``index``."""
+        state = self.before(index)
+        if state is None:
+            return None
+        event = _step_replay(state, self.fx.instructions[index], self.fx, self.block, None)
+        return None if event in (_NO_RETURN, _TAIL_CALL) else state
+
+
 def taken_edge_state(
     fx: FixedPoint,
     address: int,
