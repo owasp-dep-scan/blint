@@ -1,0 +1,25 @@
+tests/test_funcdisc_pe_i386.py
+  s_70304689214fea::t_7ad30d3af4f7c0 21-22,31-33,128-232
+blint/lib/pe_dotnet_shape.py
+  s_70304689214fea::t_d14ed9a03294fd 82-83
+blint/lib/funcdisc/complete.py
+  s_70304689214fea::t_d14ed9a03294fd 443-448,470-475,480,482-485,487,489-499,592-615,641-642,649-650
+docs/DISASSEMBLE.md
+  s_70304689214fea::t_92d70e46a5425a 119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "30a4c74c3a4c56eab7a8d77d965a2f9c18ef6dfe",
+  "prompts": {},
+  "sessions": {
+    "s_70304689214fea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8805c193-cfa4-493d-b9a2-19fcdfb6eb25",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
