@@ -79,6 +79,8 @@ R2R_SIGNATURE = b"RTR\x00"
 
 # COMIMAGE_FLAGS_ILONLY (ECMA-335 II.25.3.3.1).
 COMIMAGE_FLAGS_ILONLY = 0x00000001
+# COMIMAGE_FLAGS_NATIVE_ENTRYPOINT: the entry point is native code.
+COMIMAGE_FLAGS_NATIVE_ENTRYPOINT = 0x00000010
 
 # Runtime data symbols a NativeAOT image exports. Measured: the NativeAOT
 # console app exports exactly one name, DotNetRuntimeContractDescriptor.

@@ -440,6 +440,12 @@ def _arm64_gap_starts(content: bytes, lo: int, hi: int) -> list[tuple[int, int]]
 # instruction after padding (or at a 16-byte boundary) that follows a return or
 # jump and that no branch inside the preceding function targets.
 PE_I386_MAX_SECTION_BYTES = 16 * 1024 * 1024
+# x86 instructions are at most 15 bytes long.
+I386_MAX_INSTRUCTION_BYTES = 15
+# Window sizes for decoding a section: small where data interrupts the code,
+# large where it does not. The minimum must exceed the instruction limit.
+I386_MIN_WINDOW = 64
+I386_MAX_WINDOW = 4096
 _I386_NAMES = ("i386", "i486", "i586", "i686", "x86", "x86_32")
 _I386_BYTE_FRAMES = tuple(
     prefix + b"\x55" + move
@@ -461,22 +467,36 @@ def _i386_is_padding(ins) -> bool:
 
 
 def _i386_decode(content: bytes, base: int, arch_target: str) -> list:
-    """Decode a code section, resuming one byte past anything undecodable."""
+    """Decode a code section, resuming one byte past anything undecodable.
+
+    The section is decoded in windows, so the cost of an undecodable byte does
+    not depend on how much of the section follows it. A window that decodes
+    cleanly doubles the next one, and an undecodable byte resets the size.
+    """
     from blint.lib.memsafe.isa.decode import decode_function_bytes
 
     out: list = []
     offset = 0
+    window = I386_MIN_WINDOW
     while offset < len(content):
+        end = min(offset + window, len(content))
+        # An instruction that starts past `settled` may be cut by the end of
+        # the window, so it is left for the next window to decode.
+        settled = end if end == len(content) else end - I386_MAX_INSTRUCTION_BYTES
         chunk = decode_function_bytes(
-            content[offset:], address=base + offset, arch_target=arch_target, stop_at_undecodable=True
+            content[offset:end], address=base + offset, arch_target=arch_target, stop_at_undecodable=True
         )
-        if chunk:
-            out.extend(chunk)
-            offset = chunk[-1].address - base + chunk[-1].size
-        if offset >= len(content):
-            break
-        # The byte the decoder stopped at is data in code.
-        offset += 1
+        for ins in chunk:
+            if ins.address - base > settled:
+                break
+            out.append(ins)
+            offset = ins.address - base + ins.size
+        if offset > settled:
+            window = min(window * 2, I386_MAX_WINDOW)
+        else:
+            # The byte the decoder stopped at is data in code.
+            offset += 1
+            window = I386_MIN_WINDOW
     return out
 
 
@@ -569,6 +589,30 @@ def _i386_byte_starts(content: bytes, section_start: int) -> list[int]:
     return sorted(found)
 
 
+def _is_il_only(parsed_obj: lief.PE.Binary) -> bool:
+    """True for a managed assembly that declares it holds no native code.
+
+    Mixed-mode (C++/CLI) and ReadyToRun images leave the IL-only flag clear.
+    A native entry point or a managed native header contradicts the flag, so
+    an image with either one is still scanned.
+    """
+    from blint.lib.pe_dotnet import find_cli_directory, read_cli_header
+    from blint.lib.pe_dotnet_shape import COMIMAGE_FLAGS_ILONLY, COMIMAGE_FLAGS_NATIVE_ENTRYPOINT
+
+    directory = find_cli_directory(parsed_obj)
+    if directory is None:
+        return False
+    try:
+        window = bytes(parsed_obj.get_content_from_virtual_address(directory[0], 72))
+    except (AttributeError, TypeError, ValueError):
+        return False
+    header = read_cli_header(window)
+    if header is None or header["managed_native_header_rva"]:
+        return False
+    flags = header["flags"]
+    return bool(flags & COMIMAGE_FLAGS_ILONLY) and not flags & COMIMAGE_FLAGS_NATIVE_ENTRYPOINT
+
+
 def _i386_gap_starts(content: bytes, section_start: int, arch_target: str) -> list[int]:
     """Function starts (image-relative) in one 32-bit x86 code section."""
     from blint.lib.disassembler import NYXSTONE_AVAILABLE
@@ -594,13 +638,16 @@ def find_pe_gap_candidates(
 
     A 32-bit x86 PE has no .pdata and ``extents`` is empty: whole code sections
     are scanned for frame setups and padded function boundaries instead (see
-    ``_i386_decoded_starts``).
+    ``_i386_decoded_starts``). An IL-only .NET assembly is not scanned: its
+    code sections hold IL and metadata, not x86 code.
     """
     if not isinstance(parsed_obj, lief.PE.Binary):
         return []
     lower_arch = (arch_target or "").lower()
     is_i386 = _is_i386_target(lower_arch)
     is_arm64 = "aarch64" in lower_arch or "arm64" in lower_arch
+    if is_i386 and _is_il_only(parsed_obj):
+        return []
     if not is_i386 and not extents:
         return []
     if not is_i386 and not is_arm64 and "x86_64" not in lower_arch and "x86-64" not in lower_arch:
