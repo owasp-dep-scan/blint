@@ -11,6 +11,7 @@ import json
 import re
 import warnings
 from collections.abc import Callable, Iterable
+from typing import Any
 
 import lief
 
@@ -78,6 +79,7 @@ from blint.lib.pe_usermode_surface import (
 )
 from blint.lib.utils import (
     camel_to_snake,
+    decode_lief_name,
     demangle_symbolic_name,
     enum_to_str,
 )
@@ -109,7 +111,7 @@ def parse_pe_wx_sections(parsed_obj: lief.PE.Binary) -> list[dict]:
             if writable and executable:
                 wx_sections.append(
                     {
-                        "name": section.name,
+                        "name": decode_lief_name(section.name),
                         "permissions": _rwx_permissions_str(
                             lief.PE.Section.CHARACTERISTICS.MEM_READ in characteristics,
                             writable,
@@ -146,7 +148,7 @@ def parse_pe_data(parsed_obj: lief.PE.Binary) -> list[dict]:
                     section_chars = ", ".join(
                         [enum_to_str(chara) for chara in directory.section.characteristics_lists]
                     )
-                section_name = directory.section.name
+                section_name = decode_lief_name(directory.section.name)
                 section_entropy = directory.section.entropy
             data_list.append(
                 {
@@ -328,19 +330,20 @@ def parse_pe_symbols(symbols) -> tuple[list[dict], str]:
                 continue
             try:
                 if symbol.section and symbol.section.name:
-                    section_nb_str = symbol.section.name
+                    section_nb_str = decode_lief_name(symbol.section.name)
                 else:
                     section_nb_str = format_symbol_section_index(symbol)
             except (AttributeError, TypeError) as e:
                 LOG.debug(f"Caught {type(e)}: {e} while parsing {symbol} PE symbol.")
                 section_nb_str = ""
             try:
+                symbol_name = decode_lief_name(symbol.name)
                 if not exe_type:
-                    exe_type = guess_exe_type(symbol.name.lower())
-                if symbol.name:
+                    exe_type = guess_exe_type(symbol_name.lower())
+                if symbol_name:
                     symbols_list.append(
                         {
-                            "name": demangle_symbolic_name(symbol.name),
+                            "name": demangle_symbolic_name(symbol_name),
                             "value": symbol.value,
                             "size": symbol.size,
                             "id": section_nb_str,
@@ -404,12 +407,14 @@ def parse_pe_exports(exports) -> list[dict]:
         fwd = entry.forward_information if entry.is_forwarded else None
         metadata["is_forwarded"] = entry.is_forwarded
         if fwd:
-            metadata["fwd_library"] = fwd.library
-            metadata["fwd_function"] = fwd.function
+            metadata["fwd_library"] = decode_lief_name(fwd.library)
+            metadata["fwd_function"] = decode_lief_name(fwd.function)
             # W1.2: the target in the dumpbin form ("NTDLL.RtlAllocHeap") —
             # the target DLL is a real load-time dependency of the exporting
             # image even though no import-table entry names it.
-            metadata["forwarded_to"] = forwarder_target(fwd.library, fwd.function)
+            metadata["forwarded_to"] = forwarder_target(
+                metadata["fwd_library"], metadata["fwd_function"]
+            )
         if metadata:
             exports_list.append(metadata)
     return exports_list
@@ -452,6 +457,9 @@ def _parse_x64_opcode(opcode) -> dict | None:
 
 
 def _parse_x64_unwind_info(ei) -> dict:
+    """The unwind fields of one UNWIND_INFO, empty when LIEF could not read it."""
+    if ei is None:
+        return {}
     f_reg = _get_unwind_reg_name(ei.frame_reg) if hasattr(ei, "frame_reg") else None
     info = {
         "version": ei.version,
@@ -525,6 +533,15 @@ def parse_chpe_code_ranges(parsed_obj) -> dict:
         out["status"] = "parse_failed"
         out["parse_error"] = type(e).__name__
     return out
+
+
+def _lacks_unwind_info(exceptions_list: list[dict]) -> bool:
+    """True when an x64 entry, or the entry it chains to, has no unwind fields."""
+    return any(
+        "unwind_rva" in block and "version" not in block
+        for entry in exceptions_list
+        for block in (entry, entry.get("chained") or {})
+    )
 
 
 def parse_pe_exceptions(exceptions) -> list[dict]:
@@ -1183,7 +1200,7 @@ def _pe_section_bytes(parsed_obj: lief.PE.Binary, wanted: Iterable[str]) -> list
     wanted_names = {name.lower() for name in wanted}
     try:
         for section in parsed_obj.sections:
-            name = (section.name or "").rstrip("\x00")
+            name = (decode_lief_name(section.name) or "").rstrip("\x00")
             if name.lower() not in wanted_names:
                 continue
             if content := section.content:
@@ -1258,6 +1275,58 @@ def _pointer_string_resolver(parsed_obj) -> Callable[[int], str | None]:
     return resolve
 
 
+def _read_table(unreadable: set[str], stage: str, reader: Callable[[], Any], empty: Any) -> Any:
+    """Run one independent table reader so that its failure stays its own.
+
+    Args:
+        unreadable: Collects the names of the stages that failed.
+        stage: Short name of the stage.
+        reader: Reads the table.
+        empty: The value to use when the table cannot be read.
+
+    Returns:
+        The reader's result, or ``empty``.
+    """
+    try:
+        return reader()
+    except (AttributeError, IndexError, TypeError, ValueError) as e:
+        LOG.debug(f"Unable to read PE {stage}: {type(e).__name__}: {e}")
+        unreadable.add(stage)
+        return empty
+
+
+def _parse_pe_exported_functions(parsed_obj: lief.PE.Binary) -> list[dict]:
+    """The named export entries with their RVAs."""
+    export_dir = parsed_obj.get_export()
+    if not export_dir:
+        return []
+    return [
+        {"name": name, "address": hex(getattr(entry, "address", 0) or 0)}
+        for entry in export_dir.entries
+        if (name := decode_lief_name(getattr(entry, "name", "")))
+    ]
+
+
+def _parse_pe_tls(parsed_obj: lief.PE.Binary) -> dict:
+    """The TLS directory keys, empty for an image without one."""
+    facts: dict = {}
+    tls = parsed_obj.tls
+    if tls:
+        facts["tls_callbacks"] = [
+            ADDRESS_FMT.format(cb).strip() for cb in getattr(tls, "callbacks", [])
+        ]
+        if hasattr(tls, "sizeof_zero_fill"):
+            facts["tls_address_index"] = ADDRESS_FMT.format(tls.addressof_index).strip()
+            facts["tls_sizeof_zero_fill"] = tls.sizeof_zero_fill
+            facts["tls_data_template_len"] = len(tls.data_template)
+            facts["tls_characteristics"] = tls.characteristics
+            if tls.has_section:
+                facts["tls_section_name"] = decode_lief_name(tls.section.name)
+            if tls.has_data_directory:
+                facts["tls_directory_type"] = str(tls.directory.type)
+    return facts
+
+
 def add_pe_metadata(exe_file: str, metadata: dict, parsed_obj: lief.PE.Binary) -> dict:
     """Adds PE metadata to the given metadata dictionary.
 
@@ -1267,7 +1336,8 @@ def add_pe_metadata(exe_file: str, metadata: dict, parsed_obj: lief.PE.Binary) -
         parsed_obj (lief.PE.Binary): The parsed object representing the PE binary.
 
     Returns:
-        dict: The updated metadata dictionary.
+        dict: The updated metadata dictionary. ``pe_unreadable_tables`` names
+        the tables that could not be read and is absent when all were read.
 
     Raises:
         AttributeError: If the parsed object does not have the required attributes.
@@ -1275,6 +1345,7 @@ def add_pe_metadata(exe_file: str, metadata: dict, parsed_obj: lief.PE.Binary) -
         TypeError: If there is a type error while accessing attributes.
         ValueError: If there is a value error while accessing attributes.
     """
+    unreadable: set[str] = set()
     try:
         metadata["binary_type"] = "PE"
         metadata["name"] = exe_file
@@ -1302,9 +1373,9 @@ def add_pe_metadata(exe_file: str, metadata: dict, parsed_obj: lief.PE.Binary) -
         for sec in parsed_obj.sections:
             sec_size = max(getattr(sec, "virtual_size", 0), getattr(sec, "sizeof_raw_data", 0))
             if sec.virtual_address <= ep < (sec.virtual_address + sec_size):
-                metadata["entry_point_section"] = sec.name
+                metadata["entry_point_section"] = decode_lief_name(sec.name)
             sec_data = {
-                "name": sec.name,
+                "name": decode_lief_name(sec.name),
                 "entropy": sec.entropy,
                 "virtual_size": getattr(sec, "virtual_size", 0),
                 "raw_size": getattr(sec, "sizeof_raw_data", 0),
@@ -1326,15 +1397,31 @@ def add_pe_metadata(exe_file: str, metadata: dict, parsed_obj: lief.PE.Binary) -
         # fallback so a parse failure degrades instead of vanishing.
         if rich_decoded := decode_rich_header(exe_file):
             metadata["rich_header"] = rich_decoded
-        metadata["authenticode"] = parse_pe_authenticode(parsed_obj)
-        metadata["signatures"] = process_pe_signature(parsed_obj)
+        metadata["authenticode"] = _read_table(
+            unreadable, "authenticode", lambda: parse_pe_authenticode(parsed_obj), {}
+        )
+        metadata["signatures"] = _read_table(
+            unreadable, "signatures", lambda: process_pe_signature(parsed_obj), []
+        )
         # W2.1/W2.2: the structured code_signature block (signer, chain,
         # timestamps, nested signatures, page hashes) mirrors the Mach-O
         # block of the same name. The legacy ``authenticode`` key above
         # stays populated for one release (additive rule 15).
-        metadata["code_signature"] = parse_pe_code_signature(parsed_obj, exe_file)
-        metadata["resources"] = process_pe_resources(parsed_obj)
-        if resources_extra := parse_pe_resources(parsed_obj, metadata["resources"]):
+        metadata["code_signature"] = _read_table(
+            unreadable,
+            "code_signature",
+            lambda: parse_pe_code_signature(parsed_obj, exe_file),
+            {},
+        )
+        metadata["resources"] = _read_table(
+            unreadable, "resources", lambda: process_pe_resources(parsed_obj), {}
+        )
+        if resources_extra := _read_table(
+            unreadable,
+            "resources",
+            lambda: parse_pe_resources(parsed_obj, metadata["resources"]),
+            {},
+        ):
             # The parsed VERSIONINFO goes to the top level only; the legacy
             # rendered `resources.version_info` dict keeps its old shape.
             version_info_block = resources_extra.pop("version_info", None)
@@ -1353,7 +1440,9 @@ def add_pe_metadata(exe_file: str, metadata: dict, parsed_obj: lief.PE.Binary) -
         # metadata stays untouched.
         if metadata["is_arm64ec"] or metadata["is_arm64x"]:
             metadata["chpe_code_ranges"] = parse_chpe_code_ranges(parsed_obj)
-        metadata["symtab_symbols"], exe_type = parse_pe_symbols(parsed_obj.symbols)
+        metadata["symtab_symbols"], exe_type = _read_table(
+            unreadable, "symbols", lambda: parse_pe_symbols(parsed_obj.symbols), ([], "")
+        )
         if exe_type:
             metadata["exe_type"] = exe_type
         # W1.2: imports go through pe_imports, which resolves ordinal
@@ -1370,19 +1459,19 @@ def add_pe_metadata(exe_file: str, metadata: dict, parsed_obj: lief.PE.Binary) -
         (
             metadata["imports"],
             metadata["dynamic_entries"],
-        ) = pe_imports_parse(parsed_obj.imports, pe_imagebase, pe32=is_pe32)
+        ) = _read_table(
+            unreadable,
+            "imports",
+            lambda: pe_imports_parse(parsed_obj.imports, pe_imagebase, pe32=is_pe32),
+            ([], []),
+        )
         # A DLL's export table is its own symbol table: the COFF symbols
         # are gone from a released image, so the functions it offers are
         # the names the crypto inventory and the dependency reviews read.
         # Addresses are RVAs, the same space the section map walks.
-        metadata["exported_functions"] = []
-        with contextlib.suppress(AttributeError, TypeError, ValueError):
-            for entry in parsed_obj.get_export().entries:
-                name = getattr(entry, "name", "") or ""
-                if name:
-                    metadata["exported_functions"].append(
-                        {"name": name, "address": hex(getattr(entry, "address", 0) or 0)}
-                    )
+        metadata["exported_functions"] = _read_table(
+            unreadable, "exports", lambda: _parse_pe_exported_functions(parsed_obj), []
+        )
         # Delay-load imports: parsed into their own list, never merged into
         # ``imports`` — the distinction between the tables is the signal
         # (01/A.6). Their DLLs join the dependency list under a DELAYLOAD
@@ -1390,11 +1479,17 @@ def add_pe_metadata(exe_file: str, metadata: dict, parsed_obj: lief.PE.Binary) -
         metadata["delay_imports"] = []
         delay_dll_entries: list[dict] = []
         if hasattr(parsed_obj, "delay_imports"):
-            with contextlib.suppress(AttributeError, TypeError, ValueError):
-                (
-                    metadata["delay_imports"],
-                    delay_dll_entries,
-                ) = parse_pe_delay_imports(parsed_obj.delay_imports, pe_imagebase, pe32=is_pe32)
+            (
+                metadata["delay_imports"],
+                delay_dll_entries,
+            ) = _read_table(
+                unreadable,
+                "delay_imports",
+                lambda: parse_pe_delay_imports(
+                    parsed_obj.delay_imports, pe_imagebase, pe32=is_pe32
+                ),
+                ([], []),
+            )
         if metadata["delay_imports"]:
             metadata["delay_import_hash"] = delay_import_hash(metadata["delay_imports"])
             needed_names = {entry["name"].lower() for entry in metadata["dynamic_entries"]}
@@ -1447,15 +1542,17 @@ def add_pe_metadata(exe_file: str, metadata: dict, parsed_obj: lief.PE.Binary) -
         # If there are no .rdata and .text section, then attempt to look for two alphanumeric sections
         if not rdata_section and not text_section:
             for section in parsed_obj.sections:
-                if str(section.name).removeprefix(".").isalnum():
+                if str(decode_lief_name(section.name)).removeprefix(".").isalnum():
                     if not rdata_section:
                         rdata_section = section
                     else:
                         text_section = section
         if rdata_section or text_section:
             add_rdata_symbols(metadata, rdata_section, text_section, parsed_obj.sections)
-        pe_export_dir = parsed_obj.get_export()
-        metadata["exports"] = parse_pe_exports(pe_export_dir)
+        pe_export_dir = _read_table(unreadable, "exports", parsed_obj.get_export, None)
+        metadata["exports"] = _read_table(
+            unreadable, "exports", lambda: parse_pe_exports(pe_export_dir), []
+        )
         # W5.6: an export directory that is declared but yields no export
         # object (a directory RVA no section backs, a file truncated inside
         # the directory, a walk lief gave up on) must not read as "no
@@ -1477,6 +1574,9 @@ def add_pe_metadata(exe_file: str, metadata: dict, parsed_obj: lief.PE.Binary) -
             if export_directory_declared:
                 metadata["exports_read_status"] = "failed"
         elif isinstance(pe_export_dir, lief.lief_errors):
+            metadata["exports_read_status"] = "failed"
+        # A reader failure leaves the listing just as unread.
+        if "exports" in unreadable:
             metadata["exports_read_status"] = "failed"
         # W1.2: forwarder targets are load-time dependencies the import
         # table never names — resolving an export that is a forwarder makes
@@ -1501,10 +1601,15 @@ def add_pe_metadata(exe_file: str, metadata: dict, parsed_obj: lief.PE.Binary) -
             metadata["dynamic_entries"].append({"name": target_lib, "tag": TAG_FORWARDER})
         if forwarder_targets:
             metadata["forwarder_targets"] = sorted(forwarder_targets)
-        metadata["exceptions"] = parse_pe_exceptions(parsed_obj.exceptions)
-        metadata["functions"] = parse_functions(parsed_obj.functions)
-        metadata["ctor_functions"] = parse_functions(parsed_obj.ctor_functions)
-        metadata["exception_functions"] = parse_functions(parsed_obj.exception_functions)
+        metadata["exceptions"] = _read_table(
+            unreadable, "exceptions", lambda: parse_pe_exceptions(parsed_obj.exceptions), []
+        )
+        if _lacks_unwind_info(metadata["exceptions"]):
+            unreadable.add("exceptions")
+        for key in ("functions", "ctor_functions", "exception_functions"):
+            metadata[key] = _read_table(
+                unreadable, key, lambda name=key: parse_functions(getattr(parsed_obj, name)), []
+            )
         # W3.1: a CLI header (data directory 14) makes this a managed
         # binary. ``exe_type`` records that decoupled from bitness — the
         # rule-15 exception argued in the packet — and the ECMA-335
@@ -1574,20 +1679,9 @@ def add_pe_metadata(exe_file: str, metadata: dict, parsed_obj: lief.PE.Binary) -
         metadata["go_dependencies"], metadata["go_formulation"] = parse_go_buildinfo(parsed_obj)
         metadata["rust_dependencies"] = parse_rust_buildinfo(parsed_obj)
         metadata["graalvm_sbom"] = parse_graalvm_sbom(parsed_obj)
-        tls = parsed_obj.tls
-        if tls:
-            metadata["tls_callbacks"] = [
-                ADDRESS_FMT.format(cb).strip() for cb in getattr(tls, "callbacks", [])
-            ]
-            if hasattr(tls, "sizeof_zero_fill"):
-                metadata["tls_address_index"] = ADDRESS_FMT.format(tls.addressof_index).strip()
-                metadata["tls_sizeof_zero_fill"] = tls.sizeof_zero_fill
-                metadata["tls_data_template_len"] = len(tls.data_template)
-                metadata["tls_characteristics"] = tls.characteristics
-                if tls.has_section:
-                    metadata["tls_section_name"] = tls.section.name
-                if tls.has_data_directory:
-                    metadata["tls_directory_type"] = str(tls.directory.type)
+        metadata.update(
+            _read_table(unreadable, "tls", lambda: _parse_pe_tls(parsed_obj), {})
+        )
         # W1.4: layout forensics facts (B.5) and the one pre-main summary
         # (B.1). The layout block needs the rich-header toolchain facts and
         # the go/dotnet markers set above; the pre-main block reads the
@@ -1615,6 +1709,9 @@ def add_pe_metadata(exe_file: str, metadata: dict, parsed_obj: lief.PE.Binary) -
     except (AttributeError, IndexError, TypeError, ValueError) as e:
         LOG.debug(f"Caught {type(e)}: {e} while parsing {exe_file} PE metadata.")
         raise
+    finally:
+        if unreadable:
+            metadata["pe_unreadable_tables"] = sorted(unreadable)
     try:
         if hasattr(parsed_obj, "overlay") and parsed_obj.overlay:
             # V3/W0.2: the classified overlay residue, not the raw
@@ -1812,7 +1909,7 @@ def add_rdata_symbols(metadata: dict, rdata_section, text_section, sections) -> 
     # We attempt to search for symbols in every section.
     data_sections = []
     for section in sections:
-        if str(section.name).removeprefix(".").isalnum():
+        if str(decode_lief_name(section.name)).removeprefix(".").isalnum():
             data_sections.append(section)
     for section in data_sections:
         str_content = (

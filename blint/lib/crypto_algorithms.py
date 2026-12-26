@@ -34,6 +34,8 @@ from typing import Any
 
 import yaml
 
+from blint.lib.utils import decode_lief_name
+
 CRYPTO_DATA_DIR = Path(__file__).parent.parent / "data" / "crypto"
 # 2048 keeps the deeply-generic Rust and C++ demangled names in the
 # rule scan without opening the regex engine to unbounded inputs.
@@ -729,7 +731,11 @@ class _AddressMap:
                 value = int(symbol.value)
                 if not int(section.pointerto_raw_data) or value >= int(section.sizeof_raw_data):
                     continue
-                self._add_symbol(symbol.name, int(section.pointerto_raw_data) + value, section.name)
+                self._add_symbol(
+                    decode_lief_name(symbol.name),
+                    int(section.pointerto_raw_data) + value,
+                    decode_lief_name(section.name),
+                )
 
     def locate_symbol(self, name: Any) -> tuple[int | None, str | None]:
         """The (file offset, section name) of one symbol of a relocatable object."""
@@ -743,7 +749,7 @@ class _AddressMap:
                 start = self.image_base + int(section.virtual_address)
                 raw_size = int(section.sizeof_raw_data)
                 virtual_size = int(section.virtual_size) or raw_size
-                name = getattr(section, "name", "") or ""
+                name = decode_lief_name(getattr(section, "name", "")) or ""
                 self.names.append((start, start + max(raw_size, virtual_size), name))
                 backed = min(raw_size, virtual_size)
                 if backed > 0:

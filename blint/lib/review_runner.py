@@ -192,6 +192,7 @@ class ReviewRunner:
         if not disassembled_functions:
             return
 
+        packing = (metadata.get("entropy") or {}).get("packing") or {}
         LOG.debug(f"Reviewing {len(disassembled_functions)} disassembled functions")
         results = review_disassembled_functions(
             self.review_functions_list or [],
@@ -199,6 +200,7 @@ class ReviewRunner:
             EVIDENCE_LIMIT,
             metadata.get("llvm_target_tuple") or "",
             metadata.get("binary_type") or "",
+            excluded_ranges=packing.get("high_entropy_code_ranges"),
         )
         self.results |= results
 

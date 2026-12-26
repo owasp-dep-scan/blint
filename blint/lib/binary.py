@@ -1820,6 +1820,17 @@ def _build_analysis_coverage(metadata: dict, disassemble: bool) -> dict:
     # coverage block rather than reading as "not a plugin" (rules 14/32).
     if metadata.get("exports_read_status") == "failed":
         degradations.append("export_table_unreadable")
+    # PE tables that could not be read, or were read only in part. An unread
+    # export table is already named above.
+    for stage in metadata.get("pe_unreadable_tables") or []:
+        if stage == "exports" and "export_table_unreadable" in degradations:
+            continue
+        degradations.append(f"pe_{stage}_unreadable")
+    # Executable ranges whose entropy marks them as packed or encrypted: the
+    # functions that were disassembled do not speak for the code inside them.
+    packing = (metadata.get("entropy") or {}).get("packing") or {}
+    if disassembled and packing.get("high_entropy_code_ranges"):
+        degradations.append("high_entropy_code_not_reviewed")
     if (metadata.get("link_hygiene") or {}).get("attribution_status") == "unresolved":
         # Imports exist but none could be pinned to a library, so the
         # unused/undeclared dependency checks were skipped rather than clean.

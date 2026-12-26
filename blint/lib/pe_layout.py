@@ -26,6 +26,7 @@ import lief
 
 from blint.lib.binary_common import ADDRESS_FMT
 from blint.lib.import_attribution import normalize_call_target
+from blint.lib.utils import decode_lief_name
 from blint.logger import LOG
 
 # SECTION_CHARACTERISTICS bit for MEM_WRITE, used for the TLS writability
@@ -150,7 +151,7 @@ SECTION_TOOLCHAINS = {
 
 
 def _section_name(section) -> str:
-    name = getattr(section, "name", "") or ""
+    name = decode_lief_name(getattr(section, "name", "")) or ""
     return name.rstrip("\x00")
 
 

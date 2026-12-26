@@ -27,6 +27,7 @@ from blint.lib.utils import (
     check_secret,
     coerce_to_text,
     decode_base64,
+    decode_lief_name,
     demangle_symbolic_name,
     demangle_symbolic_names,
     enum_to_str,
@@ -435,7 +436,7 @@ def is_string_bearing_section(section) -> bool:
     ``33333333`` reported as an IP address, while the real strings live in
     ``.rdata``.
     """
-    name = (getattr(section, "name", "") or "").lower()
+    name = (decode_lief_name(getattr(section, "name", "")) or "").lower()
     if not name:
         return False
     if name in STRING_BEARING_SECTIONS:

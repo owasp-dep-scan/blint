@@ -78,6 +78,18 @@ def get_hex_truncation_count() -> int:
     return _HEX_TRUNCATION_TOTAL
 
 
+def decode_lief_name(name: Any) -> Any:
+    """Return a LIEF name as text.
+
+    LIEF hands back ``bytes`` instead of ``str`` for a name that is not valid
+    UTF-8. The undecodable bytes become U+FFFD so the rest of the name stays
+    readable. Any other value is returned unchanged.
+    """
+    if isinstance(name, bytes):
+        return name.decode("utf-8", errors="replace")
+    return name
+
+
 def demangle_symbolic_name(symbol: str, name_only: bool = False) -> str:
     """Demangle a symbol, falling back to the library's symbol-hygiene passes.
 
@@ -88,6 +100,7 @@ def demangle_symbolic_name(symbol: str, name_only: bool = False) -> str:
     decorations to ``__declspec(dllimport)``, and decodes legacy Rust
     ``$``-escapes and trailing hash suffixes.
     """
+    symbol = decode_lief_name(symbol)
     try:
         options = demangle_options_name_only if name_only else demangle_options_complete
         if symbol and multi_demangle.classify_symbol(symbol).get("status") == "mangled":

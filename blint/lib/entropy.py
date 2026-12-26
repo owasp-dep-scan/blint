@@ -12,6 +12,8 @@ structural checks whose evidence is unambiguous:
 - known packer section-name signatures (UPX, Themida, VMProtect, ASPack...)
 - an entrypoint outside the main executable section (a stub in its own
   section is how packers hand control to the unpacked payload)
+- executable sections whose bytes are close to random, which is how code
+  encrypted on disk looks whatever the import table says
 - virtual vs raw size mismatches and file overlays (appended data; on PE the
   Authenticode certificate table is subtracted first and the residue is
   classified — see ``blint.lib.pe_overlay`` — so a signature alone is never
@@ -30,6 +32,8 @@ from math import log2
 
 import lief
 
+from blint.lib.utils import decode_lief_name
+
 # Sections are entropy-sampled above this size: entropy over the first
 # ENTROPY_SAMPLE_BYTES is representative for packed-data detection and keeps
 # the /usr/bin-scale scans fast. The sample is always the section head, so
@@ -40,6 +44,12 @@ ENTROPY_SAMPLE_BYTES = 8 * 1024 * 1024
 # ~7.2 while ordinary compiled code sits between 5 and 6.5.
 HIGH_ENTROPY_THRESHOLD = 7.2
 ELEVATED_ENTROPY_THRESHOLD = 6.8
+# Executable content at or above this entropy is not plausible machine code,
+# so it is packing evidence on its own, whatever the import count. The size
+# floor applies to the bytes the section actually has, because a small sample
+# gives an unreliable estimate.
+NEAR_RANDOM_ENTROPY_THRESHOLD = 7.5
+NEAR_RANDOM_MIN_BYTES = 4096
 
 # Section names that identify well-known packers. Compact and exact: every
 # entry here has a specific tool behind it, per the indicators discipline.
@@ -148,7 +158,7 @@ def collect_sections(parsed_obj) -> list[dict]:
                 )
                 sections.append(
                     {
-                        "name": (section.name or "").strip("\x00"),
+                        "name": (decode_lief_name(section.name) or "").strip("\x00"),
                         "virtual_address": int(section.virtual_address or 0),
                         "virtual_size": size,
                         # NOBITS (.bss) occupies memory, not file bytes.
@@ -170,7 +180,7 @@ def collect_sections(parsed_obj) -> list[dict]:
                 characteristics = int(getattr(section, "characteristics", 0) or 0)
                 sections.append(
                     {
-                        "name": (section.name or "").strip("\x00"),
+                        "name": (decode_lief_name(section.name) or "").strip("\x00"),
                         "virtual_address": imagebase + int(section.virtual_address or 0),
                         "virtual_size": virtual_size or raw_size,
                         "raw_size": raw_size,
@@ -197,7 +207,7 @@ def collect_sections(parsed_obj) -> list[dict]:
                     init_prot = int(getattr(segment, "init_protection", 0) or 0)
                     sections.append(
                         {
-                            "name": (section.name or "").strip("\x00"),
+                            "name": (decode_lief_name(section.name) or "").strip("\x00"),
                             "virtual_address": int(section.virtual_address or 0),
                             "virtual_size": size,
                             "raw_size": int(getattr(section, "size", size) or size),
@@ -256,7 +266,13 @@ def analyze_packing(
     Every parameter is plain data so callers (and tests) can exercise the
     heuristics without constructing a parsed binary. ``section_entropies``
     accepts precomputed values (name → bits/byte) from
-    :func:`analyze_section_entropy`; when absent they are computed here.
+    :func:`analyze_section_entropy`; when absent they are computed here. A
+    name shared by several sections cannot identify one of them, so those
+    sections are always computed from their own bytes.
+
+    ``high_entropy_code_ranges`` lists the address ranges (end exclusive) of
+    the executable sections whose content is near random. Disassembly of
+    those bytes does not describe code.
     ``pe_overlay`` carries the PE overlay residue block from
     :func:`blint.lib.pe_overlay.classify_pe_overlay` — residue after the
     Authenticode certificate table, with a magic-based classification. When
@@ -271,6 +287,9 @@ def analyze_packing(
     exec_sections = [s for s in sections if s["executable"]]
     max_exec_entropy = 0.0
     exec_entropy_by_name: dict[str, float] = {}
+    near_random_names: set[str] = set()
+    near_random_ranges: list[tuple[int, int, str]] = []
+    name_counts = Counter(section["name"] for section in sections)
     for section in sections:
         data = section.get("bytes") or b""
         name = (section["name"] or "").strip("\x00").lower()
@@ -281,18 +300,28 @@ def analyze_packing(
             writable_executable.append(section["name"])
         if section_entropies is None:
             entropy = shannon_entropy(_entropy_sample(data)) if data else 0.0
-        elif name in section_entropies:
-            entropy = section_entropies[name]
+        elif name_counts[section["name"]] == 1 and section["name"] in section_entropies:
+            entropy = section_entropies[section["name"]]
         elif not data:
             continue
         else:
             entropy = shannon_entropy(_entropy_sample(data))
         if section["executable"]:
             max_exec_entropy = max(max_exec_entropy, entropy)
-            exec_entropy_by_name[section["name"]] = round(entropy, 4)
+            exec_entropy_by_name[section["name"]] = max(
+                round(entropy, 4), exec_entropy_by_name.get(section["name"], 0.0)
+            )
+            if len(data) >= NEAR_RANDOM_MIN_BYTES and entropy >= NEAR_RANDOM_ENTROPY_THRESHOLD:
+                start = section["virtual_address"]
+                near_random_names.add(section["name"])
+                near_random_ranges.append(
+                    (start, start + section["virtual_size"], section["name"])
+                )
 
     for name in writable_executable:
         findings.append(f"writable_executable_section:{name}")
+    for name in near_random_names:
+        findings.append(f"near_random_executable_section:{name}")
     if exec_sections and import_count is not None:
         if max_exec_entropy >= HIGH_ENTROPY_THRESHOLD and import_count < 20:
             findings.append("high_entropy_exec_with_few_imports")
@@ -351,6 +380,7 @@ def analyze_packing(
 
     if (
         packers
+        or near_random_names
         or "high_entropy_exec_with_few_imports" in findings
         or (writable_executable and max_exec_entropy >= HIGH_ENTROPY_THRESHOLD)
     ):
@@ -373,6 +403,10 @@ def analyze_packing(
         "writable_executable_sections": sorted(writable_executable),
         "executable_section_entropy": dict(sorted(exec_entropy_by_name.items())),
         "max_executable_section_entropy": round(max_exec_entropy, 4),
+        "high_entropy_code_ranges": [
+            {"name": name, "start": hex(start), "end": hex(end)}
+            for start, end, name in sorted(near_random_ranges)
+        ],
         "overlay_size": overlay_size,
         "overlay_classification": overlay_classification,
         "findings": sorted(findings),
