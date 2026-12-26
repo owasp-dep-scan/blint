@@ -89,7 +89,10 @@ from blint.logger import LOG
 #     slice_disassembly block of a universal Mach-O and the per-range
 #     split of a hybrid image (code_range and arch_target on each function
 #     record).
-CACHE_SCHEMA_VERSION = 13
+#
+# 14: pe_unreadable_tables on PE images with a table that could not be read,
+#     and entropy.packing.high_entropy_code_ranges.
+CACHE_SCHEMA_VERSION = 14
 DEFAULT_MAX_CACHE_BYTES = 1024 * 1024 * 1024
 # Parse results without a recognized binary_type are not stored: an
 # unrecognized file parses to near-nothing in microseconds, and caching that

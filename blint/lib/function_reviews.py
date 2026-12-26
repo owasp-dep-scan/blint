@@ -694,19 +694,42 @@ def _evaluate_function_analysis(
     return passed, related_function
 
 
+def _functions_outside_ranges(
+    disassembled_functions: dict, code_ranges: list[dict[str, str]]
+) -> dict:
+    """Drop the functions whose address lies in one of the given ranges.
+
+    Ranges are ``{"start", "end"}`` hex virtual addresses with an exclusive
+    end, in the same address space as each function's ``address``.
+    """
+    bounds = [(int(r["start"], 16), int(r["end"], 16)) for r in code_ranges]
+    kept = {}
+    for func_key, func_data in disassembled_functions.items():
+        address = func_data.get("address")
+        if address and any(start <= int(address, 16) < end for start, end in bounds):
+            continue
+        kept[func_key] = func_data
+    return kept
+
+
 def review_disassembled_functions(
     review_functions_list: list[dict[str, Any]],
     disassembled_functions: dict,
     evidence_limit: int,
     arch_target: str = "",
     binary_format: str = "",
+    excluded_ranges: list[dict[str, str]] | None = None,
 ) -> dict[str, list]:
     """Run all FUNCTION_REVIEWS against disassembled function metadata.
 
     ``arch_target`` and ``binary_format`` (the metadata's ``llvm_target_tuple``
     and ``binary_type``) let a rule read call-site arguments; without them
-    those rules assume the unknown argument.
+    those rules assume the unknown argument. Functions inside
+    ``excluded_ranges`` are not reviewed, because their listing was decoded
+    from bytes that are not code on disk.
     """
+    if excluded_ranges and disassembled_functions:
+        disassembled_functions = _functions_outside_ranges(disassembled_functions, excluded_ranges)
     if not disassembled_functions:
         return {}
 
