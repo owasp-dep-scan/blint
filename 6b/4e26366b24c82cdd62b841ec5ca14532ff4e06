@@ -1,0 +1,23 @@
+.github/workflows/pytests.yml
+  s_b9896565acf756::t_2f837c239c7d64 9,22,126-178
+.github/workflows/mac.yml
+  s_b9896565acf756::t_2f837c239c7d64 24-28,35,39-40,42,48-55,79,81,90-102,106,108-111
+.github/actionlint.yaml
+  s_b9896565acf756::t_2f837c239c7d64 1-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6b4e26366b24c82cdd62b841ec5ca14532ff4e06",
+  "prompts": {},
+  "sessions": {
+    "s_b9896565acf756": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "60f5aa8c-fddd-4e7b-ba18-17a6c335fbdd",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
