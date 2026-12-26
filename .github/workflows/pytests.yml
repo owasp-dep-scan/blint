@@ -6,6 +6,7 @@ on:
       - main
   pull_request:
   merge_group:
+  workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
   cancel-in-progress: true
@@ -18,22 +19,8 @@ jobs:
     timeout-minutes: 45
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
         python-version: ['3.10', '3.11', '3.12', '3.13', '3.14', '3.15']
-        # macOS runners are scarce and slow to start. One macOS job, the
-        # required one, covers the platform; Linux and Windows cover every
-        # Python version.
-        exclude:
-          - os: macos-latest
-            python-version: '3.10'
-          - os: macos-latest
-            python-version: '3.11'
-          - os: macos-latest
-            python-version: '3.12'
-          - os: macos-latest
-            python-version: '3.14'
-          - os: macos-latest
-            python-version: '3.15'
       fail-fast: false
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -70,12 +57,6 @@ jobs:
         sudo apt-get "${apt_sources[@]}" install -y llvm-23
         echo /usr/lib/llvm-23/bin >> "$GITHUB_PATH"
       if: runner.os == 'Linux'
-    - name: Packages
-      run: |
-        brew install llvm@23 lld@23
-        echo "$(brew --prefix llvm@23)/bin" >> "$GITHUB_PATH"
-        echo "$(brew --prefix lld@23)/bin" >> "$GITHUB_PATH"
-      if: runner.os == 'macOS'
     - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30  # v2.0.1
       with:
         cache: false
@@ -142,3 +123,56 @@ jobs:
       run: |  
         poetry build --no-cache
       if: runner.os == 'Linux'
+  macos:
+    # GitHub-hosted macOS arm64 runners are scarce, and a job that waits too
+    # long for one is cancelled, so this runs on appthreat-mac, the self-hosted
+    # runner registered for this repository. That machine is kept between jobs
+    # and builds other projects too, so code from a pull request or a fork must
+    # not run on it. One Python version covers the platform; Linux and Windows
+    # cover every version.
+    if: github.repository == 'owasp-dep-scan/blint' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    permissions:
+      contents: read
+    runs-on: [self-hosted, appthreat-mac]
+    timeout-minutes: 45
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      with:
+        persist-credentials: false
+    # The same LLVM release as on Linux. Homebrew ships lld as its own formula.
+    # Both stay installed between jobs and are not linked into the default PATH.
+    - name: Packages
+      run: |
+        brew install llvm@23 lld@23
+        echo "$(brew --prefix llvm@23)/bin" >> "$GITHUB_PATH"
+        echo "$(brew --prefix lld@23)/bin" >> "$GITHUB_PATH"
+      env:
+        HOMEBREW_NO_INSTALL_UPGRADE: '1'
+        HOMEBREW_NO_INSTALL_CLEANUP: '1'
+    - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+    # setup-python installs Python for the whole machine on macOS. A virtual
+    # environment below the runner's temporary folder leaves nothing behind.
+    - name: Set up Python
+      run: |
+        uv venv --seed --managed-python --python 3.13 "$RUNNER_TEMP/venv"
+        echo "VIRTUAL_ENV=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
+        echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+    - name: Use Node.js
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      with:
+        node-version: '24.x'
+        package-manager-cache: false
+    - name: Set up JDK
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
+      with:
+        distribution: 'temurin'
+        java-version: '21'
+    - name: Install all
+      run: |
+        python3 -m pip install poetry
+        poetry install --all-groups --all-extras
+    - name: Test with pytest
+      run: |
+        poetry run pytest --cov=blint -m "not slow" tests
+      env:
+        COVERAGE_CORE: sysmon
