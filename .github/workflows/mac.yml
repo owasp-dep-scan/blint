@@ -21,34 +21,42 @@ on:
 permissions: {}
 jobs:
   Blint-Darwin-Build:
+    # GitHub-hosted Apple silicon runners are scarce, and a job that waits too
+    # long for one is cancelled, so the arm64 binary is built on appthreat-mac,
+    # the self-hosted runner registered for this repository. That machine is
+    # kept between jobs and builds other projects too, so code from a pull
+    # request must not run on it: pull requests and forks use a hosted runner.
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
+          - os: ${{ github.repository == 'owasp-dep-scan/blint' && github.event_name != 'pull_request' && 'appthreat-mac' || 'macos-15' }}
             binary_name: blint-darwin-arm64
           - os: macos-15-intel
             binary_name: blint-darwin-amd64
+    # The build runs project code and its dependencies, so it can only read.
+    # The release job holds the write permission.
     permissions:
-      contents: write
-      packages: write
-      id-token: write
+      contents: read
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       with:
         path: blint
         persist-credentials: false
-    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-      with:
-        python-version: '3.13'
+    - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+    # setup-python installs Python for the whole machine on macOS. A virtual
+    # environment below the runner's temporary folder leaves nothing behind.
+    - name: Set up Python
+      run: |
+        uv venv --seed --managed-python --python 3.13 "$RUNNER_TEMP/venv"
+        echo "VIRTUAL_ENV=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
+        echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
     - name: Install poetry
       run: |
-        python3 -m pip install --upgrade pip
         python3 -m pip install setuptools pyinstaller poetry
         cd blint
-        poetry config virtualenvs.create false
         poetry install --all-groups --all-extras --no-cache
     - name: Binary darwin build
       run: |
@@ -68,9 +76,9 @@ jobs:
           --noupx
         # Confirm the bundled disassembler is available in the frozen binary
         ./dist/${{ matrix.binary_name }} --help >/dev/null
-        ./dist/${{ matrix.binary_name }} -i dist/${{ matrix.binary_name }} -o /tmp/reports
+        ./dist/${{ matrix.binary_name }} -i dist/${{ matrix.binary_name }} -o "$RUNNER_TEMP/reports"
         # Frozen worker-pool and parse-cache smoke; see the linux workflow note.
-        BLINT_CACHE_DIR=/tmp/blint-smoke-cache ./dist/${{ matrix.binary_name }} --no-banner -q --jobs 2 --cache -i dist/${{ matrix.binary_name }} -o /tmp/reports-jobs
+        BLINT_CACHE_DIR="$RUNNER_TEMP/blint-smoke-cache" ./dist/${{ matrix.binary_name }} --no-banner -q --jobs 2 --cache -i dist/${{ matrix.binary_name }} -o "$RUNNER_TEMP/reports-jobs"
         shasum -a 256 ./dist/${{ matrix.binary_name }} > ./dist/${{ matrix.binary_name }}.sha256
       env:
         PYTHONIOENCODING: utf-8
@@ -79,10 +87,25 @@ jobs:
       with:
         path: ./blint/dist
         name: ${{ matrix.binary_name }}
+  Blint-Darwin-Release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: Blint-Darwin-Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+      with:
+        pattern: blint-darwin-*
+        path: dist
+        merge-multiple: true
     - name: Release
       uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3  # v3.0.4
-      if: startsWith(github.ref, 'refs/tags/')
       with:
+        fail_on_unmatched_files: true
         files: |
-          blint/dist/${{ matrix.binary_name }}
-          blint/dist/${{ matrix.binary_name }}.sha256
+          dist/blint-darwin-arm64
+          dist/blint-darwin-arm64.sha256
+          dist/blint-darwin-amd64
+          dist/blint-darwin-amd64.sha256

@@ -1,0 +1,4 @@
+self-hosted-runner:
+  # The self-hosted Mac that mac.yml and pytests.yml run on.
+  labels:
+    - appthreat-mac
