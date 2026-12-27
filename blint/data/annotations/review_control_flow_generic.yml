@@ -1,0 +1,31 @@
+---
+group: FUNCTION_REVIEWS
+exe_type: [PE32, PE64, genericbinary, ELF, MachO]
+rules:
+  - id: CONTROL_FLOW_FLATTENING
+    title: Function with Flattened Control Flow
+    summary: A dispatcher selects every block of the function from a state value that the blocks themselves assign.
+    description: One compare tree or jump table dominates most of the function, and the blocks it selects set the next state to a constant before going back. Control-flow flattening produces this shape to hide the order in which code runs. A state machine written by hand in which every state always moves to another one has the same shape.
+    severity: medium
+    check_type: function_metric
+    check_field: control_flow_evidence.flattening.state_count
+    operator: ">="
+    threshold: 4
+  - id: OPAQUE_PREDICATES
+    title: Function with Several Opaque Predicates
+    summary: Three or more conditional branches read unknown values and still have only one outcome.
+    description: Each of these branches was proven to go the same way for every input, for example a test of the parity of x * (x + 1). Obfuscators add such branches to hide which code can run. A single one can also be left behind by a compiler, so this review needs three in one function.
+    severity: medium
+    check_type: function_metric
+    check_field: control_flow_evidence.opaque_predicate_count
+    operator: ">="
+    threshold: 3
+  - id: INTERPRETER_DISPATCH
+    title: Function with Interpreter Style Dispatch
+    summary: The function jumps through a handler table indexed by a value read through a pointer that advances.
+    description: Bytecode interpreters, format printers and decoders are written this way, and so are the virtual machines that protectors embed. This is a fact about the shape of the code and is not by itself a sign of obfuscation.
+    severity: info
+    check_type: function_metric
+    check_field: control_flow_evidence.interpreter_dispatch.dispatch_count
+    operator: ">="
+    threshold: 1

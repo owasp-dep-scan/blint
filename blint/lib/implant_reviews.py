@@ -41,6 +41,7 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
+from blint.lib.decoded_strings import built_or_decoded_strings
 from blint.lib.indicators import BUILD_SANDBOX_ENV_INDICATORS
 
 # --------------------------------------------------------------------------
@@ -366,16 +367,16 @@ def _imported_libraries(metadata: dict) -> set[str]:
 
 
 def _iter_strings(metadata: dict) -> Iterable[str]:
-    """Yield every recovered string value, from all three extraction channels.
+    """Yield every recovered string value, from all the extraction channels.
 
-    Stack-built strings are included because an implant that hides its resource
-    names keeps them out of the other two entirely.
+    Stack-built and decoded strings are included because an implant that hides its
+    resource names keeps them out of the section strings entirely.
     """
-    for key in ("strings", "informative_strings", "stack_strings"):
-        for item in metadata.get(key, []) or []:
-            value = item.get("value", "") if isinstance(item, dict) else item
-            if value:
-                yield str(value)
+    items = [*(metadata.get("strings") or []), *(metadata.get("informative_strings") or [])]
+    for item in [*items, *built_or_decoded_strings(metadata)]:
+        value = item.get("value", "") if isinstance(item, dict) else item
+        if value:
+            yield str(value)
 
 
 def _version_vendor(metadata: dict) -> str:
@@ -585,7 +586,7 @@ def _evaluate_host_process_name_gate(metadata: dict) -> list[dict]:
     }:
         return []
     evidence: list[dict] = []
-    for entry in metadata.get("stack_strings") or []:
+    for entry in built_or_decoded_strings(metadata):
         value = str(entry.get("value", "")).strip()
         if not value.lower().endswith(".exe"):
             continue
@@ -677,7 +678,7 @@ def _evaluate_covert_channel_device_access(metadata: dict) -> list[dict]:
 def _evaluate_runtime_constructed_security_strings(metadata: dict) -> list[dict]:
     """Security-relevant resource names that exist only as runtime arithmetic."""
     evidence: list[dict] = []
-    for entry in metadata.get("stack_strings") or []:
+    for entry in built_or_decoded_strings(metadata):
         value = str(entry.get("value", ""))
         lowered = value.lower()
         for marker, kind in _SENSITIVE_STRING_MARKERS:

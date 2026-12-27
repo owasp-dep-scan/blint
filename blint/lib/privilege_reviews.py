@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from blint.lib.decoded_strings import built_or_decoded_strings
 from blint.lib.implant_reviews import collect_import_names
 
 PROCESS_AS_USER_IMPORTS = frozenset({"createprocessasuserw", "createprocessasusera"})
@@ -115,9 +116,9 @@ def _is_service_dll(metadata: dict) -> bool:
 
 
 def _interactive_desktop_evidence(metadata: dict) -> list[str]:
-    """References to WinSta0\\Default, from the section scan or stack-built strings."""
+    """References to WinSta0\\Default, from the section scan or the run-time strings."""
     found = _marker_evidence(metadata, "interactive_desktop")
-    for item in metadata.get("stack_strings") or []:
+    for item in built_or_decoded_strings(metadata):
         value = str(item.get("value", "") if isinstance(item, dict) else item)
         if "winsta0\\default" in value.lower():
             found.append(value)
