@@ -27,9 +27,77 @@ an out-of-range branch that dominate the jump, the table is a constant
 address in read-only memory, and every entry lands on an instruction
 start inside the function. The proof follows values, not register names:
 each register write makes a new value, a bound applies to the value the
-compare read, and a call forgets everything. Anything short of a proof
+compare read, and a call forgets everything. On AArch64 a ``csel`` that
+replaces an out-of-range value with zero (``csel x16, x16, xzr, ls``)
+bounds its result without a branch. On i386, x86_64 and AArch64 a table
+base loaded in one block that dominates the jump, such as before a loop,
+stays known when no path from there writes the register; calls on the way
+keep it only in the registers the ABI preserves.
+
+Only an instruction that just loads its destination reads a table entry
+or copies a frame slot. An x86 ``add`` of a table entry to a register
+holding a proven constant is a dispatch relative to that constant. On
+i386, when the chain itself overwrites the base register, as in
+``add esi, [table+eax*4]; jmp esi``, the base holds at the start of the
+chain if no path from a write leads back there, checked again along the
+edges to the targets it yields. Anything short of a proof
 stays an indirect jump with ``jump_table_unresolved``; entries are never
 guessed.
+
+The graph lists every indirect jump that got no jump-table edges in
+``unresolved_indirect_jumps``, sorted by address. An entry is
+``{"at", "kind", "reason"}``, with ``table``, ``entry_width``, ``bound``
+(the number of cases a bound allows) and ``slot`` added when the scan
+established them. ``kind`` says what the jump is:
+
+``tail_call_slot``
+    A jump to the pointer held in one constant memory slot, such as an
+    import thunk's ``jmp [rip+x]``.
+``table_dispatch``
+    A jump that looked like a table read.
+``computed``
+    A register or memory target that is neither of the above.
+
+``reason`` says why the graph has no edge for it:
+
+``slot_target``
+    The target is whatever the constant slot holds at run time.
+``target_constant``
+    The register holds a constant address, which gets no edge here.
+``value_unknown``
+    The target comes from a call, an argument, or memory or arithmetic
+    the scan does not follow.
+``table_not_constant``
+    The table's address is not a known constant.
+``target_base_not_constant``
+    An entry is added to a register whose value is not proven.
+``table_form_not_read``
+    The read is indexed, or derived from an indexed read, in a form this
+    module does not turn into targets.
+``index_not_bounded``
+    No compare and branch that dominate the jump bound the index.
+``too_few_entries`` / ``too_many_entries``
+    The bound is outside the accepted table sizes.
+``table_writable``
+    The table's bytes can be read, but the memory view does not report
+    the range as read-only.
+``table_unreadable``
+    The memory view cannot read the table.
+``target_outside_function``
+    An entry leads outside the function.
+``target_not_instruction_start``
+    An entry lands inside the function on no instruction start.
+``target_in_delay_slot``
+    An entry lands on a delay slot.
+``target_reenters_check``
+    An entry leads back into the code that proves the bound.
+``no_memory_view``
+    No memory view was given, so no table was read.
+``architecture_not_read``
+    This module reads no table shapes for the architecture.
+
+The list holds at most 256 entries. When it is cut,
+``unresolved_indirect_jumps_truncated`` counts the entries left out.
 
 Architectures the operand model does not cover get no graph: the caller
 records ``cfg_not_modelled`` through :func:`not_modelled_cfg` instead of
@@ -48,10 +116,10 @@ from __future__ import annotations
 
 import struct
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import pairwise
 
-from blint.lib.abi import I386_CDECL
+from blint.lib.abi import AAPCS64, I386_CDECL, SYSV_X86_64
 from blint.lib.memsafe.isa.model import (
     Instruction,
     InstructionKind,
@@ -63,6 +131,49 @@ from blint.lib.memsafe.isa.model import (
 # usefully bounded.
 _MAX_TABLE_ENTRIES = 4096
 _MIN_TABLE_ENTRIES = 2
+
+# How many unresolved indirect jumps one graph lists.
+_MAX_UNRESOLVED_LISTED = 256
+
+# The kinds of an unresolved indirect jump.
+KIND_TAIL_CALL_SLOT = "tail_call_slot"
+KIND_TABLE_DISPATCH = "table_dispatch"
+KIND_COMPUTED = "computed"
+
+# Why an indirect jump got no jump-table edges (see the module docstring).
+REASON_SLOT_TARGET = "slot_target"
+REASON_TARGET_CONSTANT = "target_constant"
+REASON_VALUE_UNKNOWN = "value_unknown"
+REASON_TABLE_NOT_CONSTANT = "table_not_constant"
+REASON_TABLE_FORM_NOT_READ = "table_form_not_read"
+REASON_TARGET_BASE_NOT_CONSTANT = "target_base_not_constant"
+REASON_INDEX_NOT_BOUNDED = "index_not_bounded"
+REASON_TOO_FEW_ENTRIES = "too_few_entries"
+REASON_TOO_MANY_ENTRIES = "too_many_entries"
+REASON_TABLE_WRITABLE = "table_writable"
+REASON_TABLE_UNREADABLE = "table_unreadable"
+REASON_TARGET_OUTSIDE_FUNCTION = "target_outside_function"
+REASON_TARGET_NOT_INSTRUCTION_START = "target_not_instruction_start"
+REASON_TARGET_IN_DELAY_SLOT = "target_in_delay_slot"
+REASON_TARGET_REENTERS_CHECK = "target_reenters_check"
+REASON_NO_MEMORY_VIEW = "no_memory_view"
+REASON_ARCHITECTURE_NOT_READ = "architecture_not_read"
+
+# Instructions that only load their destination from memory, per
+# architecture. Anything else that reads memory computes a new value.
+_PLAIN_LOADS = {
+    arch: frozenset(names.split())
+    for arch, names in (
+        ("x86_64", "mov movzx movsx movsxd"),
+        ("i386", "mov movzx movsx movsxd"),
+        ("aarch64", "ldr ldrb ldrh ldrsb ldrsh ldrsw ldur ldurb ldurh ldursb ldursh ldursw"),
+        ("arm32", "ldr ldrb ldrh ldrsb ldrsh"),
+        ("riscv64", "lb lbu lh lhu lw lwu ld c.lw c.ld"),
+        ("mips32", "lb lbu lh lhu lw"),
+        ("mips64", "lb lbu lh lhu lw lwu ld"),
+        ("ppc64le", "lbz lbzx lhz lhzx lha lhax lwz lwzx lwa lwax ld ldx"),
+    )
+}
 
 # How often the jump-table leaders may change before the partition is
 # taken as final. Real code settles in two rounds; the cap keeps a
@@ -132,6 +243,7 @@ def not_modelled_cfg(reason: str = "cfg_not_modelled") -> dict:
         "noreturn_call_count": 0,
         "jump_table_unresolved_count": 0,
         "jump_tables": [],
+        "unresolved_indirect_jumps": [],
         "annulling_slot_branches": 0,
         "blocks": [],
         "edges": [],
@@ -233,14 +345,20 @@ class _Values:
         self.dispatch: dict[int, _Dispatch] = {}
         # Values read through an index register, or computed from one,
         # whose table the scan could not name: a jump through one has the
-        # shape of a dispatch even when nothing about it is proven.
-        self.indexed: set[int] = set()
+        # shape of a dispatch even when nothing about it is proven. The
+        # value is the reason no table was named for it.
+        self.indexed: dict[int, str] = {}
+        # Values loaded from one constant memory slot, and the slot.
+        self.from_slot: dict[int, int] = {}
         self.slots: dict[tuple[int, int, int], int] = {}  # (base value, disp, bits) -> value
         self.bounds: dict[int, list[tuple[int, int]]] = {}  # value -> [(count, bits)]
         self.pending: tuple[int, int, int] | None = None  # (value, bits, immediate)
         # The return address a ``call next`` just pushed, for the ``pop``
         # that follows it.
         self.pushed_return: int | None = None
+        # Registers whose constants calls are known to preserve. Empty
+        # unless the scan started from a base a dominating block loaded.
+        self.preserved: tuple[str, ...] = ()
 
     def fresh(self) -> int:
         self._next += 1
@@ -443,6 +561,36 @@ def _entry_load(values: _Values, record: Instruction, access: MemoryAccess) -> _
     return None
 
 
+def _indexed_load_reason(values: _Values, access: MemoryAccess) -> str:
+    """Why an indexed read named no table."""
+    base = access.base
+    if base is not None and base.family != "pc" and values.reg.get(base.family) not in values.const:
+        return REASON_TABLE_NOT_CONSTANT
+    return REASON_TABLE_FORM_NOT_READ
+
+
+def _constant_slot(values: _Values, access: MemoryAccess) -> int | None:
+    """The address of a pointer-sized read from one constant slot, or None."""
+    if (
+        access.direction != MemoryDirection.READ
+        or access.index is not None
+        or access.width != values.native_bits // 8
+        or access.segment
+        or access.address_unknown
+        or access.offset_subtract
+        or access.offset_register is not None
+    ):
+        return None
+    if access.pc_relative_address is not None:
+        return access.pc_relative_address & values.mask
+    if access.base is None:
+        return access.displacement & values.mask
+    constant = values.const.get(values.reg.get(access.base.family, -1))
+    if constant is None:
+        return None
+    return (constant + access.displacement) & values.mask
+
+
 def _shifted_operand(record: Instruction) -> tuple[int, bool | None] | None:
     """The shift (and extend signedness) on an ``add``'s last register operand."""
     shift = record.extras.operand_shift
@@ -503,6 +651,81 @@ def _call_thunk_register(record: Instruction, memory) -> str | None:
     return _I386_THUNK_REGS[(code[1] >> 3) & 7]
 
 
+def _select_clamp(values: _Values, record: Instruction) -> int | None:
+    """The number of cases an AArch64 ``csel`` clamp leaves in its result.
+
+    After ``cmp x16, #N``, ``csel x16, x16, xzr, ls`` yields ``x16`` when
+    it is at most N and zero otherwise, so the result never exceeds N
+    whatever path reached it.
+    """
+    condition = record.extras.condition
+    if _mnemonic(record) != "csel" or condition not in ("ls", "lo", "cc") or values.pending is None:
+        return None
+    operands = [part.strip() for part in record.operand_text.split(",")]
+    writes = _general_writes(record)
+    reads = [r for r in _general_reads(record) if r.name not in ("xzr", "wzr")]
+    if len(operands) != 4 or operands[2] not in ("xzr", "wzr") or len(writes) != 1:
+        return None
+    if len(reads) != 1 or reads[0].name != operands[1]:
+        return None
+    value, bits, immediate = values.pending
+    source = values.reg.get(reads[0].family)
+    if source != value or bits < min(writes[0].width, values.value_bits(value)):
+        return None
+    return max(immediate + _IN_RANGE[condition], 1)
+
+
+def _is_plain_load(record: Instruction, mnemonic: str) -> bool:
+    condition = record.extras.condition if record.arch == "arm32" else None
+    if condition:
+        mnemonic = mnemonic.removesuffix(condition)
+    return mnemonic in _PLAIN_LOADS.get(record.arch, ())
+
+
+def _added_entry(values: _Values, record: Instruction) -> _Entry | None:
+    """The table entry an x86 ``add reg, [table+index*width]`` adds to ``reg``.
+
+    The entry and the register must be as wide as a pointer, so the sum
+    wraps as the address does.
+    """
+    writes = _general_writes(record)
+    if (
+        record.arch not in ("x86_64", "i386")
+        or _mnemonic(record) != "add"
+        or record.immediates
+        or len(record.memory) != 1
+        or record.memory[0].direction != MemoryDirection.READ
+        or record.memory[0].index is None
+        or len(writes) != 1
+        or writes[0].width != values.native_bits
+    ):
+        return None
+    entry = _entry_load(values, record, record.memory[0])
+    if entry is None or entry.width * 8 != values.native_bits:
+        return None
+    return entry
+
+
+def _derived_reason(values: _Values, record: Instruction, reads: list) -> str:
+    """Why a value computed from an indexed read has no named table."""
+    if _added_entry(values, record) is not None:
+        return REASON_TARGET_BASE_NOT_CONSTANT
+    for access in record.memory:
+        if access.direction != MemoryDirection.READ:
+            continue
+        if access.index is not None:
+            return _indexed_load_reason(values, access)
+        if access.base is not None:
+            why = values.indexed.get(values.reg.get(access.base.family))
+            if why is not None:
+                return why
+    for read in reads:
+        why = values.indexed.get(values.reg.get(read.family))
+        if why is not None:
+            return why
+    return REASON_TABLE_FORM_NOT_READ
+
+
 def _step(values: _Values, record: Instruction, arch: str, memory) -> None:
     """Apply one non-terminating record of the chain to the value state."""
     mnemonic = _mnemonic(record)
@@ -518,7 +741,13 @@ def _step(values: _Values, record: Instruction, arch: str, memory) -> None:
             values.pushed_return = next_address
             return
         thunk = _call_thunk_register(record, memory) if arch == "i386" else None
+        kept = {
+            family: value
+            for family in values.preserved
+            if (value := values.reg.get(family)) in values.const
+        }
         values.forget()
+        values.reg.update(kept)
         if thunk is not None:
             constant = values.fresh()
             values.const[constant] = (record.address + record.size) & values.mask
@@ -561,6 +790,8 @@ def _step(values: _Values, record: Instruction, arch: str, memory) -> None:
         elif not record.memory and reads and (mnemonic == "cmp" or len(reads) == 1):
             operand = reads[0] if mnemonic == "cmp" else reads[-1]
             compare = (values.get(operand.family), operand.width, immediate)
+    clamped = _select_clamp(values, record) if arch == "aarch64" else None
+
     # Only a flag write replaces the compare the next branch tests: AArch64
     # ``sub`` without ``s`` leaves the flags of an earlier ``cmp`` intact.
     if _writes_flags(record):
@@ -573,13 +804,18 @@ def _step(values: _Values, record: Instruction, arch: str, memory) -> None:
     loads = [a for a in record.memory if a.direction == MemoryDirection.READ]
     if len(writes) == 1 and loads and len(record.memory) == 1:
         access = loads[0]
-        entry = _entry_load(values, record, access)
-        if entry is not None:
-            result = ("entry", entry)
-        else:
-            key = _slot_key(values, access)
-            if key is not None and key in values.slots:
-                result = ("value", values.slots[key], key[2])
+        if _is_plain_load(record, mnemonic):
+            entry = _entry_load(values, record, access)
+            if entry is not None:
+                result = ("entry", entry)
+            else:
+                key = _slot_key(values, access)
+                if key is not None and key in values.slots:
+                    result = ("value", values.slots[key], key[2])
+        elif (added := _added_entry(values, record)) is not None:
+            base = values.const.get(values.reg.get(writes[0].family, -1))
+            if base is not None:
+                result = ("dispatch", _Dispatch(added, base))
     elif len(writes) == 1 and not record.memory:
         write = writes[0]
         address = record.address_operand
@@ -633,6 +869,10 @@ def _step(values: _Values, record: Instruction, arch: str, memory) -> None:
         elif mnemonic in ("mov", "movz", "uxtw") and len(reads) == 1 and not record.immediates:
             result = ("value", values.get(reads[0].family), reads[0].width)
 
+    slot = None
+    if loads and len(record.memory) == 1 and _is_plain_load(record, mnemonic):
+        slot = _constant_slot(values, loads[0])
+
     derived_from_index = any(
         access.direction == MemoryDirection.READ
         and access.index is not None
@@ -654,12 +894,21 @@ def _step(values: _Values, record: Instruction, arch: str, memory) -> None:
         and values.reg.get(access.base.family) in values.indexed
         for access in record.memory
     )
+    why = _derived_reason(values, record, reads) if derived_from_index and result is None else None
     for write in writes:
         values.reg[write.family] = values.fresh()
         if write.width == 32 and write.zero_extends and values.native_bits == 64:
             values.narrow32.add(values.reg[write.family])
-        if derived_from_index and result is None:
-            values.indexed.add(values.reg[write.family])
+        if why is not None:
+            values.indexed[values.reg[write.family]] = why
+    if clamped is not None and len(writes) == 1:
+        values.bounds.setdefault(values.reg[writes[0].family], []).append((clamped, writes[0].width))
+    if slot is not None:
+        # A pre- or post-indexed load also writes its base register.
+        base = loads[0].base
+        loaded = [w for w in writes if base is None or w.family != base.family]
+        if len(loaded) == 1 and (result is None or result[0] != "value"):
+            values.from_slot[values.reg[loaded[0].family]] = slot
     if result is None or len(writes) != 1:
         return
     write = writes[0]
@@ -669,6 +918,8 @@ def _step(values: _Values, record: Instruction, arch: str, memory) -> None:
         return
     new = values.fresh()
     values.reg[write.family] = new
+    if slot is not None:
+        values.from_slot[new] = slot
     if write.width == 32 and write.zero_extends and values.native_bits == 64:
         values.narrow32.add(new)
     if kind == "masked":
@@ -821,18 +1072,25 @@ def _dispatch_at(
     return dispatch, values.bound_of(entry.index, entry.index_bits), True
 
 
-def _table_targets(
-    dispatch: _Dispatch, count: int, memory, mask: int
-) -> list[int] | None:
+def _table_fault(memory, address: int, size: int) -> str:
+    """Why a table that is not reported read-only is left unread."""
+    raw = memory.read_memory(address, size)
+    if raw and len(raw) == size:
+        return REASON_TABLE_WRITABLE
+    return REASON_TABLE_UNREADABLE
+
+
+def _table_targets(dispatch: _Dispatch, count: int, memory, mask: int) -> list[int] | str:
+    """The addresses a table's entries lead to, or the reason it cannot be read."""
     entry = dispatch.entry
     if dispatch.computed and dispatch.base is not None:
         return [(dispatch.base + (index << dispatch.shift)) & mask for index in range(count)]
     size = entry.width * count
     if not memory.is_read_only(entry.table, size):
-        return None
+        return _table_fault(memory, entry.table, size)
     raw = memory.read_memory(entry.table, size)
     if not raw or len(raw) != size:
-        return None
+        return REASON_TABLE_UNREADABLE
     form = {1: "B", 2: "H", 4: "I", 8: "Q"}[entry.width]
     raw_values = struct.unpack(f"<{count}{form}", raw)
     targets = []
@@ -846,6 +1104,87 @@ def _table_targets(
     return targets
 
 
+@dataclass(frozen=True)
+class _Unresolved:
+    """An indirect jump that got no jump-table edges, and why."""
+
+    kind: str
+    reason: str
+    shape: bool  # the graph counts it as ``jump_table_unresolved``
+    table: int | None = None
+    entry_width: int | None = None
+    bound: int | None = None
+    slot: int | None = None
+
+    def to_dict(self, address: int) -> dict:
+        record: dict = {"at": hex(address), "kind": self.kind, "reason": self.reason}
+        if self.table is not None:
+            record["table"] = hex(self.table)
+        if self.entry_width is not None:
+            record["entry_width"] = self.entry_width
+        if self.bound is not None:
+            record["bound"] = self.bound
+        if self.slot is not None:
+            record["slot"] = hex(self.slot)
+        return record
+
+
+@dataclass(frozen=True)
+class _Table:
+    """A proven dispatch: its targets and its jump-table record."""
+
+    targets: list[int]
+    record: dict
+    bound: int
+
+
+def _table_dispatch(
+    dispatch: _Dispatch | None, reason: str, shape: bool, count: int | None = None
+) -> _Unresolved:
+    """An unresolved table dispatch, with what is known of its table."""
+    if dispatch is None:
+        return _Unresolved(KIND_TABLE_DISPATCH, reason, shape)
+    entry = dispatch.entry
+    return _Unresolved(
+        KIND_TABLE_DISPATCH,
+        reason,
+        shape,
+        # A computed dispatch branches into code and reads no table.
+        table=None if dispatch.computed else entry.table,
+        entry_width=None if dispatch.computed else entry.width,
+        bound=count,
+    )
+
+
+def _not_a_table(values: _Values, record: Instruction) -> _Unresolved:
+    """Classify a jump that does not look like a table read."""
+    reads = _general_reads(record)
+    slot = None
+    if record.memory:
+        slot = _constant_slot(values, record.memory[0])
+    elif reads and (len(reads) == 1 or _mnemonic(record).startswith("bra")):
+        # AArch64 ``braa x16, x17`` names the target first and the
+        # authentication modifier second.
+        value = values.reg.get(reads[0].family, -1)
+        slot = values.from_slot.get(value)
+        if slot is None and value in values.const:
+            return _Unresolved(KIND_COMPUTED, REASON_TARGET_CONSTANT, False)
+    if slot is not None:
+        return _Unresolved(KIND_TAIL_CALL_SLOT, REASON_SLOT_TARGET, False, slot=slot)
+    return _Unresolved(KIND_COMPUTED, REASON_VALUE_UNKNOWN, False)
+
+
+def _shape_reason(values: _Values, record: Instruction) -> str:
+    """Why a jump with the shape of a table read named no table."""
+    if record.memory:
+        return _indexed_load_reason(values, record.memory[0])
+    for read in _general_reads(record):
+        why = values.indexed.get(values.reg.get(read.family))
+        if why is not None:
+            return why
+    return REASON_TABLE_FORM_NOT_READ
+
+
 def _resolve_dispatch(
     records: list[Instruction],
     chain_start: int,
@@ -853,17 +1192,18 @@ def _resolve_dispatch(
     arch: str,
     memory,
     seed: dict[str, int] | None = None,
-) -> tuple[list[int] | None, dict | None, bool]:
+    preserved: tuple[str, ...] = (),
+) -> _Table | _Unresolved:
     """Resolve one indirect jump as a table dispatch.
 
-    Returns ``(targets, table, shape)``: the target addresses and the table
-    record when every rule holds, otherwise ``(None, None, shape)`` where
-    ``shape`` says whether the jump looked like a dispatch.
+    Returns the targets and table record when every rule holds, otherwise
+    what the jump looked like and the first rule that did not hold.
     """
     native_bits = _NATIVE_BITS.get(arch)
     if native_bits is None:
-        return None, None, False
+        return _Unresolved(KIND_COMPUTED, REASON_ARCHITECTURE_NOT_READ, False)
     values = _Values(native_bits)
+    values.preserved = preserved
     for family, address in (seed or {}).items():
         constant = values.fresh()
         values.const[constant] = address
@@ -873,7 +1213,9 @@ def _resolve_dispatch(
     record = records[term]
     dispatch, count, shape = _dispatch_at(values, record, arch)
     if arch not in _TABLE_READERS:
-        return None, None, shape
+        if shape:
+            return _table_dispatch(None, REASON_ARCHITECTURE_NOT_READ, True)
+        return _not_a_table(values, record)
     if dispatch is not None and dispatch.base is None and memory is not None:
         # Absolute entries from writable memory are a function-pointer
         # array (a vtable or a callback slot): a tail call through it is
@@ -881,21 +1223,30 @@ def _resolve_dispatch(
         # entries leave the function stays an unresolved dispatch.
         entry = dispatch.entry
         if not memory.is_read_only(entry.table, entry.width):
-            return None, None, False
-    if dispatch is None or count is None or memory is None:
-        return None, None, shape
-    if count < _MIN_TABLE_ENTRIES or count > _MAX_TABLE_ENTRIES:
-        return None, None, shape
+            reason = _table_fault(memory, entry.table, entry.width)
+            return _table_dispatch(dispatch, reason, False, count)
+    if dispatch is None:
+        if shape:
+            return _table_dispatch(None, _shape_reason(values, record), True)
+        return _not_a_table(values, record)
+    if count is None:
+        return _table_dispatch(dispatch, REASON_INDEX_NOT_BOUNDED, shape)
+    if memory is None:
+        return _table_dispatch(dispatch, REASON_NO_MEMORY_VIEW, shape, count)
+    if count < _MIN_TABLE_ENTRIES:
+        return _table_dispatch(dispatch, REASON_TOO_FEW_ENTRIES, shape, count)
+    if count > _MAX_TABLE_ENTRIES:
+        return _table_dispatch(dispatch, REASON_TOO_MANY_ENTRIES, shape, count)
     targets = _table_targets(dispatch, count, memory, values.mask)
-    if targets is None:
-        return None, None, shape
+    if isinstance(targets, str):
+        return _table_dispatch(dispatch, targets, shape, count)
     table = {
         "at": record.address,
         "address": dispatch.entry.table,
         "entries": count,
         "width": dispatch.entry.width,
     }
-    return targets, table, shape
+    return _Table(targets, table, count)
 
 
 # The i386 registers the ABI table says survive calls (the callee-saved
@@ -918,19 +1269,99 @@ def _reachable(successors: list[list[int]], start: list[int], avoid: int | None)
 
 _I386_SEED_FAMILIES = _I386_PRESERVED + ("eax", "ecx", "edx")
 
+# The registers that survive calls under every ABI blint reads for the
+# architecture, stack pointer aside.
+_PRESERVED = {
+    "i386": _I386_PRESERVED,
+    "x86_64": tuple(sorted(SYSV_X86_64.callee_saved - {"rsp"})),
+    "aarch64": tuple(sorted(AAPCS64.callee_saved - {"sp"})),
+}
+# Instructions that load a constant address, which may start a table base.
+_ADDRESS_LOADS = frozenset({"lea", "adr", "adrp"})
+# Bounds on the search for a table base outside the chain.
+_MAX_BASE_BLOCKS = 4
+_MAX_BASE_SEARCHES = 128
 
-def _i386_writers(records: list[Instruction]) -> dict[str, list[int]]:
-    """The records that may write each candidate PIC register.
+
+def _register_writers(
+    records: list[Instruction], families: Collection[str]
+) -> dict[str, list[int]]:
+    """The records that may write each register.
 
     A record the model could not parse may write any of them.
     """
-    writers: dict[str, list[int]] = {family: [] for family in _I386_SEED_FAMILIES}
+    writers: dict[str, list[int]] = {family: [] for family in families}
     for index, record in enumerate(records):
         written = {write.family for write in record.regs_written}
-        for family in _I386_SEED_FAMILIES:
+        for family, indices in writers.items():
             if not record.parsed or family in written:
-                writers[family].append(index)
+                indices.append(index)
     return writers
+
+
+def _predecessors(successors: list[list[int]]) -> list[list[int]]:
+    predecessors: list[list[int]] = [[] for _ in successors]
+    for src, children in enumerate(successors):
+        for child in children:
+            predecessors[child].append(src)
+    return predecessors
+
+
+def _dominating_constant(
+    records: list[Instruction],
+    block_bounds: list[tuple[int, int]],
+    successors: list[list[int]],
+    chain_block: int,
+    memory,
+    arch: str,
+    family: str,
+    writers: list[int],
+    def_blocks: list[int],
+    writer_blocks: list[int],
+    to_chain: set[int],
+    from_entry: set[int],
+) -> int | None:
+    """The constant a register holds when a dispatch chain starts, or None.
+
+    One of ``def_blocks`` must compute it, dominate the chain (the chain
+    is unreachable from the entry once the block is removed), and be the
+    only block on a path to the chain that may write the register.
+    """
+    preserved = _PRESERVED[arch]
+    for block in def_blocks:
+        if block == chain_block or block not in to_chain or block >= len(block_bounds):
+            continue
+        if block != 0 and block not in from_entry:
+            continue
+        start, end = block_bounds[block]
+        values = _Values(_NATIVE_BITS[arch])
+        if arch != "i386":
+            values.preserved = preserved
+        for index in range(start, end):
+            if records[index].kind in _CONTROL_KINDS:
+                break
+            _step(values, records[index], arch, memory)
+        constant = values.const.get(values.reg.get(family, -1))
+        if constant is None:
+            continue
+        if chain_block in _reachable(successors, [0], block):
+            continue
+        between = _reachable(successors, successors[block], block) & to_chain
+        if any(other in between for other in writer_blocks if other != block):
+            continue
+        if family not in preserved:
+            # A register calls may change holds its value only when no
+            # call runs after the definition on the way to the chain.
+            last_write = max(index for index in writers if start <= index < end)
+            spans = [range(last_write + 1, end)] + [
+                range(*block_bounds[other])
+                for other in between | {chain_block}
+                if other < len(block_bounds)
+            ]
+            if any(records[index].kind in _CALL_KINDS for span in spans for index in span):
+                continue
+        return constant
+    return None
 
 
 def _i386_pic_seed(
@@ -946,58 +1377,197 @@ def _i386_pic_seed(
 
     gcc loads the GOT address once, in the function's first blocks
     (``call __x86.get_pc_thunk.bx; add ebx, imm``), and keeps it in a
-    preserved register across loops and calls. A register qualifies when
-    one block computes it as a constant, that block dominates the chain
-    (the chain is unreachable from the entry once the block is removed),
-    and no other block on a path from it to the chain may write the
-    register.
+    preserved register across loops and calls.
 
     ``successors`` must over-approximate control flow: a block that ends
     in an unresolved indirect jump or an unparsed record may continue
     anywhere, so it needs an edge to a node that reaches every block.
     """
     seed: dict[str, int] = {}
-    predecessors: list[list[int]] = [[] for _ in successors]
-    for src, children in enumerate(successors):
-        for child in children:
-            predecessors[child].append(src)
-    to_chain = _reachable(predecessors, [chain_block], None)
+    to_chain = _reachable(_predecessors(successors), [chain_block], None)
     from_entry = _reachable(successors, [0], None)
     for family in _I386_SEED_FAMILIES:
         writer_blocks = sorted({block_of_instr[index] for index in writers[family]})
-        for block in writer_blocks:
-            if block == chain_block or block not in to_chain or block >= len(block_bounds):
-                continue
-            if block != 0 and block not in from_entry:
-                continue
-            start, end = block_bounds[block]
-            values = _Values(32)
-            for index in range(start, end):
-                if records[index].kind in _CONTROL_KINDS:
-                    break
-                _step(values, records[index], "i386", memory)
-            constant = values.const.get(values.reg.get(family, -1))
-            if constant is None:
-                continue
-            if chain_block in _reachable(successors, [0], block):
-                continue
-            between = _reachable(successors, successors[block], block) & to_chain
-            if any(other in between for other in writer_blocks if other != block):
-                continue
-            if family not in _I386_PRESERVED:
-                # A register calls may change holds its value only when no
-                # call runs after the definition on the way to the chain.
-                last_write = max(index for index in writers[family] if start <= index < end)
-                spans = [range(last_write + 1, end)] + [
-                    range(*block_bounds[other])
-                    for other in between | {chain_block}
-                    if other < len(block_bounds)
-                ]
-                if any(records[index].kind in _CALL_KINDS for span in spans for index in span):
-                    continue
+        constant = _dominating_constant(
+            records,
+            block_bounds,
+            successors,
+            chain_block,
+            memory,
+            "i386",
+            family,
+            writers[family],
+            writer_blocks,
+            writer_blocks,
+            to_chain,
+            from_entry,
+        )
+        if constant is not None:
             seed[family] = constant
-            break
     return seed
+
+
+def _chain_inputs(records: list[Instruction], chain_start: int, term: int) -> list[str]:
+    """The registers a chain reads before writing them."""
+    written: set[str] = set()
+    inputs: set[str] = set()
+    for record in records[chain_start : term + 1]:
+        inputs.update(r.family for r in _general_reads(record) if r.family not in written)
+        written.update(r.family for r in _general_writes(record))
+    return sorted(inputs - {"rsp", "rip", "sp", "xzr"})
+
+
+def _relative_base_dispatch(
+    records: list[Instruction],
+    block_bounds: list[tuple[int, int]],
+    block_of_instr: list[int],
+    successors: list[list[int]],
+    chain_block: int,
+    chain_start: int,
+    term: int,
+    memory,
+    writers: dict[str, list[int]],
+    seed: dict[str, int],
+    index_of,
+) -> _Table | None:
+    """An i386 dispatch whose chain overwrites its own base register.
+
+    The base holds at the start of the chain the first time the jump runs
+    if no other path there may write it. It holds every later time if the
+    jump's own targets lead to no write that returns there, so the claim
+    is checked first without the jump's edges and then along them.
+    """
+    jump_block = block_of_instr[term]
+    if any(not records[index].parsed for index in range(*block_bounds[jump_block])):
+        return None
+    families = sorted(
+        {
+            write.family
+            for record in records[chain_start:term]
+            if _mnemonic(record) == "add" and any(a.index is not None for a in record.memory)
+            for write in _general_writes(record)
+            if write.family in writers
+        }
+    )
+    if not families:
+        return None
+
+    def constants(jump_edges: list[int]) -> dict[str, int]:
+        graph = list(successors)
+        graph[jump_block] = jump_edges
+        from_entry = _reachable(graph, [0], None)
+        if chain_block not in from_entry:
+            return {}
+        predecessors = _predecessors(graph)
+        # Blocks with a path of at least one edge into the chain: a write
+        # after the chain starts matters only if control comes back.
+        to_chain = _reachable(predecessors, predecessors[chain_block], None)
+        found = {}
+        for family in families:
+            writer_blocks = sorted({block_of_instr[index] for index in writers[family]})
+            constant = _dominating_constant(
+                records,
+                block_bounds,
+                graph,
+                chain_block,
+                memory,
+                "i386",
+                family,
+                writers[family],
+                writer_blocks,
+                writer_blocks,
+                to_chain,
+                from_entry,
+            )
+            if constant is not None:
+                found[family] = constant
+        return found
+
+    candidate = constants([])
+    if not candidate:
+        return None
+    outcome = _resolve_dispatch(
+        records, chain_start, term, "i386", memory, seed | candidate, _PRESERVED["i386"]
+    )
+    if not isinstance(outcome, _Table):
+        return None
+    indices = [index_of(target) for target in outcome.targets]
+    if any(index is None for index in indices):
+        # The first run already leaves the listing, so no edge is drawn
+        # and the caller reports the entry that does.
+        return outcome
+    edges = sorted({block_of_instr[index] for index in indices if index is not None})
+    return outcome if constants(edges) == candidate else None
+
+
+class _BaseSearch:
+    """Table bases that blocks outside a dispatch chain load, for one partition."""
+
+    def __init__(self, records, block_bounds, block_of_instr, successors, memory, arch) -> None:
+        self.records = records
+        self.block_bounds = block_bounds
+        self.block_of_instr = block_of_instr
+        self.successors = successors
+        self.memory = memory
+        self.arch = arch
+        self.from_entry = _reachable(successors, [0], None)
+        self.predecessors = _predecessors(successors)
+        self.writers: dict[str, list[int]] = {}
+        self.found: dict[tuple[int, str], int | None] = {}
+
+    def seed(self, chain_block: int, families: list[str]) -> dict[str, int]:
+        # A chain only an unwinder or an unknown jump enters has no
+        # dominator to take a value from.
+        if chain_block not in self.from_entry:
+            return {}
+        missing = [family for family in families if family not in self.writers]
+        if missing:
+            self.writers.update(_register_writers(self.records, missing))
+        seed: dict[str, int] = {}
+        to_chain: set[int] | None = None
+        for family in families:
+            key = (chain_block, family)
+            if key not in self.found:
+                if len(self.found) >= _MAX_BASE_SEARCHES:
+                    break
+                writers = self.writers[family]
+                def_blocks = sorted(
+                    {
+                        self.block_of_instr[index]
+                        for index in writers
+                        if _mnemonic(self.records[index]) in _ADDRESS_LOADS
+                    }
+                )
+                constant = None
+                if def_blocks and len(def_blocks) <= _MAX_BASE_BLOCKS:
+                    if to_chain is None:
+                        to_chain = _reachable(self.predecessors, [chain_block], None)
+                    writer_blocks = sorted({self.block_of_instr[index] for index in writers})
+                    # A write in code the entry does not reach, such as
+                    # a landing pad, leaves the register unknown.
+                    if not any(
+                        block in to_chain and block not in self.from_entry
+                        for block in writer_blocks
+                    ):
+                        constant = _dominating_constant(
+                            self.records,
+                            self.block_bounds,
+                            self.successors,
+                            chain_block,
+                            self.memory,
+                            self.arch,
+                            family,
+                            writers,
+                            def_blocks,
+                            writer_blocks,
+                            to_chain,
+                            self.from_entry,
+                        )
+                self.found[key] = constant
+            constant = self.found[key]
+            if constant is not None:
+                seed[family] = constant
+        return seed
 
 
 # --------------------------------------------------------------------------
@@ -1258,7 +1828,7 @@ def build_function_cfg(
         return successors
 
     resolved: dict[int, tuple[list[int], dict]] = {}
-    unresolved_shapes: set[int] = set()
+    unresolved: dict[int, _Unresolved] = {}
     for _round in range(_MAX_PARTITION_ROUNDS):
         leader_list, block_bounds, block_of_instr = partition(base_leaders | table_leaders)
         entered_by_jump = branch_targets | table_leaders
@@ -1270,8 +1840,9 @@ def build_function_cfg(
             for _start, end in block_bounds
         ]
         resolved = {}
-        unresolved_shapes = set()
+        unresolved = {}
         plain_successors: list[list[int]] | None = None
+        base_search: _BaseSearch | None = None
         seeds: dict[int, dict[str, int]] = {}
         for block_index, (_start, end) in enumerate(block_bounds):
             term = terminator_of(end)
@@ -1294,7 +1865,7 @@ def build_function_cfg(
                 if plain_successors is None:
                     plain_successors = _over_approximate(block_bounds, block_of_instr, compute_edges)
                 if i386_writers is None:
-                    i386_writers = _i386_writers(records)
+                    i386_writers = _register_writers(records, _I386_SEED_FAMILIES)
                 if cursor not in seeds:
                     seeds[cursor] = _i386_pic_seed(
                         records,
@@ -1306,27 +1877,85 @@ def build_function_cfg(
                         i386_writers,
                     )
                 seed = seeds[cursor]
-            targets, table, shape = _resolve_dispatch(
-                records, chain_start, term, arch, memory, seed
-            )
-            indices = [index_of(target) for target in targets] if targets is not None else None
+            outcome = _resolve_dispatch(records, chain_start, term, arch, memory, seed)
             if (
-                indices is None
-                or table is None
-                or any(
-                    index is None
-                    or index in slot_of
-                    or index in annulled_slot_of
+                arch in ("x86_64", "aarch64")
+                and memory is not None
+                and isinstance(outcome, _Unresolved)
+                and outcome.reason == REASON_TABLE_NOT_CONSTANT
+            ):
+                # The base may have been loaded before the chain, such as
+                # ahead of the loop around a switch.
+                if base_search is None:
+                    if plain_successors is None:
+                        plain_successors = _over_approximate(
+                            block_bounds, block_of_instr, compute_edges
+                        )
+                    base_search = _BaseSearch(
+                        records, block_bounds, block_of_instr, plain_successors, memory, arch
+                    )
+                seed = base_search.seed(cursor, _chain_inputs(records, chain_start, term))
+                if seed:
+                    outcome = _resolve_dispatch(
+                        records, chain_start, term, arch, memory, seed, _PRESERVED[arch]
+                    )
+                    if isinstance(outcome, _Unresolved):
+                        # The jump already read as a table dispatch.
+                        outcome = replace(outcome, shape=True)
+            if (
+                arch == "i386"
+                and memory is not None
+                and isinstance(outcome, _Unresolved)
+                and outcome.reason == REASON_TARGET_BASE_NOT_CONSTANT
+            ):
+                outcome = (
+                    _relative_base_dispatch(
+                        records,
+                        block_bounds,
+                        block_of_instr,
+                        plain_successors,
+                        cursor,
+                        chain_start,
+                        term,
+                        memory,
+                        i386_writers,
+                        seed,
+                        index_of,
+                    )
+                    or outcome
+                )
+            if isinstance(outcome, _Unresolved):
+                unresolved[term] = outcome
+                continue
+            indices: list[int] = []
+            for target in outcome.targets:
+                index = index_of(target)
+                if index is None:
+                    fault = (
+                        REASON_TARGET_NOT_INSTRUCTION_START
+                        if in_window(target)
+                        else REASON_TARGET_OUTSIDE_FUNCTION
+                    )
+                elif index in slot_of or index in annulled_slot_of:
+                    fault = REASON_TARGET_IN_DELAY_SLOT
+                elif chain_start < index <= term:
                     # A case that re-enters the chain after its first
                     # instruction would skip the facts that proved it.
-                    or chain_start < index <= term
-                    for index in indices
+                    fault = REASON_TARGET_REENTERS_CHECK
+                else:
+                    indices.append(index)
+                    continue
+                unresolved[term] = _Unresolved(
+                    KIND_TABLE_DISPATCH,
+                    fault,
+                    True,
+                    table=outcome.record["address"],
+                    entry_width=outcome.record["width"],
+                    bound=outcome.bound,
                 )
-            ):
-                if shape:
-                    unresolved_shapes.add(term)
-                continue
-            resolved[term] = ([index for index in indices if index is not None], table)
+                break
+            else:
+                resolved[term] = (indices, outcome.record)
         next_leaders = {
             index for indices, _table in resolved.values() for index in indices
         }
@@ -1349,7 +1978,8 @@ def build_function_cfg(
     not_parsed_count = sum(1 for record in records if not record.parsed)
     if not_parsed_count:
         reasons.add("unsupported_instruction")
-    if unresolved_shapes:
+    unresolved_count = sum(1 for outcome in unresolved.values() if outcome.shape)
+    if unresolved_count:
         reasons.add("jump_table_unresolved")
     complete = not reasons
 
@@ -1400,7 +2030,8 @@ def build_function_cfg(
         ),
         key=lambda entry: int(entry["at"], 16),
     )
-    return {
+    listed = sorted(unresolved, key=lambda term: records[term].address)
+    result = {
         "block_count": block_count,
         "edge_count": len(edges),
         "cyclomatic_complexity": conditional_count + 1,
@@ -1414,9 +2045,16 @@ def build_function_cfg(
         "incomplete_reasons": sorted(reasons),
         "not_parsed_instructions": not_parsed_count,
         "noreturn_call_count": noreturn_call_count,
-        "jump_table_unresolved_count": len(unresolved_shapes),
+        "jump_table_unresolved_count": unresolved_count,
         "jump_tables": jump_tables,
+        "unresolved_indirect_jumps": [
+            unresolved[term].to_dict(records[term].address)
+            for term in listed[:_MAX_UNRESOLVED_LISTED]
+        ],
         "annulling_slot_branches": annulling_slot_branches,
         "blocks": blocks,
         "edges": edges,
     }
+    if len(listed) > _MAX_UNRESOLVED_LISTED:
+        result["unresolved_indirect_jumps_truncated"] = len(listed) - _MAX_UNRESOLVED_LISTED
+    return result

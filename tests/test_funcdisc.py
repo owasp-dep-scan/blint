@@ -2,6 +2,9 @@
 
 import struct
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 from blint.lib.funcdisc.complete import (
     ARM64_MOV_FP_SP,
@@ -16,6 +19,7 @@ from blint.lib.funcdisc.unwind import (
     discover_macho_unwind_functions,
     merge_discovered_functions,
     reconcile_function_extents,
+    reconcile_macho_function_extents,
 )
 
 
@@ -489,3 +493,109 @@ def test_elf_parse_surfaces_the_extent_counts_in_analysis_coverage():
     assert "function_sizes_rejected" in coverage
     assert "function_sizes_corrected" in coverage
     assert coverage["function_sizes_rejected"] == 0  # a clean NDK fixture
+
+
+def _nlist(name, value, section=1, raw_type=0x0F, description=0):
+    return SimpleNamespace(
+        name=name,
+        value=value,
+        numberof_sections=section,
+        raw_type=raw_type,
+        description=description,
+    )
+
+
+def _macho_image(symbols=(), function_starts=()):
+    """__text at 0x100000600 (0x200 bytes) and a data section at 0x100001000."""
+    return SimpleNamespace(
+        sections=[
+            SimpleNamespace(virtual_address=0x100000600, size=0x200, flags=0x80000400),
+            SimpleNamespace(virtual_address=0x100001000, size=0x100, flags=0),
+        ],
+        segments=[SimpleNamespace(name="__TEXT", virtual_address=0x100000000)],
+        symbols=list(symbols),
+        function_starts=SimpleNamespace(functions=list(function_starts)),
+    )
+
+
+def _sized(address, size):
+    return {"name": "", "address": hex(address), "size": size}
+
+
+@pytest.mark.parametrize(
+    "image",
+    [
+        # Stripped: only LC_FUNCTION_STARTS, as offsets from __TEXT.
+        _macho_image(function_starts=[0x600, 0x630, 0x710]),
+        # Symbols alone, local and external.
+        _macho_image(
+            symbols=[
+                _nlist("_plain", 0x100000600),
+                _nlist("_static_helper", 0x100000630, raw_type=0x0E),
+            ]
+        ),
+    ],
+)
+def test_macho_size_ends_at_the_next_known_function_start(image):
+    metadata = {
+        "functions": [_sized(0x100000600, 352)],
+        "discovered_functions": [{"address": "0x100000600", "size": 352, "source": "unwind"}],
+    }
+    out = reconcile_macho_function_extents(metadata, image)
+    assert out["functions"][0]["size"] == 0x30
+    assert out["discovered_functions"][0]["size"] == 0x30
+    assert out["function_extent"]["sizes_corrected"] == 1
+
+
+@pytest.mark.parametrize(
+    "symbol",
+    [
+        # An alias of the function itself.
+        _nlist("_alias", 0x100000600),
+        # Assembler-local labels and a second entry point are inside it.
+        _nlist("ltmp1", 0x100000610, raw_type=0x0E),
+        _nlist("LBB0_2", 0x100000610, raw_type=0x0E),
+        _nlist("_second_entry", 0x100000610, description=0x0200),
+        # A debugger record, an import and a data symbol.
+        _nlist("_stab", 0x100000610, raw_type=0x24),
+        _nlist("_printf", 0, section=0, raw_type=0x01),
+        _nlist("_table", 0x100001010, section=2),
+        # The header symbol names section 1 but lies outside it.
+        _nlist("__mh_execute_header", 0x100000000),
+    ],
+)
+def test_macho_symbols_that_are_not_function_starts_do_not_cut(symbol):
+    metadata = {"functions": [_sized(0x100000600, 0x100)]}
+    out = reconcile_macho_function_extents(metadata, _macho_image(symbols=[symbol]))
+    assert out["functions"][0]["size"] == 0x100
+    assert out["function_extent"]["sizes_corrected"] == 0
+
+
+def test_macho_extent_never_grows_and_leaves_sizeless_entries():
+    image = _macho_image(function_starts=[0x600, 0x630])
+    metadata = {"functions": [_sized(0x100000600, 0x20), _sized(0x100000630, 0)]}
+    out = reconcile_macho_function_extents(metadata, image)
+    assert [entry["size"] for entry in out["functions"]] == [0x20, 0]
+
+
+def test_thunk_run_starts_are_the_thunks_behind_another():
+    from blint.lib.disassembler import _thunk_run_sizes
+
+    x86 = dict.fromkeys([0x1000, 0x1006, 0x100C, 0x2000, 0x200C])
+    assert _thunk_run_sizes(x86, "x86_64-pc-windows-msvc") == {0x1006: 6, 0x100C: 6}
+    arm64 = dict.fromkeys([0x1000, 0x100C, 0x2000])
+    assert _thunk_run_sizes(arm64, "aarch64-pc-windows-msvc") == {0x100C: 12}
+
+
+@pytest.mark.needs_disassembler
+def test_pe_import_thunk_run_is_split_into_one_function_per_thunk():
+    from blint.lib.binary import parse
+
+    path = Path(__file__).parent / "data" / "pe" / "msvc-hello-x64.exe"
+    functions = parse(str(path), True)["disassembled_functions"].values()
+    by_address = {int(func["address"], 16): func for func in functions}
+    # Fourteen six-byte thunks from 0x140008850.
+    for index in range(14):
+        thunk = by_address[0x140008850 + 6 * index]
+        assert thunk["instruction_count"] == 1
+        assert thunk["assembly"].startswith("jmp qword ptr [rip + ")

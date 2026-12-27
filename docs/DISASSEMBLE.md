@@ -41,7 +41,13 @@ The `disassembled_functions` attribute is a dictionary where each key is a uniqu
 | `has_security_feature`        | Boolean            | True if the function contains instructions related to security features (e.g., `endbr64`, `endbr32`).                                                                                                                                                                                              |
 | `has_crypto_call`             | Boolean            | True if the function's disassembly text contains patterns indicating cryptographic operations (based on `blint.lib.indicators.CRYPTO_INDICATORS`).                                                                                                                                                 |
 | `has_gpu_call`                | Boolean            | True if the function's disassembly text contains patterns indicating GPU-related operations (based on `blint.lib.indicators.GPU_INDICATORS`).                                                                                                                                                      |
-| `has_loop`                    | Boolean            | True if the function contains conditional jumps that target addresses earlier within the disassembled range (indicating a potential loop).                                                                                                                                                         |
+| `has_loop` | Boolean | True if the function loops. A back edge in the block graph sets it, and a complete graph that reaches every block without one clears it. When the graph cannot settle the question, the printed direct branches do. |
+| `overlapping_branch_count` | Integer | Present only when a direct branch or call lands inside another instruction of the function: how many do. Jumping past an x86 `lock` prefix does not count. |
+| `opposing_branch_pair_count` | Integer | Present only when two adjacent conditional branches with opposite conditions share one target and nothing else enters at the second: how many such pairs there are. |
+| `memory_transform_loop` | Dictionary | Present only when a small loop rewrites memory in place with an xor, add, subtract or rotate. `writes_executable_section` says whether a destination was read as an address in an executable section. |
+| `hash_like_loop` | Boolean | Present, and true, only when a small loop folds loaded bytes into a value it also shifts, rotates or multiplies. |
+| `control_flow_evidence` | Dictionary | Present only when the function shows flattened control flow, interpreter style dispatch or opaque predicates (see "Control-flow evidence" below). |
+| `decoded_strings` | List of Dictionary | Present only when the function decodes strings from constant bytes with a constant key. The fields are described under `decoded_strings` in `docs/METADATA.md`. |
 | `regs_read`                   | List of Strings    | A list of unique register names that are _read_ within the disassembled function code. This provides a high-level view of all registers whose values influence the function's execution.                                                                                                           |
 | `regs_written`                | List of Strings    | A list of unique register names that are _written to_ within the disassembled function code. This indicates registers whose values are modified by the function.                                                                                                                                   |
 | `used_simd_reg_types`         | List of Strings    | A list of SIMD register types such as FPU, MMX, SSE/AVX etc.                                                                                                                                                                                                                                       |
@@ -52,7 +58,7 @@ The `disassembled_functions` attribute is a dictionary where each key is a uniqu
 | `cfg`                         | Dictionary         | The function's control-flow graph metrics (see below). Present for every successfully disassembled function.                                                                                                                                                                                       |
 | `fuzzy_hash`                  | String             | A stable hash of the function's normalized mnemonic sequence (operands dropped). Survives register-allocation and immediate drift across compiler versions; intended for cross-version similarity matching.                                                                                        |
 | `cfg_hash`                    | String             | A hash of the function's block-graph shape (block/edge counts, complexity, loops, unreachable and indirect branches). More robust to recompilation than byte-level hashes.                                                                                                                         |
-| `discovered`                  | String             | Present only for functions recovered by discovery rather than symbols: `"prologue"` (frame-setup pattern scan), `"pdata-gap"` (PE code between `.pdata` extents) or `"callsite"` (a direct-call target promoted into a function).                                                                                                                    |
+| `discovered`                  | String             | Present only for functions recovered by discovery rather than symbols: `"prologue"` (frame-setup pattern scan), `"pdata-gap"` (PE code between `.pdata` extents) `"callsite"` (a direct-call target promoted into a function) or `"import-thunk"` (a PE import thunk that directly follows another one).                                                                                                                    |
 
 ### `cfg` Sub-structure
 
@@ -85,6 +91,8 @@ Anything short of that stays an indirect jump. When the jump reads a value that 
 | `not_parsed_instructions`    | Integer        | Instructions the operand model could not parse; each ends its block as an unknown terminator with no edge.                        |
 | `noreturn_call_count`        | Integer        | Calls the import tables name as no-return; each ends its block with no fall-through edge.                                         |
 | `jump_table_unresolved_count`| Integer        | Indirect jumps with the shape of a table dispatch that the rules could not prove.                                                 |
+| `unresolved_indirect_jumps` | List of Object | Every indirect jump that received no jump-table edges, sorted by address, with the reason (see below). At most 256 are listed. |
+| `unresolved_indirect_jumps_truncated` | Integer | Entries left out of that list. Absent when none were. |
 | `jump_tables`                | List of Object | Resolved tables, sorted by address: `at` (the indirect jump), `address` (the table), `entries`, `width`.                          |
 | `annulling_slot_branches`    | Integer        | MIPS branch-likely forms, whose slot runs only when the branch is taken.                                                          |
 
@@ -95,6 +103,43 @@ The reasons mean:
 - `delay_slot_outside_window`: the window ends on a branch whose slot it does not contain.
 - `partition_not_settled`: resolved tables kept cutting each other's proofs.
 - `records_unavailable`: the operand-model records could not be built for the function.
+
+### Unresolved indirect jumps
+
+Each entry of `unresolved_indirect_jumps` has `at` (the address of the jump), `kind` and `reason`. It also has `table`, `entry_width`, `bound` (the number of cases the proven bound allows) and `slot` when these were established. `jump_table_unresolved_count` counts only the jumps that make the graph incomplete, so it can be smaller than the list.
+
+The `kind` is `tail_call_slot` for a jump to the pointer held in one constant memory slot, such as an import thunk, which is not a defect. It is `table_dispatch` when the jump looked like a table read, and `computed` for any other register or memory target.
+
+| Reason | Meaning |
+| :-- | :-- |
+| `slot_target` | The target is whatever the constant slot holds at run time. |
+| `target_constant` | The register holds a constant address, which gets no edge here. |
+| `value_unknown` | The target comes from a call, an argument, or memory or arithmetic that is not followed. |
+| `table_not_constant` | The address of the table is not a known constant. |
+| `target_base_not_constant` | A table entry is added to a register whose value is not proven. |
+| `table_form_not_read` | The read is indexed in a form that is not turned into targets. |
+| `index_not_bounded` | No compare and branch that dominate the jump bound the index. |
+| `too_few_entries`, `too_many_entries` | The bound is outside the accepted table sizes. |
+| `table_writable` | The table can be read, but it is not in memory reported as read-only. |
+| `table_unreadable` | The bytes of the table cannot be read. |
+| `target_outside_function` | An entry leads outside the function. |
+| `target_not_instruction_start` | An entry lands inside the function on no instruction start. |
+| `target_in_delay_slot` | An entry lands on a delay slot. |
+| `target_reenters_check` | An entry leads back into the code that proves the bound. |
+| `no_memory_view` | The bytes of the image were not available. |
+| `architecture_not_read` | No table shapes are read for the architecture. |
+
+### Control-flow evidence
+
+For x86-64, i386 and AArch64 functions, `control_flow_evidence` can hold three kinds of fact, each present only when it was found.
+
+`flattening` describes a dispatcher that selects most of the blocks of a function from a state value that those blocks assign: the address of the dispatcher (`header`), where the state lives (`state`), `state_count`, `handler_count` and the share of the blocks the dispatcher dominates (`block_share`). Optimised builds of flattened code are found much less often than unoptimised ones, because the compiler removes part of the state machine.
+
+`interpreter_dispatch` describes jumps through a handler table indexed by a value that is read through an advancing pointer. Ordinary interpreters and formatters have this shape, so it is a neutral fact of severity `info`.
+
+`opaque_predicates` lists the conditional branches that were proven to have one outcome for every input, with `address`, `outcome` and `proof`, and `opaque_predicate_count` gives their number.
+
+An absent key means that nothing was proven, not that the function is free of obfuscation.
 
 ### Which architectures have a `cfg`
 
@@ -144,6 +189,18 @@ the end of `.text`, 1.7 GB of metadata per file). The repair is counted in
 `function_sizes_corrected` (sizes replaced by a higher-precedence source).
 Symbol buckets are never mutated, so `st_size` stays comparable against
 `llvm-readelf`.
+
+On Mach-O, a function ends at the next `LC_FUNCTION_STARTS` entry or code
+symbol. The linker folds neighbouring compact-unwind entries that share an
+encoding, so a size taken from the gap between two entries can span several
+functions. Sizes are only ever cut, never grown, and the number of functions
+that were shortened is in `function_extent.sizes_corrected`. A Mach-O name that
+cannot start a function is not disassembled: an address between the sections of
+a segment, such as `__mh_execute_header`, or one in a section without
+instructions in a segment that cannot execute, such as a data symbol. An
+address that a decoded call reaches is always disassembled. The names left out
+are listed in `non_code_names`, each with `name` and `address`, and the
+memory-safety coverage does not count them as functions.
 
 ## ARM32 (armeabi-v7a): per-function Thumb/ARM mode
 
@@ -342,6 +399,23 @@ cdecl, and a call site whose resolved callee carries a Microsoft
 decoration reads that callee's own convention instead: `_name@N` is
 `__stdcall`, `@name@N` is `__fastcall`.
 
+**The Windows API table.** A 32-bit PE import is usually undecorated, so
+its name does not say what it pops. `blint/data/win_api_stack.json`
+states, per module and entry point, the argument bytes, the argument
+count and whether the function is `cdecl`, derived from the signatures in
+Microsoft's SDK and WDK metadata (the file's header names the packages,
+versions and digests; `tests/scripts/generate_win_api_stack.py`
+regenerates it). It is read only for calls the import tables resolve to
+an import of a 32-bit PE image. API set contract names resolve through
+their host, and ordinals through blint's ordinal table. A module the
+table lists answers only for the names it lists, another module is not
+guessed about, and a name with no stated module answers only when every
+module listing it pops the same bytes. The table leaves out what it
+cannot prove: types defined only for other architectures, a few entries
+where the 32-bit import libraries disagree with the metadata, and the
+whole of `ntoskrnl.exe` and `hal.dll`, which export `__fastcall`
+functions the metadata does not mark as such.
+
 **`abi_not_modelled` and `model_not_available`.** A binary whose
 convention the table cannot decide is never analysed with another
 architecture's or another convention's record. The per-function
@@ -366,10 +440,16 @@ convention puts arguments.
   (4-byte slots at `esp+0` at the call, written by `push` sequences or
   `mov [esp+N]` stores). A fastcall-decorated callee reads `ecx`,
   `edx`, then the stack. On PE a callee may pop its own arguments
-  (`__stdcall`) and an undecorated import does not say whether it does,
-  so after every call the stack pointer is rebased to a fresh base:
-  slots the caller addresses through `ebp` keep their values, while
-  `esp`-relative slots from before the call are no longer located.
+  (`__stdcall`) and an undecorated name does not say whether it does.
+  For an import the Windows API table lists, the stack pointer moves by
+  the bytes it pops (none for `cdecl`, so the caller's own `add esp, N`
+  still applies). The call has to be direct, through an absolute import
+  slot, or through a register that only one slot's value can have
+  reached. Such a callee may have written through a frame address it was
+  passed, so the slots from that address upward are forgotten. After any
+  other call, one to a local function included, the stack pointer is rebased to a fresh base: slots the caller addresses
+  through `ebp` keep their values, while `esp`-relative slots from before
+  the call are no longer located.
 - ARM32 reads `r0`-`r3`, then the stack at `sp+0` in 4-byte slots
   (the fifth argument onward).
 - RISC-V reads `a0`-`a7`; MIPS `o32` reads `$a0`-`$a3` with stack
@@ -392,7 +472,9 @@ register since the previous call, because a callee with stack
 arguments receives all its register arguments first. The read stops at
 the first slot not written since that call, trailing slots whose value
 is unknown are dropped, and a decorated i386 PE callee is read no
-further than the `N` bytes its decoration states. Writes the models do
+further than the `N` bytes its decoration states. An i386 PE import the
+Windows API table lists with a fixed parameter list is read no further
+than the bytes of its parameters. Writes the models do
 not decode (x87 and SSE stores, read-modify-write instructions on
 memory, VFP and NEON stores, a stack pointer moved by a register amount)
 forget the bytes or the stack pointer rather than leave an earlier
@@ -420,7 +502,7 @@ The `instruction_metrics` dictionary contains counts for specific categories of 
 | Field Name                  | Type    | Description                                                                                   |
 | :-------------------------- | :------ | :-------------------------------------------------------------------------------------------- |
 | `call_count`                | Integer | Number of `call` instructions.                                                                |
-| `conditional_jump_count`    | Integer | Number of conditional jump instructions (e.g., `je`, `jne`, `jg`, `jle`).                     |
+| `conditional_jump_count`    | Integer | Number of conditional jump instructions (e.g., `je`, `jne`, `jg`, `jle`, and `b.eq`, `cbz` or `tbnz` on AArch64).                     |
 | `xor_count`                 | Integer | Number of `xor` instructions.                                                                 |
 | `shift_count`               | Integer | Number of shift/rotate instructions (e.g., `shl`, `shr`, `rol`, `ror`).                       |
 | `arith_count`               | Integer | Number of arithmetic/logical instructions (e.g., `add`, `sub`, `imul`, `and`, `or`).          |

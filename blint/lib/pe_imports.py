@@ -148,6 +148,12 @@ def apiset_host(dll_name: str) -> str | None:
     return host if host.endswith(".dll") else f"{host}.dll"
 
 
+def apiset_hosts() -> frozenset[str]:
+    """The lowercased host modules the API set snapshot maps contracts to."""
+    table = _apiset_table().get("api_sets") or {}
+    return frozenset(str(host).lower() for host in table.values() if host)
+
+
 def ordinal_name(dll_name: str, ordinal: int) -> str | None:
     """The export name for an ordinal of a covered DLL, or None.
 

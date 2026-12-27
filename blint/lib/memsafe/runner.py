@@ -222,9 +222,14 @@ def known_functions(metadata: Mapping[str, Any], arch: str) -> dict[int, str | N
     """Functions blint found in the binary, by virtual address, with their names.
 
     The name is ``None`` when the entry has none or only the address-derived
-    ``sub_`` name the disassembler assigns.
+    ``sub_`` name the disassembler assigns. A listed name the disassembler
+    found to be no code, such as an exported variable, is left out.
     """
     found: dict[int, str | None] = {}
+    non_code = {
+        _virtual_address(entry.get("address"), metadata, arch)
+        for entry in metadata.get("non_code_names") or ()
+    }
     for key in _FUNCTION_LISTS:
         for entry in metadata.get(key) or ():
             if not isinstance(entry, dict):
@@ -232,7 +237,7 @@ def known_functions(metadata: Mapping[str, Any], arch: str) -> dict[int, str | N
             address = _virtual_address(
                 entry.get("address") or entry.get("rva_start"), metadata, arch
             )
-            if address is None:
+            if address is None or address in non_code:
                 continue
             name = entry.get("name") or None
             if address not in found or (found[address] is None and name):

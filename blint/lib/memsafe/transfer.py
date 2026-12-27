@@ -195,6 +195,9 @@ class TransferContext:
     # The supplying library of each import, from the same tables, which
     # separates the DLL families on PE.
     import_libraries: dict[int, str] = field(default_factory=dict)
+    # Set for a PE image: an i386 import there may pop its own arguments,
+    # and the Windows API table says how many bytes.
+    pe_image: bool = False
     # The binary's read-only memory view, the literal-pool loads of
     # ARM32 read their constants through. None leaves every pool load
     # at its conservative reading.

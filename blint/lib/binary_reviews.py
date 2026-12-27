@@ -12,6 +12,7 @@ from collections import defaultdict
 from typing import Any
 
 from blint.lib.android_reviews import ANDROID_RULE_EVALUATORS, evaluate_android_rule
+from blint.lib.decoded_strings import built_or_decoded_strings
 from blint.lib.driver_ioctl import (
     USER_BUFFER_PROBE_IMPORTS,
     _normalized_callee,
@@ -365,12 +366,12 @@ def _device_object_names(metadata: dict) -> dict:
 def _client_device_paths(metadata: dict) -> list[str]:
     """Return the ``\\\\.\\`` device paths the image opens.
 
-    Stack-built paths are included alongside the ones recovered from the strings,
-    because an implant that assembles its device name at runtime leaves nothing
+    Stack-built and decoded paths are included alongside the ones recovered from the
+    strings, because an implant that assembles its device name at runtime leaves nothing
     in ``driver_interface`` to find.
     """
     paths = list((metadata.get("driver_interface") or {}).get("client_device_paths") or [])
-    for entry in metadata.get("stack_strings") or []:
+    for entry in built_or_decoded_strings(metadata):
         value = str(entry.get("value", "")).strip()
         if value.startswith("\\\\.\\") and value not in paths:
             paths.append(value)

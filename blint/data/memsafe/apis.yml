@@ -1443,6 +1443,74 @@ functions:
     effect: conservative
     citation: "Microsoft Learn, ExitProcess (processthreadsapi.h)"
 
+  - name: ExitThread
+    families: [win32]
+    roles: {0: count}
+    never_returns: true
+    effect: conservative
+    citation: "Microsoft Learn, ExitThread (processthreadsapi.h): ends the calling thread; its stack is deallocated and the thread terminates"
+
+  - name: FreeLibraryAndExitThread
+    families: [win32]
+    roles: {0: handler, 1: count}
+    never_returns: true
+    effect: conservative
+    citation: "Microsoft Learn, FreeLibraryAndExitThread (libloaderapi.h): 'The function does not return.'"
+
+  - name: RaiseFailFastException
+    families: [win32]
+    never_returns: true
+    effect: conservative
+    citation: "Microsoft Learn, RaiseFailFastException (errhandlingapi.h): bypasses all exception handlers and terminates the application"
+
+  - name: KeBugCheck
+    families: [win32]
+    roles: {0: count}
+    never_returns: true
+    effect: conservative
+    citation: "Microsoft Learn driver reference, KeBugCheck (ntddk.h): brings down the system"
+
+  - name: KeBugCheckEx
+    families: [win32]
+    roles: {0: count}
+    never_returns: true
+    effect: conservative
+    citation: "Microsoft Learn driver reference, KeBugCheckEx (wdm.h): brings down the system"
+
+  - name: _endthread
+    families: [msvcrt, ucrt, mingw]
+    never_returns: true
+    effect: conservative
+    citation: "Microsoft Learn C runtime reference, _endthread and _endthreadex (process.h): terminate the calling thread"
+
+  - name: _endthreadex
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: count}
+    never_returns: true
+    effect: conservative
+    citation: "Microsoft Learn C runtime reference, _endthread and _endthreadex (process.h): terminate the calling thread"
+
+  - name: _invalid_parameter_noinfo_noreturn
+    families: [msvcrt, ucrt, mingw]
+    never_returns: true
+    effect: conservative
+    citation: "Microsoft Learn C runtime reference, invalid parameter functions (corecrt.h): 'don't return to the caller'"
+
+  - name: _invoke_watson
+    families: [msvcrt, ucrt, mingw]
+    never_returns: true
+    effect: conservative
+    citation: "Microsoft Learn C runtime reference, invalid parameter functions (corecrt.h): declared __declspec(noreturn)"
+
+  # set_terminate documents that abort is called when the installed handler
+  # returns, so terminate has no path back to its caller.
+  - name: terminate
+    families: [msvcrt, ucrt, mingw]
+    names: [terminate, "?terminate@@YAXXZ"]
+    never_returns: true
+    effect: conservative
+    citation: "Microsoft Learn C runtime reference, terminate (CRT) and set_terminate (eh.h)"
+
   - name: __fastfail
     families: [msvcrt, ucrt, mingw]
     roles: {0: count}

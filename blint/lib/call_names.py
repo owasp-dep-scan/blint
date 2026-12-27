@@ -72,6 +72,28 @@ _IMPORT_RELOC_SUFFIXES = ("JUMP_SLOT", "JMP_SLOT", "IPLT", "GLOB_DAT")
 # :func:`is_noreturn_call_name` strips it before the comparison.
 _NORETURN_CACHE: frozenset[str] | None = None
 
+# These names are Windows functions. Each counts only for an import that
+# a PE import table takes from one of the DLLs listed beside it, because a
+# symbol of the same name elsewhere says nothing about them. Their evidence
+# is in the API-summary table.
+_WINDOWS_DLLS = ("kernel32.dll", "kernelbase.dll", "api-ms-win-core-")
+_KERNEL_IMAGES = ("ntoskrnl.exe", "ntkrnlpa.exe", "ntkrnlmp.exe", "ntkrpamp.exe")
+_C_RUNTIME_DLLS = ("msvcr", "ucrtbase", "api-ms-win-crt-", "vcruntime")
+PE_IMPORT_NORETURN: dict[str, tuple[str, ...]] = {
+    "ExitThread": _WINDOWS_DLLS,
+    "FreeLibraryAndExitThread": _WINDOWS_DLLS,
+    "RaiseFailFastException": _WINDOWS_DLLS,
+    "KeBugCheck": _KERNEL_IMAGES,
+    "KeBugCheckEx": _KERNEL_IMAGES,
+    "_endthread": _C_RUNTIME_DLLS,
+    "_endthreadex": _C_RUNTIME_DLLS,
+    "_invalid_parameter_noinfo_noreturn": _C_RUNTIME_DLLS,
+    "_invoke_watson": _C_RUNTIME_DLLS,
+    "terminate": _C_RUNTIME_DLLS,
+    "?terminate@@YAXXZ": _C_RUNTIME_DLLS,
+}
+_PE_IMPORT_SOURCES = ("import_table", "delay_load")
+
 
 def noreturn_calls() -> frozenset[str]:
     """The no-return names, read from the API-summary table once."""
@@ -88,7 +110,9 @@ def is_noreturn_call_name(name: str | None) -> bool:
 
     The name comes from the binary's own import and stub tables, never
     from a local symbol. A ``@GLIBC_2.14`` style version suffix and the
-    one underscore Mach-O adds are both ignored.
+    one underscore Mach-O adds are both ignored. The names in
+    ``PE_IMPORT_NORETURN`` do not count here; see
+    :func:`is_noreturn_import`.
     """
     if not name:
         return False
@@ -103,10 +127,25 @@ def is_noreturn_call_name(name: str | None) -> bool:
         return True
     calls = noreturn_calls()
     if plain in calls:
-        return True
+        return plain not in PE_IMPORT_NORETURN
     if plain.startswith("_"):
-        return plain[1:] in calls
+        return plain[1:] in calls and plain[1:] not in PE_IMPORT_NORETURN
     return False
+
+
+def is_noreturn_import(import_name: ImportName) -> bool:
+    """True when an import is a function that never returns.
+
+    Adds to :func:`is_noreturn_call_name` the Windows names in
+    ``PE_IMPORT_NORETURN``, for a PE import or delay-load entry whose DLL
+    is one of those listed for the name.
+    """
+    libraries = PE_IMPORT_NORETURN.get(import_name.name)
+    if libraries is None:
+        return is_noreturn_call_name(import_name.name)
+    return import_name.source in _PE_IMPORT_SOURCES and import_name.library.lower().startswith(
+        libraries
+    )
 
 
 @dataclass(frozen=True)

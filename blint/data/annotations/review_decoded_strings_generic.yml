@@ -1,0 +1,10 @@
+---
+group: FUNCTION_REVIEWS
+exe_type: [PE32, PE64, genericbinary, ELF, MachO]
+rules:
+  - id: DECODED_CONSTANT_STRINGS
+    title: Function Decodes Constant Strings
+    summary: Function decodes a string from constant bytes in the binary with a constant key.
+    description: The function transforms bytes stored in the binary (xor, add, subtract, not or rotate) into readable text, so the text does not appear among the binary's strings. The decoded values are listed under `decoded_strings` in the metadata. Programs also do this to keep licence checks and endpoints out of plain sight, so read the values before drawing a conclusion.
+    check_type: function_flag
+    check_field: decoded_strings

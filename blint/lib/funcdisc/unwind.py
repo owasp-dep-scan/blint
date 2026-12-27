@@ -7,7 +7,8 @@ with compiler-grade accuracy and they survive ``strip``:
 - Mach-O ``__TEXT,__unwind_info``: compact unwind. The section header points
   at second-level pages (regular or compressed) whose entries hold a function
   offset relative to the ``__TEXT`` segment start. Offsets are sorted, so
-  function sizes fall out of the gaps.
+  sizes fall out of the gaps, though the linker folds neighbouring entries
+  with one encoding, so a gap can span several functions.
 - ELF ``.eh_frame_hdr``: a binary-search table of ``(initial_location, fde)``
   pairs, one row per function. ``initial_location`` is usually ``DW_EH_PE_``
   ``datarel|sdata4``, i.e. an offset from the ``.eh_frame_hdr`` section start.
@@ -19,6 +20,7 @@ sorted list of ``{address, size, source}`` dicts with absolute virtual
 addresses; callers decide how to merge them (see ``merge_discovered_functions``).
 """
 
+import bisect
 import contextlib
 import struct
 
@@ -126,10 +128,10 @@ def discover_macho_unwind_functions(parsed_obj) -> list[dict]:
     the virtual space where it is built, and discovery records must
     land in that same space or every merge would compare offsets against
     virtual addresses and re-create the duplicate entries the normalization
-    removed. Sizes come from the gap to the next function, which the sorted
-    offset list makes exact. The last top-level index entry is a sentinel
-    whose function offset marks the end of the covered functions, bounding
-    the final entry.
+    removed. Sizes come from the gap to the next entry, which is an upper bound
+    on the function: see :func:`reconcile_macho_function_extents`. The last
+    top-level index entry is a sentinel whose function offset marks the end of
+    the covered functions, bounding the final entry.
     """
     text_vmaddr = _macho_text_vmaddr(parsed_obj)
     if text_vmaddr is None:
@@ -738,8 +740,8 @@ def reconcile_function_extents(metadata: dict, parsed_obj) -> dict:
     next-known-start rule. Symbol buckets are read as evidence but never
     mutated, so ``st_size`` stays comparable against ``llvm-readelf``.
 
-    ELF only: PE has no unwind-derived ``functions`` sizes and Mach-O keeps
-    the merge behaviour its KPI baselines were calibrated against. The
+    ELF only: PE has no unwind-derived ``functions`` sizes, and Mach-O has its
+    own rule in :func:`reconcile_macho_function_extents`. The
     outcome is counted in ``metadata["function_extent"]`` and surfaced
     through ``analysis_coverage``.
     """
@@ -793,6 +795,116 @@ def reconcile_function_extents(metadata: dict, parsed_obj) -> dict:
     metadata["function_extent"] = {
         "sizes_rejected": rejected,
         "sizes_corrected": corrected,
+        "entries_checked": len(seen),
+    }
+    return metadata
+
+
+# Mach-O nlist fields: any of the stab bits marks a debugger record, and
+# N_ALT_ENTRY marks a second entry point inside the function before it.
+_MACHO_STAB_MASK = 0xE0
+_MACHO_ALT_ENTRY = 0x0200
+# Section attributes S_ATTR_PURE_INSTRUCTIONS and S_ATTR_SOME_INSTRUCTIONS.
+MACHO_INSTRUCTION_ATTRIBUTES = 0x80000000 | 0x00000400
+
+
+def _macho_code_ranges(parsed_obj) -> dict[int, tuple[int, int]]:
+    """Section number (1-based, as nlist counts) -> range of each code section."""
+    ranges: dict[int, tuple[int, int]] = {}
+    with contextlib.suppress(AttributeError, TypeError, ValueError):
+        for number, section in enumerate(parsed_obj.sections, start=1):
+            size = int(section.size)
+            if not 0 < size < MAX_PLAUSIBLE_EXTENT:
+                continue
+            if int(section.flags) & MACHO_INSTRUCTION_ATTRIBUTES:
+                start = int(section.virtual_address)
+                ranges[number] = (start, start + size)
+    return ranges
+
+
+def _macho_known_function_starts(parsed_obj, code_ranges: dict) -> list[int]:
+    """Sorted virtual addresses the image states to be function starts.
+
+    These are the ``LC_FUNCTION_STARTS`` entries, which survive ``strip``, and
+    the symbols defined in a code section. Debugger records, alternate entry
+    points and assembler-local labels (``L...``, ``l...``) sit inside
+    functions, and a symbol outside its code section (``__mh_execute_header``)
+    or in a data section is not a function, so none of them count.
+    """
+    starts: set[int] = set()
+    text_vmaddr = _macho_text_vmaddr(parsed_obj)
+    if text_vmaddr is not None:
+        with contextlib.suppress(AttributeError, TypeError, ValueError):
+            for entry in parsed_obj.function_starts.functions:
+                offset = int(getattr(entry, "address", entry))
+                starts.add(text_vmaddr + offset)
+    with contextlib.suppress(AttributeError, TypeError, ValueError):
+        for symbol in parsed_obj.symbols:
+            bounds = code_ranges.get(int(symbol.numberof_sections))
+            if bounds is None or not bounds[0] <= int(symbol.value) < bounds[1]:
+                continue
+            if int(symbol.raw_type) & _MACHO_STAB_MASK:
+                continue
+            if int(symbol.description) & _MACHO_ALT_ENTRY:
+                continue
+            if str(symbol.name).startswith(("L", "l")):
+                continue
+            starts.add(int(symbol.value))
+    return sorted(starts)
+
+
+def reconcile_macho_function_extents(metadata: dict, parsed_obj) -> dict:
+    """End every Mach-O function at the next known function start.
+
+    The linker folds neighbouring compact-unwind entries that share an encoding
+    into one, so a size taken from the gap between unwind entries (which LIEF's
+    ``functions`` sizes and blint's own records both are) can span several
+    functions. A size that runs past the next known start is cut back to it;
+    sizes are never grown, and sizeless entries stay sizeless. Addresses are
+    virtual, as the Mach-O function lists are normalised to that space. The
+    outcome is counted in ``metadata["function_extent"]``.
+    """
+    from blint.lib.disassembler import FUNCTION_SYMBOLS
+
+    code_ranges = _macho_code_ranges(parsed_obj)
+    starts = _macho_known_function_starts(parsed_obj, code_ranges)
+    bounds = sorted(code_ranges.values())
+    lows = [low for low, _high in bounds]
+
+    def _limit(address: int) -> int | None:
+        """The bytes from ``address`` to the next start in the same section."""
+        index = bisect.bisect_right(lows, address) - 1
+        if index < 0 or address >= bounds[index][1]:
+            return None
+        following = bisect.bisect_right(starts, address)
+        if following >= len(starts) or starts[following] >= bounds[index][1]:
+            return None
+        return starts[following] - address
+
+    seen: set[int] = set()
+    corrected: set[int] = set()
+    buckets = (*FUNCTION_SYMBOLS, "discovered_functions")
+    for bucket_key in buckets:
+        for entry in metadata.get(bucket_key) or []:
+            if not isinstance(entry, dict):
+                continue
+            raw = entry.get("address") or entry.get("rva_start")
+            if not raw:
+                continue
+            with contextlib.suppress(ValueError):
+                address = int(str(raw), 16)
+                seen.add(address)
+                limit = _limit(address)
+                if limit is None:
+                    continue
+                for field in ("size", "function_length", "length"):
+                    value = entry.get(field)
+                    if isinstance(value, int) and value > limit:
+                        entry[field] = limit
+                        corrected.add(address)
+    metadata["function_extent"] = {
+        "sizes_rejected": 0,
+        "sizes_corrected": len(corrected),
         "entries_checked": len(seen),
     }
     return metadata

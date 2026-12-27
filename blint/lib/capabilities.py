@@ -54,8 +54,8 @@ GROUP_EVIDENCE_SOURCES: dict[str, str] = {
 # - CUSTOM_COMMAND_DISPATCH_TABLE: iterates disassembled_functions
 #   (implant_reviews.py).
 # - PE_HOST_PROCESS_NAME_GATE / RUNTIME_CONSTRUCTED_SECURITY_STRINGS:
-#   evidence comes only from stack_strings, which the parser emits on the
-#   disassembly path (implant_reviews.py, binary.py).
+#   evidence comes only from stack_strings and decoded_strings, which the
+#   parser emits on the disassembly path (implant_reviews.py, binary.py).
 DISASSEMBLY_EVIDENCE_RULE_IDS: frozenset[str] = frozenset(
     {
         "BYOVD_EXPLOIT_CLIENT_DEVICE_ACCESS",

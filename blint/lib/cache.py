@@ -92,7 +92,15 @@ from blint.logger import LOG
 #
 # 14: pe_unreadable_tables on PE images with a table that could not be read,
 #     and entropy.packing.high_entropy_code_ranges.
-CACHE_SCHEMA_VERSION = 14
+#
+# 15: with --disassemble, control_flow_evidence and decoded_strings on the
+#     image and its function records, cfg.unresolved_indirect_jumps, the
+#     non_code_names of a Mach-O image, the
+#     overlapping_branch_count, opposing_branch_pair_count,
+#     memory_transform_loop and hash_like_loop function fields, has_loop from
+#     the block graph, and Mach-O function extents cut at the next start.
+#     On 32-bit PE, call_site_arguments follows the Windows API stack table.
+CACHE_SCHEMA_VERSION = 15
 DEFAULT_MAX_CACHE_BYTES = 1024 * 1024 * 1024
 # Parse results without a recognized binary_type are not stored: an
 # unrecognized file parses to near-nothing in microseconds, and caching that
