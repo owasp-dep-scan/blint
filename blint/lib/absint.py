@@ -80,9 +80,11 @@ from __future__ import annotations
 
 import contextlib
 import re
+from bisect import bisect_right
 from collections.abc import Callable, Iterator
 
 from blint.config import get_int_from_env
+from blint.lib import win_api_stack
 from blint.lib.abi import (
     AAPCS32_BASE,
     AAPCS64,
@@ -386,6 +388,9 @@ class FrameState:
         # xmm name -> the frame slot an 8-byte SSE load read (i386 pair moves)
         self.xmm_pairs: dict[str, tuple[str, int]] = {}
         self.sp_adjustment: int | None = 0
+        # The bytes the call being stepped is known to pop, set just before
+        # the step and consumed by it (i386 PE imports).
+        self.call_pop: int | None = None
 
     # -- join ---------------------------------------------------------------
 
@@ -978,10 +983,11 @@ _I386_ALIGNED_FRAME_BASE = -(1 << 24)
 
 # The opaque base the PE model rebases the stack pointer to after a call.
 # Windows i386 callees decide themselves whether they pop their arguments
-# (__stdcall, __fastcall) or leave that to the caller (__cdecl), and an
-# undecorated import does not say which, so sp after the call is only
-# known relative to a fresh base. It sits far from the entry-relative and
-# realigned namespaces so no key can alias either.
+# (__stdcall, __fastcall) or leave that to the caller (__cdecl). Where the
+# Windows API table states what an import pops, sp moves by that count;
+# otherwise sp after the call is only known relative to a fresh base. It sits
+# far from the entry-relative and realigned namespaces so no key can alias
+# either.
 _I386_CALL_REBASE = -(1 << 26)
 _I386_REBASE_SPAN = 1 << 20
 
@@ -1109,13 +1115,24 @@ class I386Model(ArchModel):
     call_clobbered = _I386_CALL_CLOBBERED
     instruction_stride = None  # x86 instruction lengths vary
     reads_stack_arguments = True
-    # True for PE images, where a callee may pop its own arguments: sp is
-    # rebased after every call (see _I386_CALL_REBASE).
+    # True for PE images, where a callee may pop its own arguments: after a
+    # call sp moves by the count ``FrameState.call_pop`` states, or is
+    # rebased (see _I386_CALL_REBASE) when there is none.
     callee_may_pop = False
 
     def forget_call_staging(self, state: FrameState) -> None:
+        popped, state.call_pop = state.call_pop, None
+        if popped is not None and state.sp_adjustment is not None:
+            # Read before the record of what was written is cleared.
+            self._forget_passed_locals(state, state.sp_adjustment)
         super().forget_call_staging(state)
         if self.callee_may_pop and state.sp_adjustment is not None:
+            if popped is not None:
+                # The popped bytes were the callee's own.
+                for offset in range(popped):
+                    state.slots.pop(("esp", state.sp_adjustment + offset), None)
+                state.sp_adjustment += popped
+                return
             for key in [
                 key
                 for key in state.slots
@@ -1123,6 +1140,29 @@ class I386Model(ArchModel):
             ]:
                 del state.slots[key]
             state.sp_adjustment = _I386_CALL_REBASE
+
+    @staticmethod
+    def _forget_passed_locals(state: FrameState, sp: int) -> None:
+        """Forget the locals whose address the call about to return received.
+
+        The callee may have written through any frame address staged in its
+        argument area. The object's size is unknown, so every slot from the
+        address upward goes.
+        """
+        passed: dict[str, int] = {}
+        for key in state.written:
+            if key[0] == "esp" and key[1] >= sp:
+                value = state.slots.get(key)
+                if isinstance(value, tuple) and value[0] in ("esp", "ebp"):
+                    passed[value[0]] = min(value[1], passed.get(value[0], value[1]))
+        if not passed:
+            return
+        for key in [
+            key
+            for key in state.slots
+            if key[0] in passed and 0 <= key[1] - passed[key[0]] < _I386_REBASE_SPAN
+        ]:
+            del state.slots[key]
 
     def _apply_memory_destination(self, state: FrameState, match: re.Match) -> bool:
         """Forget the frame bytes an unmodelled instruction writes.
@@ -4498,6 +4538,7 @@ def _step_line(
     block_end: int,
     leaves_function: bool,
     address_spans: list[tuple[int, int]] | None,
+    call_pops: dict[int, int] | None = None,
 ) -> int:
     """Step one instruction, applying a delay slot first; returns lines used.
 
@@ -4525,6 +4566,8 @@ def _step_line(
                 address_span=address_spans[position] if address_spans else None,
             )
             return 2
+    if call_pops:
+        state.call_pop = call_pops.get(position)
     model.step(
         state,
         text,
@@ -4540,6 +4583,7 @@ def _converge_over_cfg(
     blocks: list[dict],
     edges: list[dict],
     address_spans: list[tuple[int, int]] | None = None,
+    call_pops: dict[int, int] | None = None,
 ) -> (
     tuple[list[tuple[int, int]], list[list[int]], list[list[int]], list[FrameState | None]] | None
 ):
@@ -4597,6 +4641,7 @@ def _converge_over_cfg(
                 end,
                 block_leaves_function if position == terminator_position else True,
                 address_spans,
+                call_pops,
             )
         previous = out_states[index]
         if (
@@ -4937,6 +4982,107 @@ def _call_site_callee(
     return None
 
 
+_I386_IAT_OPERAND_RE = re.compile(rf"^(?:dword\s+ptr\s+)?\[\s*({_IMM})\s*\]$", re.IGNORECASE)
+_I386_IAT_LOAD_RE = re.compile(
+    rf"^mov\s+(e[a-z]{{2}})\s*,\s*dword\s+ptr\s+\[\s*({_IMM})\s*\]$", re.IGNORECASE
+)
+# Mnemonics whose first operand is read and not written.
+_I386_FIRST_OPERAND_READS = frozenset({"push", "cmp", "test", "call", "jmp"})
+
+
+def _i386_register_holds_one_slot(
+    lines: list[str],
+    model: ArchModel,
+    position: int,
+    block_start: int,
+    register: str,
+    writes: dict[str, bool],
+) -> bool:
+    """Whether ``call register`` at ``position`` can only reach one import slot.
+
+    The disassembler names a register call from the last load it saw in
+    listing order, which says nothing about other paths. A register that
+    calls preserve qualifies when every instruction of the function writing
+    it is a load of the same absolute address (a ``pop`` not fed by a
+    ``push`` just before it restores the caller's value and does not count).
+    A register calls clobber qualifies only when such a load precedes the
+    call in its block with no other call in between. ``writes`` caches the
+    first test per register.
+    """
+    if register in _I386_CALL_CLOBBERED:
+        for index in range(position - 1, block_start - 1, -1):
+            text = lines[index].strip().lower()
+            match = _I386_IAT_LOAD_RE.match(text)
+            if match and match.group(1) == register:
+                return True
+            mnemonic, _, operands = text.partition(" ")
+            if mnemonic == "call" or mnemonic.startswith("j"):
+                return False
+            info = model.register(operands.split(",")[0])
+            if info and info[0] == register and mnemonic not in _I386_FIRST_OPERAND_READS:
+                return False
+        return False
+    if register not in writes:
+        slots = set()
+        previous = ""
+        for line in lines:
+            text = line.strip().lower()
+            mnemonic, _, operands = text.partition(" ")
+            info = model.register(operands.split(",")[0])
+            written = info and info[0] == register and mnemonic not in _I386_FIRST_OPERAND_READS
+            if mnemonic == "pop" and previous != "push":
+                written = False
+            if mnemonic == "xchg" and register in operands:
+                written = True
+            if written:
+                match = _I386_IAT_LOAD_RE.match(text)
+                slots.add(_parse_immediate(match.group(2)) if match else None)
+            previous = mnemonic
+        writes[register] = len(slots) == 1 and None not in slots
+    return writes[register]
+
+
+def _i386_call_pops(
+    lines: list[str],
+    model: ArchModel,
+    spans: list[tuple[int, int]],
+    direct_call_targets: list[dict] | None,
+) -> dict[int, int]:
+    """The bytes each call to a Windows API import pops, by line index.
+
+    Only calls the disassembler resolved at that line to an import the API
+    table lists are included: a direct call (to an import thunk), a call
+    through an absolute slot, or a register call whose register provably
+    holds one slot's value.
+    """
+    call_sites = _callee_resolvers(direct_call_targets)[0]
+    pops: dict[int, int] = {}
+    writes: dict[str, bool] = {}
+    starts: list[int] = []
+    for position, names in call_sites.items():
+        if len(names) != 1 or not 0 <= position < len(lines):
+            continue
+        parts = lines[position].strip().lower().split(None, 1)
+        if len(parts) != 2 or parts[0] != "call":
+            continue
+        api = win_api_stack.lookup_qualified(next(iter(names)))
+        if api is None:
+            continue
+        operand = parts[1].strip()
+        if not (_parse_immediate(operand) is not None or _I386_IAT_OPERAND_RE.match(operand)):
+            info = model.register(operand)
+            if not info or info[1] != 4:
+                continue
+            starts = starts or [start for start, _ in spans]
+            block_start = starts[max(bisect_right(starts, position) - 1, 0)]
+            if not _i386_register_holds_one_slot(
+                lines, model, position, block_start, info[0], writes
+            ):
+                continue
+        pops[position] = api.pop_bytes
+    return pops
+
+
 def _is_materialised(value) -> bool:
     """True for a ("ptr", address) value the model folded from a pc-relative form."""
     return isinstance(value, tuple) and value[0] == "ptr" and isinstance(value[1], int)
@@ -4954,6 +5100,7 @@ def _call_site_records(
     address_spans: list[tuple[int, int]] | None = None,
     thunks: dict[int, dict] | None = None,
     binary_format: str = "",
+    call_pops: dict[int, int] | None = None,
 ) -> list[dict]:
     """Snapshot the argument registers at every call instruction.
 
@@ -4984,7 +5131,9 @@ def _call_site_records(
     the read stops at the first slot not written since that call; trailing
     unknown slots are dropped, since they name nothing; and a decorated
     i386 PE callee (``_name@N``, ``@name@N``, whose own convention the
-    record then reads) bounds it at the ``N`` bytes its decoration states.
+    record then reads) bounds it at the ``N`` bytes its decoration states,
+    and an i386 PE import the Windows API table lists with a fixed
+    parameter list bounds it at the bytes of those parameters.
     Positions count argument slots, not C parameters: a 64-bit value
     occupies two on a 32-bit target. x86-64 and AArch64 records stay
     register-only: their conventions exhaust the first arguments in
@@ -5112,6 +5261,9 @@ def _call_site_records(
                     stack = site_convention.stack
                     limit = MAX_STACK_ARGUMENT_SLOTS
                     decorated = decorated_argument_bytes(callee) if site_convention is not convention else None
+                    if decorated is None and model is I386_PE_MODEL:
+                        api = win_api_stack.lookup_qualified(callee)
+                        decorated = api.argument_bytes if api is not None else None
                     if decorated is not None:
                         limit = min(limit, max(0, decorated // stack.slot_size - len(arg_families)))
                     stack_values: list = []
@@ -5172,6 +5324,7 @@ def _call_site_records(
                     end,
                     block_leaves_function if position == terminator_position else True,
                     address_spans,
+                    call_pops,
                 )
     return records
 
@@ -5234,7 +5387,14 @@ def recover_call_site_arguments_with_method(
     address_spans, _ = _line_address_spans(
         model, lines, blocks, spans, func_data.get("instruction_lengths")
     )
-    converged = _converge_over_cfg(lines, model, blocks, edges, address_spans=address_spans)
+    call_pops = (
+        _i386_call_pops(lines, model, spans, func_data.get("direct_call_targets"))
+        if model is I386_PE_MODEL
+        else None
+    )
+    converged = _converge_over_cfg(
+        lines, model, blocks, edges, address_spans=address_spans, call_pops=call_pops
+    )
     if converged is None:
         return [], "cap_hit"
     spans, successors, predecessors, out_states = converged
@@ -5250,6 +5410,7 @@ def recover_call_site_arguments_with_method(
         address_spans=address_spans,
         thunks=thunks,
         binary_format=binary_format,
+        call_pops=call_pops,
     )
     return records, "dataflow"
 

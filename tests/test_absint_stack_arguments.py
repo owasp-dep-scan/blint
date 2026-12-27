@@ -8,8 +8,9 @@ with argument registers reads the stack only when the caller set up every
 one of them, trailing unknown slots name nothing, and an i386 PE callee
 whose decoration states its argument bytes is read no further. On i386 PE
 a callee may pop its own arguments (stdcall), so the stack pointer after
-any call is rebased rather than assumed. Writes the models do not decode
-(x87 and SSE stores, read-modify-write instructions, VFP stores, sp moved
+a call moves by the count the Windows API table states for the import, and
+is rebased rather than assumed when nothing states one. Writes the models do
+not decode (x87 and SSE stores, read-modify-write instructions, VFP stores, sp moved
 by a register) forget the bytes or the stack pointer instead of leaving
 an earlier value behind.
 """
@@ -72,7 +73,8 @@ def test_i386_slots_from_an_earlier_call_are_not_reused():
 def test_i386_pe_callee_pop_does_not_shift_later_arguments():
     # A __stdcall callee pops its own 8 bytes; without that, bar would read
     # _Foo@8's two arguments as its second and third.
-    for callee in ("KERNEL32.dll::_Foo@8", "KERNEL32.dll::CloseHandle"):
+    # CloseHandle takes one parameter, so the other pushed word is not its own.
+    for callee, own in (("KERNEL32.dll::_Foo@8", [1, 2]), ("KERNEL32.dll::CloseHandle", [1])):
         arguments = _arguments(
             "push 2\npush 1\ncall 0x100\npush 3\ncall 0x200",
             [(callee, "0x100"), ("bar", "0x200")],
@@ -80,7 +82,7 @@ def test_i386_pe_callee_pop_does_not_shift_later_arguments():
             "PE",
         )
         assert arguments["bar"] == [3], callee
-        assert arguments[callee] == [1, 2], callee
+        assert arguments[callee] == own, callee
 
 
 def test_i386_decorated_byte_count_bounds_the_read():

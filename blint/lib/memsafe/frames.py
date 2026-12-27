@@ -35,7 +35,8 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from collections import deque
-from dataclasses import dataclass, field
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
 from itertools import accumulate
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -550,11 +551,13 @@ class CallEffect:
     None when the callee cannot be read. ``unwind_delta`` is the
     entry-relative stack-pointer offset the unwind row at the return
     address gives, None when that row does not count the CFA from the
-    stack pointer.
+    stack pointer. ``api_pop`` is what the Windows API table says the
+    imported callee removes; the two facts above take priority over it.
     """
 
     callee_pop: int | None = None
     unwind_delta: int | None = None
+    api_pop: int | None = None
 
 
 def _machine(
@@ -713,7 +716,8 @@ def _delta_after_call(ins: Instruction, delta: int | None, machine: _Machine) ->
     (the i386 structure return), the callee's own ``ret`` says how
     many when the binary holds it; otherwise the unwind row at the
     return address must confirm the offset is unchanged, and without
-    that confirmation the offset is unknown.
+    that confirmation, or a count for the import from the Windows API
+    table, the offset is unknown.
     """
     if delta is None or machine.callee_pops:
         return None
@@ -722,8 +726,14 @@ def _delta_after_call(ins: Instruction, delta: int | None, machine: _Machine) ->
     effect = machine.call_effects.get(ins.address, CallEffect())
     if effect.callee_pop is not None:
         return delta + effect.callee_pop
-    if effect.unwind_delta is not None and effect.unwind_delta == delta:
-        return delta
+    if effect.unwind_delta is not None:
+        if effect.unwind_delta == delta:
+            return delta
+        if effect.api_pop is not None and effect.unwind_delta == delta + effect.api_pop:
+            return effect.unwind_delta
+        return None
+    if effect.api_pop is not None:
+        return delta + effect.api_pop
     return None
 
 
@@ -1976,6 +1986,7 @@ def recover_frame_layout(
     debug_info: DebugInfo | None = None,
     cfi=None,
     memory: Any = None,
+    import_pops: Mapping[int, int] | None = None,
 ) -> FrameLayout:
     """Recover one function's frame layout and objects.
 
@@ -1988,6 +1999,8 @@ def recover_frame_layout(
     the block graph reads jump tables through, the same one the engine
     builds its own graph with. ``arch`` is the engine's name for the
     architecture (``x86_64``, ``aarch64``, ``arm32``, ``i386``).
+    ``import_pops`` gives, by call address, the bytes the Windows API table
+    says an i386 PE import pops.
     """
     arch = normalize_arch(arch) or arch
     if arch not in _POINTER_BYTES:
@@ -1995,6 +2008,10 @@ def recover_frame_layout(
     pointer_bytes = _POINTER_BYTES[arch]
     cfi = cfi if cfi is not None else read_call_frame_info(parsed_obj)
     effects = _call_effects(parsed_obj, instructions, arch, cfi) if arch == "i386" else None
+    if effects is not None:
+        for address, popped in (import_pops or {}).items():
+            if address in effects:
+                effects[address] = replace(effects[address], api_pop=popped)
     facts = track_prologue(
         instructions, arch, convention, _segment_starts(instructions, ranges), effects, memory=memory
     )

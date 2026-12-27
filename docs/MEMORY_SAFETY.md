@@ -1033,10 +1033,13 @@ and the hidden structure-return pointer a System V callee pops with
 binary proves: the callee's `_name@N` decoration, the `ret` of a callee in
 the same binary when every return pops the same count (also when the
 call goes through a PLT stub for a symbol the binary defines), an unwind row at
-the return address that puts the pointer back where the call found it, or
+the return address that puts the pointer back where the call found it,
 nothing for a C library function the API table describes (and, on PE, one
-from a C runtime DLL). Any other callee, an undecorated Win32 import
-included, leaves the stack pointer unknown rather than guessed. On ARM32 the engine tracks the
+from a C runtime DLL), or, for a PE import, the count the Windows API
+table states (`blint/data/win_api_stack.json`, described in the calling
+conventions section of docs/DISASSEMBLE.md). Any other callee, an import
+no table lists included, leaves the stack pointer unknown rather than
+guessed. On ARM32 the engine tracks the
 core registers and both instruction states: ARM state with the condition
 field, and Thumb and Thumb-2 with `it` blocks, including Thumb-1-only
 code, whose conditional forms carry the condition in the operand field

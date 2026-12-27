@@ -66,6 +66,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Protocol, runtime_checkable
 
+from blint.lib import win_api_stack
 from blint.lib.abi import (
     CallingConvention,
     convention_for_callee,
@@ -572,7 +573,8 @@ def _settle_callee_pop(
     stdcall, fastcall and thiscall conventions pop their stack
     arguments, and a System V callee returning a structure in memory
     pops the hidden result pointer with ``ret 4``. Neither shows at the
-    call, so the count comes from what the binary proves, in order:
+    call, so the count comes from what is proven about the callee, in
+    order:
 
     * the callee's ``_name@N`` or ``@name@N`` decoration;
     * the callee's own returns, when the call lands on a function of
@@ -582,12 +584,16 @@ def _settle_callee_pop(
       call found it;
     * a C library import the API table describes, which pops nothing:
       its prototypes return scalars and pointers, and the C runtime DLLs
-      of PE use cdecl.
+      of PE use cdecl;
+    * for a PE import, the Windows API table
+      (:mod:`blint.lib.win_api_stack`), which states what the import
+      pops. An unwind row that says the pointer moved accepts the
+      table's count only when the two agree.
 
-    Anything else, an undecorated Win32 import or a callee whose code
-    the binary does not hold, may have popped any number of bytes, so
-    the stack pointer goes unknown and no frame offset after the call
-    rests on a guess.
+    Anything else, an import no table lists or a callee whose code the
+    binary does not hold, may have popped any number of bytes, so the
+    stack pointer goes unknown and no frame offset after the call rests
+    on a guess.
     """
     if ctx.arch != "i386":
         return
@@ -604,13 +610,25 @@ def _settle_callee_pop(
     if effect is not None and effect.callee_pop is not None:
         state.sp_frame_offset = domain.add(state.sp_frame_offset, domain.constant(effect.callee_pop, width))
         return
+    api = None
+    if ctx.pe_image and call.import_name:
+        api = win_api_stack.lookup(call.import_name, call.import_library)
     if effect is not None and effect.unwind_delta is not None:
         # The unwind row speaks for this call: it confirms the pointer
         # stayed, or it says the pointer moved by a count the engine
-        # does not take on trust.
-        if state.sp_frame_offset.as_constant() == effect.unwind_delta & ((1 << width) - 1):
+        # takes only when the API table states the same one.
+        expected = effect.unwind_delta & ((1 << width) - 1)
+        if state.sp_frame_offset.as_constant() == expected:
             return
+        if api is not None:
+            popped = domain.add(state.sp_frame_offset, domain.constant(api.pop_bytes, width))
+            if popped.as_constant() == expected:
+                state.sp_frame_offset = popped
+                return
     elif _pops_nothing(call, ctx):
+        return
+    elif api is not None:
+        state.sp_frame_offset = domain.add(state.sp_frame_offset, domain.constant(api.pop_bytes, width))
         return
     state.sp_frame_offset = unknown(width)
 

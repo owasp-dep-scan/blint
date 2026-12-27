@@ -14,6 +14,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from blint.lib import win_api_stack
 from blint.lib.abi import (
     ABI_NOT_MODELLED,
     BY_NAME,
@@ -408,6 +409,7 @@ def analyze_function(
             debug_info=debug_info,
             cfi=cfi,
             memory=memory,
+            import_pops=_api_pops(parsed_obj, arch, import_names, import_libraries),
         )
     if params_from_input is None:
         params_from_input = address in exported_function_addresses(parsed_obj)
@@ -425,6 +427,7 @@ def analyze_function(
     ctx.driver_irp = driver_irp
     if function_end is not None and function_end > address:
         ctx.function_span = (address, function_end)
+    ctx.pe_image = format_of(parsed_obj) == "pe"
     if format_of(parsed_obj) == "macho":
         from blint.lib.memsafe.objc import selector_tables
 
@@ -441,6 +444,20 @@ def analyze_function(
     analysis = analyze_cfg(instructions, cfg, ctx, call_names)
     analysis.frame = layout
     return analysis
+
+
+def _api_pops(
+    parsed_obj, arch: str, import_names: dict[int, str], import_libraries: dict[int, str]
+) -> dict[int, int]:
+    """The bytes each imported callee of an i386 PE function pops, by call address."""
+    if arch != "i386" or format_of(parsed_obj) != "pe":
+        return {}
+    pops = {}
+    for address, name in import_names.items():
+        api = win_api_stack.lookup(name, import_libraries.get(address, ""))
+        if api is not None:
+            pops[address] = api.pop_bytes
+    return pops
 
 
 # The reason an analysis carries when the decode window ended before the

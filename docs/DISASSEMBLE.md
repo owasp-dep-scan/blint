@@ -399,6 +399,23 @@ cdecl, and a call site whose resolved callee carries a Microsoft
 decoration reads that callee's own convention instead: `_name@N` is
 `__stdcall`, `@name@N` is `__fastcall`.
 
+**The Windows API table.** A 32-bit PE import is usually undecorated, so
+its name does not say what it pops. `blint/data/win_api_stack.json`
+states, per module and entry point, the argument bytes, the argument
+count and whether the function is `cdecl`, derived from the signatures in
+Microsoft's SDK and WDK metadata (the file's header names the packages,
+versions and digests; `tests/scripts/generate_win_api_stack.py`
+regenerates it). It is read only for calls the import tables resolve to
+an import of a 32-bit PE image. API set contract names resolve through
+their host, and ordinals through blint's ordinal table. A module the
+table lists answers only for the names it lists, another module is not
+guessed about, and a name with no stated module answers only when every
+module listing it pops the same bytes. The table leaves out what it
+cannot prove: types defined only for other architectures, a few entries
+where the 32-bit import libraries disagree with the metadata, and the
+whole of `ntoskrnl.exe` and `hal.dll`, which export `__fastcall`
+functions the metadata does not mark as such.
+
 **`abi_not_modelled` and `model_not_available`.** A binary whose
 convention the table cannot decide is never analysed with another
 architecture's or another convention's record. The per-function
@@ -423,10 +440,16 @@ convention puts arguments.
   (4-byte slots at `esp+0` at the call, written by `push` sequences or
   `mov [esp+N]` stores). A fastcall-decorated callee reads `ecx`,
   `edx`, then the stack. On PE a callee may pop its own arguments
-  (`__stdcall`) and an undecorated import does not say whether it does,
-  so after every call the stack pointer is rebased to a fresh base:
-  slots the caller addresses through `ebp` keep their values, while
-  `esp`-relative slots from before the call are no longer located.
+  (`__stdcall`) and an undecorated name does not say whether it does.
+  For an import the Windows API table lists, the stack pointer moves by
+  the bytes it pops (none for `cdecl`, so the caller's own `add esp, N`
+  still applies). The call has to be direct, through an absolute import
+  slot, or through a register that only one slot's value can have
+  reached. Such a callee may have written through a frame address it was
+  passed, so the slots from that address upward are forgotten. After any
+  other call, one to a local function included, the stack pointer is rebased to a fresh base: slots the caller addresses
+  through `ebp` keep their values, while `esp`-relative slots from before
+  the call are no longer located.
 - ARM32 reads `r0`-`r3`, then the stack at `sp+0` in 4-byte slots
   (the fifth argument onward).
 - RISC-V reads `a0`-`a7`; MIPS `o32` reads `$a0`-`$a3` with stack
@@ -449,7 +472,9 @@ register since the previous call, because a callee with stack
 arguments receives all its register arguments first. The read stops at
 the first slot not written since that call, trailing slots whose value
 is unknown are dropped, and a decorated i386 PE callee is read no
-further than the `N` bytes its decoration states. Writes the models do
+further than the `N` bytes its decoration states. An i386 PE import the
+Windows API table lists with a fixed parameter list is read no further
+than the bytes of its parameters. Writes the models do
 not decode (x87 and SSE stores, read-modify-write instructions on
 memory, VFP and NEON stores, a stack pointer moved by a register amount)
 forget the bytes or the stack pointer rather than leave an earlier
