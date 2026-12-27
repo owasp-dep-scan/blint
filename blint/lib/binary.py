@@ -201,8 +201,10 @@ from blint.lib.codesign_macho import (  # noqa: F401
     parse_superblob,
     signature_summary,
 )
+from blint.lib.control_flow_evidence import summarize_control_flow
 from blint.lib.crypto_constants import CRYPTO_SCAN_SECTIONS, analyze_crypto_material
 from blint.lib.debuginfo import read_debug_info
+from blint.lib.decoded_strings import summarize_decoded_strings
 from blint.lib.disassembler import disassemble_functions
 from blint.lib.driver_ioctl import (  # noqa: F401
     IOCTL_TABLE_SECTIONS,
@@ -226,6 +228,7 @@ from blint.lib.funcdisc.unwind import (
     discover_functions,
     merge_discovered_functions,
     reconcile_function_extents,
+    reconcile_macho_function_extents,
 )
 from blint.lib.gpu_objects import attach_gpu_objects
 from blint.lib.import_attribution import (
@@ -1608,6 +1611,10 @@ def parse(
                 # image rather than in it; the verdicts read from calls,
                 # which exist only under --disassemble.
                 apply_pe_chk_call_facts(metadata, parsed_obj, exe_file)
+            if evidence := summarize_control_flow(metadata["disassembled_functions"]):
+                metadata["control_flow_evidence"] = evidence
+            if decoded := summarize_decoded_strings(metadata["disassembled_functions"]):
+                metadata["decoded_strings"] = decoded
             if callgraph := build_disassembly_callgraph_metadata(metadata):
                 metadata["callgraph"] = callgraph
             if language_attribution is not None:
@@ -2142,7 +2149,8 @@ def discover_and_merge_functions(metadata: dict, parsed_obj) -> dict:
     for addresses no symbol bucket already claims. ELF binaries then get the
     extent reconciliation (symbol ``st_size`` > unwind FDE range > LIEF
     ``functions`` size, impossible sizes dropped), which repairs the wrapped
-    sizes LIEF's eh_frame walk produces on zPLR CIEs.
+    sizes LIEF's eh_frame walk produces on zPLR CIEs. Mach-O functions end at
+    the next known function start.
     """
     try:
         discovered = discover_functions(parsed_obj)
@@ -2156,6 +2164,11 @@ def discover_and_merge_functions(metadata: dict, parsed_obj) -> dict:
         except (AttributeError, TypeError, ValueError) as e:
             LOG.debug(f"Function extent reconciliation failed: {type(e).__name__}: {e}")
             return merged
+    if isinstance(parsed_obj, lief.MachO.Binary):
+        try:
+            return reconcile_macho_function_extents(merged, parsed_obj)
+        except (AttributeError, TypeError, ValueError) as e:
+            LOG.debug(f"Function extent reconciliation failed: {type(e).__name__}: {e}")
     return merged
 
 

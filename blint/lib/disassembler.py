@@ -38,6 +38,8 @@ from blint.lib.abi import (
     resolve_convention,
 )
 from blint.lib.cfg import build_function_cfg, not_modelled_cfg
+from blint.lib.control_flow_evidence import analyze_control_flow
+from blint.lib.decoded_strings import recover_decoded_strings
 from blint.lib.funcdisc.complete import (
     MAX_PROMOTED_FUNCTIONS,
     PROLOGUE_SCAN_MIN_FUNCTIONS,
@@ -46,12 +48,14 @@ from blint.lib.funcdisc.complete import (
     find_prologue_candidates,
     promotable_call_target,
 )
+from blint.lib.funcdisc.unwind import MACHO_INSTRUCTION_ATTRIBUTES
 from blint.lib.indicators import (
     CRYPTO_INDICATORS,
     GPU_RUNTIME_API_PREFIXES,
     SECURITY_INDICATORS,
     SYSCALL_INDICATORS,
 )
+from blint.lib.record_facts import record_facts
 from blint.lib.utils import demangle_symbolic_name
 from blint.logger import LOG
 
@@ -76,6 +80,53 @@ def _is_macos_system_symbol_name(symbol_name: str) -> bool:
     name = symbol_name.strip()
     lib_part = name.split("::", 1)[0]
     return lib_part.startswith(("/usr/lib/", "/System/Library/"))
+
+
+# The VM_PROT_EXECUTE bit of a segment's initial protection.
+_MACHO_VM_PROT_EXECUTE = 0x4
+
+
+def _macho_layout(parsed_obj) -> tuple[list[tuple], list[tuple]]:
+    """Sorted segment and section ranges of a Mach-O image.
+
+    Segments are ``(start, end, executable, has_sections)`` and sections are
+    ``(start, end, has_instructions)``.
+    """
+    segments, sections = [], []
+    with contextlib.suppress(AttributeError, TypeError, ValueError):
+        for segment in parsed_obj.segments:
+            start = int(segment.virtual_address)
+            owned = list(segment.sections)
+            executable = bool(int(segment.init_protection) & _MACHO_VM_PROT_EXECUTE)
+            segments.append((start, start + int(segment.virtual_size), executable, bool(owned)))
+            for section in owned:
+                low = int(section.virtual_address)
+                code = bool(int(section.flags) & MACHO_INSTRUCTION_ATTRIBUTES)
+                sections.append((low, low + int(section.size), code))
+    return sorted(segments), sorted(sections)
+
+
+def _macho_names_no_code(layout: tuple[list[tuple], list[tuple]], address: int) -> bool:
+    """True when a Mach-O address cannot be the start of a function.
+
+    That is an address in a segment that lies between its sections, such as
+    ``__mh_execute_header`` naming the header, or one in a section without
+    instructions in a segment that cannot execute, such as a data symbol.
+    Code in an executable segment is kept whatever its section says, because a
+    custom section need not be marked as holding instructions. An address no
+    segment covers is kept, as nothing is known about it.
+    """
+    segments, sections = layout
+    index = bisect.bisect_right(segments, (address, float("inf"))) - 1
+    if index < 0 or address >= segments[index][1]:
+        return False
+    _start, _end, executable, has_sections = segments[index]
+    if not has_sections:
+        return not executable
+    index = bisect.bisect_right(sections, (address, float("inf"))) - 1
+    if index < 0 or address >= sections[index][1]:
+        return True
+    return not (sections[index][2] or executable)
 
 
 def _should_skip_symbol_list_for_disassembly(parsed_obj, func_list_key: str) -> bool:
@@ -154,6 +205,28 @@ CONDITIONAL_JMP_INST_X86 = [
 X86_CALL_INST = {"call"}
 X86_UNCONDITIONAL_JMP_INST = {"jmp", "jmpq", "jmpl"}
 X86_RET_INST = {"ret", "retn", "retf", "iret", "iretd", "iretq"}
+# Every AArch64 condition code. LLVM prints a conditional branch as `b.eq` or
+# `bc.eq`; the joined spellings are the aliases other listings use.
+_ARM64_CONDITIONS = (
+    "eq",
+    "ne",
+    "hs",
+    "cs",
+    "lo",
+    "cc",
+    "mi",
+    "pl",
+    "vs",
+    "vc",
+    "hi",
+    "ls",
+    "ge",
+    "lt",
+    "gt",
+    "le",
+    "al",
+    "nv",
+)
 ARM64_B_COND_INST = [
     "beq",
     "bne",
@@ -171,6 +244,7 @@ ARM64_B_COND_INST = [
     "bpl",
     "bhi",
     "bls",
+    *(f"{prefix}.{condition}" for prefix in ("b", "bc") for condition in _ARM64_CONDITIONS),
 ]
 ARM64_CB_TB_INST = ["cbz", "cbnz", "tbz", "tbnz"]
 ARM64_CONDITIONAL_JMP_INST = ARM64_B_COND_INST + ARM64_CB_TB_INST
@@ -1802,6 +1876,30 @@ def _extract_register_usage(
     return sorted(regs_read), sorted(regs_written)
 
 
+def _printed_branch_target(
+    instr, operand_text: str, family: str | None, is_aarch64: bool, mode: str | None
+) -> int | None:
+    """The address a direct branch names, read from the printed instruction.
+
+    nyxstone prints every direct branch relative: x86 gives the distance from
+    the end of the instruction (``jne -12``), AArch64 from its start (the last
+    operand of ``cbz x0, #8``), ARM32 from the pipeline PC, and the other
+    families are read by :func:`_branch_family_target`. A register or memory
+    operand names no address and returns None.
+    """
+    if family is not None:
+        return _branch_family_target(family, instr.address, operand_text)
+    token = operand_text.rsplit(",", 1)[-1].strip()
+    if mode is not None:
+        return _arm32_branch_target(instr, token, mode) if token.startswith("#") else None
+    try:
+        if is_aarch64:
+            return instr.address + int(token[1:], 0) if token.startswith("#") else None
+        return instr.address + len(instr.bytes) + int(token, 0)
+    except ValueError:
+        return None
+
+
 def _analyze_instructions(
     instr_list: list,
     func_addr: int,
@@ -1894,6 +1992,24 @@ def _analyze_instructions(
     is_apple_silicon = "aarch64" in lower_arch and isinstance(parsed_obj, lief.MachO.Binary)
     if parsed_instrs is None:
         parsed_instrs = [_parse_instruction_text(instr.assembly) for instr in instr_list]
+    target_family = branch_family or ("mips" if is_mips else None)
+
+    def _closes_loop(index: int, instr, operand_text: str) -> bool:
+        """True when a direct branch goes back to an instruction of this function."""
+        mode = None
+        if is_arm32:
+            if not arm32_line_modes or len(arm32_line_modes) != len(instr_list):
+                mode = (arm32_context or {}).get("default_mode") or "thumb"
+            else:
+                mode = arm32_line_modes[index]
+        target = _printed_branch_target(instr, operand_text, target_family, is_aarch64, mode)
+        return (
+            target is not None
+            and func_addr <= target <= instr.address
+            and target < next_func_addr_in_sec
+            and target in instr_address_set
+        )
+
     for line_index, (instr, parsed_instr) in enumerate(zip(instr_list, parsed_instrs)):
         instr_assembly = instr.assembly
         if not parsed_instr.mnemonic:
@@ -1938,48 +2054,17 @@ def _analyze_instructions(
             not uses_own_branch_sets and mnemonic in CONDITIONAL_JMP_INST
         ):
             instruction_metrics["conditional_jump_count"] += 1
-            if operand_text and uses_own_branch_sets:
-                target_addr = _branch_family_target(
-                    branch_family or "mips", instr.address, operand_text
-                )
-                if (
-                    target_addr is not None
-                    and func_addr <= target_addr < next_func_addr_in_sec
-                    and target_addr < instr.address
-                    and target_addr in instr_address_set
-                ):
-                    has_loop = True
-            elif operand_text:
-                target_part = operand_text
-                if target_part.startswith("0x"):
-                    try:
-                        target_addr = int(target_part, 16)
-                        if (
-                            func_addr <= target_addr < next_func_addr_in_sec
-                            and target_addr < instr.address
-                            and target_addr in instr_address_set
-                        ):
-                            has_loop = True
-                    except ValueError:
-                        continue
-                elif is_arm32 and target_part.startswith("#"):
-                    # ARM32 conditional branches print a PC-relative delta;
-                    # Thumb PC is addr+4, ARM PC is addr+8.
-                    mode = (
-                        arm32_line_modes[line_index]
-                        if arm32_line_modes and len(arm32_line_modes) == len(instr_list)
-                        else None
-                    )
-                    target_addr = _arm32_branch_target(instr, target_part, mode)
-                    if (
-                        target_addr is not None
-                        and func_addr <= target_addr < next_func_addr_in_sec
-                        and target_addr < instr.address
-                        and target_addr in instr_address_set
-                    ):
-                        has_loop = True
+            if operand_text and _closes_loop(line_index, instr, operand_text):
+                has_loop = True
         elif mnemonic in UNCONDITIONAL_JMP_INST:
             instruction_metrics["jump_count"] += 1
+            # MIPS `j` names a region address rather than a distance.
+            if (
+                operand_text
+                and not (is_mips and mnemonic != "b")
+                and _closes_loop(line_index, instr, operand_text)
+            ):
+                has_loop = True
         elif mnemonic == "xor":
             instruction_metrics["xor_count"] += 1
         elif mnemonic in SHIFT_INST:
@@ -4217,7 +4302,19 @@ def _default_carrier_callee_saved(records, import_name_lookup) -> "frozenset[str
     return _CARRIER_CALLEE_SAVED.get(arch or "", frozenset())
 
 
-_SURFACED_DISCOVERIES = frozenset({"callsite", "prologue", "pdata-gap"})
+_SURFACED_DISCOVERIES = frozenset({"callsite", "prologue", "pdata-gap", "import-thunk"})
+
+
+def _thunk_run_sizes(thunks: dict, arch_target: str) -> dict[int, int]:
+    """The import thunks that start where the previous thunk ends, with sizes.
+
+    A lone jump through an import slot may be a tail call that ends a function.
+    A second one right behind it is a thunk of its own. x86 thunks are one
+    six-byte jump and AArch64 thunks are three instructions.
+    """
+    lower_arch = arch_target.lower()
+    size = 12 if "aarch64" in lower_arch or "arm64" in lower_arch else 6
+    return {address: size for address in thunks if address - size in thunks}
 
 
 def _pe_function_extents(metadata: dict) -> list[tuple[int, int]]:
@@ -4441,7 +4538,7 @@ def fill_noreturn_calls(
     """
     from dataclasses import replace
 
-    from blint.lib.call_names import is_noreturn_call_name
+    from blint.lib.call_names import is_noreturn_import
     from blint.lib.memsafe.isa.model import InstructionKind
 
     carriers: dict[str, int] = {}
@@ -4449,11 +4546,25 @@ def fill_noreturn_calls(
     for index, record in enumerate(model_records):
         _track_slot_load(record, carriers, address_registers)
         import_name = import_name_of_call_or_carrier(record, carriers, import_name_lookup, thumb)
-        if import_name is not None and is_noreturn_call_name(import_name.name):
+        if import_name is not None and is_noreturn_import(import_name):
             model_records[index] = replace(record, noreturn=True)
         if record.kind is not InstructionKind.OTHER:
             carriers.clear()
             address_registers.clear()
+
+
+def _graph_has_loop(cfg: dict, printed_has_loop: bool) -> bool:
+    """Whether the function loops, with the block graph as the authority.
+
+    A back edge is a loop even in a partial graph. The absence of one only
+    means something when the graph is complete and reaches every block;
+    otherwise the answer read from the printed branches stands.
+    """
+    if cfg.get("loop_count", 0) > 0:
+        return True
+    if cfg.get("complete") and not cfg.get("unreachable_block_count"):
+        return False
+    return printed_has_loop
 
 
 def disassemble_functions(
@@ -4691,6 +4802,8 @@ def disassemble_functions(
                     all_func_addrs.append(addr)
                 except ValueError:
                     pass
+    # A thunk that directly follows another one, and its size in bytes.
+    thunk_run_sizes: dict[int, int] = {}
     if isinstance(parsed_obj, lief.PE.Binary):
         # Import thunks carry no symbol and often sit straight after the last
         # function; a thunk something branches to is a routine boundary.
@@ -4701,6 +4814,11 @@ def disassemble_functions(
             imagebase = int(parsed_obj.optional_header.imagebase)
             thunks = pe_thunk_names(parsed_obj, pe_import_slots(parsed_obj))
             thunk_addrs = [address - imagebase for address in pe_thunk_starts(parsed_obj, thunks)]
+            run_sizes = _thunk_run_sizes(thunks, arch_target)
+            thunk_run_sizes = {
+                address - imagebase: size for address, size in run_sizes.items()
+            }
+            thunk_addrs += thunk_run_sizes
             if code_ranges:
                 thunk_addrs = [
                     addr
@@ -4840,6 +4958,17 @@ def disassemble_functions(
                 }
                 for a in gap_addrs
             )
+    # Every thunk split off a run is listed, so that none of them drops out of
+    # the disassembly with the end of the function before it.
+    all_funcs.extend(
+        {"name": f"sub_{a:x}", "address": f"0x{a:x}", "size": size, "discovered": "import-thunk"}
+        for a, size in sorted(thunk_run_sizes.items())
+        if not code_ranges or code_range_kind(code_ranges, a) == range_kind
+    )
+    macho_layout = (
+        _macho_layout(parsed_obj) if isinstance(parsed_obj, lief.MachO.Binary) else None
+    )
+    non_code_names: dict[int, str] = {}
     visited_addrs = set()
     # Named symbol entries first (stable): several buckets can claim one
     # address (a dynsym FUNC and a nameless unwind-table row), and after
@@ -4895,6 +5024,17 @@ def disassemble_functions(
         if not func_name:
             func_name = f"sub_{original_func_addr:x}"
         if isinstance(parsed_obj, lief.MachO.Binary) and _is_macos_system_symbol_name(func_name):
+            continue
+        # A decoded call into an address is evidence of code that a name in a
+        # table is not.
+        if (
+            macho_layout
+            and func_entry.get("discovered") != "callsite"
+            and _macho_names_no_code(macho_layout, original_func_addr)
+        ):
+            non_code_names[original_func_addr] = func_name
+            # A call decoded later may still promote the address.
+            visited_addrs.discard(original_func_addr)
             continue
         func_addr = original_func_addr
         if (is_mips or is_arm32) and (func_addr & 1):
@@ -5420,7 +5560,27 @@ def disassemble_functions(
                         model_records, func_addr_va, memory=cfg_memory
                     )
                 if function_cfg:
-                    disassembly_results[f"{func_addr_va_hex}::{func_name}"]["cfg"] = function_cfg
+                    function_result["cfg"] = function_cfg
+                    function_result["has_loop"] = _graph_has_loop(function_cfg, has_loop)
+            if model_records and function_result.get("cfg"):
+                try:
+                    function_result.update(
+                        record_facts(model_records, function_result["cfg"], exec_ranges_true)
+                    )
+                except Exception as exc:
+                    LOG.debug(f"Record facts failed for '{func_name}': {exc}")
+            if model_records and function_result.get("cfg"):
+                # Both read the finished graph and the same records. A failure
+                # in either costs its own field and nothing else.
+                for field, analyze in (
+                    ("control_flow_evidence", analyze_control_flow),
+                    ("decoded_strings", recover_decoded_strings),
+                ):
+                    try:
+                        if found := analyze(model_records, function_result["cfg"], cfg_memory):
+                            function_result[field] = found
+                    except Exception as exc:
+                        LOG.debug(f"{field} failed for '{func_name}': {exc}")
             if func_entry.get("discovered"):
                 disassembly_results[f"{func_addr_va_hex}::{func_name}"]["discovered"] = func_entry[
                     "discovered"
@@ -5495,4 +5655,11 @@ def disassemble_functions(
             # addresses of different lengths lexicographically.
             merged_records.sort(key=lambda entry: int(entry.get("address", "0x0"), 16))
             metadata["discovered_functions"] = merged_records
+    # A reader that counts functions must not count these as missed.
+    if non_code_names:
+        metadata["non_code_names"] = [
+            {"name": name, "address": hex(address)}
+            for address, name in sorted(non_code_names.items())
+            if address not in visited_addrs
+        ]
     return disassembly_results

@@ -4530,6 +4530,16 @@
      0,
      "vp"
     ],
+    "_endthread": [
+     0,
+     0,
+     ""
+    ],
+    "_endthreadex": [
+     1,
+     0,
+     "v"
+    ],
     "_errno": [
      0,
      0,
@@ -4569,6 +4579,16 @@
      2,
      0,
      "pp"
+    ],
+    "_invalid_parameter_noinfo_noreturn": [
+     0,
+     0,
+     ""
+    ],
+    "_invoke_watson": [
+     5,
+     0,
+     "pppvv"
     ],
     "_iswalpha_l": [
      2,
@@ -5774,6 +5794,7 @@
     "snprintf_s",
     "syslog",
     "syslog$DARWIN_EXTSN",
+    "terminate",
     "unsetenv"
    ]
   },
@@ -6664,6 +6685,16 @@
      0,
      "vp"
     ],
+    "_endthread": [
+     0,
+     0,
+     ""
+    ],
+    "_endthreadex": [
+     1,
+     0,
+     "v"
+    ],
     "_errno": [
      0,
      0,
@@ -6703,6 +6734,16 @@
      2,
      0,
      "pp"
+    ],
+    "_invalid_parameter_noinfo_noreturn": [
+     0,
+     0,
+     ""
+    ],
+    "_invoke_watson": [
+     5,
+     0,
+     "pppvv"
     ],
     "_iswalpha_l": [
      2,
@@ -7698,7 +7739,8 @@
     "__security_init_cookie",
     "_fpreset",
     "memset_s",
-    "snprintf_s"
+    "snprintf_s",
+    "terminate"
    ]
   },
   "musl": {
@@ -10343,6 +10385,16 @@
      0,
      "p"
     ],
+    "_endthread": [
+     0,
+     0,
+     ""
+    ],
+    "_endthreadex": [
+     1,
+     0,
+     "v"
+    ],
     "_errno": [
      0,
      0,
@@ -10397,6 +10449,16 @@
      2,
      0,
      "pp"
+    ],
+    "_invalid_parameter_noinfo_noreturn": [
+     0,
+     0,
+     ""
+    ],
+    "_invoke_watson": [
+     5,
+     0,
+     "pppvv"
     ],
     "_iswalpha_l": [
      2,
@@ -11388,7 +11450,8 @@
     "_fpreset",
     "_seh_filter_exe",
     "memset_s",
-    "snprintf_s"
+    "snprintf_s",
+    "terminate"
    ]
   },
   "wasi": {

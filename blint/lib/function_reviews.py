@@ -424,6 +424,195 @@ def _requests_executable_memory(func_data: dict, arch_target: str, binary_format
     return resolved_sites < expected_sites
 
 
+# Instructions that compute a value, for HIGH_ENTROPY_INDIRECT_CALL.
+_MATH_MNEMONICS = frozenset(
+    {"add", "adc", "sub", "sbb", "inc", "dec", "neg", "not", "mul", "imul", "and", "or", "xor"}
+    | {"shl", "shr", "sal", "sar", "rol", "ror", "rcl", "rcr"}
+    | {"adds", "subs", "madd", "msub", "ands", "orr", "orn", "eor", "eon", "bic", "mvn"}
+    | {"lsl", "lsr", "asr"}
+)
+# Instructions whose first operand is read, not written.
+_NO_DESTINATION_MNEMONICS = frozenset(
+    {"cmp", "cmn", "test", "tst", "push", "str", "strb", "strh", "stur", "sturb", "stp"}
+)
+_X86_REGISTER_FAMILIES: dict[str, str] = {
+    alias: f"r{letter}x"
+    for letter in "abcd"
+    for alias in (f"r{letter}x", f"e{letter}x", f"{letter}x", f"{letter}l", f"{letter}h")
+}
+_X86_REGISTER_FAMILIES.update(
+    {
+        alias: f"r{stem}"
+        for stem in ("si", "di", "bp", "sp")
+        for alias in (f"r{stem}", f"e{stem}", stem, f"{stem}l")
+    }
+)
+_X86_REGISTER_FAMILIES.update(
+    {f"r{idx}{suffix}": f"r{idx}" for idx in range(8, 16) for suffix in ("", "d", "w", "b")}
+)
+_STACK_POINTERS = frozenset({"rsp", "esp", "sp"})
+_FRAME_POINTERS = frozenset({"rbp", "ebp", "x29", "r11"})
+_X86_ARGUMENT_REGISTERS = frozenset(
+    {"rdi", "rsi", "rdx", "rcx", "r8", "r9", "edi", "esi", "edx", "ecx"}
+)
+_AARCH64_ARGUMENT_REGISTERS = frozenset(f"{kind}{idx}" for kind in "xw" for idx in range(8))
+_ARM32_ARGUMENT_REGISTER_RE = re.compile(r"\br[0-3]\b")
+_AARCH64_REGISTER_RE = re.compile(r"\b(?:[xw][0-9]{1,2}|sp)\b")
+
+
+def _instruction_parts(assembly: str) -> list[tuple[str, list[str]]]:
+    """``(mnemonic, operands)`` for each line of a lowercased listing."""
+    parts = []
+    for line in assembly.splitlines():
+        mnemonic, _, operand_text = line.strip().partition(" ")
+        if mnemonic:
+            operands = [part.strip() for part in operand_text.split(",") if part.strip()]
+            parts.append((mnemonic, operands))
+    return parts
+
+
+def _register_family(token: str) -> str:
+    """The full register an operand names (``al`` is ``rax``, ``w8`` is ``x8``)."""
+    if token[:1] == "w" and token[1:].isdigit():
+        return f"x{token[1:]}"
+    return _X86_REGISTER_FAMILIES.get(token, token)
+
+
+def _calls_computed_register(assembly: str, instruction_count: int) -> bool:
+    """True when a called register holds a computed value in a computing function.
+
+    Zeroing idioms and stack-pointer adjustments are not computation. More
+    than 30% of the instructions must be arithmetic, shift or logic, and the
+    last write before an indirect call to the called register must be one of
+    them, or a move of such a value.
+    """
+    computed: set[str] = set()
+    math_count = 0
+    called_computed = False
+    for mnemonic, operands in _instruction_parts(assembly):
+        if mnemonic in _REGISTER_CALL_MNEMONICS:
+            if len(operands) == 1 and _register_family(operands[0]) in computed:
+                called_computed = True
+            computed -= {"rax", "x0"}
+            continue
+        if not operands or mnemonic in _NO_DESTINATION_MNEMONICS:
+            continue
+        destination = operands[0]
+        family = _register_family(destination)
+        zeroes = (
+            mnemonic in ("xor", "sub", "eor", "subs")
+            and len(operands) >= 2
+            and operands[-1] == operands[-2]
+        ) or (mnemonic == "and" and operands[-1] == "0")
+        if mnemonic in _MATH_MNEMONICS and not zeroes and destination not in _STACK_POINTERS:
+            math_count += 1
+            computed.add(family)
+        elif (
+            mnemonic == "mov" and len(operands) == 2 and _register_family(operands[1]) in computed
+        ):
+            computed.add(family)
+        else:
+            computed.discard(family)
+    return called_computed and instruction_count > 0 and math_count / instruction_count > 0.3
+
+
+def _is_x86_stack_pivot(mnemonic: str, operands: list[str], derived: set[str]) -> bool:
+    """True when an instruction points the stack somewhere other than its frame."""
+    if mnemonic == "pop":
+        return operands == ["rsp"] or operands == ["esp"]
+    if len(operands) != 2:
+        return False
+    first, second = operands
+    if mnemonic == "xchg":
+        pair = {first, second}
+        return bool(pair & {"rsp", "esp"}) and not pair & _FRAME_POINTERS
+    if first not in ("rsp", "esp") or mnemonic not in ("mov", "add", "lea"):
+        return False
+    base = re.search(r"\[\s*([a-z0-9]+)", second)
+    source = base.group(1) if base else second
+    if not re.fullmatch(r"[re]?[a-z][a-z0-9]*", source):
+        return False
+    if mnemonic == "add" and base:
+        return False
+    return source not in _FRAME_POINTERS | _STACK_POINTERS | derived
+
+
+def _is_x86_gadget(parts: list[tuple[str, list[str]]]) -> bool:
+    if any(mnemonic.startswith(("push", "enter")) for mnemonic, _ in parts):
+        return False
+    # Registers holding a copy of the frame: `lea r11, [rsp+X]` then
+    # `mov rsp, r11` is an ordinary epilogue.
+    derived: set[str] = set()
+    for mnemonic, operands in parts:
+        if _is_x86_stack_pivot(mnemonic, operands, derived):
+            return True
+        if len(operands) == 2 and mnemonic in ("mov", "lea"):
+            if re.search(r"\b(?:rsp|esp|rbp|ebp)\b", operands[1]):
+                derived.add(operands[0])
+    # Releasing a frame this function never pushed for marks the tail of an
+    # epilogue whose prologue lies elsewhere.
+    if any(
+        mnemonic == "leave"
+        or (
+            mnemonic == "add"
+            and operands[:1] in (["rsp"], ["esp"])
+            and operands[1:2] != []
+            and operands[1].isdigit()
+        )
+        for mnemonic, operands in parts
+    ):
+        return False
+    for mnemonic, operands in reversed(parts[:-1]):
+        if mnemonic != "pop" or len(operands) != 1:
+            return False
+        if operands[0] in _X86_ARGUMENT_REGISTERS:
+            return True
+    return False
+
+
+def _is_aarch64_gadget(parts: list[tuple[str, list[str]]]) -> bool:
+    if any(m.startswith("st") and any("[sp" in o for o in ops) for m, ops in parts):
+        return False
+    restores_link = loads_argument = False
+    for mnemonic, operands in parts:
+        if mnemonic == "mov" and operands[:1] == ["sp"] and len(operands) == 2:
+            if operands[1].startswith("x") and operands[1] != "x29":
+                return True
+        if mnemonic in ("ldr", "ldp") and any(o.startswith("[sp") for o in operands):
+            loaded = set(operands[: 2 if mnemonic == "ldp" else 1])
+            restores_link = restores_link or "x30" in loaded
+            loads_argument = loads_argument or bool(loaded & _AARCH64_ARGUMENT_REGISTERS)
+    return restores_link and loads_argument
+
+
+def _has_gadget_shape(assembly: str) -> bool:
+    """True when a short listing is usable as a return-oriented gadget.
+
+    On x86 it ends in ``ret``, pushes nothing, and either pivots the stack or
+    pops into an argument register in the run of pops before the ``ret``. On
+    AArch64 it pivots the stack, or loads both ``x30`` and an argument
+    register from a stack it never stored to. On ARM32 it pops argument
+    registers and ``pc`` without a push. Other architectures never match.
+    """
+    parts = [
+        (mnemonic, operands)
+        for mnemonic, operands in _instruction_parts(assembly)
+        if mnemonic not in ("endbr64", "endbr32", "nop", "bti", "hint")
+    ]
+    if not parts:
+        return False
+    mnemonic, operands = parts[-1]
+    if mnemonic.startswith("pop") and operands and "pc}" in operands[-1]:
+        return bool(_ARM32_ARGUMENT_REGISTER_RE.search(",".join(operands))) and not any(
+            m.startswith(("push", "stmdb")) for m, _ in parts
+        )
+    if mnemonic not in ("ret", "retn"):
+        return False
+    if any(_AARCH64_REGISTER_RE.search(o) for _, ops in parts for o in ops):
+        return _is_aarch64_gadget(parts)
+    return _is_x86_gadget(parts)
+
+
 def _iter_indirect_call_windows(assembly: str, window_size: int = 8) -> Iterator[str]:
     """Yield short instruction windows ending at each indirect call site."""
     lines = [line.strip().lower() for line in assembly.splitlines() if line.strip()]
@@ -540,17 +729,13 @@ def _evaluate_function_analysis(
             if (shift_xor / icount > 0.2) and metrics.get("simd_fpu_count", 0) > 0:
                 passed = True
     elif rule_id == "ANTI_DISASSEMBLY_TRICKS":
-        if icount <= 6 and metrics.get("jump_count", 0) > 0:
+        if func_data.get("overlapping_branch_count") or func_data.get(
+            "opposing_branch_pair_count"
+        ):
             passed = True
     elif rule_id == "HIGH_ENTROPY_INDIRECT_CALL":
-        if func_data.get("has_indirect_call"):
-            math_ops = (
-                metrics.get("arith_count", 0)
-                + metrics.get("shift_count", 0)
-                + metrics.get("xor_count", 0)
-            )
-            if icount > 0 and (math_ops / icount) > 0.3:
-                passed = True
+        if func_data.get("has_indirect_call") and _calls_computed_register(assembly, icount):
+            passed = True
     elif rule_id == "POTENTIAL_STACK_STRING":
         mov_count = assembly.count("mov")
         if icount > 15 and (mov_count / icount) > 0.6:
@@ -573,15 +758,23 @@ def _evaluate_function_analysis(
         if func_data.get("has_system_call") and func_data.get("has_indirect_call"):
             passed = True
     elif rule_id == "LOOP_WITH_SELF_MODIFY_HINT":
-        if func_data.get("has_loop") and metrics.get("xor_count", 0) > 0:
-            passed = True
-    elif rule_id == "DYNAMIC_API_RESOLUTION_HINT":
-        if func_data.get("has_indirect_call") and (
-            metrics.get("shift_count", 0) > 0 or metrics.get("xor_count", 0) > 0
+        transform = func_data.get("memory_transform_loop")
+        if (
+            transform
+            and func_data.get("has_loop")
+            and (
+                transform.get("writes_executable_section")
+                or _requests_executable_memory(func_data, arch_target, binary_format)
+            )
         ):
             passed = True
+    elif rule_id == "DYNAMIC_API_RESOLUTION_HINT":
+        if (
+            func_data.get("has_indirect_call") and func_data.get("hash_like_loop")
+        ) or _function_has_dynamic_resolution_context(func_data):
+            passed = True
     elif rule_id == "POTENTIAL_ROP_GADGET":
-        if 1 <= icount <= 8 and metrics.get("ret_count", 0) > 0:
+        if 1 <= icount <= 8 and _has_gadget_shape(assembly):
             passed = True
     elif rule_id == "UNUSUAL_CALLING_CONVENTION":
         regs_written = func_data.get("regs_written", [])

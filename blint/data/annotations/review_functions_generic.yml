@@ -20,14 +20,14 @@ rules:
     check_type: function_flag
     check_field: has_system_call
   - id: ANTI_DISASSEMBLY_TRICKS
-    title: Function with Potential Anti-Disassembly
-    summary: Function has a very low instruction count but contains jumps, potentially indicating an obfuscated thunk.
-    description: Very small functions that do nothing but jump can be used to thwart linear sweep disassemblers or hide the true control flow.
+    title: Function with Anti-Disassembly Branches
+    summary: Function branches into the middle of one of its own instructions, or uses two opposite conditional branches to one target.
+    description: Matches when a direct jump, conditional branch or call lands inside another instruction of the same function (jumping past an x86 lock prefix excepted), or when two adjacent conditional branches with opposite conditions share a target and nothing else enters at the second. Both shapes make a disassembler read bytes the processor does not execute that way. Import thunks, tail calls and adjustor thunks do not match.
     check_type: function_analysis
   - id: HIGH_ENTROPY_INDIRECT_CALL
-    title: Function with High Entropy Indirect Call Target
-    summary: Function performs indirect calls using a register whose value appears to be calculated or obfuscated.
-    description: Indirect calls where the target is derived from complex calculations (e.g., arithmetic, shifts, XORs on constants or other registers) are common in malware for anti-analysis and hiding control flow.
+    title: Function Calls a Computed Register
+    summary: Function calls through a register whose value it computed with arithmetic, shift or logic instructions.
+    description: Matches when more than 30% of the instructions are arithmetic, shift or logic (zeroing idioms and stack-pointer adjustments excluded) and the last write to a called register before the indirect call is one of them, or a move of such a value. Computing a call target this way hides it from static analysis.
     check_type: function_analysis
   - id: POTENTIAL_STACK_STRING
     title: Function Manipulates Potential Stack Strings
@@ -100,9 +100,9 @@ rules:
     description: A meta-rule combining flags like `has_system_call`, `has_indirect_call`, high `instruction_metrics.conditional_jump_count`, and low `instruction_count` might indicate shellcode-like behavior.
     check_type: function_analysis
   - id: LOOP_WITH_SELF_MODIFY_HINT
-    title: Function Loop with Potential Self-Modification Indicators
-    summary: Function contains a loop and also writes to memory (potential self-modifying code).
-    description: A combination of `has_loop` and instructions that write to general memory locations (not just stack or known local variables) could be a hint.
+    title: Function Loop Decodes Memory That Can Be Code
+    summary: Function rewrites memory in place in a loop, and that memory can be executed.
+    description: Matches when a loop reads a value from memory, transforms it with an xor, add, subtract or rotate (zeroing a register and counting by one excluded) and writes it back to memory outside the stack frame, and either the destination is a pc-relative address in an executable section or the function calls an allocation or protection API that can make memory executable. A destination that cannot be told apart from data does not match.
     check_type: function_analysis
   - id: HIGH_ARITHMETIC_USAGE
     title: Function with High Arithmetic Instruction Count
@@ -114,8 +114,8 @@ rules:
     threshold: 50
   - id: DYNAMIC_API_RESOLUTION_HINT
     title: Function Shows Hints of Dynamic API Resolution
-    summary: Function manipulates strings (potential API names) and makes indirect calls.
-    description: Combines potential stack string construction (`POTENTIAL_STACK_STRING` logic) or string manipulation with indirect calls (`has_indirect_call`), suggesting dynamic API resolution.
+    summary: Function hashes bytes in a loop and makes indirect calls, or looks up a module and a procedure by name.
+    description: Matches when one function has both an indirect call and a loop that loads single bytes and folds them into a value with a shift, rotate or multiply together with an xor or add, or when it directly calls both a module lookup such as LoadLibrary or GetModuleHandle and a procedure lookup such as GetProcAddress or LdrGetProcedureAddress.
     check_type: function_analysis
   - id: HIGH_JUMP_USAGE
     title: Function with High Unconditional Jump Count
@@ -126,9 +126,9 @@ rules:
     operator: ">"
     threshold: 50
   - id: POTENTIAL_ROP_GADGET
-    title: Function Resembles a Potential ROP Gadget
-    summary: Function is very small, performs minimal operations, and ends with a return.
-    description: Short functions (e.g., < 10 instructions) that read registers/stack, perform simple operations, and end with `ret` might be ROP gadgets used in exploits.
+    title: Function Resembles a Return-Oriented Gadget
+    summary: Short function that moves the stack or loads argument registers from it before returning, with no matching save.
+    description: Matches a function of at most 8 instructions that on x86 ends in ret, pushes nothing, and either points the stack at another location (not its own frame) or pops into an argument register right before the ret; on AArch64 pivots the stack or loads both x30 and an argument register from a stack it did not store to; on ARM32 pops argument registers and pc without a push. Ordinary epilogues and getters do not match.
     check_type: function_analysis
   - id: ARM64_PAC_USAGE
     title: Function uses Pointer Authentication (PAC)

@@ -1,14 +1,19 @@
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import lief
 import pytest
 
 from blint.lib import disassembler as disassembler_module
+from blint.lib.binary import parse
 from blint.lib.disassembler import (
     _analyze_instructions,
     _classify_function,
     _extract_register_usage,
     _is_macos_system_symbol_name,
+    _macho_layout,
+    _macho_names_no_code,
     _resolve_direct_calls,
     _should_skip_symbol_list_for_disassembly,
     _to_nyxstone_triple,
@@ -192,36 +197,118 @@ def test_analyze_instructions_basic(mock_instructions):
     assert cc_regs.issubset(set(instrs_with_regs[3]["regs_written"]))
 
 
-def test_analyze_instructions_loop_detection():
-    instrs = []
-    instr1 = MagicMock()
-    instr1.assembly = "je 0x0FFF"
-    instr1.address = 0x1000
-    instrs.append(instr1)
-    instr_addresses = [i.address for i in instrs]
-    func_addr = 0x0FF0
-    next_func_addr_in_sec = 0x1100
-    target_instr = MagicMock()
-    target_instr.address = 0x0FFF
-    instr_addresses_with_target = instr_addresses + [target_instr.address]
-    (metrics, mnemonics, has_indirect_call, has_loop, _, _, _, _, _, _, _) = _analyze_instructions(
-        instrs, func_addr, next_func_addr_in_sec, instr_addresses_with_target
+def _printed(address, assembly, size):
+    """A record shaped as nyxstone returns it: text, address and encoding."""
+    instr = MagicMock()
+    instr.assembly = assembly
+    instr.address = address
+    instr.bytes = bytes(size)
+    return instr
+
+
+@pytest.mark.parametrize(
+    "arch, listing, expected",
+    [
+        # x86 prints the distance from the end of the branch.
+        ("x86_64", [(0x1000, "inc eax", 2), (0x1002, "jne -4", 2)], True),
+        ("x86_64", [(0x1000, "inc eax", 2), (0x1002, "jmp -4", 2)], True),
+        ("x86_64", [(0x1000, "jmp -2", 2)], True),
+        ("x86_64", [(0x1000, "je 2", 2), (0x1002, "inc eax", 2), (0x1004, "ret", 1)], False),
+        # Two bytes back from the end of the branch is its own start, but
+        # three lands between instructions.
+        ("x86_64", [(0x1000, "inc eax", 2), (0x1002, "jne -3", 2)], False),
+        ("x86_64", [(0x1000, "inc eax", 2), (0x1002, "jne -64", 2)], False),
+        ("x86_64", [(0x1000, "inc eax", 2), (0x1002, "jmp rax", 2)], False),
+        # AArch64 prints the distance from the start of the branch.
+        ("aarch64", [(0x1000, "sub w1, w1, #1", 4), (0x1004, "cbnz w1, #-4", 4)], True),
+        ("aarch64", [(0x1000, "nop", 4), (0x1004, "tbnz w0, #3, #-4", 4)], True),
+        ("aarch64", [(0x1000, "nop", 4), (0x1004, "b.le #-4", 4)], True),
+        ("aarch64", [(0x1000, "nop", 4), (0x1004, "b #-4", 4)], True),
+        ("aarch64", [(0x1000, "cbz x0, #8", 4), (0x1004, "nop", 4), (0x1008, "ret", 4)], False),
+        ("aarch64", [(0x1000, "nop", 4), (0x1004, "bl #-4", 4)], False),
+    ],
+)
+def test_analyze_instructions_loop_detection(arch, listing, expected):
+    instrs = [_printed(*entry) for entry in listing]
+    result = _analyze_instructions(
+        instrs, 0x1000, 0x1100, [i.address for i in instrs], arch_target=arch
     )
-    instrs_corrected = []
-    instr1_corrected = MagicMock()
-    instr1_corrected.assembly = "je 0x0FFE"
-    instr1_corrected.address = 0x1000
-    instrs_corrected.append(instr1_corrected)
-    instr_addresses_corrected = [0x0FFE, 0x0FFF, 0x1000]
-    (_metrics, _mnemonics, _has_indirect_call, has_loop, _, _, _, _, _, _, _) = (
-        _analyze_instructions(
-            instrs_corrected,
-            func_addr,
-            next_func_addr_in_sec,
-            instr_addresses_corrected,
+    assert result[3] is expected
+
+
+@pytest.mark.parametrize(
+    "mnemonic",
+    ["b.eq", "b.ne", "b.hs", "b.lo", "b.mi", "b.vs", "b.hi", "b.ge", "b.lt", "b.gt"]
+    + ["b.le", "b.al", "bc.eq", "beq", "cbz", "tbnz"],
+)
+def test_aarch64_conditional_branches_are_counted(mnemonic):
+    instr = _printed(0x1000, f"{mnemonic} #8", 4)
+    metrics = _analyze_instructions(
+        [instr], 0x1000, 0x1100, [0x1000], arch_target="aarch64"
+    )[0]
+    assert metrics["conditional_jump_count"] == 1
+    assert metrics["jump_count"] == 0
+
+
+@pytest.mark.parametrize(
+    "assembly", ["b #8", "bl #8", "br x8", "bic x0, x1, x2", "bfi w0, w1, #0, #8", "brk #1"]
+)
+def test_aarch64_other_b_mnemonics_are_not_conditional(assembly):
+    metrics = _analyze_instructions(
+        [_printed(0x1000, assembly, 4)], 0x1000, 0x1100, [0x1000], arch_target="aarch64"
+    )[0]
+    assert metrics["conditional_jump_count"] == 0
+
+
+def _macho_with_layout():
+    """__TEXT with a header gap, __text, a custom section and constants, then __DATA."""
+
+    def section(address, size, flags=0):
+        return SimpleNamespace(virtual_address=address, size=size, flags=flags)
+
+    def segment(address, size, protection, sections):
+        return SimpleNamespace(
+            virtual_address=address,
+            virtual_size=size,
+            init_protection=protection,
+            sections=sections,
         )
+
+    return SimpleNamespace(
+        segments=[
+            segment(
+                0x100000000,
+                0x1000,
+                5,
+                [section(0x100000400, 0x100, 0x80000400), section(0x100000500, 0x100)],
+            ),
+            segment(0x100001000, 0x1000, 3, [section(0x100001000, 0x100)]),
+            segment(0x100002000, 0x1000, 5, []),
+            segment(0x100003000, 0x1000, 1, []),
+        ]
     )
-    assert has_loop == True
+
+
+@pytest.mark.parametrize(
+    "address, names_no_code",
+    [
+        # The Mach-O header, and the padding after the last section.
+        (0x100000000, True),
+        (0x100000800, True),
+        # A data symbol in a segment that cannot execute.
+        (0x100001000, True),
+        (0x100003000, True),
+        # __text, and a custom code section without instruction flags.
+        (0x100000400, False),
+        (0x100000500, False),
+        # An executable segment without sections, and an unmapped address.
+        (0x100002000, False),
+        (0x200000000, False),
+    ],
+)
+def test_macho_addresses_that_cannot_start_a_function(address, names_no_code):
+    layout = _macho_layout(_macho_with_layout())
+    assert _macho_names_no_code(layout, address) is names_no_code
 
 
 def test_apple_proprietary_instruction_detection():
@@ -1368,3 +1455,18 @@ def test_store_does_not_forget_the_register_it_stores():
     ]
     _, targets = _resolve_direct_calls(seq, {0x100042000: "kept"}, "aarch64-apple-macosx")
     assert targets[-1]["target_name"] == "kept"
+
+
+def test_a_name_without_code_is_recorded_and_not_counted_as_a_missed_function():
+    from blint.lib.memsafe.runner import known_functions
+
+    pytest.importorskip("nyxstone")
+    library = (
+        Path(__file__).resolve().parent
+        / "data/memory-safety/bin/apple/macos-arm64/plain-O2/binary__bin20_engine_traps.dylib"
+    )
+    metadata = parse(str(library), True)
+    assert {"name": "_opaque_e20", "address": "0x8040"} in metadata["non_code_names"]
+    known = known_functions(metadata, "aarch64")
+    assert 0x8040 not in known
+    assert 0x13E0 in known

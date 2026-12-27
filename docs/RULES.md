@@ -374,9 +374,9 @@ rules:
     operator: ">"
     threshold: 50
   - id: POTENTIAL_ROP_GADGET
-    title: Function Resembles a Potential ROP Gadget
-    summary: Function is very small, performs minimal operations, and ends with a return.
-    description: Short functions (e.g., < 10 instructions) that read registers/stack, perform simple operations, and end with `ret` might be ROP gadgets used in exploits.
+    title: Function Resembles a Return-Oriented Gadget
+    summary: Short function that moves the stack or loads argument registers from it before returning, with no matching save.
+    description: Matches a function of at most 8 instructions that on x86 ends in ret, pushes nothing, and either points the stack at another location (not its own frame) or pops into an argument register right before the ret; on AArch64 pivots the stack or loads both x30 and an argument register from a stack it did not store to; on ARM32 pops argument registers and pc without a push. Ordinary epilogues and getters do not match.
     check_type: function_analysis
   - id: BYOVD_API_CHAIN_IN_FUNCTION
     title: Function Chains BYOVD Memory Mapping APIs

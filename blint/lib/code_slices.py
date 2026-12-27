@@ -365,6 +365,8 @@ def disassemble_universal_slices(exe_file: str, metadata: dict) -> None:
         block["disassembled_functions"] = results
         if promoted := slice_meta.get("discovered_functions"):
             block["discovered_functions"] = promoted
+        if non_code := slice_meta.get("non_code_names"):
+            block["non_code_names"] = non_code
         block["functions_disassembled"] = len(results)
         entries, coverage = analyze_call_site_arguments(
             results,
