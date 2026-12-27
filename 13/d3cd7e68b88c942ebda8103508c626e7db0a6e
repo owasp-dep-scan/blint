@@ -1,0 +1,84 @@
+blint/lib/code_slices.py
+  s_b7ad217644bf3b::t_4872040010e002 368-369
+blint/lib/binary.py
+  s_b7ad217644bf3b::t_457ed4767286d2 1614-1617
+  s_b7ad217644bf3b::t_f344c84d9b6007 204,207
+  s_b7ad217644bf3b::t_3687ead9362592 231,2152-2153,2167-2171
+blint/lib/capabilities.py
+  s_b7ad217644bf3b::t_e28147539292aa 57-58
+tests/test_disassembler.py
+  s_b7ad217644bf3b::t_4872040010e002 1458-1472
+  s_b7ad217644bf3b::t_38533ba8129ced 2,15-16,237-274,276-288,290-311
+  s_b7ad217644bf3b::t_39736aabe7be9f 200-234,236
+  s_b7ad217644bf3b::t_dd2569d7adec2e 1,9
+blint/lib/record_facts.py
+  s_b7ad217644bf3b::t_b54f953c4e7a9f 1-379
+blint/lib/funcdisc/unwind.py
+  s_b7ad217644bf3b::t_b54f953c4e7a9f 132-134,808,819
+  s_b7ad217644bf3b::t_3687ead9362592 10-11,23,131,743-744,801-807,809-818,820-907
+  s_b7ad217644bf3b::t_411d568483340b 908-910
+blint/lib/function_reviews.py
+  s_b7ad217644bf3b::t_207f9022ffdacb 427-459,461-610,612-615,732-734,737-738,761-769,772-774,777
+  s_b7ad217644bf3b::t_5448af044b092f 460,611
+docs/METADATA.md
+  s_b7ad217644bf3b::t_e28147539292aa 338-341,343,741
+  s_b7ad217644bf3b::t_b626e60f844f43 342
+blint/data/annotations/review_functions_generic.yml
+  s_b7ad217644bf3b::t_207f9022ffdacb 23-25,28-30,103-105,117-118,129-131
+docs/DISASSEMBLE.md
+  s_b7ad217644bf3b::t_e28147539292aa 44-50,61,94-95,107-131,193-200,480
+  s_b7ad217644bf3b::t_4872040010e002 201-203
+  s_b7ad217644bf3b::t_b626e60f844f43 132-143
+  s_b7ad217644bf3b::t_1d0b34261fa686 204
+tests/test_funcdisc.py
+  s_b7ad217644bf3b::t_350fa11dfd3c93 5-7,22,496-601
+docs/RULES.md
+  s_b7ad217644bf3b::t_e28147539292aa 377-379
+blint/lib/cache.py
+  s_b7ad217644bf3b::t_4872040010e002 98
+  s_b7ad217644bf3b::t_b54f953c4e7a9f 95-97,99-102
+blint/lib/call_names.py
+  s_b7ad217644bf3b::t_b54f953c4e7a9f 75
+  s_b7ad217644bf3b::t_eca66bc3c328a9 76-96,113-115,130,132,136-148
+  s_b7ad217644bf3b::t_83ad3d6040c990 149-150
+blint/lib/memsafe/runner.py
+  s_b7ad217644bf3b::t_4872040010e002 225-226,229-232,240
+blint/lib/disassembler.py
+  s_b7ad217644bf3b::t_4872040010e002 4971,5035
+  s_b7ad217644bf3b::t_de31e2bcfd3c6b 4541,4549
+  s_b7ad217644bf3b::t_fbf614cce05d22 4305-4317,4805-4806,4817-4821,4961-4967
+  s_b7ad217644bf3b::t_3e7f7cc5b21184 1879-1902,1995-2012,2057-2058,2061-2067,4556-4569,5564-5567,5569-5571
+  s_b7ad217644bf3b::t_24f1897249f3f3 210-229
+  s_b7ad217644bf3b::t_f344c84d9b6007 41-42
+  s_b7ad217644bf3b::t_b54f953c4e7a9f 58,85,104,5568
+  s_b7ad217644bf3b::t_dd2569d7adec2e 5036-5037,5658-5664
+  s_b7ad217644bf3b::t_457ed4767286d2 5563,5572-5583
+  s_b7ad217644bf3b::t_6d55c61b7b5f52 51
+  s_b7ad217644bf3b::t_0f593694fa9017 86-103,105-131,208-209,247,4968-4970,5028-5034
+  s_b7ad217644bf3b::t_21984436972735 5038
+tests/test_function_review_precision.py
+  s_b7ad217644bf3b::t_5448af044b092f 1-16,18-51,53-272
+  s_b7ad217644bf3b::t_b54f953c4e7a9f 17,52
+tests/test_win_api.py
+  s_b7ad217644bf3b::t_f5947b8596b749 1-103
+blint/data/memsafe/apis.yml
+  s_b7ad217644bf3b::t_eca66bc3c328a9 1446-1513
+tests/data/memory-safety/apis-prototypes.json
+  s_b7ad217644bf3b::t_4354018511032b 4533-4542,4583-4592,5797,6688-6697,6738-6747,7742-7743,10388-10397,10453-10462,11453-11454
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "13d3cd7e68b88c942ebda8103508c626e7db0a6e",
+  "prompts": {},
+  "sessions": {
+    "s_b7ad217644bf3b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "af42a864-cda7-4e10-914e-232bd8358b93",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
