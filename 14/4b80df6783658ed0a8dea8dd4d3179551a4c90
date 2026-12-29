@@ -1,0 +1,35 @@
+blint/lib/binary.py
+  s_60ba6a14e23a8e::t_e27b977f7118c8 276,1411-1412
+blint/lib/cache.py
+  s_e1ff4276a99316::t_dd4e1064473546 103-106
+blint/lib/stubbed_functions.py
+  s_e1ff4276a99316::t_ef5ad01babfa1c 1-799
+blint/lib/tls_verify_state.py
+  s_e1ff4276a99316::t_4edc7430e7b032 1-261
+docs/METADATA.md
+  s_e1ff4276a99316::t_3e817a37094fa8 743-780
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "144b80df6783658ed0a8dea8dd4d3179551a4c90",
+  "prompts": {},
+  "sessions": {
+    "s_60ba6a14e23a8e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6384f819-3824-4fa1-8327-f4355a75a432",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    },
+    "s_e1ff4276a99316": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "69f94934-7512-41e7-b5db-3326d9270d1f",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
