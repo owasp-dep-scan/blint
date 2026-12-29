@@ -827,6 +827,23 @@ evidence", never as "verified not a framework":
 
 - `version` is present only when the named evidence pins one; hashes that
   no published table maps to a version are reported as hashes in `evidence`.
+- The Flutter engine embeds its own revision and its Skia revision as bare
+  40-character strings. `blint/data/flutter_engines.json` maps every engine
+  revision in Flutter's published release lists to its releases and to the
+  `skia_revision` of its `DEPS` file, and
+  `tests/scripts/generate_flutter_engines.py` regenerates it. A known engine
+  revision is labelled `Flutter engine revision`. When one release ships it,
+  that release is the `version`. When several do (3.41.0 and 3.41.1 share an
+  engine), there is no `version` and the evidence lists the candidates. A
+  known Skia revision is labelled too and becomes a nested `skia` record
+  whose version is the commit. Any other hash stays in the unlabelled entry
+  and gives no version: a release newer than the table, a build from the main
+  branch or a private engine. The Dart version never stands in for the
+  Flutter one, because several releases share it.
+- Engines before Flutter 3.24 export no `InternalFlutterGpu_*` names. They
+  are identified when a released engine revision and that engine's own Skia
+  revision are both embedded, which holds back to 1.12. The 1.0.0 engine
+  embeds neither and is not identified.
 - `static: true` marks a framework found inside a host library (a nested
   identification, carried in the host record's `nested` list).
 - TLS grades (H4/J2): OpenSSL is identified by the `OPENSSL_VERSION_TEXT`
@@ -842,7 +859,7 @@ evidence", never as "verified not a framework":
   properties and adding one `blint:identification:evidence` property
   per evidence entry plus `blint:hint:file_name`. Files that merely bundle
   a framework statically keep their own component: a copy with exact
-  evidence (the Dart VM and BoringSSL inside `libflutter.so`, or a
+  evidence (the Dart VM, Skia and BoringSSL inside `libflutter.so`, or a
   re-exported `BORINGSSL_*` surface) is a child component whose bom-ref is
   scoped by the host's, and weaker evidence is a
   `blint:identification:<framework>` property. App-level facts ride the
@@ -850,6 +867,17 @@ evidence", never as "verified not a framework":
   distinct NDK note versions per ABI, per ground rule 36;
   `blint:hermes_bytecode_version`: the Hermes bytecode header version of
   each bundle).
+
+- An ELF file scanned on its own (`blint sbom -i <dir>`) keeps its
+  `pkg:generic/<file name>` component and depends on the framework's
+  component, which has the same nested children as in an app and no `abi`
+  qualifier. In an app the library is known only through the app, so the
+  framework can take its place; here the file is what was scanned, and
+  replacing it would change the bom-ref that names it. OpenSSL, BoringSSL and
+  NSS records make no framework component on this path. The crypto inventory
+  and the vendored-banner layer report those libraries, and they do not take
+  the banner of the headers a program was compiled against for a library it
+  carries.
 
 The committed evidence fixtures (`tests/data/android/<framework>-evidence.json`)
 carry the corpus side of every detector, with the extracting command and the
@@ -876,7 +904,7 @@ identity, and lands in the SBOM in one of three shapes:
   duplicates the match for its own project, which the APK path already
   emits. Drops are counted in the host's
   `blint:blintdb:superseded_by_framework` property (`<framework>:<project>`).
-  The standalone binary path emits no framework components, so there only a
+  The standalone binary path emits no TLS framework component, so there only a
   contradiction drops a match (`internal:blintdb_superseded_by_framework`).
 - **Refused:** an `openssl` match on a host whose SONAME is `libcrypto.so`
   or `libssl.so` (vendor-prefixed ones included) needs one of OpenSSL 3's

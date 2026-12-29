@@ -79,6 +79,8 @@ its version.
 | `internal:srcFile`      | native library component | newline list | Always                                           | Every zip entry the library's bytes were found at, across splits and bundles (deduplicated by `(name, sha256)`).                           |
 | `blint:build_id`        | native library component | per-ABI list | When the ELF carries `.note.gnu.build-id`        | `abi:build-id` pairs, comma separated. A content hash, not a version - it identifies the exact bytes per ABI, never the component version. |
 | `blint:platform_needed` | native library component | comma list   | When a DT_NEEDED names an NDK stable-API library | Platform runtime dependencies (`libc.so`, `liblog.so`, ...). The platform satisfies them at load time; they are facts, never components.   |
+| `blint:identification:evidence` | framework component | one property per fact | When a framework or runtime is identified from the library's bytes | `<framework>: <what> (<where>): <value>`, for example `flutter-engine: Flutter engine revision (strings): 9cd60c20...`. Also on a framework identified in an ELF file scanned on its own. |
+| `blint:crypto-library` | library component | single value | When the crypto inventory names the library | The library's name in the `crypto` metadata block. On a framework component it means that component stands for the crypto library as well (see [CRYPTO.md](./CRYPTO.md)). |
 
 ## NuGet component properties
 

@@ -101,12 +101,18 @@ strings and a bound native).
   `blint/lib/android_blintdb.py`). When every copy of a library carries
   the same identification, the framework component takes the library
   component's place; a statically linked framework nests as a child of
-  the library that carries it. `--use-blintdb` adds blint-db symbol
+  the library that carries it. The Flutter engine carries the Flutter
+  release its embedded engine revision belongs to, with the Dart SDK, Skia
+  (by commit) and BoringSSL nested inside it; an engine revision that
+  several releases share, or that blint's table does not hold, gives no
+  version. `--use-blintdb` adds blint-db symbol
   matching (a match nests as a child, and replaces the library's
   identity only when its `DT_SONAME` is one of the project's own
   library names); `--use-blintdb --deep` adds disassembly-hash matching
   before the symbol fallback.
-- the dependency graph: the app depends on every native component.
+- the dependency graph: the app depends on every native component;
+- the cryptography each native library names, as described in
+  [CRYPTO.md](./CRYPTO.md).
 
 ## The dex↔native JNI join
 

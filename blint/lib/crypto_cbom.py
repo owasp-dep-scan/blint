@@ -31,6 +31,8 @@ from functools import lru_cache
 from typing import Any
 from urllib.parse import quote
 
+from packageurl import PackageURL
+
 from blint.cyclonedx.spec import (
     AlgorithmFamiliesEnum,
     AlgorithmProperties,
@@ -328,6 +330,53 @@ def register_crypto_block(exe: str, block: dict) -> None:
     _RUN_CRYPTO[exe] = block
 
 
+def link_crypto_libraries(block: dict, component: Component) -> dict:
+    """Point a crypto block at the components that already name its libraries.
+
+    A framework identification can name a library the crypto inventory found
+    in the same file: the BoringSSL nested in the Flutter engine is
+    ``pkg:github/google/boringssl`` there and ``pkg:generic/boringssl`` here.
+    The first stands for both. It takes the crypto library's properties, and
+    the returned copy of the block records its bom-ref, so that
+    :func:`crypto_components_for_run` emits no second component and the
+    provides links start from the first. ``component`` is the file's own
+    component; it and its children are searched.
+    """
+    refs: dict[str, str] = {}
+    candidates = [component, *(component.components or [])]
+    for record in block.get("libraries") or []:
+        for candidate in candidates:
+            if _package_name(candidate.purl) != record.get("name") or not candidate.bom_ref:
+                continue
+            present = {item.name for item in candidate.properties or []}
+            candidate.properties = (candidate.properties or []) + [
+                item for item in _library_properties(record) if item.name not in present
+            ]
+            refs[record["name"]] = candidate.bom_ref.root
+            break
+    return {**block, "component_refs": refs} if refs else block
+
+
+def _package_name(purl: str | None) -> str | None:
+    try:
+        return PackageURL.from_string(purl or "").name
+    except ValueError:
+        return None
+
+
+def _library_properties(record: dict[str, Any]) -> list[Property]:
+    """The properties that mark a component as an identified crypto library."""
+    properties = [Property(name="blint:crypto-library", value=record["name"])]
+    if fips := record.get("fips"):
+        properties.append(
+            Property(
+                name="blint:crypto-fips-module",
+                value=f"{fips.get('module')} {fips.get('version') or ''}".strip(),
+            )
+        )
+    return properties
+
+
 def drain_registered_blocks() -> dict[str, dict]:
     """Take the registry's contents out (a pool worker's hand-off).
 
@@ -375,6 +424,10 @@ def crypto_components_for_run() -> tuple[list[Component], list[dict]]:
     members, so a library one member identifies provides the assets the
     other members of the same archive name. Two archives never share
     their libraries, even when they hold the same file.
+
+    A library that a framework component of the same file already names
+    (:func:`link_crypto_libraries`) gets no component of its own, and its
+    provides links start from that one.
     """
     registry = _registry()
     algorithms_by_ref: dict[str, dict[str, Any]] = {}
@@ -400,6 +453,9 @@ def crypto_components_for_run() -> tuple[list[Component], list[dict]]:
         for record in block.get("libraries") or []:
             name = record.get("name")
             if not name:
+                continue
+            if component_ref := (block.get("component_refs") or {}).get(name):
+                own_libraries.setdefault(name, set()).add(component_ref)
                 continue
             ref = record.get("purl") or f"crypto/library/{name}"
             existing = libraries_by_ref.setdefault(ref, {**record, "evidence": []})
@@ -451,16 +507,9 @@ def crypto_components_for_run() -> tuple[list[Component], list[dict]]:
             )
             if entry["evidence"]
             else None,
-            properties=[Property(name="blint:crypto-library", value=entry["name"])],
+            properties=_library_properties(entry),
         )
         component.bom_ref = RefType(root=ref)
-        if entry.get("fips"):
-            component.properties.append(
-                Property(
-                    name="blint:crypto-fips-module",
-                    value=f"{entry['fips'].get('module')} {entry['fips'].get('version') or ''}".strip(),
-                )
-            )
         components.append(component)
 
     for reference, group in sorted(algorithms_by_ref.items()):

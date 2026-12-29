@@ -718,6 +718,10 @@ NDK_PLATFORM_LIBRARIES = frozenset({
 })
 
 
+# The property that carries one piece of framework identification evidence.
+IDENTIFICATION_EVIDENCE = "blint:identification:evidence"
+
+
 def _so_version_and_build_id(so_metadata: dict) -> tuple[str | None, str | None]:
     """Split the notes into a real version and a build-id.
 
@@ -928,15 +932,36 @@ def collect_so_files_metadata(
             component.components = children
         if nested_db := _nested_blintdb_components(db_records, abis, purl):
             component.components = (component.components or []) + nested_db
+        _register_crypto(app_file, members, component)
         components.append(component)
     return components
+
+
+def _register_crypto(
+    app_file: str, members: list[tuple[dict, dict]], component: Component
+) -> None:
+    """Hand the group's crypto blocks to the run-level CBOM assembly.
+
+    The library was read from a temporary copy, so the occurrences name it
+    the way archive members are named: ``app.apk(lib/arm64-v8a/libx.so)``,
+    with the split's file name in front inside a bundle.
+    """
+    from blint.lib.crypto_cbom import link_crypto_libraries, register_crypto_block
+
+    for lib, meta in members:
+        if not (block := meta.get("crypto")):
+            continue
+        block = link_crypto_libraries(block, component)
+        for location in lib.get("locations") or []:
+            member = "/".join(filter(None, (location.get("split"), location["entry_name"])))
+            register_crypto_block(f"{app_file}({member})", block)
 
 
 def _evidence_properties(record: dict) -> list[Property]:
     """One ``blint:identification:evidence`` property per evidence entry."""
     return [
         Property(
-            name="blint:identification:evidence",
+            name=IDENTIFICATION_EVIDENCE,
             value=f"{record['framework']}: {e.get('what')} ({e.get('where')}): {e.get('value')}",
         )
         for e in record.get("evidence") or []
@@ -1100,7 +1125,7 @@ def _blintdb_component_purl(record: dict, abis: list[str]) -> str:
 def _blintdb_evidence_properties(record: dict) -> list[Property]:
     properties = [
         Property(
-            name="blint:identification:evidence",
+            name=IDENTIFICATION_EVIDENCE,
             value=f"{record['project']}: {e.get('what')} ({e.get('where')}): {e.get('value')}",
         )
         for e in record.get("evidence") or []
@@ -1174,6 +1199,43 @@ def _nested_framework_components(
         child.bom_ref = RefType(f"{host_purl}|{purl}")
         children.append(child)
     return children
+
+
+# Identified by the crypto inventory and the vendored-banner layer when a file
+# is scanned on its own. Both ask for more than the framework detectors do: a
+# banner in a program that loads libcrypto states the headers it was built
+# against, which is common outside Android apps.
+_STANDALONE_EXCLUDED = frozenset({"openssl", "boringssl", "nss"})
+
+
+def framework_component(record: dict, source_file: str) -> Component | None:
+    """The component of a framework identified in a file scanned on its own.
+
+    None for a record that does not say what the whole file is (hint-only,
+    or a static copy inside another library), and for the TLS libraries.
+    The nested children are the ones the app path builds.
+    """
+    if record.get("static") or record.get("framework") in _STANDALONE_EXCLUDED:
+        return None
+    if (identity := framework_identity(record, [])) is None:
+        return None
+    name, version, purl = identity
+    component = Component(
+        type=Type.library,
+        name=name,
+        version=version or None,
+        purl=purl,
+        scope=Scope.required,
+        evidence=create_component_evidence(source_file, 0.6),
+        properties=[
+            Property(name="internal:srcFile", value=source_file),
+            *_evidence_properties(record),
+        ],
+    )
+    component.bom_ref = RefType(purl)
+    if children := _nested_framework_components(record.get("nested") or [], [], purl):
+        component.components = children
+    return component
 
 
 def _group_hint_records(members: list[tuple[dict, dict]]) -> list[dict]:
