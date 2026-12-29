@@ -79,6 +79,8 @@ from blint.lib.checks import (
     check_signature_unknown_root,  # noqa: F401
     check_signer_mismatch,  # noqa: F401
     check_stack_clash,  # noqa: F401
+    check_stubbed_functions,  # noqa: F401
+    check_stubbed_tls_verify,  # noqa: F401
     check_tls_callbacks,  # noqa: F401
     check_trust_info,  # noqa: F401
     check_undeclared_dependencies,  # noqa: F401

@@ -1548,6 +1548,54 @@ def check_android_relro_16k(f: str, metadata: dict[str, Any], rule_obj: dict[str
     )
 
 
+def check_stubbed_tls_verify(
+    f: str, metadata: dict[str, Any], rule_obj: dict[str, Any]
+) -> bool | str:
+    """BoringSSL's certificate check returns a constant instead of running.
+
+    Reads ``tls_certificate_check``. Only the ``stubbed`` state fires: a check
+    that was not found or not assessed is no evidence in either direction, and
+    the metadata keeps those states apart.
+    """
+    block = metadata.get("tls_certificate_check")
+    if not isinstance(block, dict) or block.get("state") != "stubbed":
+        return True
+    stubbed = next(
+        (item for item in block.get("functions") or [] if item.get("state") == "stubbed"), {}
+    )
+    return (
+        f"the function at {stubbed.get('address')} (method table slot "
+        f"{stubbed.get('table_slot')}) {_returned_text(stubbed)} at its entry; the code that "
+        "verified the server or client certificate chain is still in the file but never runs"
+    )
+
+
+def check_stubbed_functions(
+    f: str, metadata: dict[str, Any], rule_obj: dict[str, Any]
+) -> bool | str:
+    """Functions that return at once although their unwind record says otherwise.
+
+    Reads ``stubbed_functions``. A file that was not assessed never fires, and
+    its block carries the reason.
+    """
+    block = metadata.get("stubbed_functions")
+    if not isinstance(block, dict) or not block.get("count"):
+        return True
+    shown = [
+        f"{item.get('name')} at {item.get('address')} {_returned_text(item)}, "
+        f"unwind extent {item.get('extent_size')} bytes"
+        for item in (block.get("functions") or [])[:3]
+    ]
+    count = block["count"]
+    more = f"; {count - len(shown)} more" if count > len(shown) else ""
+    return f"{count} function{'s' if count != 1 else ''}: {'; '.join(shown)}{more}"
+
+
+def _returned_text(record: dict[str, Any]) -> str:
+    value = record.get("returned_constant")
+    return "returns immediately" if value is None else f"returns the constant {value}"
+
+
 def check_android_extract_native_libs(
     f: str, metadata: dict[str, Any], rule_obj: dict[str, Any]
 ) -> bool | str:

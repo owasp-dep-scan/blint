@@ -76,6 +76,20 @@ runs on it:
 | `CHECK_ANDROID_MEMTAG` | arm64 only: the MTE posture the `.note.android.memtag` declares (informational) |
 | `CHECK_ANDROID_RELRO_16K` | per library with a `PT_GNU_RELRO` segment: the RELRO end (`p_vaddr + p_memsz`) is not 16 KB aligned while writable data follows it in the same LOAD segment (a library without RELRO is not assessed; a RELRO segment that fills its LOAD is compliant). Fires on a 16 KB device shape, where the loader read-only-protects the adjacent writable data and the app crashes when it is written |
 
+Two rules for every ELF file matter most here, because application
+repackaging edits native libraries:
+
+| Rule | Scope |
+|---|---|
+| `CHECK_STUBBED_TLS_VERIFY` | per library that links BoringSSL statically (the Flutter engine does): its certificate chain check returns a constant at the entry. High |
+| `CHECK_STUBBED_FUNCTIONS` | per library: functions that return at once although the unwind table describes a longer body. An indicator of tampering, not proof. Medium |
+
+Both run without `--disassemble` on stripped arm64-v8a, armeabi-v7a and
+x86_64 libraries. A silent rule is no proof of an intact library: read
+`tls_certificate_check` and `stubbed_functions` in the metadata
+([METADATA.md](./METADATA.md)) for what was found and what was not assessed.
+Hooks installed at run time are never visible in the file.
+
 Capability reviews add native-side behavior detections
 (`blint/data/annotations/review_binary_android.yml`, e.g.
 `ANDROID_PTRACE_TRACEME`, `ANDROID_INLINE_SYSCALLS` on the 32-bit ARM

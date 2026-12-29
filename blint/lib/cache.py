@@ -102,7 +102,9 @@ from blint.logger import LOG
 #     On 32-bit PE, call_site_arguments follows the Windows API stack table.
 #
 # 16: the version, the labelled revisions and the nested skia record of a
-#     flutter-engine framework, and crypto libraries named by source paths.
+#     flutter-engine framework, crypto libraries named by source paths,
+#     stubbed_functions on every ELF file, and tls_certificate_check on those
+#     that contain BoringSSL's verification purposes.
 CACHE_SCHEMA_VERSION = 16
 DEFAULT_MAX_CACHE_BYTES = 1024 * 1024 * 1024
 # Parse results without a recognized binary_type are not stored: an

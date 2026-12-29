@@ -740,6 +740,44 @@ Entries whose addresses already appear in the symbol-driven buckets never replac
 
 On ELF, `function_extent` records the size reconciliation that follows the merge (see `docs/DISASSEMBLE.md`, "Function extents"): `sizes_rejected` (impossible sizes dropped), `sizes_corrected` (sizes replaced by a higher-precedence source) and `entries_checked`. The first two are also surfaced in `analysis_coverage.functions`. On Mach-O the block counts the functions that were cut back to the next known start in `sizes_corrected`.
 
+### `stubbed_functions` and `tls_certificate_check` (ELF)
+
+`stubbed_functions` is present for every ELF file and needs no disassembly. It
+lists functions whose first instructions only set the return register to a
+constant and return (or only return), although the unwind table still
+describes a longer function. Compilers drop code that cannot be reached and
+shorten the unwind record with it, so the combination points to machine code
+edited after the build. arm64, x86-64 and 32-bit Arm (Thumb and ARM) are read.
+
+- `assessed`: `true`, `"partial"` (32-bit Arm) or `false`. Only `true` with a `count` of 0 means that every function with an unwind record was looked at.
+- `reason`: why the assessment is partial or missing: `architecture_not_supported`, `no_loaded_code` (kernel modules, object files, detached debug files), `no_unwind_table` (Go, for example), `unreadable_unwind_table`, `arm32_unwind_table_has_no_extents` or `unreadable_file`.
+- `functions_checked`, `count`: function starts looked at, and stubbed functions found. `count` is never capped.
+- `functions`: at most 64 records, with `truncated` saying whether some were left out. Each has `name`, `address`, `extent_size` (bytes the unwind record covers), `extent_exact`, `entry_size` (bytes of the returning sequence), `returned_constant` (unsigned, at the width the instruction writes; null for a bare return), `evidence` and, when only padding follows the entry, `body_erased`.
+  - `frame_never_built`: the unwind record has the stack frame in place within the bytes that now return, or, on 32-bit Arm, says that the function saves registers.
+  - `unreachable_body`: the record has no frame that early, but at least 16 bytes of code follow that no other function start, symbol, relocated pointer or direct branch enters.
+- `excluded` (optional): entries that return at once but were not reported, counted by reason: `second_entry_point`, `symbol_smaller_than_extent`, `entered_by_branch`, `only_padding_follows`.
+- `entries_not_assessed` (optional): entries that return at once whose unwind record could not settle the question.
+
+The 32-bit Arm table (`.ARM.exidx`) stores function starts and no lengths, and
+linkers fold neighbours with the same unwind word into one row. `extent_size`
+is therefore the distance to the next known start (`extent_exact` is false),
+only functions whose row describes saved registers are claimed, and a folded
+function is seen only when a symbol or a relocated function pointer names it.
+
+`tls_certificate_check` appears when the file contains both of the strings
+`ssl_client` and `ssl_server`. It answers for BoringSSL's session certificate
+verification, found without symbols as the member of a method table (at least
+four consecutive relocated function pointers) whose body refers to both
+strings.
+
+- `state`: `present` (found, and its entry is not a stub), `stubbed` (found, and listed by `stubbed_functions`), `not_found` or `not_assessed`. `present` does not say that the check is correct, and `not_found` does not say that it is missing.
+- `reason`: for `not_found`, `no_function_references_both_strings` (also the result when a patch overwrote the whole body) or `referencing_function_not_in_a_method_table` (OpenSSL); for `not_assessed`, the reason of `stubbed_functions`, `android_packed_relocations_undecoded`, or `entry_returns_but_stub_not_confirmed`.
+- `evidence`, `functions`, `function_count`: how the function was recognised, and at most eight records of `{address, state, table_slot, table_run_length, returned_constant?}`.
+- `stubbed_method_table_members`, `stubbed_method_table_member_count` (with `not_found` only): stubbed functions that some method table points to. One of them may be the overwritten check, which the file no longer shows.
+
+Neither block can see hooks installed at run time, an edit past a function's
+entry, or a changed caller.
+
 ### Embedded library identification (`embedded_libraries`)
 
 ELF, PE and Mach-O. One record per embedded library or runtime that leaves no

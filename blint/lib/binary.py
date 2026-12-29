@@ -273,6 +273,7 @@ from blint.lib.pe_vulnerable_drivers import match_vulnerable_driver
 from blint.lib.sanitize_facts import attach_sanitize_facts
 from blint.lib.similarity import attach_function_hashes, compute_import_hash
 from blint.lib.stack_strings import analyze_stack_strings
+from blint.lib.stubbed_functions import attach_stub_facts
 from blint.lib.swift_metadata import merge_swift_functions, parse_swift_metadata
 from blint.lib.tbd_index import SDK_ATTRIBUTIONS_KEY, enrich_macho_sdk_attribution
 from blint.lib.toolchain import infer_toolchain
@@ -1407,6 +1408,8 @@ def parse(
             # runs after the merge, not inside the ELF facts pass.
             if isinstance(parsed_obj, lief.ELF.Binary):
                 attach_register_natives_tables(metadata, parsed_obj)
+                # Reads the same starts, and names its records from them.
+                attach_stub_facts(metadata, parsed_obj)
         metadata = standardize_keys(metadata)
         # SDK-assisted attribution has to precede the dependency graph: it
         # fills the provider evidence the graph and link hygiene read.
