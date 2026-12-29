@@ -345,7 +345,7 @@ class CodeView:
         self.starts: list[int] = []
         self._rows: dict[int, int] = {}
         self._frame_data: tuple[int, bytes] | None = None
-        self._extra_starts: list[int] = []
+        self._sorted_rows: list[int] | None = None
         self._pointers: dict[int, int] | None = None
         self.pointer_notes: list[str] = []
 
@@ -481,10 +481,7 @@ class CodeView:
         """
         known = {target & ~1 for target in self.pointers.values() if target & 1}
         known.update(self.symbol_sizes())
-        self._extra_starts = sorted(
-            start for start in known if start not in self._rows and self.find_code(start)
-        )
-        self.starts = sorted({*self._rows, *self._extra_starts})
+        self.starts = sorted({*self._rows, *filter(self.find_code, known)})
 
     def symbol_sizes(self, functions_only: bool = True) -> dict[int, int]:
         """Defined code symbols as ``{address: st_size}``, mapping symbols left out."""
@@ -564,7 +561,7 @@ class CodeView:
         return (second >> 16) & 0xFF != 0xB0
 
     def _row_starts(self) -> list[int]:
-        if not hasattr(self, "_sorted_rows"):
+        if self._sorted_rows is None:
             self._sorted_rows = sorted(self._rows)
         return self._sorted_rows
 

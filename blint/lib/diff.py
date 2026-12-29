@@ -243,13 +243,9 @@ def _recompute_findings_reviews(side: DiffSide) -> None:
 
     metadata = side.metadata
     exe_type = metadata.get("exe_type")
-    # Native security-property checks are meaningless for Dalvik apps and
-    # would fire spuriously; the dex review supplies behaviour findings
-    # instead (the engine skips them the same way).
-    if exe_type != "dexbinary":
-        side.findings = run_checks(side.path, metadata)
-        if exe_type == "wasmbinary":
-            side.findings += run_wasm_findings(side.path, metadata)
+    side.findings = run_checks(side.path, metadata)
+    if exe_type == "wasmbinary":
+        side.findings += run_wasm_findings(side.path, metadata)
     # A stable ID identifies the analyzed binary's bytes. For a
     # metadata-JSON side those bytes are not here: hashing the export in
     # their place would mint IDs that look like a binary's and match no

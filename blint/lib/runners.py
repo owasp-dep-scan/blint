@@ -24,7 +24,13 @@ from blint.lib.analysis import (
     run_prefuzz,
     run_wasm_findings,
 )
-from blint.lib.android import analyze_android_app
+from blint.lib.android import (
+    BUNDLE_EXTENSIONS,
+    analyze_android_app,
+    read_app_security,
+    read_manifest_attributes,
+)
+from blint.lib.android_appsec import library_tls_stacks, summarize_tls_stacks
 from blint.lib.android_native import LibraryReader, scan_android_native
 from blint.lib.binary import (
     add_debug_info_metadata,
@@ -1458,10 +1464,11 @@ class AnalysisRunner:
         )
         unit_findings: list[dict[str, Any]] = []
         # Native security-property checks (PAC, CET, etc.) are meaningless for
-        # Dalvik apps and would fire spuriously; the dex review supplies the
-        # relevant behavioural findings instead.
+        # Dalvik apps and would fire spuriously, so run_checks applies only
+        # the rules that name dexbinary in exe_types to them (the app-level
+        # manifest rules); the dex review supplies the behavioural findings.
         exe_type = metadata.get("exe_type")
-        if exe_type != "dexbinary" and (finding := run_checks(f, metadata)):
+        if finding := run_checks(f, metadata):
             unit_findings += finding
         # wasm-tools findings are checks too: pass them through regardless of
         # --no-reviews so triage output stays consistent with other formats.
@@ -1548,7 +1555,10 @@ class AnalysisRunner:
         """
         assert self.task is not None
         metadata = self._process_android_file(f)
-        native = scan_android_native(f)
+        # A bundle has no manifest of its own; its base apk is read below.
+        is_bundle = f.lower().endswith(BUNDLE_EXTENSIONS)
+        manifest_attrs = None if is_bundle else read_manifest_attributes(f)
+        native = scan_android_native(f, manifest_attrs)
         if metadata is None:
             if not (native["libraries"] or native["refusals"] or native["unsafe_names"]):
                 # _record_skip already logs the skip with its reason.
@@ -1562,6 +1572,7 @@ class AnalysisRunner:
                 "exe_type": "androidapp",
             }
         metadata["android_native"] = _android_native_summary(native)
+        metadata["android_app_security"] = read_app_security(f, manifest_attrs)
         # The dex <-> native static JNI join, next to the native
         # summary; absent when the app declares no natives (nothing to join).
         # The full join feeds the callgraph's JNI edges; the metadata keeps
@@ -1578,6 +1589,17 @@ class AnalysisRunner:
         member_units = self._process_apk_so_members(
             f, native, blint_options, wants_callgraph_outputs
         )
+        if native["libraries"]:
+            metadata["android_tls_stacks"] = summarize_tls_stacks(
+                [
+                    {
+                        "library": unit["library"],
+                        "abi": unit["abi"],
+                        "stacks": library_tls_stacks(unit["metadata"]),
+                    }
+                    for unit in member_units
+                ]
+            )
         if jni_join and metadata.get("callgraph") and member_units:
             native_units = [
                 {

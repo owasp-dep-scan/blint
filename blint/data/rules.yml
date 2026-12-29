@@ -1105,3 +1105,68 @@
     Compare the file with the one the publisher released, or check its digest,
     and look at the listed addresses in a disassembler.
   severity: medium
+# App-level Android rules. They read the manifest and the network security
+# configuration once per app; a native library's metadata has neither.
+- id: CHECK_ANDROID_DEBUGGABLE
+  title: Android app is debuggable
+  description: |
+    The manifest sets android:debuggable to true. On any device with USB
+    debugging enabled, a debugger can attach to the app, run code as it and
+    read its private files, and the debug-overrides section of the network
+    security configuration applies. App stores do not accept debuggable
+    apps, and build tools set the flag only for debug builds, so this is
+    expected in a development build and a defect in anything distributed.
+    Build the release variant, or remove the attribute from the manifest.
+  severity: high
+  exe_types:
+    - dexbinary
+    - androidapp
+- id: CHECK_ANDROID_CLEARTEXT_TRAFFIC
+  title: Android app permits cleartext network traffic
+  description: |
+    The app may use unencrypted connections such as HTTP, whose content can
+    be read and changed on the network. The answer comes from the network
+    security configuration when the app has one (API 24 and later then
+    ignore android:usesCleartextTraffic), otherwise from the manifest
+    attribute, otherwise from the platform default, which permits cleartext
+    traffic up to targetSdk 27 and denies it from 28. Medium when the app
+    asks for it for all destinations; low when it is only the old default,
+    or when only some domains permit it. Domains that name the loopback
+    interface are not reported. The setting is a permission, not proof that
+    the app sends cleartext traffic, and native network code does not have
+    to honour it.
+    Deny cleartext traffic in base-config and permit it only for the domains
+    that need it.
+  severity: medium
+  exe_types:
+    - dexbinary
+    - androidapp
+- id: CHECK_ANDROID_USER_CA_TRUSTED
+  title: Android app trusts user-added certificate authorities
+  description: |
+    TLS connections accept certificates issued by an authority the device
+    user, or someone with access to the device, has added, so such an
+    authority can intercept the app's traffic. Apps targeting API 24 and
+    later trust only the system authorities unless the network security
+    configuration names the user store. Medium when base-config names it;
+    low when it is only the default for targetSdk 23 and lower, or when only
+    some domains trust it. A user store named only in debug-overrides is the
+    recommended way to test and is not reported.
+    Move the user certificates element into debug-overrides.
+  severity: medium
+  exe_types:
+    - dexbinary
+    - androidapp
+- id: CHECK_ANDROID_PIN_SET
+  title: Android certificate pin-set is expired or has no backup pin
+  description: |
+    A pin-set in the network security configuration has passed its
+    expiration date, after which the platform no longer enforces it, or
+    holds a single pin, so that a key change at the server breaks the app's
+    connections until users update. Expiry is judged against the date of the
+    scan. An app without certificate pinning is not reported.
+    Update the pins and the expiration date, and add a pin for a backup key.
+  severity: low
+  exe_types:
+    - dexbinary
+    - androidapp

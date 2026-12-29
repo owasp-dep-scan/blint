@@ -17,17 +17,26 @@ from packageurl import PackageURL
 from blint.config import SYMBOL_DELIMITER
 from blint.cyclonedx.spec import Component, Property, RefType, Scope, Type
 from blint.db import build_function_hash_index, build_symbol_source_map, detect_binaries_utilized
+from blint.lib.android_appsec import (
+    app_security_facts,
+    app_security_properties,
+    library_tls_stacks,
+    summarize_tls_stacks,
+    tls_stacks_property,
+    unreadable_app_security,
+)
 from blint.lib.android_blintdb import (
     blintdb_records,
     dynamic_symbol_names,
     refuses_openssl_match,
     superseded_by_framework,
 )
-from blint.lib.android_native import LibraryReader, scan_android_native
+from blint.lib.android_native import LibraryReader, _spool_member, scan_android_native
 from blint.lib.binary import parse, parse_dex
 from blint.lib.container import (
     ContainerLimits,
     CumulativeExtractionBudget,
+    bounded_temp_dir,
     extract_zip_to_dir,
 )
 from blint.lib.dalvik_review import DEX_EXE_TYPE, Finding, analyze_dex, build_review_metadata
@@ -273,6 +282,10 @@ def attach_app_framework_facts(parent_component: Component | None, app_facts: di
         parent_component.properties = (parent_component.properties or []) + [
             Property(name="blint:hermes_bytecode_version", value=value)
         ]
+    if stacks := tls_stacks_property(summarize_tls_stacks(app_facts.get("tls_stack_units") or [])):
+        parent_component.properties = (parent_component.properties or []) + [
+            Property(name="internal:nativeTlsStacks", value=stacks)
+        ]
 
 
 def collect_bundle_metadata(
@@ -351,11 +364,11 @@ def select_base_apk(apk_files: list[str]) -> str | None:
         str | None: The base apk path or None when the list is empty.
     """
     for apk in apk_files:
-        if os.path.basename(apk) == "base.apk":
+        if os.path.basename(apk) in ("base.apk", "base-master.apk"):
             return apk
     # Otherwise prefer an apk that is not a configuration split.
     for apk in apk_files:
-        if not os.path.basename(apk).startswith("split_"):
+        if not os.path.basename(apk).startswith(("split_", "config.")):
             return apk
     return apk_files[0] if apk_files else None
 
@@ -446,7 +459,55 @@ def read_manifest_attributes(apk_file: str) -> dict:
         declared = application.get(f"{ANDROID_NS}extractNativeLibs")
         if declared is not None:
             attributes["extractNativeLibs"] = declared.lower() == "true"
+        for name in ("debuggable", "usesCleartextTraffic", "networkSecurityConfig"):
+            value = application.get(f"{ANDROID_NS}{name}")
+            if value is not None:
+                attributes[name] = value
+        # apkInspector invents this prefix for an attribute whose name was
+        # removed from the string pool: one of the three may then be set
+        # without being recognised here.
+        if any("Unknown_Attribute_Name_" in name for name in application.attrib):
+            attributes["unnamedApplicationAttributes"] = True
+    if split := root.get("split"):
+        attributes["split"] = split
+    attributes["appSecurity"] = app_security_facts(apk_file, attributes)
     return attributes
+
+
+def read_app_security(app_file: str, manifest_attrs: dict | None = None) -> dict:
+    """
+    Read the app-level security facts of an apk or of a bundle's base apk.
+
+    Args:
+        app_file (str): The apk or split bundle.
+        manifest_attrs (dict): The decoded manifest of a plain apk, when the
+            caller already has it.
+
+    Returns:
+        dict: The facts, or a record saying why they could not be read.
+    """
+    if app_file.lower().endswith(".aab"):
+        # A bundle for upload keeps its manifest and resources as protobuf.
+        return unreadable_app_security("protobuf_manifest")
+    if not app_file.lower().endswith(BUNDLE_EXTENSIONS):
+        if manifest_attrs is None:
+            manifest_attrs = read_manifest_attributes(app_file)
+        return manifest_attrs.get("appSecurity") or unreadable_app_security("manifest_unreadable")
+    try:
+        with zipfile.ZipFile(app_file) as zf, bounded_temp_dir(prefix="blint_base_apk_") as temp:
+            base = select_base_apk(sorted(n for n in zf.namelist() if n.lower().endswith(".apk")))
+            if base is None:
+                return unreadable_app_security("base_apk_not_found")
+            base_file = os.path.join(temp, "base.apk")
+            with _spool_member(zf, zf.getinfo(base)) as spool, open(base_file, "wb") as out:
+                shutil.copyfileobj(spool, out)
+            manifest_attrs = read_manifest_attributes(base_file)
+    except Exception as e:  # zipfile and zlib raise several error types
+        LOG.debug(f"Unable to read the base apk of {app_file}: {e}")
+        return unreadable_app_security("base_apk_unreadable")
+    if manifest_attrs.get("split"):
+        return unreadable_app_security("base_apk_not_found")
+    return manifest_attrs.get("appSecurity") or unreadable_app_security("manifest_unreadable")
 
 
 def find_main_activity(root: ElementTree.Element) -> str:
@@ -530,6 +591,9 @@ def build_manifest_properties(manifest: dict, bundle_info: dict | None = None) -
     for prop_name, value in scalar_props.items():
         if value:
             properties.append(Property(name=prop_name, value=str(value)))
+    for prop_name, value in app_security_properties(manifest.get("appSecurity")).items():
+        if value:
+            properties.append(Property(name=prop_name, value=value))
     return properties
 
 
@@ -810,6 +874,11 @@ def collect_so_files_metadata(
                         app_facts.setdefault("ndk_versions", {}).setdefault(
                             loc["abi"], set()
                         ).add(str(ident["ndk_version"]))
+            app_facts.setdefault("tls_stack_units", []).extend(
+                {"library": lib["name"], "abi": loc.get("abi"), "stacks": stacks}
+                for stacks in [library_tls_stacks(so_metadata)]
+                for loc in lib.get("locations") or []
+            )
         version, _build = _so_version_and_build_id(so_metadata)
         groups.setdefault((lib["name"], version or ""), []).append((lib, so_metadata))
     components: list[Component] = []

@@ -28,6 +28,7 @@ Primary workflows:
 - `blint/lib/disassembler.py`: nyxstone-backed function disassembly and metrics.
 - `blint/lib/sbom.py`: CycloneDX object construction and dependency modeling.
 - `blint/lib/android.py`: APK/AAB metadata extraction and component mapping.
+- `blint/lib/android_appsec.py`: app-level Android security facts (debuggable, cleartext traffic, network security configuration, native TLS stacks) and the `resources.arsc` and binary XML decoders behind them; `blint/lib/checks_android_app.py` holds the rules that read them.
 - `blint/lib/inf.py`: Windows driver package INF reader (hardware IDs, services, co-installers, AddSoftware, autoload registrations, copy destinations) and the `driver_package` context for binaries an INF names.
 - `blint/lib/memsafe/`: memory-safety finding model (`model.py`), rule registry and modelled architectures (`registry.py`), the per-binary runner that builds the coverage record (`runner.py`) and the `<name>-memory-safety.json` writer (`output.py`). `docs/MEMORY_SAFETY.md` describes the output.
 - `blint/lib/sarif.py`: SARIF 2.1.0 writer for checks, reviews and memory-safety findings (`--sarif`).
