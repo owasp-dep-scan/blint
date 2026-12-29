@@ -13,7 +13,7 @@ from blint.lib import checks_android_app
 from blint.lib.analysis import run_checks
 from blint.lib.android import (
     build_manifest_properties,
-    read_app_security,
+    read_app_manifest,
     read_manifest_attributes,
 )
 from blint.lib.android_appsec import (
@@ -23,6 +23,7 @@ from blint.lib.android_appsec import (
     summarize_tls_stacks,
     tls_stacks_property,
 )
+from blint.lib.android_native import scan_android_native
 from blint.lib.runners import AnalysisRunner
 from tests.android_resource_fixtures import (
     CONFIG_ID,
@@ -53,8 +54,12 @@ def findings(facts, exe_type="dexbinary"):
     return {f["id"]: (f["severity"], f["title"]) for f in run_checks("app.apk", metadata)}
 
 
+def app_security(path):
+    return read_app_manifest(path)["appSecurity"]
+
+
 def manifest_facts(tmp_path, application=None, **sdk):
-    return read_app_security(write_apk(tmp_path / "app.apk", manifest_xml(application, **sdk)))
+    return app_security(write_apk(tmp_path / "app.apk", manifest_xml(application, **sdk)))
 
 
 # --- manifest attributes and platform defaults --------------------------------
@@ -108,16 +113,16 @@ def test_attribute_that_references_a_bool_resource(tmp_path):
     manifest = manifest_xml({"android:debuggable": Ref(0x7F040001)}, target=34)
     table = resource_table([(4, {"entries": [False, True]})])
     path = write_apk(tmp_path / "ref.apk", manifest, {"resources.arsc": table})
-    assert read_app_security(path)["debuggable"] == {"value": True, "source": "manifest"}
+    assert app_security(path)["debuggable"] == {"value": True, "source": "manifest"}
     varying = resource_table(
         [(4, {"entries": [False, True]}), (4, {"sdk": 31, "entries": [False, False]})]
     )
     path = write_apk(tmp_path / "vary.apk", manifest, {"resources.arsc": varying})
-    assert read_app_security(path)["debuggable"] == {
+    assert app_security(path)["debuggable"] == {
         "value": None, "source": "unreadable", "reason": "ambiguous_value"
     }
     path = write_apk(tmp_path / "missing.apk", manifest)
-    assert read_app_security(path)["debuggable"] == {
+    assert app_security(path)["debuggable"] == {
         "value": None, "source": "unreadable", "reason": "resource_table:file_missing"
     }
 
@@ -144,7 +149,7 @@ def test_nested_domain_configs_inherit(tmp_path):
             ("domain-config", {"cleartextTrafficPermitted": False}, [domain("secure.example.com")]),
         ]),
     ])
-    facts = read_app_security(apk_with_config(tmp_path / "app.apk", config))
+    facts = app_security(apk_with_config(tmp_path / "app.apk", config))
     parsed = facts["network_security_config"]
     assert parsed["status"] == "read"
     assert parsed["file"] == "res/a1.xml"
@@ -174,7 +179,7 @@ def test_config_overrides_the_manifest_flag(tmp_path):
     path = apk_with_config(
         tmp_path / "app.apk", (ROOT, {}, []), application={"android:usesCleartextTraffic": True}
     )
-    facts = read_app_security(path)
+    facts = app_security(path)
     assert facts["uses_cleartext_traffic"]["value"] is True
     assert facts["cleartext"] == {"app_wide": False, "source": "platform_default", "domains": []}
     assert findings(facts) == {}
@@ -182,7 +187,7 @@ def test_config_overrides_the_manifest_flag(tmp_path):
 
 def test_debug_overrides_alone_change_nothing_and_override_pins(tmp_path):
     config = (ROOT, {}, [("debug-overrides", {}, [certificates("user")])])
-    facts = read_app_security(apk_with_config(tmp_path / "app.apk", config))
+    facts = app_security(apk_with_config(tmp_path / "app.apk", config))
     assert facts["network_security_config"]["debug_overrides"] == {
         "trust_anchors": [{"source": "user", "override_pins": True}]
     }
@@ -200,7 +205,7 @@ def test_debug_overrides_alone_change_nothing_and_override_pins(tmp_path):
     ],
 )
 def test_malformed_config_is_recorded_not_absent(tmp_path, data, reason):
-    facts = read_app_security(apk_with_config(tmp_path / "app.apk", data))
+    facts = app_security(apk_with_config(tmp_path / "app.apk", data))
     config = facts["network_security_config"]
     assert (config["status"], config["reason"]) == ("unreadable", reason)
     assert facts["cleartext"] == {"app_wide": None, "source": "unreadable", "domains": []}
@@ -212,20 +217,20 @@ def test_config_reference_without_an_entry_or_file(tmp_path):
     manifest = manifest_xml({"android:networkSecurityConfig": Ref(CONFIG_ID + 9)}, target=34)
     table = resource_table([(2, {"entries": ["res/gone.xml"]})])
     path = write_apk(tmp_path / "a.apk", manifest, {"resources.arsc": table})
-    assert read_app_security(path)["network_security_config"]["reason"] == "resource_not_found"
+    assert app_security(path)["network_security_config"]["reason"] == "resource_not_found"
     manifest = manifest_xml({"android:networkSecurityConfig": Ref(CONFIG_ID)}, target=34)
     path = write_apk(tmp_path / "b.apk", manifest, {"resources.arsc": table})
-    assert read_app_security(path)["network_security_config"]["reason"] == "file_missing"
+    assert app_security(path)["network_security_config"]["reason"] == "file_missing"
 
 
 def test_oversized_and_deep_configs_are_refused(tmp_path, monkeypatch):
     tree = (ROOT, {}, [])
     for _ in range(70):
         tree = (ROOT, {}, [tree])
-    facts = read_app_security(apk_with_config(tmp_path / "deep.apk", tree))
+    facts = app_security(apk_with_config(tmp_path / "deep.apk", tree))
     assert facts["network_security_config"]["reason"] == "xml_exceeds_limits"
     monkeypatch.setattr("blint.lib.android_appsec.MAX_CONFIG_BYTES", 16)
-    facts = read_app_security(apk_with_config(tmp_path / "big.apk", (ROOT, {}, [])))
+    facts = app_security(apk_with_config(tmp_path / "big.apk", (ROOT, {}, [])))
     assert facts["network_security_config"]["reason"] == "file_exceeds_size_limit"
 
 
@@ -312,7 +317,7 @@ def test_cleartext_rule_grades(tmp_path):
     assert by_flag[rule][0] == "medium"
 
     def config_finding(config):
-        facts = read_app_security(apk_with_config(tmp_path / "c.apk", (ROOT, {}, [config])))
+        facts = app_security(apk_with_config(tmp_path / "c.apk", (ROOT, {}, [config])))
         return findings(facts).get(rule)
 
     permitted = {"cleartextTrafficPermitted": True}
@@ -332,7 +337,7 @@ def test_user_ca_rule_grades(tmp_path):
         (("base-config", {}, [certificates("system", "user")]), "medium"),
         (("domain-config", {}, [domain("a.example"), certificates("user")]), "low"),
     ):
-        facts = read_app_security(apk_with_config(tmp_path / "c.apk", (ROOT, {}, [config])))
+        facts = app_security(apk_with_config(tmp_path / "c.apk", (ROOT, {}, [config])))
         assert findings(facts)[rule][0] == severity
 
 
@@ -348,7 +353,7 @@ def test_pin_set_rule(tmp_path, monkeypatch):
                 ("domain-config", {}, [domain("b.a.example")]),
             ])
         ])
-        facts = read_app_security(apk_with_config(tmp_path / "p.apk", config))
+        facts = app_security(apk_with_config(tmp_path / "p.apk", config))
         return findings(facts).get(rule)
 
     assert pin_finding({}, PIN_A, PIN_B) is None
@@ -387,17 +392,17 @@ def test_bundle_reads_its_base_apk(tmp_path):
     bundle = bundle_of(
         tmp_path / "app.xapk", {"com.example.app.apk": base_bytes, "config.fr.apk": split_bytes}
     )
-    assert read_app_security(bundle)["cleartext"]["app_wide"] is True
+    assert app_security(bundle)["cleartext"]["app_wide"] is True
     only_split = bundle_of(tmp_path / "split.apks", {"config.fr.apk": split_bytes})
-    assert read_app_security(only_split) == {
+    assert app_security(only_split) == {
         "status": "unreadable", "reason": "base_apk_not_found"
     }
 
 
 def test_unreadable_manifest_is_recorded(tmp_path):
     path = write_apk(tmp_path / "bad.apk", b"not a manifest")
-    assert read_app_security(path) == {"status": "unreadable", "reason": "manifest_unreadable"}
-    assert read_app_security(str(tmp_path / "x.aab"))["reason"] == "protobuf_manifest"
+    assert app_security(path) == {"status": "unreadable", "reason": "manifest_unreadable"}
+    assert app_security(str(tmp_path / "x.aab"))["reason"] == "protobuf_manifest"
 
 
 def test_manifest_properties(tmp_path):
@@ -441,6 +446,44 @@ def test_default_flow_reports_once_per_app(tmp_path):
     assert metadata["android_tls_stacks"] == {
         "libraries_assessed": 2, "distinct": [], "stacks": []
     }
+
+
+def test_bundle_libraries_get_the_sdk_levels_of_the_base_apk(tmp_path):
+    library = (Path(__file__).parent / "data" / "android" / "libhello_textrels.so").read_bytes()
+    application = {"android:extractNativeLibs": False}
+    base = write_apk(tmp_path / "b.apk", manifest_xml(application, target=34, minimum=24))
+    # The library sits in a split whose own manifest has no SDK levels.
+    split = write_apk(
+        tmp_path / "s.apk",
+        manifest_xml(split="config.arm64_v8a"),
+        {"lib/arm64-v8a/libhello.so": library},
+    )
+    path = bundle_of(
+        tmp_path / "app.apks",
+        {
+            "base.apk": Path(base).read_bytes(),
+            "split_config.arm64_v8a.apk": Path(split).read_bytes(),
+        },
+    )
+    model = scan_android_native(path)
+    assert model["manifest"] == {"min_sdk": 24, "target_sdk": 34}
+    assert model["extract_native_libs"] == {"value": False, "source": "manifest"}
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    options = BlintOptions(reports_dir=str(reports), no_reviews=True, src_dir_image=[path])
+    found, *_rest = AnalysisRunner().start(options, [path])
+    titles = {f["id"]: f["title"] for f in found}
+    assert "the loader refuses this app (targets API 34 >= 23)" in titles["CHECK_ANDROID_TEXTREL"]
+    # A compressed library cannot be loaded from the split.
+    assert "CHECK_ANDROID_EXTRACT_NATIVE_LIBS" in titles
+
+
+def test_bundle_without_a_base_apk_leaves_the_sdk_levels_unknown(tmp_path):
+    split = write_apk(tmp_path / "s.apk", manifest_xml(split="config.fr", target=34, minimum=24))
+    path = bundle_of(tmp_path / "app.apks", {"config.fr.apk": Path(split).read_bytes()})
+    model = scan_android_native(path)
+    assert model["manifest"] == {"min_sdk": None, "target_sdk": None}
+    assert model["extract_native_libs"] == {"value": None, "source": "unset"}
 
 
 # --- native TLS stacks ----------------------------------------------------------------

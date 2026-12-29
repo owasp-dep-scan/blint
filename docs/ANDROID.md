@@ -14,7 +14,9 @@ authoritative wording of each finding.
   bundle), `.apkm` / `.apks` / `.xapk` split bundles. Every `lib/<abi>/*.so`
   member is analyzed, in place from the zip, whatever
   `android:extractNativeLibs` says, from every split that carries one.
-  An app with native code but no dex is analyzed, not skipped.
+  An app with native code but no dex is analyzed, not skipped. The SDK
+  levels and `extractNativeLibs` of a split bundle come from its base APK and
+  apply to the libraries of every split. They are unknown for an `.aab`.
 - **Standalone ELF files**: a bare `.so` (or any ELF) is analyzed by
   itself; Android-specific facts are emitted when it carries
   `.note.android.ident`. The manifest-dependent rules (below) cannot fire

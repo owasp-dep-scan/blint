@@ -474,40 +474,45 @@ def read_manifest_attributes(apk_file: str) -> dict:
     return attributes
 
 
-def read_app_security(app_file: str, manifest_attrs: dict | None = None) -> dict:
+def read_app_manifest(app_file: str) -> dict:
     """
-    Read the app-level security facts of an apk or of a bundle's base apk.
+    Read the manifest attributes of an app: an apk, or a bundle's base apk.
+
+    A split bundle has no manifest of its own. Its base apk's manifest holds
+    for the whole app, native libraries in the other splits included.
 
     Args:
-        app_file (str): The apk or split bundle.
-        manifest_attrs (dict): The decoded manifest of a plain apk, when the
-            caller already has it.
+        app_file (str): The apk, split bundle or aab.
 
     Returns:
-        dict: The facts, or a record saying why they could not be read.
+        dict: The attributes of :func:`read_manifest_attributes`. The
+            ``appSecurity`` key is always present and says why when the
+            manifest could not be read; it is then the only key.
     """
+
+    def unreadable(reason: str) -> dict:
+        return {"appSecurity": unreadable_app_security(reason)}
+
     if app_file.lower().endswith(".aab"):
         # A bundle for upload keeps its manifest and resources as protobuf.
-        return unreadable_app_security("protobuf_manifest")
+        return unreadable("protobuf_manifest")
     if not app_file.lower().endswith(BUNDLE_EXTENSIONS):
-        if manifest_attrs is None:
-            manifest_attrs = read_manifest_attributes(app_file)
-        return manifest_attrs.get("appSecurity") or unreadable_app_security("manifest_unreadable")
+        return read_manifest_attributes(app_file) or unreadable("manifest_unreadable")
     try:
         with zipfile.ZipFile(app_file) as zf, bounded_temp_dir(prefix="blint_base_apk_") as temp:
             base = select_base_apk(sorted(n for n in zf.namelist() if n.lower().endswith(".apk")))
             if base is None:
-                return unreadable_app_security("base_apk_not_found")
+                return unreadable("base_apk_not_found")
             base_file = os.path.join(temp, "base.apk")
             with _spool_member(zf, zf.getinfo(base)) as spool, open(base_file, "wb") as out:
                 shutil.copyfileobj(spool, out)
-            manifest_attrs = read_manifest_attributes(base_file)
+            manifest = read_manifest_attributes(base_file)
     except Exception as e:  # zipfile and zlib raise several error types
         LOG.debug(f"Unable to read the base apk of {app_file}: {e}")
-        return unreadable_app_security("base_apk_unreadable")
-    if manifest_attrs.get("split"):
-        return unreadable_app_security("base_apk_not_found")
-    return manifest_attrs.get("appSecurity") or unreadable_app_security("manifest_unreadable")
+        return unreadable("base_apk_unreadable")
+    if manifest.get("split"):
+        return unreadable("base_apk_not_found")
+    return manifest or unreadable("manifest_unreadable")
 
 
 def find_main_activity(root: ElementTree.Element) -> str:

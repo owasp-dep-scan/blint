@@ -25,10 +25,8 @@ from blint.lib.analysis import (
     run_wasm_findings,
 )
 from blint.lib.android import (
-    BUNDLE_EXTENSIONS,
     analyze_android_app,
-    read_app_security,
-    read_manifest_attributes,
+    read_app_manifest,
 )
 from blint.lib.android_appsec import library_tls_stacks, summarize_tls_stacks
 from blint.lib.android_native import LibraryReader, scan_android_native
@@ -1555,9 +1553,7 @@ class AnalysisRunner:
         """
         assert self.task is not None
         metadata = self._process_android_file(f)
-        # A bundle has no manifest of its own; its base apk is read below.
-        is_bundle = f.lower().endswith(BUNDLE_EXTENSIONS)
-        manifest_attrs = None if is_bundle else read_manifest_attributes(f)
+        manifest_attrs = read_app_manifest(f)
         native = scan_android_native(f, manifest_attrs)
         if metadata is None:
             if not (native["libraries"] or native["refusals"] or native["unsafe_names"]):
@@ -1572,7 +1568,7 @@ class AnalysisRunner:
                 "exe_type": "androidapp",
             }
         metadata["android_native"] = _android_native_summary(native)
-        metadata["android_app_security"] = read_app_security(f, manifest_attrs)
+        metadata["android_app_security"] = manifest_attrs["appSecurity"]
         # The dex <-> native static JNI join, next to the native
         # summary; absent when the app declares no natives (nothing to join).
         # The full join feeds the callgraph's JNI edges; the metadata keeps

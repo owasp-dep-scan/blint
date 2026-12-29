@@ -592,14 +592,15 @@ def scan_android_native(app_file: str, manifest_attrs: dict[str, Any] | None = N
     beyond MAX_BUNDLE_DEPTH refuses by name. ``manifest_attrs`` overrides
     the manifest decode; by default the app's manifest is decoded here
     (the same apkInspector path the SBOM uses) so the
-    ``extract_native_libs`` fact is always grounded in the manifest.
+    ``extract_native_libs`` fact is always grounded in the manifest. For a
+    split bundle that is the base apk's manifest.
     """
     if manifest_attrs is None:
         # Local import: blint.lib.android imports this module for its own
         # container work, and the manifest decoder lives there.
-        from blint.lib.android import read_manifest_attributes
+        from blint.lib.android import read_app_manifest
 
-        manifest_attrs = read_manifest_attributes(app_file)
+        manifest_attrs = read_app_manifest(app_file)
     budget = _Budget()
     libraries: list[NativeLibrary] = []
     unsafe: list[dict[str, str]] = []
