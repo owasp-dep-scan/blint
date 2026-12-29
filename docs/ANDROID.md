@@ -76,6 +76,69 @@ runs on it:
 | `CHECK_ANDROID_MEMTAG` | arm64 only: the MTE posture the `.note.android.memtag` declares (informational) |
 | `CHECK_ANDROID_RELRO_16K` | per library with a `PT_GNU_RELRO` segment: the RELRO end (`p_vaddr + p_memsz`) is not 16 KB aligned while writable data follows it in the same LOAD segment (a library without RELRO is not assessed; a RELRO segment that fills its LOAD is compliant). Fires on a 16 KB device shape, where the loader read-only-protects the adjacent writable data and the app crashes when it is written |
 
+## App-level network and manifest security
+
+blint reads three `<application>` attributes from the manifest
+(`android:debuggable`, `android:usesCleartextTraffic` and
+`android:networkSecurityConfig`) and the network security configuration the
+last one points to. The configuration is found through its resource id in
+`resources.arsc`, so a file renamed by resource shrinking is still read. For
+`.apks`, `.xapk` and `.apkm` bundles the base APK is read. The result is
+`android_app_security` in the app's metadata and a set of `internal:`
+properties in the SBOM (`docs/CUSTOM_PROPERTIES.md`).
+
+Where the app sets nothing, the platform's defaults apply, as documented in
+[Network security configuration](https://developer.android.com/privacy-and-security/security-config)
+and the
+[`<application>` reference](https://developer.android.com/guide/topics/manifest/application-element):
+cleartext traffic is permitted up to targetSdk 27 and denied from 28,
+user-added certificate authorities are trusted up to targetSdk 23, and a
+network security configuration makes API 24 and later ignore
+`usesCleartextTraffic`. An app without a targetSdk targets its minSdk, and
+without either targets API 1.
+
+These rules run once per app, on the app itself and never on its libraries:
+
+| Rule | Severity | Fires when |
+|---|---|---|
+| `CHECK_ANDROID_DEBUGGABLE` | high | `android:debuggable` is true |
+| `CHECK_ANDROID_CLEARTEXT_TRAFFIC` | medium, or low | cleartext traffic is permitted for all destinations by the configuration or the manifest (medium), only by the old platform default (low), or only for some domains (low). Domains naming the loopback interface are not reported |
+| `CHECK_ANDROID_USER_CA_TRUSTED` | medium, or low | user-added authorities are trusted outside `debug-overrides`: by `base-config` (medium), only by the old platform default (low), or only for some domains (low) |
+| `CHECK_ANDROID_PIN_SET` | low | a pin-set has expired on the date of the scan, or has one pin and no backup. An app that does not pin certificates is not reported |
+
+A manifest, resource table or configuration that cannot be read is recorded
+as `unreadable` with a reason, its answers are unknown, and no rule fires on
+it. An `.aab` keeps its manifest and resources as protobuf, which blint does
+not read, so its facts are always `unreadable`. On devices older than API 24
+the configuration is ignored and `uses_cleartext_traffic` is the value that
+applies there; the rules judge API 24 and later. When a configuration has
+variants for several API levels, the one a current device picks is read and
+the others are named in `other_files`.
+
+### Native TLS stacks
+
+`android_tls_stacks` lists the TLS implementations the app ships in its
+native libraries, each with the library file, its ABIs and the evidence. It
+is a fact, not a finding. The network security configuration and pinning
+done in Java or Kotlin govern the platform's own TLS stack and the libraries
+that consult it. Native stacks do not read them: a connection made by the
+BoringSSL inside `libflutter.so`, or by an OpenSSL linked into another
+library, has whatever trust, pinning and cleartext behaviour that code
+implements. When the list is not empty, and above all when it holds more
+than one stack, review each stack separately, because the rules above say
+nothing about it.
+
+The list comes only from the evidence blint records for each library
+(`frameworks` and `crypto.libraries` in `docs/METADATA.md`), never from file
+names. An entry graded `hint` rests on weak evidence, such as a source path
+string. A library that only loads a TLS library at run time is not listed;
+the shipped library it loads is, from its own bytes. Go programs are not
+listed, because the Go record does not say whether `crypto/tls` is present,
+and an empty list means that no evidence was found, not that the app has no
+native TLS code.
+
+## Capability reviews
+
 Capability reviews add native-side behavior detections
 (`blint/data/annotations/review_binary_android.yml`, e.g.
 `ANDROID_PTRACE_TRACEME`, `ANDROID_INLINE_SYSCALLS` on the 32-bit ARM

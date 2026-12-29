@@ -100,6 +100,15 @@ fact behind it is missing.
 | `CHECK_MACHO_DISABLE_EXECUTABLE_PAGE_PROTECTION` | The `com.apple.security.cs.disable-executable-page-protection` entitlement, read the same way | Apple Developer Documentation, Hardened Runtime, Runtime Exceptions |
 | `CHECK_ANDROID_RELRO_16K` | `android.relro_end_alignment` in the Android facts: the `PT_GNU_RELRO` end address (`p_vaddr + p_memsz`) read from the program headers of every Android ELF that has one. Runs on 64-bit libraries only (arm64-v8a, x86_64, riscv64), as the 16 KB page requirement does. Fires when the end is not 16 KB aligned and writable data follows in the same LOAD segment; a RELRO segment that fills the rest of its LOAD segment is compliant, and a library without RELRO, or whose RELRO lies in no LOAD segment, is not assessed | Android Developers, [Support 16 KB page sizes](https://developer.android.com/guide/practices/page-sizes), "Check the RELRO security flag" |
 
+Four more Android rules read the app's manifest and network security
+configuration (`android_app_security`): `CHECK_ANDROID_DEBUGGABLE` (high),
+`CHECK_ANDROID_CLEARTEXT_TRAFFIC` and `CHECK_ANDROID_USER_CA_TRUSTED` (medium,
+or low when only an old platform default or some domains are the reason), and
+`CHECK_ANDROID_PIN_SET` (low). They fire once per app;
+[ANDROID.md](./ANDROID.md) describes each one. An app's dex unit has the
+`exe_type` `dexbinary`, and only rules that list it in `exe_types` run there: a
+rule without `exe_types` reads native binary properties and is skipped.
+
 Two related facts are properties, not rules. Mach-O reports typed allocation
 (`security_properties.typed_allocation`, from imports of Apple libmalloc's
 `_malloc_type_*` entry points, documented in Apple open source
