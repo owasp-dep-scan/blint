@@ -1,0 +1,45 @@
+blint/data/flutter_engines.json
+  s_60ba6a14e23a8e::t_c62e758aa3339f 1-610
+blint/lib/cache.py
+  s_e1ff4276a99316::t_c7f9bb2bd989c0 103-106
+blint/lib/flutter_engines.py
+  s_e1ff4276a99316::t_10a425567bf888 1-66
+blint/lib/framework_ident.py
+  s_e1ff4276a99316::t_dd8e488c710cdd 48-49,65-67,127-132,160-164,625-667,673-684,691-692,694-696,699-701,704-712,716,722-731,750-752,754
+tests/scripts/generate_flutter_engines.py
+  s_e9fd247cd4503e::t_6bb30cac8ce8ac 1-189
+tests/test_android_ident.py
+  s_e1ff4276a99316::t_8d2b6b483ff832 181-187,201,204,207-213,265-266,456
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ae99f312596303dce65b3f8508f2d62b552f921e",
+  "prompts": {},
+  "sessions": {
+    "s_60ba6a14e23a8e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6384f819-3824-4fa1-8327-f4355a75a432",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    },
+    "s_e1ff4276a99316": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "69f94934-7512-41e7-b5db-3326d9270d1f",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    },
+    "s_e9fd247cd4503e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "13f2e345-e3a6-447e-a725-c906e2434e16",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
