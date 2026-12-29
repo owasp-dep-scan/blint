@@ -185,7 +185,7 @@ def test_extract_refuses_inconsistent_member_without_absorbing(tmp_path):
     assert (dest / "fine.txt").read_bytes() == b"ok"
 
 
-def test_bounded_temp_dir_cleans_up_on_exception():
+def test_bounded_temp_dir_cleans_up_on_exception(private_tempdir):
     before = _live_framework_temp_dirs()
     with pytest.raises(RuntimeError), bounded_temp_dir(prefix="blint_container_test_") as temp_dir:
         assert os.path.isdir(temp_dir)
@@ -194,7 +194,7 @@ def test_bounded_temp_dir_cleans_up_on_exception():
     assert after - before == set()
 
 
-def test_bounded_temp_dir_cleans_up_on_success():
+def test_bounded_temp_dir_cleans_up_on_success(private_tempdir):
     before = _live_framework_temp_dirs()
     with bounded_temp_dir(prefix="blint_container_test_") as temp_dir:
         assert os.path.isdir(temp_dir)

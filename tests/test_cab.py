@@ -180,7 +180,7 @@ def test_member_count_cap_refused(tmp_path):
         cab_module.MAX_CAB_MEMBERS = original
 
 
-def test_runner_cab_route_units_and_leak_delta(tmp_path):
+def test_runner_cab_route_units_and_leak_delta(tmp_path, private_tempdir):
     """The runner routes a .cab as a container unit; PE members analyze as
     cab-member units attributed to their member path; no temp dir leaks
     (ground rule 18 asserted across the whole run)."""
