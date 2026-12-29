@@ -1,0 +1,29 @@
+blint/lib/android.py
+  s_e1ff4276a99316::t_2dbdb5140e213d 20-27,34,39,285-288,367,371,462-473,477-512,594-596,873-877
+blint/lib/android_appsec.py
+  s_e1ff4276a99316::t_4c229ba9ec16c3 1-838
+blint/lib/runners.py
+  s_e1ff4276a99316::t_0f39eb8612eb9e 27-33,1467-1469,1471,1558-1561,1575,1592-1602
+docs/CUSTOM_PROPERTIES.md
+  s_e1ff4276a99316::t_4389a2f464acb0 52-67
+docs/METADATA.md
+  s_e1ff4276a99316::t_5e780321e5f363 144-151
+tests/android_resource_fixtures.py
+  s_e1ff4276a99316::t_bc9c0e0f903538 1-187
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "96bdb6f01f9164c386fd5337c6332f8e10c5e77b",
+  "prompts": {},
+  "sessions": {
+    "s_e1ff4276a99316": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "69f94934-7512-41e7-b5db-3326d9270d1f",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
