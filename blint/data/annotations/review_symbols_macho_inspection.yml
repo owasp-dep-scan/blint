@@ -1,0 +1,77 @@
+---
+text: Review for macOS APIs that observe or drive other applications and the user
+group: SYMBOL_REVIEWS
+exe_type: MachO
+binary_type: MachO
+rules:
+  - id: PROCESS_LISTING_API
+    title: Process listing functions used
+    summary: Can List Running Processes
+    description: |
+      The binary uses libproc to enumerate the processes on the system. With proc_pidfdinfo it can also read the sockets each process holds, which is how listening ports are listed on macOS.
+    allow_shared_matches: true
+    patterns:
+      - proc_listallpids
+      - proc_listpids
+      - proc_listchildpids
+      - proc_listpidspath
+  - id: WINDOW_LISTING_API
+    title: Window listing functions used
+    summary: Can List Open Windows
+    description: |
+      CGWindowListCopyWindowInfo returns the owner, position and, with the screen recording permission, the title of every window in the session.
+    allow_shared_matches: true
+    patterns:
+      - CGWindowListCopyWindowInfo
+  - id: INPUT_ACTIVITY_API
+    title: Input activity counters used
+    summary: Can Measure Keyboard & Mouse Activity
+    description: |
+      These functions return how many input events of a type have occurred, or how long ago the last one was. They do not reveal which keys were pressed and need no permission. They serve idle detection, and also tell a person apart from automation.
+    allow_shared_matches: true
+    patterns:
+      - CGEventSourceCounterForEventType
+      - CGEventSourceSecondsSinceLastEventType
+  - id: SYNTHETIC_INPUT_API
+    title: Synthetic input functions used
+    summary: Can Send Keyboard & Mouse Input
+    description: |
+      The binary creates and posts keyboard, mouse or scroll events, which other applications receive as if the user had made them. macOS requires the accessibility permission for this.
+    allow_shared_matches: true
+    min_patterns: 2
+    patterns:
+      - CGEventPost
+      - CGEventCreateKeyboardEvent
+      - CGEventCreateMouseEvent
+      - CGEventCreateScrollWheelEvent
+  - id: ACCESSIBILITY_CONTROL_API
+    title: Accessibility control functions used
+    summary: Can Read & Control Other Applications
+    description: |
+      The accessibility API reads the interface elements of other applications, text included, and performs actions on them. macOS requires the accessibility permission for this.
+    allow_shared_matches: true
+    min_patterns: 2
+    patterns:
+      - AXUIElementCreateApplication
+      - AXUIElementCreateSystemWide
+      - AXUIElementCopyAttributeValue
+      - AXUIElementPerformAction
+      - AXUIElementSetAttributeValue
+  - id: DISPLAY_IDENTITY_API
+    title: Display identifier functions used
+    summary: Can Identify Attached Displays
+    description: |
+      The binary reads the vendor, model or serial number of attached displays. These values stay the same across reinstalls and contribute to a device fingerprint.
+    allow_shared_matches: true
+    patterns:
+      - CGDisplayVendorNumber
+      - CGDisplayModelNumber
+      - CGDisplaySerialNumber
+  - id: SECURE_ENCLAVE_KEY_API
+    title: Secure Enclave keys used
+    summary: Can Use Keys Bound to This Device
+    description: |
+      The binary refers to the Secure Enclave token, which holds private keys that cannot leave the device. Applications use such keys to protect credentials, and a signature made with one also proves that a request comes from the same device as before.
+    allow_shared_matches: true
+    patterns:
+      - kSecAttrTokenIDSecureEnclave

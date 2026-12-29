@@ -13,6 +13,10 @@ from typing import Any
 
 from blint.lib.android_reviews import ANDROID_RULE_EVALUATORS, evaluate_android_rule
 from blint.lib.decoded_strings import built_or_decoded_strings
+from blint.lib.device_inspection import (
+    DEVICE_INSPECTION_RULE_EVALUATORS,
+    evaluate_device_inspection_rule,
+)
 from blint.lib.driver_ioctl import (
     USER_BUFFER_PROBE_IMPORTS,
     _normalized_callee,
@@ -584,6 +588,9 @@ def _evaluate_binary_analysis(rule_id: str, metadata: dict) -> list[dict]:
 
     if rule_id in PRIVILEGE_RULE_EVALUATORS:
         return evaluate_privilege_rule(rule_id, metadata)
+
+    if rule_id in DEVICE_INSPECTION_RULE_EVALUATORS:
+        return evaluate_device_inspection_rule(rule_id, metadata)
 
     if rule_id in (
         "USERMODE_DIRECT_SYSCALL",
