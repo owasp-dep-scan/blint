@@ -79,6 +79,8 @@ from blint.lib.checks import (
     check_signature_unknown_root,  # noqa: F401
     check_signer_mismatch,  # noqa: F401
     check_stack_clash,  # noqa: F401
+    check_stubbed_functions,  # noqa: F401
+    check_stubbed_tls_verify,  # noqa: F401
     check_tls_callbacks,  # noqa: F401
     check_trust_info,  # noqa: F401
     check_undeclared_dependencies,  # noqa: F401
@@ -88,6 +90,12 @@ from blint.lib.checks import (
     check_weak_signature_digest,  # noqa: F401
     check_wx_segments,  # noqa: F401
     check_x86_cet,  # noqa: F401
+)
+from blint.lib.checks_android_app import (
+    check_android_cleartext_traffic,  # noqa: F401
+    check_android_debuggable,  # noqa: F401
+    check_android_pin_set,  # noqa: F401
+    check_android_user_ca_trusted,  # noqa: F401
 )
 from blint.lib.utils import (
     create_findings_table,
@@ -475,6 +483,10 @@ def run_checks(f: str, metadata: dict[str, Any]) -> list[dict[str, Any]]:
         # behind it is how CHECK_ENCLAVE/XFG/CET ended up firing on .cat and
         # .zip files blint could not parse at all (V4).
         if rule_exe_types and exe_type not in rule_exe_types:
+            continue
+        # An unscoped rule reads native binary properties, which an android
+        # app's dex unit does not have; only rules that name it apply.
+        if exe_type == "dexbinary" and not rule_exe_types:
             continue
         # Skip rules whose machine_types gate excludes this binary's machine
         if not _rule_machine_type_allows(metadata, rule_obj):

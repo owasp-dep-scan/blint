@@ -953,6 +953,7 @@ def build_crypto_block(parsed_obj: Any, metadata: dict) -> dict[str, Any]:
         apply_version_numbers,
         identify_libraries,
         identify_rust_crates,
+        library_source_paths,
         rust_crate_of,
         version_strings,
     )
@@ -964,6 +965,9 @@ def build_crypto_block(parsed_obj: Any, metadata: dict) -> dict[str, Any]:
         metadata,
         file_strings=version_strings(metadata.get("file_path")) if parsed_obj is not None else None,
         go_function_names=sorted(set(go_functions.values())),
+        source_paths=(
+            library_source_paths(metadata.get("file_path")) if parsed_obj is not None else None
+        ),
     )
     image_base = 0
     if is_macho(metadata):

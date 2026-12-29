@@ -109,6 +109,28 @@ a library record with a `pkg:cargo` purl, and an algorithm a Rust rule
 reads from a crate's path or namespace names that crate, so the CBOM
 links the asset to the crate's library component.
 
+BoringSSL has no version string, and a static copy built with hidden
+symbols and then stripped keeps none of its names either. What it does
+keep is the path of every source file that reports an error, because
+`OPENSSL_PUT_ERROR` records `__FILE__`: the stripped arm64 `libflutter.so`
+of Flutter 3.50.4 names 148 files such as
+`boringssl/src/crypto/asn1/a_int.cc`. Three or more different
+implementation files under a `boringssl/src/` directory (gRPC's
+`boringssl-with-bazel/src/` included) are strong `source-path` evidence
+and name the library without a version. The paths are read from the whole
+file, and each has to be a complete C string, so a URL, a sentence or a
+file list that quotes them does not count, and neither do headers. A
+program that only mentions BoringSSL in its documentation, its user
+agent or an OpenSSL-compatible banner still names nothing. The evidence
+says the library is there and nothing about which algorithms are used, so
+a stripped copy adds no algorithm asset.
+
+The same strings in a host that is not Flutter, such as WebRTC's
+`libjingle_peerconnection_so.so`, stay a hint in the `frameworks` block
+(see [METADATA.md](./METADATA.md)). That block decides what the file is,
+and a bundled copy must not rename its host. The crypto inventory only
+says what the file carries, so here the same host does name BoringSSL.
+
 The section header names of an object file built with
 `-ffunction-sections` or `-fdata-sections` spell the function or
 variable each section holds (`.rodata.boringssl_self_test_ffdh.str1.1`
@@ -204,7 +226,11 @@ registry with a nearest-family note and make no asset.
   (a Go-path match the image does not map) still names the asset but
   carries no guessed occurrence.
 - one `library` component per identified crypto library, with its
-  evidence and FIPS state as properties.
+  evidence and FIPS state as properties. When a framework component of
+  the same file already names the library (the BoringSSL nested in the
+  Flutter engine is `pkg:github/google/boringssl`), that component
+  carries the `blint:crypto-library` property and the `provides` links,
+  and no `pkg:generic` twin is written.
 - the signing algorithms, keys and certificates as assets, with
   cdxgen's identities: one signature asset per signature OID and no
   key size (`crypto/algorithm/SHA256-RSA@1.2.840.113549.1.1.11`), one
@@ -253,6 +279,10 @@ the same binary's rules for that library named, through the dependency
 graph's `provides` relationship. The links of one binary never depend
 on which other binaries share the run or in what order they are read.
 The signature assets ride the binary's component link.
+
+The native libraries of an Android app take part like any other binary.
+Their occurrences name the entry inside the app, as in
+`app.apk(lib/arm64-v8a/libflutter.so)`.
 
 Because the bom-refs match cdxgen's, a source CBOM and a binary CBOM
 merge through cdxgen's own `mergeCryptoAssets` into one component with

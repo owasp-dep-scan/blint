@@ -100,6 +100,15 @@ fact behind it is missing.
 | `CHECK_MACHO_DISABLE_EXECUTABLE_PAGE_PROTECTION` | The `com.apple.security.cs.disable-executable-page-protection` entitlement, read the same way | Apple Developer Documentation, Hardened Runtime, Runtime Exceptions |
 | `CHECK_ANDROID_RELRO_16K` | `android.relro_end_alignment` in the Android facts: the `PT_GNU_RELRO` end address (`p_vaddr + p_memsz`) read from the program headers of every Android ELF that has one. Runs on 64-bit libraries only (arm64-v8a, x86_64, riscv64), as the 16 KB page requirement does. Fires when the end is not 16 KB aligned and writable data follows in the same LOAD segment; a RELRO segment that fills the rest of its LOAD segment is compliant, and a library without RELRO, or whose RELRO lies in no LOAD segment, is not assessed | Android Developers, [Support 16 KB page sizes](https://developer.android.com/guide/practices/page-sizes), "Check the RELRO security flag" |
 
+Four more Android rules read the app's manifest and network security
+configuration (`android_app_security`): `CHECK_ANDROID_DEBUGGABLE` (high),
+`CHECK_ANDROID_CLEARTEXT_TRAFFIC` and `CHECK_ANDROID_USER_CA_TRUSTED` (medium,
+or low when only an old platform default or some domains are the reason), and
+`CHECK_ANDROID_PIN_SET` (low). They fire once per app;
+[ANDROID.md](./ANDROID.md) describes each one. An app's dex unit has the
+`exe_type` `dexbinary`, and only rules that list it in `exe_types` run there: a
+rule without `exe_types` reads native binary properties and is skipped.
+
 Two related facts are properties, not rules. Mach-O reports typed allocation
 (`security_properties.typed_allocation`, from imports of Apple libmalloc's
 `_malloc_type_*` entry points, documented in Apple open source
@@ -113,6 +122,17 @@ describes). The PE `security_properties.xfg` and `cast_guard` bits come
 from the GuardFlags decode, and Microsoft Learn documents neither `/guard:xfg`
 nor CastGuard, which is why they are reported as properties and never as
 failing rules.
+
+### Modified code (ELF)
+
+| Rule | Evidence it reads | Source document |
+| --- | --- | --- |
+| `CHECK_STUBBED_TLS_VERIFY` | `tls_certificate_check.state` is `stubbed`: the BoringSSL method table member that refers to both "ssl_client" and "ssl_server" returns a constant at its entry. High. `not_found` and `not_assessed` never fire | [BoringSSL](https://boringssl.googlesource.com/boringssl/), `ssl/ssl_x509.cc` |
+| `CHECK_STUBBED_FUNCTIONS` | `stubbed_functions.count` is above zero: an entry that only returns, under an unwind record that describes a longer function. Medium, because it shows that the code was edited and not why | DWARF 5 section 6.4 (`.eh_frame`), and the Arm [EHABI32](https://github.com/ARM-software/abi-aa/blob/main/ehabi32/ehabi32.rst) for `.ARM.exidx` |
+
+Both need no disassembly and cannot see hooks installed at run time or edits
+past a function's entry. The fields are described in
+[METADATA.md](./METADATA.md).
 
 ## Sample Rules
 

@@ -45,6 +45,8 @@ import re
 import lief
 
 from blint.lib.banners import OPENSSL_VERSION_TEXT_RE
+from blint.lib.flutter_engines import DATA_FILE as FLUTTER_ENGINES_FILE
+from blint.lib.flutter_engines import FlutterEngine, flutter_engine, is_skia_revision
 from blint.logger import LOG
 
 # --- The component identity table (tests/scripts/android/
@@ -60,9 +62,9 @@ FRAMEWORK_COMPONENTS: dict[str, dict] = {
     },
     # The Flutter engine. Post-2025 the engine source and the revision
     # strings it embeds both live in flutter/flutter (the monorepo), so the
-    # spec's github type names the project. No version: the engine's
-    # revision strings are reported as hashes because nothing published
-    # maps them to releases at scan time.
+    # spec's github type names the project. The version is the Flutter
+    # release, and only when the embedded engine revision belongs to exactly
+    # one release in blint/data/flutter_engines.json.
     "flutter-engine": {
         "purl": ("github", "flutter", "flutter"),
         "name": "flutter_engine",
@@ -122,6 +124,12 @@ NESTED_COMPONENTS: dict[str, dict] = {
         "purl": ("github", "dart-lang", "sdk"),
         "name": "Dart SDK",
     },
+    # Skia, compiled into the Flutter engine. The engine embeds the Skia
+    # commit it was built from, which is the version.
+    "skia": {
+        "purl": ("github", "google", "skia"),
+        "name": "Skia",
+    },
     # BoringSSL statically linked inside a host: the Flutter engine, or a
     # library that re-exports the BORINGSSL_* surface under its own SONAME.
     "boringssl": FRAMEWORK_COMPONENTS["boringssl"],
@@ -149,9 +157,11 @@ DART_VM_VERSION_RE = re.compile(
     r"\((?P<date>[^)]+)\) on \"(?P<target>[a-z0-9_]+)\"$"
 )
 # Bare 40-hex revision strings (the whole string is the hash). The Flutter
-# engine bakes four of these (shell/version/BUILD.gn: FLUTTER_ENGINE_VERSION,
-# FLUTTER_CONTENT_HASH, SKIA_VERSION, DART_VERSION); toolchain revisions
-# never appear as bare strings, so no prefix table is needed.
+# engine's shell/version/BUILD.gn defines four such values
+# (FLUTTER_ENGINE_VERSION, FLUTTER_CONTENT_HASH, SKIA_VERSION, DART_VERSION).
+# Release builds from 1.12 to 3.50 keep two, the engine and Skia revisions,
+# with nothing beside the strings to say which is which. The engine table
+# tells them apart.
 HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
 # react-native's own build stamps Hermes with the RN release:
 # packages/react-native/ReactAndroid/hermes-engine/build.gradle.kts
@@ -612,65 +622,113 @@ def identify_frameworks(parsed_obj, metadata: dict) -> list[dict]:
     return records
 
 
+def _flutter_revision_evidence(
+    hex40: set[str],
+) -> tuple[list[FlutterEngine], str | None, list[dict]]:
+    """Label the bare 40-hex strings the engine table knows.
+
+    Returns the engines whose revision is embedded, the Skia revision when
+    exactly one is embedded, and the evidence. A hash the table does not
+    hold stays in one unlabelled entry.
+    """
+    engines = [engine for value in sorted(hex40) if (engine := flutter_engine(value))]
+    skia = [value for value in sorted(hex40) if is_skia_revision(value)]
+    evidence = [
+        {"what": "Flutter engine revision", "where": "strings", "value": engine.revision}
+        for engine in engines
+    ]
+    for engine in engines:
+        shared = len(engine.releases) > 1
+        evidence.append(
+            {
+                "what": "Flutter releases sharing this engine revision"
+                if shared
+                else "Flutter release with this engine revision",
+                "where": FLUTTER_ENGINES_FILE,
+                "value": ", ".join(engine.releases),
+            }
+        )
+    evidence.extend(
+        {"what": "Skia revision", "where": "strings", "value": value} for value in skia
+    )
+    unlabelled = sorted(hex40 - {engine.revision for engine in engines} - set(skia))
+    if unlabelled:
+        evidence.append(
+            {
+                "what": "bare 40-hex revision strings (FLUTTER_ENGINE_VERSION / "
+                        "FLUTTER_CONTENT_HASH / SKIA_VERSION / DART_VERSION slots, "
+                        "shell/version/BUILD.gn)",
+                "where": "strings",
+                "value": ", ".join(unlabelled),
+            }
+        )
+    return engines, skia[0] if len(skia) == 1 else None, evidence
+
+
 def _flutter_and_dart_records(parsed_obj, strings_seen, symbols, metadata) -> list[dict]:
     """H2: the Flutter engine, the Dart VM inside it, and Dart AOT snapshots.
 
     The engine is identified by its exported InternalFlutterGpu_* surface
     together with an embedded Dart VM version string or a bare revision
-    hash. The Dart version string versions a nested dart-sdk record; the
-    bare hashes are reported as hashes only. A library exporting the Dart
-    AOT snapshot symbols without the engine surface (libapp.so) is a
-    hint-only record: the snapshot version hash is reported, never mapped
-    to a Dart version (no published table).
+    hash. Engines before Flutter 3.24 have no such exports; those are
+    identified by a released engine's revision and that engine's own Skia
+    revision, both embedded. A library that only quotes the engine revision
+    (an app that prints its Flutter version) lacks the Skia one.
+
+    The engine revision gives the version when exactly one Flutter release
+    ships it. The Dart version string versions a nested dart-sdk record and
+    says nothing about the Flutter version, and the Skia revision versions a
+    nested skia record. A library exporting the Dart AOT snapshot symbols
+    without the engine surface (libapp.so) is a hint-only record: the
+    snapshot version hash is reported, never mapped to a Dart version (no
+    published table).
     """
     records: list[dict] = []
     has_flutter_symbols = any(FLUTTER_SYMBOL_RE.match(n) for n in symbols)
     has_dart_snapshot_symbols = any(DART_SNAPSHOT_SYMBOL_RE.match(n) for n in symbols)
     dart_match = strings_seen.get("dart_vm_version")
     hex40 = strings_seen.get("hex40") or set()
+    engines, skia, revision_evidence = _flutter_revision_evidence(hex40)
+    has_revision_pair = any(engine.skia_revision in hex40 for engine in engines)
 
-    if has_flutter_symbols and (dart_match or hex40):
-        evidence = [
-            {
-                "what": "InternalFlutterGpu_* exported symbols",
-                "where": "symbols",
-                "value": "InternalFlutterGpu_*",
-            }
-        ]
+    if has_revision_pair or (has_flutter_symbols and (dart_match or hex40)):
+        evidence = []
+        if has_flutter_symbols:
+            evidence.append(
+                {
+                    "what": "InternalFlutterGpu_* exported symbols",
+                    "where": "symbols",
+                    "value": "InternalFlutterGpu_*",
+                }
+            )
         nested: list[dict] = []
         if dart_match:
             match, text = dart_match
-            evidence.append(
-                {
-                    "what": "Dart VM version string",
-                    "where": "strings",
-                    "value": text,
-                }
-            )
+            dart_evidence = {
+                "what": "Dart VM version string",
+                "where": "strings",
+                "value": text,
+            }
+            evidence.append(dart_evidence)
             nested.append(
                 _record(
                     "dart-sdk",
-                    [
-                        {
-                            "what": "Dart VM version string",
-                            "where": "strings",
-                            "value": text,
-                        }
-                    ],
+                    [dict(dart_evidence)],
                     [],
                     version=match.group("version"),
                     static=True,
                 )
             )
-        if hex40:
-            evidence.append(
-                {
-                    "what": "bare 40-hex revision strings (FLUTTER_ENGINE_VERSION / "
-                            "FLUTTER_CONTENT_HASH / SKIA_VERSION / DART_VERSION slots, "
-                            "shell/version/BUILD.gn)",
-                    "where": "strings",
-                    "value": ", ".join(sorted(hex40)),
-                }
+        evidence.extend(revision_evidence)
+        if skia:
+            nested.append(
+                _record(
+                    "skia",
+                    [{"what": "Skia revision", "where": "strings", "value": skia}],
+                    [],
+                    version=skia,
+                    static=True,
+                )
             )
         if strings_seen.get("boringssl_string"):
             # The engine bundles BoringSSL statically: a nested
@@ -689,8 +747,11 @@ def _flutter_and_dart_records(parsed_obj, strings_seen, symbols, metadata) -> li
                     static=True,
                 )
             )
+        version = None
+        if len(engines) == 1 and len(engines[0].releases) == 1:
+            version = engines[0].releases[0]
         records.append(
-            _record("flutter-engine", evidence, [], nested=nested or None)
+            _record("flutter-engine", evidence, [], version=version, nested=nested or None)
         )
 
     if has_dart_snapshot_symbols and not has_flutter_symbols:

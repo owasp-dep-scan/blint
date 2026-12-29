@@ -100,7 +100,12 @@ from blint.logger import LOG
 #     memory_transform_loop and hash_like_loop function fields, has_loop from
 #     the block graph, and Mach-O function extents cut at the next start.
 #     On 32-bit PE, call_site_arguments follows the Windows API stack table.
-CACHE_SCHEMA_VERSION = 15
+#
+# 16: the version, the labelled revisions and the nested skia record of a
+#     flutter-engine framework, crypto libraries named by source paths,
+#     stubbed_functions on every ELF file, and tls_certificate_check on those
+#     that contain BoringSSL's verification purposes.
+CACHE_SCHEMA_VERSION = 16
 DEFAULT_MAX_CACHE_BYTES = 1024 * 1024 * 1024
 # Parse results without a recognized binary_type are not stored: an
 # unrecognized file parses to near-nothing in microseconds, and caching that

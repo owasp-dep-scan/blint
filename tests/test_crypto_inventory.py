@@ -14,7 +14,14 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from blint.lib.crypto_inventory import _library_records, identify_libraries
+import pytest
+
+from blint.lib.crypto_algorithms import build_crypto_block
+from blint.lib.crypto_inventory import (
+    _library_records,
+    identify_libraries,
+    library_source_paths,
+)
 
 FIXTURES_DIR = Path(__file__).parent / "data" / "crypto" / "inventory"
 
@@ -341,3 +348,86 @@ def test_corpus_fixtures_reproduce_the_identification():
         fixture = json.loads(path.read_text(encoding="utf-8"))
         results = identify_libraries(fixture["metadata"])
         assert results == fixture["expected"], f"fixture mismatch: {path.name}"
+
+
+# Three of the paths ``strings`` prints for the stripped Android arm64
+# libflutter.so of Flutter 3.50.4, which keeps no BoringSSL symbol.
+_BORINGSSL_PATHS = (
+    b"../../../flutter/third_party/boringssl/src/crypto/asn1/a_int.cc",
+    b"../../../flutter/third_party/boringssl/src/crypto/fipsmodule/rsa/rsa.cc.inc",
+    b"../../../flutter/third_party/boringssl/src/ssl/ssl_lib.cc",
+)
+
+
+def _file(tmp_path: Path, content: bytes) -> str:
+    path = tmp_path / "library.so"
+    path.write_bytes(b"\x7fELF\x00" + content + b"\x00")
+    return str(path)
+
+
+def test_boringssl_source_paths_name_a_stripped_copy(tmp_path):
+    path = _file(tmp_path, b"\x00".join(_BORINGSSL_PATHS))
+    # Any parsed object will do: the readers that need its sections skip it.
+    block = build_crypto_block(object(), {"file_path": path})
+    [record] = block["libraries"]
+    assert (record["name"], record["version"], record["fips"]) == ("boringssl", None, None)
+    assert record["evidence"] == [
+        {
+            "kind": "source-path",
+            "strength": "strong",
+            "detail": "3 source file path(s) of the library, such as "
+            "'boringssl/src/crypto/asn1/a_int.cc'",
+            "source": "strings",
+        }
+    ]
+
+
+def test_source_paths_of_other_checkouts_are_read(tmp_path):
+    paths = [
+        b"C:\\src\\third_party\\boringssl\\src\\ssl\\ssl_lib.cc",
+        b"external/boringssl/src/crypto/err/err.c",
+        b"third_party/boringssl-with-bazel/src/crypto/bio/bio.cc",
+    ]
+    found = library_source_paths(_file(tmp_path, b"\x00".join(paths)))
+    assert found == {
+        "boringssl": [
+            "boringssl-with-bazel/src/crypto/bio/bio.cc",
+            "boringssl/src/crypto/err/err.c",
+            "boringssl\\src\\ssl\\ssl_lib.cc",
+        ]
+    }
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        # One or two files are a mention.
+        b"\x00".join(_BORINGSSL_PATHS[:2]),
+        b"\x00".join([_BORINGSSL_PATHS[0]] * 5),
+        # A file list, a sentence and links.
+        b"\n".join(_BORINGSSL_PATHS),
+        b"\x00".join(b"see " + path for path in _BORINGSSL_PATHS),
+        b"\x00".join(path + b" failed" for path in _BORINGSSL_PATHS),
+        b"\x00".join(
+            b"https://example.org/boringssl/src/crypto/" + name
+            for name in (b"err.cc", b"mem.cc", b"thread.cc")
+        ),
+        # Headers, and a program that names the library.
+        b"\x00".join(
+            b"../../third_party/boringssl/src/include/openssl/" + name
+            for name in (b"span.h", b"bytestring.h", b"base.h")
+        ),
+        b"client/1.0 BoringSSL\x00BoringSSL\x00OpenSSL 1.1.1 (compatible; BoringSSL)",
+        b"",
+    ],
+)
+def test_mentions_of_boringssl_do_not_name_it(tmp_path, content):
+    assert not build_crypto_block(object(), {"file_path": _file(tmp_path, content)})
+
+
+def test_source_paths_of_an_unreadable_file_are_empty(tmp_path):
+    empty = tmp_path / "empty"
+    empty.write_bytes(b"")
+    assert library_source_paths(str(empty)) == {}
+    assert library_source_paths(str(tmp_path / "missing")) == {}
+    assert library_source_paths(None) == {}

@@ -17,17 +17,26 @@ from packageurl import PackageURL
 from blint.config import SYMBOL_DELIMITER
 from blint.cyclonedx.spec import Component, Property, RefType, Scope, Type
 from blint.db import build_function_hash_index, build_symbol_source_map, detect_binaries_utilized
+from blint.lib.android_appsec import (
+    app_security_facts,
+    app_security_properties,
+    library_tls_stacks,
+    summarize_tls_stacks,
+    tls_stacks_property,
+    unreadable_app_security,
+)
 from blint.lib.android_blintdb import (
     blintdb_records,
     dynamic_symbol_names,
     refuses_openssl_match,
     superseded_by_framework,
 )
-from blint.lib.android_native import LibraryReader, scan_android_native
+from blint.lib.android_native import LibraryReader, _spool_member, scan_android_native
 from blint.lib.binary import parse, parse_dex
 from blint.lib.container import (
     ContainerLimits,
     CumulativeExtractionBudget,
+    bounded_temp_dir,
     extract_zip_to_dir,
 )
 from blint.lib.dalvik_review import DEX_EXE_TYPE, Finding, analyze_dex, build_review_metadata
@@ -273,6 +282,10 @@ def attach_app_framework_facts(parent_component: Component | None, app_facts: di
         parent_component.properties = (parent_component.properties or []) + [
             Property(name="blint:hermes_bytecode_version", value=value)
         ]
+    if stacks := tls_stacks_property(summarize_tls_stacks(app_facts.get("tls_stack_units") or [])):
+        parent_component.properties = (parent_component.properties or []) + [
+            Property(name="internal:nativeTlsStacks", value=stacks)
+        ]
 
 
 def collect_bundle_metadata(
@@ -351,11 +364,11 @@ def select_base_apk(apk_files: list[str]) -> str | None:
         str | None: The base apk path or None when the list is empty.
     """
     for apk in apk_files:
-        if os.path.basename(apk) == "base.apk":
+        if os.path.basename(apk) in ("base.apk", "base-master.apk"):
             return apk
     # Otherwise prefer an apk that is not a configuration split.
     for apk in apk_files:
-        if not os.path.basename(apk).startswith("split_"):
+        if not os.path.basename(apk).startswith(("split_", "config.")):
             return apk
     return apk_files[0] if apk_files else None
 
@@ -446,7 +459,60 @@ def read_manifest_attributes(apk_file: str) -> dict:
         declared = application.get(f"{ANDROID_NS}extractNativeLibs")
         if declared is not None:
             attributes["extractNativeLibs"] = declared.lower() == "true"
+        for name in ("debuggable", "usesCleartextTraffic", "networkSecurityConfig"):
+            value = application.get(f"{ANDROID_NS}{name}")
+            if value is not None:
+                attributes[name] = value
+        # apkInspector invents this prefix for an attribute whose name was
+        # removed from the string pool: one of the three may then be set
+        # without being recognised here.
+        if any("Unknown_Attribute_Name_" in name for name in application.attrib):
+            attributes["unnamedApplicationAttributes"] = True
+    if split := root.get("split"):
+        attributes["split"] = split
+    attributes["appSecurity"] = app_security_facts(apk_file, attributes)
     return attributes
+
+
+def read_app_manifest(app_file: str) -> dict:
+    """
+    Read the manifest attributes of an app: an apk, or a bundle's base apk.
+
+    A split bundle has no manifest of its own. Its base apk's manifest holds
+    for the whole app, native libraries in the other splits included.
+
+    Args:
+        app_file (str): The apk, split bundle or aab.
+
+    Returns:
+        dict: The attributes of :func:`read_manifest_attributes`. The
+            ``appSecurity`` key is always present and says why when the
+            manifest could not be read; it is then the only key.
+    """
+
+    def unreadable(reason: str) -> dict:
+        return {"appSecurity": unreadable_app_security(reason)}
+
+    if app_file.lower().endswith(".aab"):
+        # A bundle for upload keeps its manifest and resources as protobuf.
+        return unreadable("protobuf_manifest")
+    if not app_file.lower().endswith(BUNDLE_EXTENSIONS):
+        return read_manifest_attributes(app_file) or unreadable("manifest_unreadable")
+    try:
+        with zipfile.ZipFile(app_file) as zf, bounded_temp_dir(prefix="blint_base_apk_") as temp:
+            base = select_base_apk(sorted(n for n in zf.namelist() if n.lower().endswith(".apk")))
+            if base is None:
+                return unreadable("base_apk_not_found")
+            base_file = os.path.join(temp, "base.apk")
+            with _spool_member(zf, zf.getinfo(base)) as spool, open(base_file, "wb") as out:
+                shutil.copyfileobj(spool, out)
+            manifest = read_manifest_attributes(base_file)
+    except Exception as e:  # zipfile and zlib raise several error types
+        LOG.debug(f"Unable to read the base apk of {app_file}: {e}")
+        return unreadable("base_apk_unreadable")
+    if manifest.get("split"):
+        return unreadable("base_apk_not_found")
+    return manifest or unreadable("manifest_unreadable")
 
 
 def find_main_activity(root: ElementTree.Element) -> str:
@@ -530,6 +596,9 @@ def build_manifest_properties(manifest: dict, bundle_info: dict | None = None) -
     for prop_name, value in scalar_props.items():
         if value:
             properties.append(Property(name=prop_name, value=str(value)))
+    for prop_name, value in app_security_properties(manifest.get("appSecurity")).items():
+        if value:
+            properties.append(Property(name=prop_name, value=value))
     return properties
 
 
@@ -718,6 +787,10 @@ NDK_PLATFORM_LIBRARIES = frozenset({
 })
 
 
+# The property that carries one piece of framework identification evidence.
+IDENTIFICATION_EVIDENCE = "blint:identification:evidence"
+
+
 def _so_version_and_build_id(so_metadata: dict) -> tuple[str | None, str | None]:
     """Split the notes into a real version and a build-id.
 
@@ -806,6 +879,11 @@ def collect_so_files_metadata(
                         app_facts.setdefault("ndk_versions", {}).setdefault(
                             loc["abi"], set()
                         ).add(str(ident["ndk_version"]))
+            app_facts.setdefault("tls_stack_units", []).extend(
+                {"library": lib["name"], "abi": loc.get("abi"), "stacks": stacks}
+                for stacks in [library_tls_stacks(so_metadata)]
+                for loc in lib.get("locations") or []
+            )
         version, _build = _so_version_and_build_id(so_metadata)
         groups.setdefault((lib["name"], version or ""), []).append((lib, so_metadata))
     components: list[Component] = []
@@ -928,15 +1006,36 @@ def collect_so_files_metadata(
             component.components = children
         if nested_db := _nested_blintdb_components(db_records, abis, purl):
             component.components = (component.components or []) + nested_db
+        _register_crypto(app_file, members, component)
         components.append(component)
     return components
+
+
+def _register_crypto(
+    app_file: str, members: list[tuple[dict, dict]], component: Component
+) -> None:
+    """Hand the group's crypto blocks to the run-level CBOM assembly.
+
+    The library was read from a temporary copy, so the occurrences name it
+    the way archive members are named: ``app.apk(lib/arm64-v8a/libx.so)``,
+    with the split's file name in front inside a bundle.
+    """
+    from blint.lib.crypto_cbom import link_crypto_libraries, register_crypto_block
+
+    for lib, meta in members:
+        if not (block := meta.get("crypto")):
+            continue
+        block = link_crypto_libraries(block, component)
+        for location in lib.get("locations") or []:
+            member = "/".join(filter(None, (location.get("split"), location["entry_name"])))
+            register_crypto_block(f"{app_file}({member})", block)
 
 
 def _evidence_properties(record: dict) -> list[Property]:
     """One ``blint:identification:evidence`` property per evidence entry."""
     return [
         Property(
-            name="blint:identification:evidence",
+            name=IDENTIFICATION_EVIDENCE,
             value=f"{record['framework']}: {e.get('what')} ({e.get('where')}): {e.get('value')}",
         )
         for e in record.get("evidence") or []
@@ -1100,7 +1199,7 @@ def _blintdb_component_purl(record: dict, abis: list[str]) -> str:
 def _blintdb_evidence_properties(record: dict) -> list[Property]:
     properties = [
         Property(
-            name="blint:identification:evidence",
+            name=IDENTIFICATION_EVIDENCE,
             value=f"{record['project']}: {e.get('what')} ({e.get('where')}): {e.get('value')}",
         )
         for e in record.get("evidence") or []
@@ -1174,6 +1273,43 @@ def _nested_framework_components(
         child.bom_ref = RefType(f"{host_purl}|{purl}")
         children.append(child)
     return children
+
+
+# Identified by the crypto inventory and the vendored-banner layer when a file
+# is scanned on its own. Both ask for more than the framework detectors do: a
+# banner in a program that loads libcrypto states the headers it was built
+# against, which is common outside Android apps.
+_STANDALONE_EXCLUDED = frozenset({"openssl", "boringssl", "nss"})
+
+
+def framework_component(record: dict, source_file: str) -> Component | None:
+    """The component of a framework identified in a file scanned on its own.
+
+    None for a record that does not say what the whole file is (hint-only,
+    or a static copy inside another library), and for the TLS libraries.
+    The nested children are the ones the app path builds.
+    """
+    if record.get("static") or record.get("framework") in _STANDALONE_EXCLUDED:
+        return None
+    if (identity := framework_identity(record, [])) is None:
+        return None
+    name, version, purl = identity
+    component = Component(
+        type=Type.library,
+        name=name,
+        version=version or None,
+        purl=purl,
+        scope=Scope.required,
+        evidence=create_component_evidence(source_file, 0.6),
+        properties=[
+            Property(name="internal:srcFile", value=source_file),
+            *_evidence_properties(record),
+        ],
+    )
+    component.bom_ref = RefType(purl)
+    if children := _nested_framework_components(record.get("nested") or [], [], purl):
+        component.components = children
+    return component
 
 
 def _group_hint_records(members: list[tuple[dict, dict]]) -> list[dict]:

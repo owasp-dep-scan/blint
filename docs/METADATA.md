@@ -141,6 +141,14 @@ ELF (Executable and Linkable Format) files are the standard for Linux, BSD, and 
   - `build_records` (ELF only): `{sources, annobin?, compile_units?, go_build_settings?, summary}`. See [Build records](#build-records-build_records-elf-only) below.
   - `gpu_code_objects` (ELF only): `{objects, runtime}`. `objects` lists the GPU device-code components nested in the binary, identified from the carriers themselves and never analysed: a CUDA fatbin container (`kind: "fatbin"`, from `.nv_fatbin` or `__nv_relfatbin`, its `entries` naming each cubin or PTX payload with the `sm_XX` architecture the entry header states and whether the entry header flags the payload as compressed; the section may chain several containers, each with the `0xBA55ED50` header magic), a clang offload bundle (`kind: "offload-bundle"`, either one section per target with the triple from the section name, or a binary bundle such as `.hip_fatbin` whose `entries` list each target identifier with its offset and size; the modern `.llvm_offloading` image reports `kind: "offload-image"`), a SPIR-V module (`kind: "spirv"`, found by the SPIR-V magic in either byte order), and ELF objects that are themselves GPU code (`kind: "amdgpu-elf"` with the `gfx` model from `e_flags` when it states one, `kind: "cuda-elf"` for the CUDA machine type). A binary with none of these carries no `gpu_code_objects` key at all. `runtime` names the GPU runtime sonames the binary needs (`cuda` for `libcudart.so.*`, `rocm` for `libamdhip64.so.*`); the dotted version of the runtime is not invented from a soname. The memory-safety coverage record gains a binary-level `device-code` not-assessed note when any component exists, and `has_gpu_call` on host functions names only the resolved GPU runtime kernel launch APIs the function calls (`cudaLaunchKernel`, `cuLaunchKernel`, `hipLaunchKernel`, `hipModuleLaunchKernel` and their relatives, not the memory copy APIs), never the device instruction mnemonics.
 
+- **App security facts (`android_app_security`, app-level):** what the manifest and the network security configuration say about the whole app, on the app's own metadata file and never on its libraries. `docs/ANDROID.md` states the platform defaults and the rules that read the block.
+  - `status`: `read`, or `unreadable` with a `reason` and no other key (`manifest_unreadable`, `base_apk_not_found`, `base_apk_unreadable`, `protobuf_manifest`, `analysis_error`).
+  - `target_sdk`: the targetSdk the platform applies (the declared one, else minSdk, else 1); null when it is declared but not a number.
+  - `debuggable`, `uses_cleartext_traffic`: `{value, source}`; `source` is `manifest`, `platform_default`, or `unreadable` with a `reason` and a null `value`.
+  - `network_security_config`: `status` is `absent`, `read` or `unreadable` (with a `reason`). A referenced configuration carries `reference` (the resource id), `file` (its path in the APK) and, for a resource with variants, `other_files`. When read, `base_config` holds `{cleartext_permitted, cleartext_declared, trust_anchors, trust_anchors_declared}` with platform defaults filled in; `domain_configs` is the flattened list of `domain-config` elements in document order, each with `domains` (`{name, include_subdomains}`), `parent` (the index of the enclosing entry, or null), the four `base_config` keys, `pin_set` (`{expiration, pins: [{digest, value}]}` or null) and `pin_set_declared`. Values are the effective ones after inheritance; the `*_declared` keys say whether the element sets them itself. `debug_overrides` holds its `trust_anchors`. `truncated: true` marks a list cut at its limit.
+  - A trust anchor is `{source, override_pins}`; `source` is `system`, `user` or `resource`, the last with the certificate's `file`, or `unresolved` when the reference could not be followed.
+  - `cleartext`, `user_ca`: `{app_wide, source, domains}`, the answer that holds on API 24 and later. `app_wide` is null when unknown; `source` is `network_security_config`, `manifest`, `platform_default` or `unreadable`; `domains` lists the domains that permit it when the app as a whole does not (`*.` marks included subdomains).
+- **Native TLS stacks (`android_tls_stacks`, app-level):** `{libraries_assessed, distinct, stacks}`, present when the app ships native libraries. `libraries_assessed` counts the library and ABI pairs that were parsed, `distinct` names the stacks found, and each entry of `stacks` is `{stack, library, abis, versions, grade, evidence}`. `stack` is one of `aws-lc`, `boringssl`, `botan`, `gnutls`, `libressl`, `mbedtls`, `nss`, `openssl`, `rustls` or `wolfssl`; `grade` is `identified` or `hint`; each `evidence` item is `{from, what, value}`, where `from` names the block it was read from (`frameworks` or `crypto`), at most eight per entry.
 - **Android native guide:** [`docs/ANDROID.md`](./ANDROID.md) is the user-facing guide to what blint does with Android native code: inputs, per-ABI facts and rules, framework identification, the SBOM shape, the JNI join and its known limits. The field reference below stays authoritative for every emitted key.
 - **App dex↔native JNI join (`android_jni`, app-level, A5.2 E2):** the static half of the join between the app's dex `native` declarations and its libraries' `android.jni` surfaces, one result per ABI (rule 36); never a silent first-or-best. Each ABI's rows come from that ABI's own copy of every library (tables, surfaces and FindClass confirmations are parsed per `(abi, library)`), so an `fn_addr` always names an address in that ABI's bytes; a library that does not ship in an ABI answers nothing there; never another ABI's tables in its place. A library whose first parsed copy owns neither a static surface nor a recovered table is not parsed again for its other ABIs (the same sources build every ABI's copy). Absent when the app declares no natives and has no loadLibrary site. Matching is by class and method name, and by parameter descriptors whenever the dex class overloads the name or the export carries the `__<sig>` form.
   - `counts`: `{dex_natives, load_library_sites, abis}`.
@@ -740,6 +748,44 @@ Entries whose addresses already appear in the symbol-driven buckets never replac
 
 On ELF, `function_extent` records the size reconciliation that follows the merge (see `docs/DISASSEMBLE.md`, "Function extents"): `sizes_rejected` (impossible sizes dropped), `sizes_corrected` (sizes replaced by a higher-precedence source) and `entries_checked`. The first two are also surfaced in `analysis_coverage.functions`. On Mach-O the block counts the functions that were cut back to the next known start in `sizes_corrected`.
 
+### `stubbed_functions` and `tls_certificate_check` (ELF)
+
+`stubbed_functions` is present for every ELF file and needs no disassembly. It
+lists functions whose first instructions only set the return register to a
+constant and return (or only return), although the unwind table still
+describes a longer function. Compilers drop code that cannot be reached and
+shorten the unwind record with it, so the combination points to machine code
+edited after the build. arm64, x86-64 and 32-bit Arm (Thumb and ARM) are read.
+
+- `assessed`: `true`, `"partial"` (32-bit Arm) or `false`. Only `true` with a `count` of 0 means that every function with an unwind record was looked at.
+- `reason`: why the assessment is partial or missing: `architecture_not_supported`, `no_loaded_code` (kernel modules, object files, detached debug files), `no_unwind_table` (Go, for example), `unreadable_unwind_table`, `arm32_unwind_table_has_no_extents` or `unreadable_file`.
+- `functions_checked`, `count`: function starts looked at, and stubbed functions found. `count` is never capped.
+- `functions`: at most 64 records, with `truncated` saying whether some were left out. Each has `name`, `address`, `extent_size` (bytes the unwind record covers), `extent_exact`, `entry_size` (bytes of the returning sequence), `returned_constant` (unsigned, at the width the instruction writes; null for a bare return), `evidence` and, when only padding follows the entry, `body_erased`.
+  - `frame_never_built`: the unwind record has the stack frame in place within the bytes that now return, or, on 32-bit Arm, says that the function saves registers.
+  - `unreachable_body`: the record has no frame that early, but at least 16 bytes of code follow that no other function start, symbol, relocated pointer or direct branch enters.
+- `excluded` (optional): entries that return at once but were not reported, counted by reason: `second_entry_point`, `symbol_smaller_than_extent`, `entered_by_branch`, `only_padding_follows`.
+- `entries_not_assessed` (optional): entries that return at once whose unwind record could not settle the question.
+
+The 32-bit Arm table (`.ARM.exidx`) stores function starts and no lengths, and
+linkers fold neighbours with the same unwind word into one row. `extent_size`
+is therefore the distance to the next known start (`extent_exact` is false),
+only functions whose row describes saved registers are claimed, and a folded
+function is seen only when a symbol or a relocated function pointer names it.
+
+`tls_certificate_check` appears when the file contains both of the strings
+`ssl_client` and `ssl_server`. It answers for BoringSSL's session certificate
+verification, found without symbols as the member of a method table (at least
+four consecutive relocated function pointers) whose body refers to both
+strings.
+
+- `state`: `present` (found, and its entry is not a stub), `stubbed` (found, and listed by `stubbed_functions`), `not_found` or `not_assessed`. `present` does not say that the check is correct, and `not_found` does not say that it is missing.
+- `reason`: for `not_found`, `no_function_references_both_strings` (also the result when a patch overwrote the whole body) or `referencing_function_not_in_a_method_table` (OpenSSL); for `not_assessed`, the reason of `stubbed_functions`, `android_packed_relocations_undecoded`, or `entry_returns_but_stub_not_confirmed`.
+- `evidence`, `functions`, `function_count`: how the function was recognised, and at most eight records of `{address, state, table_slot, table_run_length, returned_constant?}`.
+- `stubbed_method_table_members`, `stubbed_method_table_member_count` (with `not_found` only): stubbed functions that some method table points to. One of them may be the overwritten check, which the file no longer shows.
+
+Neither block can see hooks installed at run time, an edit past a function's
+entry, or a changed caller.
+
 ### Embedded library identification (`embedded_libraries`)
 
 ELF, PE and Mach-O. One record per embedded library or runtime that leaves no
@@ -827,6 +873,23 @@ evidence", never as "verified not a framework":
 
 - `version` is present only when the named evidence pins one; hashes that
   no published table maps to a version are reported as hashes in `evidence`.
+- The Flutter engine embeds its own revision and its Skia revision as bare
+  40-character strings. `blint/data/flutter_engines.json` maps every engine
+  revision in Flutter's published release lists to its releases and to the
+  `skia_revision` of its `DEPS` file, and
+  `tests/scripts/generate_flutter_engines.py` regenerates it. A known engine
+  revision is labelled `Flutter engine revision`. When one release ships it,
+  that release is the `version`. When several do (3.41.0 and 3.41.1 share an
+  engine), there is no `version` and the evidence lists the candidates. A
+  known Skia revision is labelled too and becomes a nested `skia` record
+  whose version is the commit. Any other hash stays in the unlabelled entry
+  and gives no version: a release newer than the table, a build from the main
+  branch or a private engine. The Dart version never stands in for the
+  Flutter one, because several releases share it.
+- Engines before Flutter 3.24 export no `InternalFlutterGpu_*` names. They
+  are identified when a released engine revision and that engine's own Skia
+  revision are both embedded, which holds back to 1.12. The 1.0.0 engine
+  embeds neither and is not identified.
 - `static: true` marks a framework found inside a host library (a nested
   identification, carried in the host record's `nested` list).
 - TLS grades (H4/J2): OpenSSL is identified by the `OPENSSL_VERSION_TEXT`
@@ -842,7 +905,7 @@ evidence", never as "verified not a framework":
   properties and adding one `blint:identification:evidence` property
   per evidence entry plus `blint:hint:file_name`. Files that merely bundle
   a framework statically keep their own component: a copy with exact
-  evidence (the Dart VM and BoringSSL inside `libflutter.so`, or a
+  evidence (the Dart VM, Skia and BoringSSL inside `libflutter.so`, or a
   re-exported `BORINGSSL_*` surface) is a child component whose bom-ref is
   scoped by the host's, and weaker evidence is a
   `blint:identification:<framework>` property. App-level facts ride the
@@ -850,6 +913,17 @@ evidence", never as "verified not a framework":
   distinct NDK note versions per ABI, per ground rule 36;
   `blint:hermes_bytecode_version`: the Hermes bytecode header version of
   each bundle).
+
+- An ELF file scanned on its own (`blint sbom -i <dir>`) keeps its
+  `pkg:generic/<file name>` component and depends on the framework's
+  component, which has the same nested children as in an app and no `abi`
+  qualifier. In an app the library is known only through the app, so the
+  framework can take its place; here the file is what was scanned, and
+  replacing it would change the bom-ref that names it. OpenSSL, BoringSSL and
+  NSS records make no framework component on this path. The crypto inventory
+  and the vendored-banner layer report those libraries, and they do not take
+  the banner of the headers a program was compiled against for a library it
+  carries.
 
 The committed evidence fixtures (`tests/data/android/<framework>-evidence.json`)
 carry the corpus side of every detector, with the extracting command and the
@@ -876,7 +950,7 @@ identity, and lands in the SBOM in one of three shapes:
   duplicates the match for its own project, which the APK path already
   emits. Drops are counted in the host's
   `blint:blintdb:superseded_by_framework` property (`<framework>:<project>`).
-  The standalone binary path emits no framework components, so there only a
+  The standalone binary path emits no TLS framework component, so there only a
   contradiction drops a match (`internal:blintdb_superseded_by_framework`).
 - **Refused:** an `openssl` match on a host whose SONAME is `libcrypto.so`
   or `libssl.so` (vendor-prefixed ones included) needs one of OpenSSL 3's

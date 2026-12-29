@@ -42,7 +42,12 @@ from blint.db import (
     detect_binaries_utilized,
     normalize_binary_name,
 )
-from blint.lib.android import build_app_dex_callgraph, collect_app_metadata
+from blint.lib.android import (
+    IDENTIFICATION_EVIDENCE,
+    build_app_dex_callgraph,
+    collect_app_metadata,
+    framework_component,
+)
 from blint.lib.android_blintdb import screen_standalone_matches
 from blint.lib.android_services import detect_services
 from blint.lib.banners import detect_vendored_banners
@@ -1147,6 +1152,24 @@ def merge_duplicate_file_state(existing: Component, duplicate: Component) -> Non
             ]
         elif current.value not in rank or rank[new_value] < rank[current.value]:
             current.value = new_value
+    # Two files can carry one framework release: the children and the
+    # identification evidence of either file belong to the component.
+    known_refs = {child.bom_ref.root for child in existing.components or [] if child.bom_ref}
+    if new_children := [
+        child
+        for child in duplicate.components or []
+        if child.bom_ref and child.bom_ref.root not in known_refs
+    ]:
+        existing.components = (existing.components or []) + new_children
+    known_evidence = {
+        p.value for p in existing.properties or [] if p.name == IDENTIFICATION_EVIDENCE
+    }
+    if new_evidence := [
+        p
+        for p in duplicate.properties or []
+        if p.name == IDENTIFICATION_EVIDENCE and p.value not in known_evidence
+    ]:
+        existing.properties = (existing.properties or []) + new_evidence
 
 
 def _add_to_parent_component(
@@ -1419,6 +1442,12 @@ def process_exe_file(
     """
     if is_wasm_file(exe):
         return []
+    from blint.lib.crypto_cbom import (
+        link_crypto_libraries,
+        register_crypto_block,
+        signature_components,
+    )
+
     export_prefixes = export_prefixes or []
     metadata: dict[str, Any] = parse(exe, disassemble=disassemble, sdk_path=sdk_path)
     parent_component: Component = default_parent([exe], symbols_purl_map)
@@ -1915,6 +1944,18 @@ def process_exe_file(
         if embedded.get("cpe"):
             embedded_component.cpe = embedded["cpe"]
         lib_components.append(embedded_component)
+    # The framework or runtime an ELF file is (blint.lib.framework_ident): the
+    # component an Android app's copy of the same library gets, with the same
+    # nested children. An app's library is known only through its app, so
+    # there it takes the file's place; here the file is what was scanned, so
+    # the file keeps its component and depends on the framework.
+    crypto_block = metadata.get("crypto")
+    for record in metadata.get("frameworks") or []:
+        if (framework := framework_component(record, exe)) is None:
+            continue
+        if crypto_block:
+            crypto_block = link_crypto_libraries(crypto_block, framework)
+        lib_components.append(framework)
     # Banner-shaped strings the artifact's symbols do not corroborate are
     # mentions, not dependencies (F2b.2: assetutil's stale "deflate 1.2.5"
     # while linking libz.1.dylib at 1.2.12). Recorded on the parent so the
@@ -2016,14 +2057,9 @@ def process_exe_file(
     # seen in several binaries is one asset with every occurrence. The
     # signature assets are per-binary (each file carries its own), so
     # they join this binary's components and ride the parent link.
-    if metadata.get("crypto"):
-        from blint.lib.crypto_cbom import (
-            register_crypto_block,
-            signature_components,
-        )
-
-        register_crypto_block(exe, metadata["crypto"])
-        lib_components += signature_components(metadata["crypto"], exe)
+    if crypto_block:
+        register_crypto_block(exe, crypto_block)
+        lib_components += signature_components(crypto_block, exe)
     if lib_components:
         track_dependency(dependencies_dict, parent_component, lib_components)
     return lib_components
