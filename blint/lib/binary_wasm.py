@@ -514,6 +514,12 @@ def parse_wasm_metadata(
     metadata["wasm_debug_info_present"] = "debug_info_present" in (
         format_detection.get("signals") or []
     )
+    bytecode_vm = (wasm_analysis.get("detections") or {}).get("bytecode_vm") or {}
+    metadata["wasm_bytecode_vm"] = {
+        "detected": bool(bytecode_vm),
+        "encoded_fetch": bool(bytecode_vm.get("encoded_fetch")),
+        "interpreter_count": bytecode_vm.get("interpreter_count", 0),
+    }
     call_graph = report.get("call_graph") or {}
     edge_kind_counts = Counter(
         str(edge.get("kind", "unknown"))

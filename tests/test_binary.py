@@ -558,6 +558,32 @@ def test_parse_wasm_dos003_loop_grow_evidence():
     assert finding["evidence"]["loop_memory_grow_ops"] > 0
 
 
+@pytest.mark.parametrize("encoded", [True, False])
+def test_parse_wasm_bytecode_vm(encoded):
+    # Both fixtures dispatch over a br_table in a loop. Only the encoded one
+    # XORs each opcode with a value derived from its address.
+    name = "bytecode-vm-encoded.wasm" if encoded else "bytecode-vm-plain.wasm"
+    metadata = parse(str(Path(__file__).parent / "data" / name))
+    assert metadata["wasm_bytecode_vm"] == {
+        "detected": True,
+        "encoded_fetch": encoded,
+        "interpreter_count": 1,
+    }
+    assert "vm.bytecode-interpreter" in metadata["wasm_analysis"]["capabilities"]
+    finding_ids = {f["id"] for f in metadata["wasm_analysis"]["findings"]}
+    assert ("WASM-VM-011" in finding_ids) is encoded
+
+
+def test_parse_wasm_without_bytecode_vm(tmp_path):
+    wasm_file = tmp_path / "debug.wasm"
+    wasm_file.write_bytes(_debug_wasm_module())
+    assert parse(str(wasm_file))["wasm_bytecode_vm"] == {
+        "detected": False,
+        "encoded_fetch": False,
+        "interpreter_count": 0,
+    }
+
+
 def _debug_wasm_module():
     """A minimal core module carrying DWARF custom sections."""
 

@@ -2777,18 +2777,18 @@ zstd = ["backports-zstd (>=1.0.0) ; python_version < \"3.14\""]
 
 [[package]]
 name = "wasm-tools"
-version = "2.2.0"
+version = "2.3.0"
 description = "A pure-Python WebAssembly binary parser, disassembler, and structured analysis library"
 optional = false
 python-versions = ">=3.10"
 groups = ["main"]
 files = [
-    {file = "wasm_tools-2.2.0-py3-none-any.whl", hash = "sha256:962704991bf7b2346d498f3b12d509cd55ad922c6dabc47658d3c295cf2869c9"},
-    {file = "wasm_tools-2.2.0.tar.gz", hash = "sha256:2453fbae76a802b4b7198991e862cdd5b87d34dc565d7e84b84bf4a143a513d3"},
+    {file = "wasm_tools-2.3.0-py3-none-any.whl", hash = "sha256:5533703ea4cb5138522f1ae07eacdaab8df02ea270ce5d2f91cfe98cbf76ae34"},
+    {file = "wasm_tools-2.3.0.tar.gz", hash = "sha256:2830bcaf0f320e2b860558153865468c415e06a957d00e3922f596866a7dd6b3"},
 ]
 
 [package.extras]
-dev = ["pytest (>=9.0.3)", "pytest-cov (>=7.1.0)"]
+dev = ["pyrefly (>=1.5.0,<1.6.0)", "pytest (>=9.0.3)", "pytest-cov (>=7.1.0)"]
 
 [extras]
 dev = ["flake8", "jsonschema", "pyinstaller", "pylint", "pyrefly", "pytest", "pytest-cov", "ruff"]
@@ -2797,4 +2797,4 @@ extended = ["appthreat-nyxstone"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.10,<3.16"
-content-hash = "463ff323360a5b95b193aa7d597aed539eb204ec51ff05f17f9a5498bfd97b03"
+content-hash = "a9b85ee6ee691dc1a9c465791c96a300b0ab37f62fa3c6eaf05260dc19e568e4"

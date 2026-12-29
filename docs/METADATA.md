@@ -581,6 +581,7 @@ WASM (WebAssembly) binaries are parsed via `wasm_tools` and then normalized into
 | `wasm_isa_capabilities`   | Sorted `isa.*` instruction-set capability tokens (e.g. `isa.simd`, `isa.gc`, `isa.memory64`).     | Added with wasm-tools 2.1; derived from decoded opcodes, type definitions, and memory limits.                               |
 | `wasm_types_summary`      | Type-section digest: `total` plus per-kind counts (`func`, `struct`, `array`).                    | Added with wasm-tools 2.1; GC composite types decoded from plain and rec-group entries.                                     |
 | `wasm_debug_info_present` | `true` when the module still carries DWARF (`.debug_*`) custom sections.                          | Added with wasm-tools 2.1; mirrors the `debug_info_present` format signal.                                                  |
+| `wasm_bytecode_vm`        | Bytecode interpreter digest: `detected`, `encoded_fetch`, `interpreter_count`.                    | Added with wasm-tools 2.3; the functions are in `wasm_analysis.detections.bytecode_vm`.                                     |
 | `build_info`              | WASI runtime/variant and JS-interface hints (see below), plus toolchain and component version.    | `wasi_variants` use `preview1`/`preview2`/`preview3`/`legacy`.                                                              |
 | `errors`                  | blint-level error list for WASM parsing.                                                          | Set when parser reports issues or parse fails. A parser crash names the wasm-tools version.                                                      |
 
@@ -593,7 +594,7 @@ The `build_info` block for WASM binaries is assembled from the parser detections
 
 For Component Model binaries, `module_version` carries the raw 32-bit header value (for example `65549` = component version 13, layer 1) rather than the core-module version `1`, and the section lists in both the metadata and `*-wasm-report.json` are aggregations across all nested core modules, with each entry carrying a `core_module` index.
 
-The findings computed by the `wasm_tools` analysis layer (`WASM-CAP-001` through `WASM-STR-007`, plus `WASM-ISA-008`) are passed through into blint's findings output (`findings.json` and the console/HTML report). Each finding keeps its stable `WASM-*` id and severity (they top out at `high`, so CI builds that fail only on `critical` findings are unaffected), maps the upstream `remediation` text to `description`, and carries `confidence` plus the parser `evidence` dict. These findings are checks, not reviews: they appear even when runs are invoked with `--no-reviews`.
+The findings computed by the `wasm_tools` analysis layer (`WASM-CAP-001` through `WASM-STR-007`, plus `WASM-ISA-008` and `WASM-VM-011`) are passed through into blint's findings output (`findings.json` and the console/HTML report). Each finding keeps its stable `WASM-*` id and severity (they top out at `high`, so CI builds that fail only on `critical` findings are unaffected), maps the upstream `remediation` text to `description`, and carries `confidence` plus the parser `evidence` dict. These findings are checks, not reviews: they appear even when runs are invoked with `--no-reviews`.
 
 ##### The module's memory-safety posture (`wasm_posture`)
 
@@ -648,12 +649,16 @@ With wasm-tools 2.1, `WASM-DOS-003` fires only when a `memory.grow` executes ins
 
 #### wasm-tools 2.1 attributes
 
-blint requires wasm-tools 2.1 and surfaces its new report attributes as follows:
+These attributes were added with wasm-tools 2.1:
 
 - **Instruction-set capability tokens.** The analysis `capabilities` list gains `isa.*` tokens derived from decoded opcodes, type definitions, and memory limits: `isa.simd`, `isa.relaxed-simd`, `isa.atomics`, `isa.gc`, `isa.function-references`, `isa.tail-call`, `isa.memory64`, `isa.wide-arithmetic`, `isa.legacy-exceptions`, and `isa.exceptions`. blint re-exports the `isa.*` subset as `wasm_isa_capabilities` and also uses `isa.memory64` to classify `machine_type` when a module imports its 64-bit memory (Emscripten-style) instead of defining it in the memory section.
 - **GC type decoding.** Type-section entries now decode GC composite types, including rec groups that expand one entry per member of the group's type-index slots. Each `types[]` entry in `*-wasm-report.json` carries a `kind` (`func`, `struct`, or `array`); `struct`/`array` entries carry no signature. blint summarizes this as `wasm_types_summary` (`total`, `func`, `struct`, `array`, plus a key for any further kind a newer wasm-tools decodes, so the per-kind counts always sum to `total`), and the mere presence of composite types raises the `isa.gc` capability.
 - **Legacy exception handling.** The pre-renumbering `try`/`catch`/`catch_all`/`rethrow`/`delegate` opcodes still emitted by older toolchains now decode (raising `isa.legacy-exceptions`) instead of surfacing as unknown opcodes; the current `try_table`/`throw`/`throw_ref` form raises `isa.exceptions`.
 - **DWARF awareness.** `.debug_*` custom sections are detected and raise a `debug_info_present` signal in `analysis.detections.format.signals`; printable strings from a `.debug_str` section are appended to the report `strings` with a `source: "custom:.debug_str"` label and a separate 250-entry budget. Secret/IoC detection (and therefore `WASM-STR-007` and `wasm_strings_summary`) still considers data-segment strings only. blint surfaces the signal as the `wasm_debug_info_present` boolean.
+
+#### wasm-tools 2.3 attributes
+
+blint requires wasm-tools 2.3, which detects functions that interpret bytecode. The imports and strings of such a module describe only part of what it does. blint summarizes the detection as `wasm_bytecode_vm`, and the capability list in `wasm_analysis` gains `vm.bytecode-interpreter`. The finding `WASM-VM-011` is reported when `encoded_fetch` is true, which means that every opcode is XORed with a value derived from its own address. Its severity is `medium`, or `high` when the module also carries a packed segment. Ordinary interpreters such as QuickJS and SQLite are detected without a finding.
 
 WASM binaries also receive common derived fields like `hashes`, `import_dependencies`, `llvm_target_tuple` (for example `wasm32-unknown-unknown`), `security_properties`, and `binary_composition`.
 
