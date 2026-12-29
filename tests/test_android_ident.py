@@ -178,8 +178,13 @@ def test_r2_corpus_libcxx_identifies_and_app_lib_does_not():
         assert not (transcoder_meta.get("frameworks") or [])
 
 
-def test_r1_flutter_engine_identifies_with_nested_dart_and_hashes_only():
-    """The engine record: symbols + Dart string; hashes stay hashes."""
+def test_r1_flutter_engine_identifies_with_its_release_dart_and_skia():
+    """The engine record: its release, the Dart VM and the Skia revision.
+
+    The two hashes are llvm-strings' from the localsend library. At the
+    flutter/flutter tag 3.41.9, bin/internal/engine.version is 42d3d75a...
+    and DEPS states skia_revision a183ded9...
+    """
     evidence = _load_evidence("flutter-engine")
     blint = evidence["evidence"]["blint_parse"]
     strings = blint["string_evidence"]
@@ -193,16 +198,19 @@ def test_r1_flutter_engine_identifies_with_nested_dart_and_hashes_only():
     records = identify_frameworks(parsed, metadata)
     assert [r["framework"] for r in records] == ["flutter-engine"]
     record = records[0]
-    # No version on the engine: the bare hashes map to no published release.
-    assert "version" not in record
+    assert record["version"] == "3.41.9"
     # The nested Dart VM carries the version from its own string.
     nested = record.get("nested") or []
-    assert [n["framework"] for n in nested] == ["dart-sdk"]
+    assert [n["framework"] for n in nested] == ["dart-sdk", "skia"]
     assert nested[0]["version"] == strings["dart_vm_version"][0].split(" ")[0]
     assert nested[0]["static"] is True
-    # The hashes ride as evidence values, never as the component version.
-    hash_evidence = [e for e in record["evidence"] if "40-hex" in e["what"]]
-    assert hash_evidence and "42d3d75a" in hash_evidence[0]["value"]
+    assert nested[1]["version"] == "a183ded9ad67d998a5b0fe4cd86d3ef5402ffb45"
+    assert nested[1]["static"] is True
+    # Each hash is labelled, so none is left in the unlabelled entry.
+    values = {e["what"]: e["value"] for e in record["evidence"]}
+    assert values["Flutter engine revision"] == "42d3d75a56efe1a2e9902f52dc8006099c45d937"
+    assert values["Skia revision"] == "a183ded9ad67d998a5b0fe4cd86d3ef5402ffb45"
+    assert not any("40-hex" in what for what in values)
 
 
 def test_r1_flutter_app_is_hint_only_with_the_snapshot_hash():
@@ -254,8 +262,8 @@ def test_r2_corpus_libflutter_nests_dart_and_libapp_stays_hint_only():
         assert [r["framework"] for r in records] == ["flutter-engine"]
         name, version, purl = framework_identity(records[0], ["arm64-v8a"])
         assert name == "flutter_engine"
-        assert version == ""
-        assert purl == "pkg:github/flutter/flutter?abi=arm64-v8a"
+        assert version == "3.41.9"
+        assert purl == "pkg:github/flutter/flutter@3.41.9?abi=arm64-v8a"
         assert records[0]["nested"][0]["version"] == "3.11.5"
 
         libapp_meta = parse(libapp_path)
@@ -445,7 +453,7 @@ def test_r1_boringssl_inside_the_flutter_engine_nests():
     records = identify_frameworks(parsed, {"dynamic_symbols": symbols})
     assert [r["framework"] for r in records] == ["flutter-engine"]
     nested = records[0].get("nested") or []
-    assert [n["framework"] for n in nested] == ["dart-sdk", "boringssl"]
+    assert [n["framework"] for n in nested] == ["dart-sdk", "skia", "boringssl"]
     # The nested copy never becomes a second top-level component.
     assert not any(r["framework"] == "boringssl" for r in records)
     # And the nested table builds its child identity.
