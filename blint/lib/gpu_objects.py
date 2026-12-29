@@ -47,7 +47,7 @@ MAX_FATBIN_CONTAINERS = 1024
 MAX_BUNDLE_ENTRIES = 4096
 MAX_BUNDLE_ID_LENGTH = 4096
 # Sections searched for the ROCm banner, and the most bytes searched.
-_ROCM_SECTION_PREFIXES = (".rodata", ".data.rel.ro")
+_ROCM_SECTION_PREFIXES = (".rodata", ".data")
 _ROCM_SEARCH_LIMIT = 64 * 1024 * 1024
 FATBIN_ENTRY_PTX = 1
 FATBIN_ENTRY_ELF = 2
@@ -114,7 +114,8 @@ AMDGPU_MACHS = {
 # a file format of its own, not a nested carrier, so it is not read
 # here.
 
-# The ROCm build banner libamdhip64 carries in its rodata; the dotted
+# The ROCm build banner libamdhip64 carries in its data sections (in
+# .data, inside the device code it embeds, in ROCm 6.4); the dotted
 # version of the HIP runtime the binary was built against.
 _ROCM_VERSION_STRING = re.compile(rb"roc-(\d+\.\d+\.\d+)")
 
@@ -227,7 +228,7 @@ def _needed_gpu_runtime(parsed_obj: Any) -> dict[str, Any]:
 
     The soname answers which family the binary needs. The dotted
     version is read only where the binary itself states it: libamdhip64
-    carries the ROCm build banner (``roc-6.4.4``) in its rodata, while
+    carries the ROCm build banner (``roc-6.4.4``) in its data, while
     the shared libcudart reads its number from the driver at run time
     and has no dotted version to find, so its version stays unset
     rather than invented from the soname.
@@ -261,7 +262,7 @@ def _needed_gpu_runtime(parsed_obj: Any) -> dict[str, Any]:
 def _rocm_version_of(parsed_obj: Any) -> str | None:
     """The dotted ROCm version of the build banner, when the image carries one.
 
-    Only rodata-like sections are searched, each up to a size bound.
+    Only data sections are searched, each up to a size bound.
     """
     try:
         for section in getattr(parsed_obj, "sections", []) or []:
