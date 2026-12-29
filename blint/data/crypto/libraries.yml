@@ -20,6 +20,11 @@
 # these is strong naming evidence, unlike a shared prefix such as EVP_.
 # A prefix that a fork shares with its parent (AWS-LC kept the
 # BORINGSSL_self_test export) must stay in symbol_prefixes.
+#
+# source_paths is for a library that compiles its own source file names into
+# the binary. The pattern matches the end of such a path, and min_files is how
+# many different files have to be named before the paths count: a program that
+# mentions the library quotes one, a program that carries it names many.
 
 libraries:
   - name: openssl
@@ -56,6 +61,16 @@ libraries:
     # from the fork) is the signal that names boringssl.
     banner_symbols: [BORINGSSL_self_test_all]
     symbol_prefixes: [BORINGSSL_, CRYPTO_is_AESNI_capable, EVP_]
+    # OPENSSL_PUT_ERROR passes __FILE__ to ERR_put_error, so every BoringSSL
+    # source file that can report an error leaves its own path in the binary,
+    # and a stripped static copy with hidden symbols keeps them all. The
+    # directories are Chromium's and Flutter's third_party/boringssl/src,
+    # AOSP's external/boringssl/src and gRPC's
+    # third_party/boringssl-with-bazel/src. Headers do not count: a program
+    # that only includes them can carry their names.
+    source_paths:
+      pattern: 'boringssl(?:-with-bazel)?[\\/]src[\\/](?:crypto|ssl)[\\/][\w.\\/-]{1,200}\.(?:c|cc)(?:\.inc)?'
+      min_files: 3
     fips:
       # The bcm section symbols exist only in FIPS builds; the BoringCrypto
       # string itself is embedded in non-FIPS builds too, so it marks

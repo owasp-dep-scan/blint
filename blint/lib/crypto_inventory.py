@@ -27,6 +27,11 @@ once the string is attributed to the first record whose banner symbol
 matches, and the evidence quotes the exact string so the attribution stays
 auditable.
 
+A library compiled with ``__FILE__`` in its error reporting leaves the paths of
+its own source files in the binary, and stripping does not remove them. Where a
+record states ``source_paths``, enough different implementation files, each the
+whole of a C string, are strong evidence (:func:`library_source_paths`).
+
 A library is reported only when strong evidence names it, or when a weak
 version string and the library's symbol prefixes appear together. A library
 named by nothing is not reported, and no identification comes from file or
@@ -110,6 +115,7 @@ def identify_libraries(
     metadata: dict,
     file_strings: list[str] | None = None,
     go_function_names: list[str] | None = None,
+    source_paths: dict[str, list[str]] | None = None,
 ) -> list[dict]:
     """Identify the crypto libraries a binary carries, with evidence.
 
@@ -136,7 +142,8 @@ def identify_libraries(
     only the strings its secret scan selects, which leaves most version
     banners out. ``go_function_names`` are the function names of a Go
     binary's pclntab, which name its crypto packages when no symbol
-    table survives.
+    table survives. ``source_paths`` are the library source files the file
+    names (:func:`library_source_paths`).
     """
     strings = [value for value in _string_values(metadata) if not _SECTION_NAME_RE.match(value)]
     seen_strings = set(strings)
@@ -149,7 +156,14 @@ def identify_libraries(
     dynamic_names = _dynamic_library_names(metadata)
     identified: list[dict] = []
     for record in _library_records():
-        identified_library = _identify_library(record, strings, symbols, dynamic_names, defined)
+        identified_library = _identify_library(
+            record,
+            strings,
+            symbols,
+            dynamic_names,
+            defined,
+            (source_paths or {}).get(record["name"]),
+        )
         if identified_library:
             identified.append(identified_library)
     go_record = _identify_go(metadata, symbols | set(go_function_names or []))
@@ -195,6 +209,7 @@ def _compile_record(entry: dict) -> dict[str, Any] | None:
         "fips_rules": _compiled(entry.get("fips") or [], _compile_fips_rule),
         "sonames": tuple(entry.get("sonames") or []),
         "version_number": entry.get("version_number") or None,
+        "source_paths": _compile_source_paths(entry.get("source_paths")),
     }
 
 
@@ -251,6 +266,20 @@ def _compile_fips_rule(entry: dict) -> dict[str, Any] | None:
     return {"re": compiled, "module": entry.get("module")}
 
 
+def _compile_source_paths(entry: dict | None) -> dict[str, Any] | None:
+    """Compile a source_paths entry; the pattern runs over file bytes.
+
+    The path has to end where the C string does, so a NUL follows it.
+    """
+    compiled = _compile_pattern((entry or {}).get("pattern"))
+    if not entry or not compiled:
+        return None
+    return {
+        "re": re.compile(b"(?:" + compiled.pattern.encode("ascii") + rb")(?=\x00)"),
+        "min_files": int(entry.get("min_files") or 1),
+    }
+
+
 def _compile_pattern(pattern: str | None) -> re.Pattern | None:
     if not pattern:
         return None
@@ -267,6 +296,7 @@ def _identify_library(
     symbols: set[str],
     dynamic_names: list[tuple[str, str]],
     defined: set[str] | None = None,
+    source_paths: list[str] | None = None,
 ) -> dict[str, Any] | None:
     """Match one library record against the binary's content.
 
@@ -303,6 +333,7 @@ def _identify_library(
     for rule in record["banner_rules"]:
         _match_banner_rule(rule, strings, defined, evidence, version_candidates)
     evidence.extend(_provider_evidence(record, strings))
+    evidence.extend(_source_path_evidence(record, source_paths or []))
     evidence.extend(
         _dependency_evidence(record, dynamic_names, _soname_is_unique(record))
     )
@@ -517,6 +548,25 @@ def _provider_evidence(record: dict[str, Any], strings: list[str]) -> list[dict]
     detail = f"provider name(s) {', '.join(repr(name) for name in found)} present"
     return [
         {"kind": "marker", "strength": "weak", "detail": detail, "source": "strings"}
+    ]
+
+
+def _source_path_evidence(record: dict[str, Any], paths: list[str]) -> list[dict]:
+    """Record the library's own source files the binary names.
+
+    Fewer files than the record asks for is a mention, not a copy, and adds
+    no evidence.
+    """
+    rule = record.get("source_paths")
+    if not rule or len(paths) < rule["min_files"]:
+        return []
+    return [
+        {
+            "kind": "source-path",
+            "strength": "strong",
+            "detail": f"{len(paths)} source file path(s) of the library, such as '{min(paths)}'",
+            "source": "strings",
+        }
     ]
 
 
@@ -993,6 +1043,66 @@ def version_strings(path: str | None) -> list[str]:
                 data.close()
     except OSError:
         return []
+
+
+# What may stand before the matched part of a source path: a relative or
+# absolute directory with no space, which text around a quoted path would have.
+_SOURCE_DIRECTORY_RE = re.compile(rb"(?:[\w.+@~:\\/-]*[\\/])?")
+# Line breaks and tabs separate entries of an embedded file list. A compiled-in
+# path follows the NUL of the previous string or binary data.
+_TEXT_SEPARATORS = frozenset(b"\t\n\r")
+
+
+def library_source_paths(path: str | None) -> dict[str, list[str]]:
+    """The source files of each library the file's bytes name, by library.
+
+    Only records with ``source_paths`` are searched. A path counts when it is
+    a whole C string: a URL, a sentence or a file list that contains one does
+    not. The part from the library's directory on is listed, once and sorted.
+    A file that cannot be read gives an empty dict.
+    """
+    rules = {
+        record["name"]: record["source_paths"]
+        for record in _library_records()
+        if record["source_paths"]
+    }
+    if not path or not rules:
+        return {}
+    import mmap
+
+    try:
+        with open(path, "rb") as handle:
+            try:
+                data = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)
+            except ValueError:
+                return {}
+            try:
+                limit = min(len(data), MAX_VERSION_SCAN_BYTES)
+                return {
+                    name: found
+                    for name, rule in rules.items()
+                    if (found := _scan_source_paths(data, limit, rule["re"]))
+                }
+            finally:
+                data.close()
+    except OSError:
+        return {}
+
+
+def _scan_source_paths(data, limit: int, pattern: re.Pattern) -> list[str]:
+    found: set[str] = set()
+    for hit in pattern.finditer(data, 0, limit):
+        floor = max(0, hit.start() - MAX_PATTERN_STRING_LENGTH)
+        start = hit.start()
+        while start > floor and 0x20 <= data[start - 1] < 0x7F:
+            start -= 1
+        if start and (0x20 <= data[start - 1] < 0x7F or data[start - 1] in _TEXT_SEPARATORS):
+            continue
+        directory = bytes(data[start : hit.start()])
+        if b"://" in directory or not _SOURCE_DIRECTORY_RE.fullmatch(directory):
+            continue
+        found.add(hit.group().decode("ascii"))
+    return sorted(found)
 
 
 def _scan_version_strings(data, limit: int) -> list[str]:
