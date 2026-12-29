@@ -1,0 +1,38 @@
+docs/METADATA.md
+  s_83f4f23ad76b12::t_dcc563e219ee57 584,597,652,659-661
+  s_83f4f23ad76b12::t_4ddd8eefe3a2d9 662
+tests/test_binary.py
+  s_83f4f23ad76b12::t_dcc563e219ee57 561-586
+blint/lib/binary_wasm.py
+  s_83f4f23ad76b12::t_dcc563e219ee57 517-522
+pyproject.toml
+  s_83f4f23ad76b12::t_dcc563e219ee57 25
+blint/lib/cache.py
+  s_83f4f23ad76b12::t_dcc563e219ee57 108-111
+poetry.lock
+  s_bd6432572bb3c2::t_51edc49710342b 2780,2786-2787,2791,2800
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "13568ddd76dc5dc179df4250a8136da3f0008370",
+  "prompts": {},
+  "sessions": {
+    "s_83f4f23ad76b12": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a76bed30-cc14-4a26-8a8a-0b488f40a420",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    },
+    "s_bd6432572bb3c2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6b30c471-0558-43b2-a7f6-5da06e1a2b5e",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
