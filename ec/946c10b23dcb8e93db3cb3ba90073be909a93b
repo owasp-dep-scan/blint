@@ -1,0 +1,39 @@
+blint/lib/binary.py
+  s_83f4f23ad76b12::t_2277270884350f 208
+  s_83f4f23ad76b12::t_9ee2e366ce3889 1470-1471
+tests/test_macos_bundle.py
+  s_83f4f23ad76b12::t_aa8ed1ad048b35 19
+  s_83f4f23ad76b12::t_861af4b3cc7694 292-317
+blint/data/annotations/review_device_inspection.yml
+  s_83f4f23ad76b12::t_5f42a38e8d55ff 1-18
+blint/data/annotations/review_symbols_macho_inspection.yml
+  s_83f4f23ad76b12::t_48405ad66684f0 1-77
+blint/lib/binary_reviews.py
+  s_83f4f23ad76b12::t_a0d53d13c285f8 16-19,592-594
+blint/lib/device_inspection.py
+  s_83f4f23ad76b12::t_5cff06afb976a0 1-212
+blint/lib/macos_bundle.py
+  s_83f4f23ad76b12::t_eb28944384745b 116,442,458,462-466,472-474,491-515
+docs/METADATA.md
+  s_83f4f23ad76b12::t_b5475081d924b9 488-495,498
+docs/RULES.md
+  s_83f4f23ad76b12::t_977d3812986c0c 467-473
+tests/test_device_inspection.py
+  s_83f4f23ad76b12::t_057688eb9ef965 1-157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ec946c10b23dcb8e93db3cb3ba90073be909a93b",
+  "prompts": {},
+  "sessions": {
+    "s_83f4f23ad76b12": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a76bed30-cc14-4a26-8a8a-0b488f40a420",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
