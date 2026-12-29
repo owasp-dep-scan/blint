@@ -13,6 +13,9 @@ from pathlib import Path
 import lief
 import pytest
 
+from blint.config import BlintOptions
+from blint.lib.analysis import initialize_rules, run_checks
+from blint.lib.binary import parse
 from blint.lib.stubbed_functions import (
     MAX_STUB_RECORDS,
     _decode_arm32_entry,
@@ -676,7 +679,36 @@ def test_tls_stub_that_the_detector_rejects_is_not_called_present():
     assert block["reason"] == "entry_returns_but_stub_not_confirmed"
 
 
-# ---------------------------------------------------------------- robustness
+# ------------------------------------------------------- rules and robustness
+
+
+def _findings(tmp_path, image):
+    path = tmp_path / "libsample.so"
+    path.write_bytes(image)
+    metadata = parse(str(path))
+    initialize_rules(BlintOptions())
+    found = {item["id"]: item for item in run_checks(str(path), metadata)}
+    return metadata, {key: value for key, value in found.items() if "STUBBED" in key}
+
+
+@ALL
+def test_rules_on_a_parsed_file(arch, tmp_path):
+    metadata, findings = _findings(tmp_path, tls_image(arch, CLEAN[arch]))
+    assert metadata["tls_certificate_check"]["state"] == "present"
+    assert findings == {}
+    metadata, findings = _findings(tmp_path, tls_image(arch, RETURN_ZERO[arch]))
+    assert metadata["stubbed_functions"]["functions"][0]["name"] == "sub_1100"
+    assert sorted(findings) == ["CHECK_STUBBED_FUNCTIONS", "CHECK_STUBBED_TLS_VERIFY"]
+    assert findings["CHECK_STUBBED_TLS_VERIFY"]["severity"] == "high"
+    assert "0x1100" in findings["CHECK_STUBBED_TLS_VERIFY"]["title"]
+    assert "returns the constant 0" in findings["CHECK_STUBBED_TLS_VERIFY"]["title"]
+    assert findings["CHECK_STUBBED_FUNCTIONS"]["severity"] == "medium"
+    assert "1 function: sub_1100 at 0x1100" in findings["CHECK_STUBBED_FUNCTIONS"]["title"]
+
+
+def test_erased_check_fires_only_the_general_rule(tmp_path):
+    _, findings = _findings(tmp_path, tls_image("arm64", RETURN_ZERO["arm64"], erase=True))
+    assert sorted(findings) == ["CHECK_STUBBED_FUNCTIONS"]
 
 
 @ALL
