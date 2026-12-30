@@ -187,10 +187,9 @@ path below the scan root (`lib/libfoo.a(member.o)`), so the BOM does not
 record the layout of the machine that produced it. A relocatable object (an ELF `ET_REL` file, a Mach-O
 `MH_OBJECT` or a COFF `.obj`) has no load segments and no virtual
 addresses, so its occurrences carry the file offset of the symbol's own
-section plus the symbol value, the section name, and no `vaddr`. The
-format parser keeps no symbol table for a COFF object, so the crypto
-block reads the defined and undefined symbols of the COFF symbol table
-itself. Library records come per member: the member that carries the
+section plus the symbol value, the section name, and no `vaddr`. For a
+COFF object the crypto block reads the raw external names of the COFF
+symbol table itself, in place of the normalised lists in the metadata. Library records come per member: the member that carries the
 naming evidence (Mbed TLS's `version.c.o`, every Nettle member through
 the unique `nettle_` prefix) names the library, and the CBOM keeps one
 library component for all of them. For provides links the members of

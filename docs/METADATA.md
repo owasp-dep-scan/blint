@@ -391,6 +391,37 @@ PE (Portable Executable) files are the standard for Windows.
 
 In the case of ARM64X, a single PE file encapsulates ARM64 and ARM64EC architectures. For `ARM64EC` nested PE binaries, an additional attribute `nested_binary` would contain the information such as `exports`, `exceptions`, `functions`, `ctor_functions`, and `dotnet_dependencies`.
 
+### For COFF Object Files
+
+A COFF object (`.obj`, `.o`, or a member of a static `.lib`) is compiler output that no linker has processed. It has sections, relocations and a symbol table, but no optional header, import table or addresses. blint reads the ordinary format and the `/bigobj` format.
+
+- **Identity:** `binary_type` is `COFF`, `exe_type` is `coffobject`, and `machine_type` and `machine_type_value` are spelled as for a PE. `is_bigobj`, `num_sections`, `num_symbols` (auxiliary records included) and `time_date_stamps` come from the file header. `llvm_target_tuple` names a Windows target. MinGW objects have the same header, so they get the same `-msvc` triple.
+- **`sections`:** `name` (long names resolved from the string table), `raw_size`, `virtual_size`, `entropy`, `characteristics`, `alignment` in bytes when the header states one, and `relocation_count`. There is no `virtual_address`.
+- **`symtab_symbols`:** `name`, `raw_name` when demangling changed it, `value`, `size`, `id` (the section name, or `UNDEFINED`, `ABSOLUTE` or `DEBUG`), `base_type`, `complex_type`, `storage_class` and `is_imported`.
+- **`functions`:** the functions the object defines, each with `section`, `section_index` (one-based, because many COMDAT sections share a name) and `section_offset` in place of an `address`. A symbol counts when the compiler typed it as a function, or when it is an external in a code section, because assemblers leave the type out.
+- **`imports`:** the undefined externals. `name` has the `__imp_` prefix removed, and on 32-bit x86 the calling convention decoration as well; `short_name` is the function alone, demangled; `raw_name` is the symbol as written; `weak` marks a weak external without a definition in the object. A weak symbol whose default is defined here is a function of the object and no import. An object names no library for an ordinary external. A name written as `MODULE$Function` does state one, so `__imp_SECUR32$LsaConnectUntrusted` becomes `SECUR32.dll::LsaConnectUntrusted` with `module` and `dynamic_function_resolution: true`. A module that already has an extension (`ntdll.dll$NtClose`) keeps it.
+- **`import_dependencies`:** the stated modules, and every other undefined external under `unattributed`, with `unattributed_symbol_count`.
+- **`security_properties`** is empty and `security_properties_scope` is `relocatable_object`. NX, ASLR, signing and the rest are decided when the object is linked and loaded, so no hardening check runs on an object and none is reported as passed. `binary_composition.linking_type` is `relocatable`.
+- **`coff_table_status`** (optional): the `sections`, `symbols` or `relocations` tables that were read only in part (`partial`), not at all (`unreadable`) or up to a bound (`truncated`). A name is cut at 64 KiB, and long names are left out once the listed ones add up to eight times the string table and 4 MiB, because many records can point at one long string. Each entry also appears in `analysis_coverage.degradations` as `coff_<table>_<state>`. When the tables cannot be parsed at all, the header fields are still reported.
+
+**Beacon Object Files (`bof`, optional).** A Beacon Object File is a COFF object written for an in-memory loader, a format Cobalt Strike introduced and other frameworks and standalone loaders accept. The block is present only when undefined symbols show that the object needs such a loader. One of these is required:
+
+- an exact name from the published loader headers: the 54 `Beacon*` functions of Cobalt Strike's `beacon.h`, or `AxAddScreenshot` and `AxDownloadMemory` from AdaptixC2;
+- an `__imp_MODULE$Function` symbol, a name no import library provides;
+- a `MODULE$Function` symbol without the prefix, in an object that also uses a loader function or defines the entry point `go` (`_go` on 32-bit x86).
+
+Objective-C runtime names such as `OBJC_CLASS_$_NSObject` have the same shape and are not read as a module and a function. An entry point called `go` proves nothing on its own, and neither does `toWideChar`. Functions the object defines are never evidence, because a loader's own source defines the same names.
+
+| Field | Meaning |
+| ----- | ------- |
+| `basis` | The kinds of evidence found: `loader_api`, `dynamic_function_resolution` or both. |
+| `loader_api` | The loader functions the object calls. |
+| `resolved_modules` | The modules named by `MODULE$Function` symbols. |
+| `resolved_function_count` | The number of those symbols. |
+| `entry_function` | The entry point, when the object defines it. |
+
+The `BEACON_OBJECT_FILE` review reports the block. The import and symbol reviews written for PE images run on every COFF object as well.
+
 ### For Mach-O Binaries
 
 Mach-O files are the standard for macOS, iOS, and other Apple operating systems.

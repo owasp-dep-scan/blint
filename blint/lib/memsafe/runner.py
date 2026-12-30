@@ -73,7 +73,7 @@ from blint.lib.memsafe.registry import (
 from blint.lib.similarity import function_fuzzy_hash
 from blint.logger import LOG
 
-_FORMATS = {"ELF": "elf", "PE": "pe", "MACHO": "macho", "WASM": "wasm"}
+_FORMATS = {"ELF": "elf", "PE": "pe", "MACHO": "macho", "WASM": "wasm", "COFF": "coff"}
 # Lists in the parsed metadata whose entries are functions with an address.
 _FUNCTION_LISTS = (
     "functions",
@@ -432,7 +432,20 @@ def analyze_binary(
     known = known_functions(metadata, arch)
 
     no_model = _no_model_detail(metadata, arch)
-    if no_model:
+    if primary.format == "coff":
+        # No rule has a measured precision on unlinked objects, whether or not
+        # their functions were disassembled. Their function list has offsets
+        # instead of addresses, so it is counted directly.
+        records.append(
+            _binary_level(
+                primary,
+                len(metadata.get("functions") or ()),
+                NotAssessedReason.PLATFORM_NOT_CLAIMED,
+                "no rule claims relocatable COFF objects",
+                budget,
+            )
+        )
+    elif no_model:
         records.append(
             _binary_level(
                 primary, len(known), NotAssessedReason.UNKNOWN_ARCHITECTURE, no_model, budget

@@ -35,6 +35,14 @@ from blint.lib.absint import (  # noqa: F401
     analyze_call_site_arguments,
     decode_pointer_string,
 )
+from blint.lib.binary_coff import (
+    COFF_BINARY_TYPE,
+    COFF_DISASSEMBLY_SKIPPED,
+    COFF_SECURITY_SCOPE,
+    add_coff_metadata,
+    add_unparsed_coff_metadata,
+    coff_claims_exceed_file,
+)
 
 # Re-exported so ``from blint.lib.binary import X`` keeps working for every
 # name this module used to define itself.
@@ -491,7 +499,7 @@ def construct_llvm_target_tuple(metadata: dict) -> str:
     elif "arm" in arch and endianness == "MSB":
         arch = "armeb"
     binary_type = metadata.get("binary_type")
-    if binary_type == "PE":
+    if binary_type in ("PE", COFF_BINARY_TYPE):
         os_str = "windows"
         vendor = "pc"
     elif binary_type == "MachO":
@@ -636,6 +644,12 @@ def construct_security_properties(metadata: dict, parsed_obj: lief.Binary) -> di
         )
         if gaps:
             metadata["security_properties_gaps"] = gaps
+    elif metadata.get("binary_type") == COFF_BINARY_TYPE:
+        # NX, PIE, signing and the rest are decided when the object is linked
+        # and loaded. An empty block claims neither a pass nor a failure, and
+        # the scope says why it is empty.
+        metadata["security_properties_scope"] = COFF_SECURITY_SCOPE
+        properties = {}
     else:
         properties = {
             "nx": metadata.get("has_nx", False),
@@ -668,6 +682,8 @@ def construct_binary_composition(metadata: dict, parsed_obj: lief.Binary) -> dic
     dependencies = metadata.get("dynamic_entries", [])
     if isinstance(parsed_obj, lief.ELF.Binary):
         composition["linking_type"] = "dynamic" if metadata.get("has_interpreter") else "static"
+    elif metadata.get("binary_type") == COFF_BINARY_TYPE:
+        composition["linking_type"] = "relocatable"
     else:
         composition["linking_type"] = "dynamic" if dependencies else "static"
     composition["dependency_count"] = len(dependencies)
@@ -1363,6 +1379,11 @@ def parse(
             # lief.parse auto-selects one slice of a universal binary; go
             # through the FatBinary so every slice is seen.
             parsed_obj = _parse_macho(exe_file, metadata)
+        elif lief.is_coff(exe_file) and coff_claims_exceed_file(exe_file):
+            # Parsing would allocate far more than the file holds; only the
+            # header is recorded below.
+            LOG.warning(f"The section headers of {exe_file} claim more data than the file has.")
+            parsed_obj = None
         else:
             parsed_obj = lief.parse(exe_file)
         if not parsed_obj:
@@ -1377,6 +1398,16 @@ def parse(
                     metadata["crypto"] = crypto_block
             except Exception as e:
                 LOG.exception(f"Caught {type(e)}: {e} while building the crypto block for {exe_file}.")
+            if add_unparsed_coff_metadata(exe_file, metadata):
+                # The header proves what the file is, so the coverage block can
+                # say that its tables were not read.
+                metadata["hashes"] = calculate_hashes(exe_file)
+                metadata["llvm_target_tuple"] = construct_llvm_target_tuple(metadata)
+                metadata["security_properties"] = {}
+                metadata["security_properties_scope"] = COFF_SECURITY_SCOPE
+                if disassemble:
+                    metadata["disassembly_skipped"] = COFF_DISASSEMBLY_SKIPPED
+                metadata["analysis_coverage"] = _build_analysis_coverage(metadata, disassemble)
             return metadata
         metadata["is_shared_library"] = is_shared_library(parsed_obj)
         # ELF Binary
@@ -1385,6 +1416,8 @@ def parse(
         elif isinstance(parsed_obj, lief.PE.Binary):
             # PE
             metadata = add_pe_metadata(exe_file, metadata, parsed_obj)
+        elif isinstance(parsed_obj, lief.COFF.Binary):
+            metadata = add_coff_metadata(exe_file, metadata, parsed_obj)
         elif isinstance(parsed_obj, lief.MachO.Binary):
             metadata = add_mach0_metadata(exe_file, metadata, parsed_obj)
             if objc_metadata := parse_objc_metadata(parsed_obj):
@@ -1547,6 +1580,8 @@ def parse(
                 from blint.lib.code_slices import disassemble_universal_slices
 
                 disassemble_universal_slices(exe_file, metadata)
+        elif disassemble and metadata.get("binary_type") == COFF_BINARY_TYPE:
+            metadata["disassembly_skipped"] = COFF_DISASSEMBLY_SKIPPED
         elif disassemble and isinstance(
             parsed_obj, (lief.ELF.Binary, lief.PE.Binary, lief.MachO.Binary)
         ):
@@ -1836,6 +1871,9 @@ def _build_analysis_coverage(metadata: dict, disassemble: bool) -> dict:
         if stage == "exports" and "export_table_unreadable" in degradations:
             continue
         degradations.append(f"pe_{stage}_unreadable")
+    # COFF object tables read only in part, not at all, or up to a bound.
+    for table, state in (metadata.get("coff_table_status") or {}).items():
+        degradations.append(f"coff_{table}_{state}")
     # Executable ranges whose entropy marks them as packed or encrypted: the
     # functions that were disassembled do not speak for the code inside them.
     packing = (metadata.get("entropy") or {}).get("packing") or {}
@@ -2052,6 +2090,30 @@ def analyze_import_deps(metadata: dict) -> dict:
             dep_graph["dependencies"].append(
                 {"from": main_binary_name, "to": target, "symbols": []}
             )
+    elif binary_type == COFF_BINARY_TYPE:
+        # An object names a module only through a Dynamic Function Resolution
+        # symbol. Its other undefined externals are resolved by whatever links
+        # or loads it, so they are listed without a supplier.
+        symbols_by_library: dict[str, list[str]] = {}
+        for entry in metadata.get("imports", []):
+            library = entry.get("module") or UNATTRIBUTED_LIBRARY
+            function = entry["name"].removeprefix(f"{library}::")
+            symbols = symbols_by_library.setdefault(library, [])
+            if function not in symbols:
+                symbols.append(function)
+        for library, symbols in symbols_by_library.items():
+            dep_graph["libraries"][library] = {
+                "type": "imported",
+                "imported_symbols": symbols,
+                "imported_from": [],
+            }
+            dep_graph["dependencies"].append(
+                {"from": main_binary_name, "to": library, "symbols": list(symbols)}
+            )
+            dep_graph["libraries"][main_binary_name]["imported_from"].append(library)
+        dep_graph["unattributed_symbol_count"] = len(
+            symbols_by_library.get(UNATTRIBUTED_LIBRARY, [])
+        )
     else:
         all_potential_imports = metadata.get("symtab_symbols", []) + metadata.get(
             "dynamic_symbols", []

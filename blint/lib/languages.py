@@ -1222,13 +1222,13 @@ def _marker_language(name: str, leading_underscore: bool = False) -> tuple[str, 
 def uses_leading_underscore(metadata: dict, parsed_obj=None) -> bool:
     """Whether the format prefixes C-level names with one underscore.
 
-    Mach-O always does; a PE does on 32-bit x86, where cdecl names carry
-    the prefix. ELF and WebAssembly never do.
+    Mach-O always does; a PE or COFF object does on 32-bit x86, where cdecl
+    names carry the prefix. ELF and WebAssembly never do.
     """
     binary_type = str(metadata.get("binary_type") or "")
     if binary_type == "MachO":
         return True
-    if binary_type == "PE":
+    if binary_type in ("PE", "COFF"):
         machine = ""
         with contextlib.suppress(Exception):
             machine = str(parsed_obj.header.machine)

@@ -613,14 +613,27 @@ def _relocatable_kind(parsed_obj: Any) -> str | None:
 def _coff_symbol_metadata(parsed_obj: Any, metadata: dict) -> dict:
     """The metadata the symbol rules read, with a COFF object's symbols.
 
-    The format parser keeps no symbol table for a COFF ``.obj`` (a static
-    ``.lib`` member), so the defined symbols join a copy of the metadata
-    as its symbol table and the undefined ones as its imports. The
-    exported metadata is left as the parser wrote it.
+    The rules read the raw names of the external symbols, while the COFF
+    reader lists demangled and normalised names, static symbols included. A
+    copy of the metadata therefore carries the raw defined symbols as its
+    symbol table and the undefined ones as its imports, in place of the
+    lists the reader built, so no symbol is seen twice. The copy names no
+    architecture, because version functions are not decoded in a COFF
+    object. The exported metadata is left as the parser wrote it.
     """
     defined: list[dict] = []
     undefined: list[dict] = []
-    for symbol in getattr(parsed_obj, "symbols", None) or []:
+    # The COFF reader bounds the names it lists. LIEF does not.
+    listed = metadata.get("binary_type") == "COFF"
+    for entry in (metadata.get("symtab_symbols") or []) if listed else []:
+        name = entry.get("raw_name") or entry["name"]
+        if entry["storage_class"] != "EXTERNAL" or name.startswith((".", "@", "$")):
+            continue
+        if entry["is_imported"]:
+            undefined.append({"name": name})
+        elif entry["id"] not in ("UNDEFINED", "ABSOLUTE", "DEBUG"):
+            defined.append({"name": name, "value": entry["value"]})
+    for symbol in [] if listed else getattr(parsed_obj, "symbols", None) or []:
         with contextlib.suppress(AttributeError, TypeError, ValueError):
             name = symbol.name
             if not name or name.startswith((".", "@", "$")) or symbol.is_file_record:
@@ -631,12 +644,12 @@ def _coff_symbol_metadata(parsed_obj: Any, metadata: dict) -> dict:
                 defined.append({"name": name, "value": int(symbol.value)})
             elif symbol.is_undefined:
                 undefined.append({"name": name})
-    if not defined and not undefined:
-        return metadata
     return {
         **metadata,
-        "symtab_symbols": [*(metadata.get("symtab_symbols") or []), *defined],
-        "imports": [*(metadata.get("imports") or []), *undefined],
+        "symtab_symbols": defined,
+        "imports": undefined,
+        "functions": [],
+        "llvm_target_tuple": "",
     }
 
 

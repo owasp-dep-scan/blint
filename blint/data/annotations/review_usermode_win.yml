@@ -7,6 +7,7 @@ exe_type:
   - dotnetbinary
   - gobinary
   - genericbinary
+  - coffobject
 # ATT&CK (issue #1) and D3FEND (issue #126) tags ride the `attack` and
 # `d3fend` fields on every rule in this file, applied as the rules were
 # written. D3FEND mappings are deliberately sparse: only unambiguous ones

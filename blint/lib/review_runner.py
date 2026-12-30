@@ -22,6 +22,11 @@ from blint.lib.review_utils import (
 )
 from blint.logger import LOG
 
+# The exe_type whose pattern rules a COFF object is reviewed with. An object
+# imports the same Windows APIs a PE does, and the name rules read nothing
+# else. The whole-image rules keep to the groups registered for an object.
+COFF_PATTERN_EXE_TYPE = "PE64"
+
 ReviewResults = dict[str, list[dict[str, str]]]
 
 
@@ -218,7 +223,7 @@ class ReviewRunner:
         functions_list = [
             re.sub(r"[*&()]", "", f.get("name", "")) for f in metadata.get("functions", [])
         ]
-        if metadata.get("magic", "").startswith("PE"):
+        if metadata.get("magic", "").startswith("PE") or metadata.get("binary_type") == "COFF":
             functions_list += [f.get("name", "") for f in metadata.get("symtab_symbols", [])]
         if not functions_list and metadata.get("symtab_symbols"):
             functions_list = [f.get("name", "") for f in metadata.get("symtab_symbols", [])]
@@ -254,11 +259,23 @@ class ReviewRunner:
         structure cannot enumerate the labels it must cover without guessing
         at machine names. Only BINARY_REVIEWS gets this: every other group
         keys off toolchain-specific evidence where the exact label matters.
+
+        A COFF object uses the import, symbol and method rules written for
+        PE images, together with any registered for ``coffobject`` itself.
         """
-        self.review_methods_list = review_methods_dict.get(exe_type)
-        self.review_exe_list = review_exe_dict.get(exe_type)
-        self.review_symbols_list = review_symbols_dict.get(exe_type)
-        self.review_imports_list = review_imports_dict.get(exe_type)
+
+        def pattern_rules(rules: dict[str, list]) -> list | None:
+            if binary_type != "COFF":
+                return rules.get(exe_type)
+            return [
+                *(rules.get(COFF_PATTERN_EXE_TYPE) or []),
+                *(rules.get(exe_type) or []),
+            ] or None
+
+        self.review_methods_list = pattern_rules(review_methods_dict)
+        self.review_exe_list = pattern_rules(review_exe_dict)
+        self.review_symbols_list = pattern_rules(review_symbols_dict)
+        self.review_imports_list = pattern_rules(review_imports_dict)
         self.review_entries_list = review_entries_dict.get(exe_type)
         self.review_functions_list = review_functions_dict.get(exe_type)
         binary_rules = list(review_binary_dict.get(exe_type) or [])

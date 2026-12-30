@@ -1,0 +1,16 @@
+---
+text: Review for COFF object files written for an in-memory object loader
+group: BINARY_REVIEWS
+exe_type:
+  - coffobject
+rules:
+  - id: BEACON_OBJECT_FILE
+    title: Object file follows the Beacon Object File convention
+    summary: The object calls a Beacon-style loader API or names Windows functions as MODULE$Function. These names follow the convention of objects written for an in-memory loader rather than a linker.
+    description: |
+      A Beacon Object File (BOF) is a compiled but unlinked COFF object that a command-and-control agent loads and runs inside its own process. Cobalt Strike introduced the format and other frameworks and standalone loaders accept it. The object states its needs as undefined symbols: the loader's own functions (BeaconPrintf, BeaconDataParse) and Windows functions spelled with their module (KERNEL32$VirtualAlloc), a convention called Dynamic Function Resolution. No import library provides either kind of name.
+      The finding identifies the kind of file and says nothing about intent. Security teams write and run BOFs in authorised tests, and public collections of them are common. Look at the resolved modules and at the other reviews for what the object does, and at where the file was found for whether it belongs there.
+      blint reports exact names from the published loader headers and undefined symbols only. An entry point called go is listed when the object defines it, but does not cause the finding. An object that resolves everything itself at run time is not recognised.
+    attack:
+      - T1620 (Reflective Code Loading)
+    check_type: binary_analysis

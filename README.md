@@ -31,6 +31,7 @@ flowchart TD
 
 - ELF (for GNU and musl libc)
 - PE (Windows executables and DLLs), including .NET assemblies: metadata tables, strong-name facts, and publish shape (ReadyToRun, NativeAOT, single-file bundles)
+- COFF object files (`.obj`, `.o` and the members of a static `.lib`) for x86, x86-64 and ARM64, including recognition of Beacon Object Files
 - Mach-O (macOS and iOS, x64 and arm64), including Objective-C and Swift metadata
 - iOS/macOS apps (`.ipa`, and on macOS also `.app`, `.framework`, and `.dSYM` bundles): the main executable, embedded frameworks, dylibs, and app extensions are all analyzed, and embedded provisioning profiles are decoded for the entitlements they grant
 - Windows packages and documents: `.msi`/`.msp` databases, `.cab` archives, driver package `.inf` files, `.msix`/`.appx` packages and bundles, ClickOnce deployments, `.nupkg` archives, and Office documents (including VBA macro analysis)

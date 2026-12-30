@@ -140,7 +140,7 @@
         },
         "format": {
           "type": "string",
-          "description": "elf, pe, macho or wasm."
+          "description": "elf, pe, macho, wasm, or coff for an unlinked COFF object."
         },
         "architecture": {"type": "string"},
         "slice": {

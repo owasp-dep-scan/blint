@@ -574,6 +574,21 @@ def _evaluate_usermode_surface(rule_id: str, metadata: dict, import_names: set[s
     return []
 
 
+def _evaluate_beacon_object_file(metadata: dict) -> list[dict]:
+    """Report the evidence the COFF reader recorded for a Beacon Object File."""
+    bof = metadata.get("bof")
+    if not bof:
+        return []
+    evidence = [{"basis": "loader_api", "function": name} for name in bof["loader_api"]]
+    evidence += [
+        {"basis": "dynamic_function_resolution", "module": module}
+        for module in bof["resolved_modules"]
+    ]
+    if entry_function := bof.get("entry_function"):
+        evidence.append({"basis": "entry_function", "function": entry_function})
+    return evidence
+
+
 def _evaluate_binary_analysis(rule_id: str, metadata: dict) -> list[dict]:
     """Evaluate rule-specific whole-binary heuristics. Returns evidence list."""
     if rule_id in IMPLANT_RULE_EVALUATORS:
@@ -593,6 +608,9 @@ def _evaluate_binary_analysis(rule_id: str, metadata: dict) -> list[dict]:
         "PERSISTENCE_SURFACE_REFERENCES",
     ):
         return _evaluate_usermode_surface(rule_id, metadata, _collect_import_names(metadata))
+
+    if rule_id == "BEACON_OBJECT_FILE":
+        return _evaluate_beacon_object_file(metadata)
 
     if rule_id == "CALL_SITE_CONSTANT_ARGUMENTS":
         return _evaluate_callsite_constant_arguments(metadata)

@@ -105,7 +105,10 @@ from blint.logger import LOG
 #     flutter-engine framework, crypto libraries named by source paths,
 #     stubbed_functions on every ELF file, and tls_certificate_check on those
 #     that contain BoringSSL's verification purposes.
-CACHE_SCHEMA_VERSION = 16
+#
+# 17: COFF objects: identity, sections, symbols, functions, imports, bof and
+#     coff_table_status. They were stored with a digest and little else.
+CACHE_SCHEMA_VERSION = 17
 DEFAULT_MAX_CACHE_BYTES = 1024 * 1024 * 1024
 # Parse results without a recognized binary_type are not stored: an
 # unrecognized file parses to near-nothing in microseconds, and caching that
