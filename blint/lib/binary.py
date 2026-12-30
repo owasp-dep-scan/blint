@@ -218,6 +218,7 @@ from blint.lib.control_flow_evidence import summarize_control_flow
 from blint.lib.crypto_constants import CRYPTO_SCAN_SECTIONS, analyze_crypto_material
 from blint.lib.debuginfo import read_debug_info
 from blint.lib.decoded_strings import summarize_decoded_strings
+from blint.lib.device_inspection import node_addon_facts
 from blint.lib.disassembler import disassemble_functions
 from blint.lib.driver_ioctl import (  # noqa: F401
     IOCTL_TABLE_SECTIONS,
@@ -1504,6 +1505,8 @@ def parse(
         if isinstance(parsed_obj, lief.PE.Binary):
             if host_plugin_block := classify_host_plugins(metadata, parsed_obj):
                 metadata["host_plugin"] = host_plugin_block
+        if node_addon := node_addon_facts(metadata, exe_file):
+            metadata["node_addon"] = node_addon
         if informative_strings := parse_informative_strings(parsed_obj):
             metadata["informative_strings"] = informative_strings
         metadata["import_dependencies"] = analyze_import_deps(metadata)

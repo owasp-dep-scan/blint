@@ -16,6 +16,7 @@ from blint.lib.ios import enrich_with_bundle_context
 from blint.lib.macos_bundle import (
     MACOS_BUNDLE_SUFFIXES,
     bundle_kind,
+    collect_macos_bundle,
     collect_macos_bundle_detailed,
     find_macos_bundles,
     is_macos_bundle,
@@ -288,3 +289,29 @@ def test_enrich_with_bundle_context_writes_macos_block():
     assert enriched["macos_bundle"]["role"] == "main"
     assert enriched["macos_bundle"]["bundle_path"] == "Contents/MacOS/Demo"
     assert "executable" not in enriched["macos_bundle"]
+
+
+def test_electron_app_collects_unpacked_addons_and_helpers(tmp_path):
+    app = _make_app(tmp_path)
+    resources = app / "Contents" / "Resources"
+    unpacked = resources / "app.asar.unpacked" / "node_modules" / "native"
+    _write(unpacked / "binding.node")
+    _write(unpacked / "spawn-helper")
+    _write(unpacked / "index.js", b"module.exports = {};")
+    _write(unpacked / "module.wasm", b"\x00asm\x01\x00\x00\x00")
+    # Same header, but in a part of the resource tree that is not code.
+    _write(resources / "assets" / "sample.bin")
+    _write(app / "Contents" / "Helpers" / "tool")
+    _write(app / "Contents" / "Helpers" / "readme.txt", b"text")
+
+    roles = {b["bundle_path"]: b["role"] for b in collect_macos_bundle(str(app))["binaries"]}
+    prefix = "Contents/Resources/app.asar.unpacked/node_modules/native"
+    assert roles[f"{prefix}/binding.node"] == "addon"
+    assert roles[f"{prefix}/spawn-helper"] == "helper"
+    assert roles["Contents/Helpers/tool"] == "helper"
+    assert not {
+        f"{prefix}/index.js",
+        f"{prefix}/module.wasm",
+        "Contents/Resources/assets/sample.bin",
+        "Contents/Helpers/readme.txt",
+    } & set(roles)

@@ -106,12 +106,15 @@ from blint.logger import LOG
 #     stubbed_functions on every ELF file, and tls_certificate_check on those
 #     that contain BoringSSL's verification purposes.
 #
-# 17: COFF objects: identity, sections, symbols, functions, imports, bof and
+# 17: node_addon on Node.js addons, the ROCm version read from .data, and
+#     wasm_bytecode_vm with the wasm-tools 2.3 findings.
+#
+# 18: COFF objects: identity, sections, symbols, functions, imports, bof and
 #     coff_table_status. They were stored with a digest and little else.
 #
-# 18: with --disassemble, the code of COFF objects: coff_layout, the function
+# 19: with --disassemble, the code of COFF objects: coff_layout, the function
 #     records with section and section_offset, and what follows from them.
-CACHE_SCHEMA_VERSION = 18
+CACHE_SCHEMA_VERSION = 19
 DEFAULT_MAX_CACHE_BYTES = 1024 * 1024 * 1024
 # Parse results without a recognized binary_type are not stored: an
 # unrecognized file parses to near-nothing in microseconds, and caching that

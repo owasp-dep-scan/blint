@@ -470,6 +470,13 @@ that all pass a different constant rule it out.
 | `SERVICE_USER_WRITABLE_CONFIG` | A service that reads INI settings, writes the registry and names an INI file in ProgramData or Public |
 | `DEVICE_IDENTITY_SPOOFING`     | SetupDi device creation and driver install in an image carrying USB/HID/Bluetooth hardware-ID templates |
 
+`DEVICE_INSPECTION_SURFACE` lives in `blint/data/annotations/review_device_inspection.yml` and
+dispatches to `blint/lib/device_inspection.py`. It sorts the imports of a Mach-O, PE or ELF binary by
+what they observe (running processes, open windows, input activity, display identifiers and so on)
+and reports a binary with at least six different kinds. The severity is `info`: system monitors,
+browsers and automation agents have the same surface. The evidence lists the APIs of each kind, and
+says when the binary is a Node addon or looks up more APIs at run time.
+
 The native Android group is defined in `blint/data/annotations/review_binary_android.yml`. Its
 call-site rules read the `call_site_arguments` block, so they need `--disassemble` and an arm64 or
 x86_64 library; on other ABIs the library's `analysis_coverage.degradations` carries

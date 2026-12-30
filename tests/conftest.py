@@ -9,6 +9,7 @@ directory via BLINT_CACHE_DIR, which ParseCache reads at construction time.
 
 import importlib.util
 import os
+import tempfile
 
 import pytest
 
@@ -59,6 +60,20 @@ def _no_blintdb_env_leak(monkeypatch):
     monkeypatch.setenv("USE_BLINTDB", "")
     monkeypatch.delenv("USE_BLINTDB")
     yield
+
+
+@pytest.fixture
+def private_tempdir(tmp_path_factory, monkeypatch):
+    """Give one test a temp directory that nothing else writes to.
+
+    Tests that look for leaked extraction directories compare the temp
+    directory before and after a run. In the shared one, another test or
+    process extracting an archive at the same time changes the result.
+    """
+    directory = tmp_path_factory.mktemp("private-temp")
+    monkeypatch.setenv("TMPDIR", str(directory))
+    monkeypatch.setattr(tempfile, "tempdir", str(directory))
+    return directory
 
 
 @pytest.fixture
