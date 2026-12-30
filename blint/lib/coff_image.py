@@ -29,7 +29,7 @@ import struct
 from collections import Counter
 from collections.abc import Callable, Iterator
 from enum import Enum
-from itertools import pairwise
+from itertools import accumulate, pairwise
 from typing import Any, BinaryIO, NamedTuple
 
 import lief
@@ -46,6 +46,7 @@ from blint.lib.binary_coff import (
 from blint.lib.disassembler import CodeRange, disassemble_functions
 from blint.lib.funcdisc.complete import MAX_PROLOGUE_CANDIDATES, find_pe_gap_candidates
 from blint.lib.import_attribution import UNATTRIBUTED_LIBRARY
+from blint.lib.memsafe.model import SectionPlace
 from blint.logger import LOG
 
 # Reasons recorded in ``disassembly_skipped`` for an object that was not laid
@@ -88,6 +89,7 @@ _REL_SECREL = {_MACHINE_I386: 0x0B, _MACHINE_AMD64: 0x0B, MACHINE_ARM64: 0x08}
 # Types of x86-64.
 REL_ADDR64, REL_ADDR32, REL_ADDR32NB, REL_SECTION, REL_SECREL = 0x01, 0x02, 0x03, 0x0A, 0x0B
 _RELATIVE_KINDS = range(0x04, 0x0A)  # REL32, and REL32_1 to REL32_5
+_I386_REL32 = 0x14
 _ARM64_BRANCH26 = 0x03
 _ARM64_PAGEOFFSET_12A = 0x06
 _ARM64_PAGEOFFSET_12L = 0x07
@@ -123,6 +125,11 @@ _NOTED_FORMS = {
     FieldForm.SECTION_RELATIVE_HIGH,
 }
 _FIELD_FORMS = {
+    # Only those that ``fields`` has without ``for_analysis``.
+    _MACHINE_I386: {
+        0x06: FieldForm.ADDRESS,
+        0x07: FieldForm.IMAGE_RELATIVE,
+    },
     _MACHINE_AMD64: {
         REL_ADDR64: FieldForm.ADDRESS,
         REL_ADDR32: FieldForm.ADDRESS,
@@ -150,6 +157,11 @@ _FIELD_FORMS = {
         0x11: FieldForm.RELATIVE,
     },
 }
+# The machines whose layout data-flow analysis can use.
+_ANALYSIS_MACHINES = frozenset({_MACHINE_AMD64, MACHINE_ARM64})
+# The forms that put a number of the layout itself into an instruction. In the
+# others the number is a distance, a part of an address or a place in a section.
+LAYOUT_NUMBER_FORMS = frozenset({FieldForm.ADDRESS, FieldForm.IMAGE_RELATIVE})
 _OPCODE_LEA = 0x8D
 
 _SYM_ABSOLUTE = -1
@@ -181,6 +193,10 @@ _I386_DECORATION_RE = re.compile(r"(?P<kind>[_@]?)[^@?]+(?P<at>@{1,2})(?P<count>
 
 # An AArch64 operand in brackets is always a memory read, and starts with x.
 _CALLEE_OPERAND_RE = re.compile(r"#?-?\d|\[(?!x\d|sp)")
+
+
+# A number in a listing. The minus sign of a displacement is an operator.
+_LISTED_NUMBER_RE = re.compile(r"(?<![\w.])(?:- ?)?\d+(?![\w.])")
 
 
 class RelocationError(Exception):
@@ -634,6 +650,11 @@ def stated_convention(raw_name: str) -> dict[str, Any]:
     return stated
 
 
+def _line_starts(record: dict) -> list[int]:
+    """The address of every line of a listing, and the one behind the last."""
+    return list(accumulate(record["instruction_lengths"], initial=int(record["address"], 16)))
+
+
 class CoffImage:
     """An object laid out as an in-memory PE.
 
@@ -646,7 +667,11 @@ class CoffImage:
     call through a variable is not a call to a library function of that name.
     ``fields`` then has every relocated field by its address, and a weak
     external symbol is at a place of its own, because a linker may take another
-    definition than the default one that the object names.
+    definition than the default one that the object names. Without
+    ``for_analysis``, ``fields`` has the fields in x86 code whose number is an
+    address of the layout or a distance from its start. No AArch64 instruction
+    holds such a number. ``_code_sources`` has what each relocated field in
+    code makes of its number then, on all three machines.
     """
 
     def __init__(self, exe_file: str, metadata: dict, for_analysis: bool = False):
@@ -665,8 +690,10 @@ class CoffImage:
         # The address of every field whose relocation was not applied. One that
         # lies outside its own section is no field of the object.
         self.skipped_sites: list[int] = []
-        self.for_analysis = for_analysis and self.machine in _FIELD_FORMS
+        self.for_analysis = for_analysis and self.machine in _ANALYSIS_MACHINES
         self.fields: dict[int, RelocatedField] = {}
+        self._code_sources: dict[int, tuple[str | None, dict[int, str]]] = {}
+        self._stray: dict[int, frozenset[int]] = {}
         self._weak: dict[int, int] = {}
         self.applied = 0
         self.unplaced_sections = 0
@@ -717,6 +744,7 @@ class CoffImage:
             if (target := self._targets.get(index)) is not None
         )
         self._field_sites = sorted(self.fields)
+        self._code_source_sites = sorted(self._code_sources)
 
     # Layout
 
@@ -827,7 +855,7 @@ class CoffImage:
         if imported := self.imports.get(index):
             # Every linker defines this one, as the start of the image. A jump
             # table of image-relative addresses is read through it.
-            if self.for_analysis and imported.name == _IMAGE_BASE_SYMBOL:
+            if imported.name == _IMAGE_BASE_SYMBOL and not imported.names_slot:
                 return _Target(IMAGE_BASE)
             return _Target(IMAGE_BASE + imported.slot)
         definition = self._reader.weak_definition(index)
@@ -849,6 +877,7 @@ class CoffImage:
 
     def _relocate(self) -> None:
         pointer_types = _POINTER_TYPES[self.machine]
+        forms = _FIELD_FORMS[self.machine]
         for section in self._sections.values():
             pointers = {}
             for offset, index, kind in section.relocations():
@@ -874,11 +903,19 @@ class CoffImage:
                         self.skipped_sites.append(IMAGE_BASE + section.address + offset)
                     continue
                 self.applied += 1
-                if self.for_analysis and kind and target is not None:
+                is_field = self.for_analysis or (
+                    section.is_code
+                    and self.machine != MACHINE_ARM64
+                    and forms.get(kind) in LAYOUT_NUMBER_FORMS
+                )
+                if is_field and kind and target is not None:
                     site = IMAGE_BASE + section.address + offset
                     self.fields[site] = self._field_of(
                         section, offset, site, index, kind, target, stored
                     )
+                if section.is_code and not self.for_analysis and kind and target is not None:
+                    site = IMAGE_BASE + section.address + offset
+                    self._code_sources[site] = self._source_of(section, offset, index, kind, target)
                 if section.is_code and kind in pointer_types:
                     pointers[offset] = pointer_types[kind]
             if pointers:
@@ -913,16 +950,138 @@ class CoffImage:
                 wrapped = stored - 0x1000
                 if target.section_index and (target.section_offset or 0) + wrapped >= 0:
                     distance = wrapped
-        elif kind == REL_SECREL:
+        elif form is FieldForm.SECTION_RELATIVE:
             distance = value - (target.section_offset or 0)
-        elif kind in _RELATIVE_KINDS:
+        elif form is FieldForm.RELATIVE and self.machine == _MACHINE_AMD64:
             distance = _sign_extend(value, 32) + site + kind - target.address
         else:
-            distance = value - target.address + (IMAGE_BASE if kind == REL_ADDR32NB else 0)
+            is_offset = form is FieldForm.IMAGE_RELATIVE
+            distance = value - target.address + (IMAGE_BASE if is_offset else 0)
+            if self.machine == _MACHINE_I386:
+                # The sum was taken modulo 2**32.
+                distance = _sign_extend(distance & 0xFFFFFFFF, 32)
         symbol = self._reader.symbol(index)
         constant = symbol is not None and symbol.section_index == _SYM_ABSOLUTE
         inside = constant or self._is_inside(index, target, distance)
         return RelocatedField(kind, size, index, target, distance, inside, constant, form)
+
+    def _source_of(
+        self, section: _Section, offset: int, index: int, kind: int, target: _Target
+    ) -> tuple[str | None, dict[int, str]]:
+        """What a relocated field in code makes of the number it is part of.
+
+        The kinds are those of ``absint.PointerSources``: first the one of an
+        address that the instruction computes, then the one of the number that
+        the field states.
+        """
+        if (symbol := self._reader.symbol(index)) and symbol.section_index == _SYM_ABSOLUTE:
+            return (None, {}) if self._states_number(kind) else ("", {})
+        if target.section_index is not None:
+            place = f"[{target.section_index}]"
+        elif target.address == IMAGE_BASE:
+            place = "image"
+        else:
+            place = f"#{index}"
+        if not self._states_number(kind):
+            is_page = _FIELD_FORMS[self.machine].get(kind) is FieldForm.PAGE
+            return f"{'page' if is_page else 'ptr'}:{place}", {}
+        size = _RELOCATIONS[self.machine][kind][1]
+        form = _FIELD_FORMS[self.machine].get(kind)
+        # A number of another form is a place in the linked section.
+        name = ""
+        if form is FieldForm.ADDRESS:
+            name = f"{'ptr32' if size == 4 else 'ptr'}:{place}"
+        elif form is FieldForm.IMAGE_RELATIVE:
+            name = f"rva:{place}"
+        value = int.from_bytes(section.data[offset : offset + size], "little")
+        # The listing prints a number with its highest bit set as negative.
+        return None, {value: name, value - (1 << 8 * size): name}
+
+    def _states_number(self, kind: int) -> bool:
+        """Whether a relocated field is a number that the instruction states."""
+        if self.machine == _MACHINE_AMD64:
+            return kind not in _RELATIVE_KINDS
+        return self.machine == _MACHINE_I386 and kind != _I386_REL32
+
+    def pointer_sources(self, record: dict) -> dict[int, tuple[str | None, dict[int, str]]]:
+        """What the relocations say about the numbers of a listing, by line."""
+        starts = _line_starts(record)
+        found: dict[int, tuple[str | None, dict[int, str]]] = {}
+        first = bisect.bisect_left(self._code_source_sites, starts[0])
+        last = bisect.bisect_left(self._code_source_sites, starts[-1])
+        for site in self._code_source_sites[first:last]:
+            line = bisect.bisect_right(starts, site) - 1
+            computed, numbers = self._code_sources[site]
+            if line in found:
+                computed = computed if computed is not None else found[line][0]
+                numbers = found[line][1] | numbers
+            found[line] = computed, numbers
+        return found
+
+    def locate_pointer(self, kind: str, address: int) -> tuple[SectionPlace | str, bool]:
+        """What a pointer refers to, and whether that has a string terminator behind it.
+
+        ``kind`` names the section or symbol of its relocation, and the result
+        counts from there, also where the pointer lies outside of it.
+        """
+        place = kind.partition(":")[2]
+        if place.startswith("["):
+            index = int(place[1:-1])
+            section = self._sections[index]
+            offset = self._distance(address, IMAGE_BASE + section.address)
+            readable = 0 <= offset < section.size and 0 in section.data[offset:]
+            return SectionPlace(self.section_name(index), index, offset), readable
+        if place == "image":
+            name, start = _IMAGE_BASE_SYMBOL, IMAGE_BASE
+        else:
+            index = int(place[1:])
+            target = self._target(index)
+            entry, symbol = self.imports.get(index), self._reader.symbol(index)
+            name = entry.name if entry else self._reader.name(symbol) if symbol else ""
+            start = target.address if target else address
+        offset = self._distance(address, start)
+        return f"{name}{offset:+#x}" if offset else name, False
+
+    def _distance(self, address: int, start: int) -> int:
+        """How far an address is from another, which wraps with the width of a pointer."""
+        bits = 8 * self._pointer_size
+        return _sign_extend((address - start) & ((1 << bits) - 1), bits)
+
+    def can_read(self, address: int, size: int) -> bool:
+        """Whether one section has all bytes of a range of addresses."""
+        found = self.place(address)
+        return found is not None and found[1] + size <= len(self._sections[found[0]].data)
+
+    def states_address(self, start: int, end: int) -> bool:
+        """Whether a relocation put an address into the instruction from ``start`` to ``end``."""
+        return any(field.is_address for _, field in self.fields_in(start, end))
+
+    def stray_numbers(self, listing: list) -> frozenset[int]:
+        """The numbers in a listing that look like an address of the layout but are not.
+
+        No relocation wrote them. A number that is also a relocated one of
+        the same function is left out.
+        """
+        if self.machine == MACHINE_ARM64:
+            return frozenset()
+        found: set[int] = set()
+        stated: set[int] = set()
+        for line in listing:
+            numbers = {
+                number
+                for match in _LISTED_NUMBER_RE.finditer(line.assembly)
+                if self.in_layout(number := int(match[0].replace(" ", "")))
+            }
+            if numbers:
+                is_stated = self.states_address(line.address, line.address + len(line.bytes))
+                (stated if is_stated else found).update(numbers)
+        if stray := frozenset(found - stated):
+            self._stray[listing[0].address] = stray
+        return stray
+
+    def is_stray(self, record: dict, number: int) -> bool:
+        """Whether a function states a number that only looks like an address."""
+        return number in self._stray.get(int(record["address"], 16), ())
 
     def _is_inside(self, index: int, target: _Target, distance: int | None) -> bool:
         """Whether a distance from a symbol is still in what the symbol names."""
@@ -1203,6 +1362,55 @@ class CoffImage:
             raise ValueError("the laid out object could not be parsed")
         return binary
 
+    def relocated_operands(self, record: dict) -> list[dict]:
+        """The lines of a listing that hold a number of the layout.
+
+        Each has its ``line``, its ``operands`` as the object states them, and
+        the ``instruction`` with these in place of the numbers. An operand that
+        is an address has it as ``synthetic_address``, and a distance from the
+        image base is a ``synthetic_offset``.
+        """
+        lines = record["assembly"].split("\n")
+        starts = _line_starts(record)
+        by_line: dict[int, list[tuple[re.Match[str], str, str, RelocatedField]]] = {}
+        for site, field in self.fields_in(starts[0], starts[-1]):
+            line = bisect.bisect_right(starts, site) - 1
+            if field.constant or line >= len(lines) or site + field.size > starts[line + 1]:
+                continue
+            mask = (1 << field.size * 8) - 1
+            value = field.target.address + (field.offset or 0)
+            if not field.is_address:
+                value -= IMAGE_BASE
+            taken = {match.start() for match, *_ in by_line.get(line, ())}
+            matches = [
+                match
+                for match in _LISTED_NUMBER_RE.finditer(lines[line])
+                if int(match[0].replace(" ", "")) & mask == value & mask
+                and match.start() not in taken
+            ]
+            if not matches:
+                continue
+            # An immediate is the last field of the bytes and the last number
+            # of the text. A displacement comes before it in both.
+            match = matches[-1 if site + field.size == starts[line + 1] else 0]
+            key = "synthetic_address" if field.is_address else "synthetic_offset"
+            by_line.setdefault(line, []).append((match, key, hex(value & mask), field))
+        listed = []
+        for line, found in sorted(by_line.items()):
+            text = lines[line]
+            for match, *_, field in sorted(found, key=lambda item: item[0].start(), reverse=True):
+                sign = "+ " if match[0].startswith("- ") else ""
+                text = (
+                    f"{text[: match.start()]}{sign}{self.describe_field(field)}"
+                    f"{text[match.end() :]}"
+                )
+            operands = [
+                {"operand": self.describe_field(field), key: value}
+                for _, key, value, field in found
+            ]
+            listed.append({"line": line, "operands": operands, "instruction": text})
+        return listed
+
     # Functions
 
     def _place_functions(self) -> list[tuple[_Section, int, dict]]:
@@ -1343,6 +1551,11 @@ class CoffImage:
             return None
         return section.index, relative - section.address
 
+    def section_place(self, address: int) -> SectionPlace | None:
+        """The section and offset of an address, None outside every section."""
+        found = self.place(address)
+        return found and SectionPlace(self.section_name(found[0]), *found)
+
     def in_layout(self, address: int) -> bool:
         """Whether the layout has given an address of this range to something."""
         relative = address - IMAGE_BASE
@@ -1357,9 +1570,8 @@ class CoffImage:
             return self._reader.name(self._reader.symbol(list(self._weak)[weak]))
         if not 0 <= relative <= self._end:
             return None
-        if found := self.place(address):
-            index, offset = found
-            return f"{self.section_name(index)}[{index}]+{offset:#x}"
+        if place := self.section_place(address):
+            return str(place)
         # The slots are aligned to their size.
         if entry := self._slots.get(relative - relative % self._pointer_size):
             return entry.name
@@ -1443,6 +1655,52 @@ def build_coff_image(exe_file: str, metadata: dict) -> CoffImage | None:
         return None
 
 
+def _named_operand(record: dict, target: dict) -> str:
+    """The operand of a call target, with the numbers of the layout named.
+
+    ``operand_address`` is the address of the line that the operand is from,
+    which can be a load in front of the call.
+    """
+    raw = target["raw_operand"]
+    address = target.pop("operand_address", None)
+    if address is None or not raw:
+        return raw
+    starts = _line_starts(record)
+    line = bisect.bisect_left(starts, address)
+    for entry in record.get("relocated_operands") or []:
+        if entry["line"] == line:
+            text = record["assembly"].split("\n")[line]
+            if (start := text.find(raw)) >= 0:
+                behind = len(text) - start - len(raw)
+                return entry["instruction"][start : len(entry["instruction"]) - behind]
+    return raw
+
+
+def _name_by_place(records: dict[str, dict]) -> dict[str, dict]:
+    """Name the functions without a symbol after their section and offset.
+
+    The disassembler makes such a name from an address, and in an object that
+    is an address of the layout. ``sub_1_20`` is at offset 0x20 of section 1.
+    """
+    names = {}
+    for record in records.values():
+        if record.get("discovered") and "section_index" in record:
+            name = f"sub_{record['section_index']}_{record['section_offset']:x}"
+            names[record["address"]] = record["name"], name
+            record["name"] = name
+    if not names:
+        return records
+    for record in records.values():
+        for target in record.get("direct_call_targets") or []:
+            old, new = names.get(target.get("target_address"), (None, None))
+            if old and target.get("target_name") == old:
+                target["target_name"] = new
+                record["direct_calls"] = [
+                    new if name == old else name for name in record["direct_calls"]
+                ]
+    return {f"{record['address']}::{record['name']}": record for record in records.values()}
+
+
 def _states_callee(operand: str) -> bool:
     """Whether a call target's operand is the callee's address.
 
@@ -1477,7 +1735,7 @@ def disassemble_coff_functions(image: CoffImage, metadata: dict) -> dict:
     records = {}
     if ranges:
         records = disassemble_functions(
-            image.binary, view, code_ranges=ranges, range_kind=_ACTIVE_RANGE
+            image.binary, view, code_ranges=ranges, range_kind=_ACTIVE_RANGE, layout=image
         )
     if records:
         decoded = {int(record["address"], 16) - IMAGE_BASE for record in records.values()}
@@ -1495,23 +1753,17 @@ def disassemble_coff_functions(image: CoffImage, metadata: dict) -> dict:
     }
     functions = {entry.name for entry in imports.values()}
     i386 = image.machine == _MACHINE_I386
-    discovered = []
     for record in records.values():
         place = image.locate(int(record["address"], 16)) or {}
         if place:
             record["section"] = section_names.get(place["section_index"], "")
         record |= place
         record["rvaOrAddress"] = record["address"]
-        if source := record.get("discovered"):
-            discovered.append(
-                {
-                    "name": record["name"],
-                    "section": record.get("section"),
-                    **place,
-                    "source": source,
-                }
-            )
+        if operands := image.relocated_operands(record):
+            record["relocated_operands"] = operands
         for target in record.get("direct_call_targets") or []:
+            states_callee = _states_callee(target["raw_operand"])
+            target["raw_operand"] = _named_operand(record, target)
             name = target.get("target_name")
             if name not in functions:
                 if i386 and name and "@" in name:
@@ -1520,7 +1772,7 @@ def disassemble_coff_functions(image: CoffImage, metadata: dict) -> dict:
             address = target.get("target_address")
             slot = int(address, 16) if address else slots.get(name)
             entry = imports.get(slot)
-            if not _states_callee(target["raw_operand"]) and not (entry and entry.names_slot):
+            if not states_callee and not (entry and entry.names_slot):
                 # The call goes through a pointer variable of that name.
                 target |= {
                     "target_name": "",
@@ -1534,6 +1786,18 @@ def disassemble_coff_functions(image: CoffImage, metadata: dict) -> dict:
                 target |= {"target_address": hex(slot), **entry.convention}
             if name not in record["direct_calls"]:
                 record["direct_calls"].append(name)
+    records = _name_by_place(records)
+    discovered = [
+        {
+            "name": record["name"],
+            "section": record.get("section"),
+            "section_index": record.get("section_index"),
+            "section_offset": record.get("section_offset"),
+            "source": record["discovered"],
+        }
+        for record in records.values()
+        if record.get("discovered")
+    ]
     if discovered:
         metadata["discovered_functions"] = discovered
     return records

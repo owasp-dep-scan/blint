@@ -14,6 +14,7 @@ from blint.lib.analysis import (
     review_symbols_dict,
 )
 from blint.lib.binary_reviews import review_binary_metadata
+from blint.lib.coff_places import place_evidence
 from blint.lib.function_reviews import review_disassembled_functions
 from blint.lib.review_utils import (
     build_loader_symbol_review_results,
@@ -57,6 +58,13 @@ class ReviewRunner:
             dict[str, list]: Review results where the keys are the review
             method IDs and the values are lists of matching results.
         """
+        results = self._run_groups(metadata)
+        if results and metadata.get("binary_type") == "COFF":
+            results = self.results = place_evidence(results, metadata)
+        return results
+
+    def _run_groups(self, metadata: dict[str, Any]) -> ReviewResults:
+        """Run every group of rules that is registered for the file."""
         if not review_methods_dict:
             LOG.warning("No review methods loaded!")
             return {}

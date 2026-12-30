@@ -202,6 +202,23 @@ address that a decoded call reaches is always disassembled. The names left out
 are listed in `non_code_names`, each with `name` and `address`, and the
 memory-safety coverage does not count them as functions.
 
+### The longest function that is decoded
+
+The size of a function comes from the file, so two limits bound the work it
+can cause, on every format. At most 16 MiB of a function are read, and at most
+4,194,304 instructions are decoded, which is 16 MiB of four-byte instructions.
+Only a run of shorter instructions, such as padding or data that a symbol
+claims as code, reaches the second limit first. The limit counts a whole
+function, including one whose ARM code is interrupted by data. A record that was
+cut by either limit has `decode_limit_reached: true` and describes the part in
+front of the cut. A function that ends before the limit has no such field, even
+when its size was a guess that reached beyond the limit.
+`analysis_coverage` counts these records in `functions.decode_limit_reached`
+and lists `function_decode_limit_reached` in `degradations`.
+
+A long function is decoded 4096 instructions at a time, and equal instructions
+share their text and their operand record. Neither shows in the output.
+
 ## ARM32 (armeabi-v7a): per-function Thumb/ARM mode
 
 A 32-bit ARM binary mixes ARM and Thumb functions (NDK-built armeabi-v7a code
@@ -784,6 +801,24 @@ loaded when it runs. Each function record also carries `section`,
 The [`coff_layout`](./METADATA.md#for-coff-object-files) block lists the
 address given to each section.
 
+A record that has `synthetic_addresses: true` uses addresses of this layout
+throughout: in its key, its blocks, its call targets, its jump tables and the
+numbers of its listing. The call targets, jump tables and callgraph nodes also
+have a `section_location` with the `section`, `section_index`,
+`section_offset` and `synthetic_address`. A function without a symbol is named
+after its place: `sub_1_20` starts at offset `0x20` of section 1. The name is the
+same wherever it occurs, in `discovered_functions`, in the callgraph and in
+`call_site_arguments`.
+
+On x86, `relocated_operands` lists the lines whose operand is a number that the
+layout put there. Each has the `line`, the `instruction` with the operands as
+the object states them (`lea eax, [.rdata[2]+0x4]`), and the `operands` with
+their `synthetic_address`, or their `synthetic_offset` for a distance from the
+image base. Any other number in the listing is the program's own, even when it
+has the value of an address of the layout: a call or a jump table through such a
+constant has no known target. Branches and RIP-relative operands print
+distances, which follow from the layout.
+
 **Relocations** are applied with the addends stored in the section bytes:
 
 | Machine | Types |
@@ -805,6 +840,11 @@ undefined symbol gets a slot in a synthetic import table, so a call through
 symbol is named the same way. A call through the memory of a symbol without
 the `__imp_` prefix, as in `extern void (*fp)(int); fp(7);`, goes to whatever
 the variable holds and names no callee.
+
+**The image base.** `__ImageBase` is the start of the layout, as it is the
+start of the image when a linker defines it. A jump table of image-relative
+addresses, which MSVC and clang write for `switch`, is therefore followed like
+one in a linked image.
 
 **32-bit x86 conventions.** The import name has lost its decoration, so each
 entry of `direct_call_targets` carries it as `decorated_name`, and the

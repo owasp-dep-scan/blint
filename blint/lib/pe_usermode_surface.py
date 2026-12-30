@@ -32,6 +32,7 @@ ATT&CK and D3FEND techniques they evidence as the rules are written
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any
 
 import lief
@@ -291,6 +292,7 @@ def _guid_from_bytes(blob: bytes) -> str | None:
 def collect_rpc_interfaces(
     parsed_obj: lief.PE.Binary,
     call_site_entries: list[dict[str, Any]] | None,
+    can_read: Callable[[int, int], bool] | None = None,
 ) -> dict[str, Any] | None:
     """Interface UUIDs anchored to RpcServerRegisterIf* call sites, or None.
 
@@ -299,7 +301,8 @@ def collect_rpc_interfaces(
     InterfaceId GUID sits at +0x04. Every read is plausibility-gated; a
     pointer that cannot be read in this image contributes nothing. Recall
     is deliberately partial and the block says so - MIDL servers that
-    register through other mechanisms are not seen.
+    register through other mechanisms are not seen. ``can_read`` is given for
+    a COFF object and says whether one section has a range of addresses.
     """
     if not call_site_entries:
         return None
@@ -315,6 +318,13 @@ def collect_rpc_interfaces(
         if entry.get("argument") != 0:
             continue
         pointer = entry.get("value")
+        if can_read is not None:
+            # In a COFF object a pointer is a place, and a number that no
+            # relocation wrote is no pointer whatever its value.
+            place = entry.get("section_location")
+            pointer = int(place["synthetic_address"], 16) if place else None
+            if pointer is None or not can_read(pointer, _RPC_GUID_OFFSET + 16):
+                continue
         if not isinstance(pointer, int) or pointer <= 0:
             continue
         try:

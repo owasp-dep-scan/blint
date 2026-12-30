@@ -4,6 +4,8 @@ import hashlib
 import re
 import struct
 from collections import deque
+from collections.abc import Iterable, Iterator
+from dataclasses import replace
 from functools import cache, lru_cache
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -302,6 +304,14 @@ MIPS_UNCONDITIONAL_JMP_INST = {"j", "jalr", "jalx", "b"}
 # size must not drive a multi-GB read. Real functions are kilobytes; this
 # only ever clips crafted sizes.
 MAX_DISASSEMBLY_WINDOW = 16 * 1024 * 1024
+# The most instructions decoded for one function, which is what the memory
+# depends on. The window holds this many four-byte instructions, so only a
+# run of shorter ones, such as padding or data, reaches it first.
+MAX_FUNCTION_INSTRUCTIONS = MAX_DISASSEMBLY_WINDOW // 4
+# How many instructions one nyxstone call decodes, and the longest encoding of
+# any instruction set, rounded up.
+_DECODE_CHUNK = 4096
+_MAX_INSTRUCTION_BYTES = 16
 # Address ranges that each decode as one instruction set, used to split the
 # disassembly input of a hybrid image: an ARM64EC or ARM64X PE carries
 # AArch64 code (its ARM64 and ARM64EC ranges) beside real x86-64 code (its
@@ -1413,10 +1423,14 @@ def _append_call_target(
     target_addrs: list[int] | None = None,
     raw_operand: str = "",
     site_index: int | None = None,
+    operand_address: int | None = None,
 ):
     target_addrs = target_addrs or []
+    # Only the reader of a COFF object asks for it, and takes it out again.
+    origin = {} if operand_address is None else {"operand_address": operand_address}
     direct_call_targets.append(
         {
+            **origin,
             "target_name": target_name,
             "target_address": hex(target_addr) if target_addr is not None else "",
             "target_address_candidates": _hex_list(target_addrs),
@@ -1984,7 +1998,18 @@ def _analyze_instructions(
     has_pac = False
     all_regs_read: set[str] = set()
     all_regs_written: set[str] = set()
-    used_simd_reg_types = set()
+    used_simd_reg_types: set[str] = set()
+    simd_register_types = (
+        (("NEON/VFP", ARM64_VFP_NEON_REGS),)
+        if is_aarch64
+        else (
+            ("FPU", FPU_REGS),
+            ("MMX", MMX_REGS),
+            ("SSE/AVX", XMM_REGS),
+            ("AVX/AVX2", YMM_REGS),
+            ("AVX-512", ZMM_REGS),
+        )
+    )
     instructions_with_registers = []
     arch_reg_set = get_arch_reg_set(lower_arch)
     instr_address_set = set(instr_addresses)
@@ -2011,6 +2036,9 @@ def _analyze_instructions(
             and target in instr_address_set
         )
 
+    # What a text says about registers, once per distinct text. The lists are
+    # shared by every line with that text.
+    register_usage: dict[str, tuple[list[str], list[str], frozenset[str]]] = {}
     for line_index, (instr, parsed_instr) in enumerate(zip(instr_list, parsed_instrs)):
         instr_assembly = instr.assembly
         if not parsed_instr.mnemonic:
@@ -2095,39 +2123,27 @@ def _analyze_instructions(
                     is_indirect = True
             if is_indirect:
                 has_indirect_call = True
-        regs_read, regs_written = _extract_register_usage(
-            instr_assembly,
-            parsed_obj,
-            lower_arch,
-            arch_reg_set,
-            parsed_instr=parsed_instr,
-        )
-        all_instr_regs = set(regs_read) | set(regs_written)
-        is_simd_fpu = False
-        if is_aarch64:
-            if all_instr_regs & ARM64_VFP_NEON_REGS:
-                used_simd_reg_types.add("NEON/VFP")
-                is_simd_fpu = True
-        else:
-            if all_instr_regs & FPU_REGS:
-                used_simd_reg_types.add("FPU")
-                is_simd_fpu = True
-            if all_instr_regs & MMX_REGS:
-                used_simd_reg_types.add("MMX")
-                is_simd_fpu = True
-            if all_instr_regs & XMM_REGS:
-                used_simd_reg_types.add("SSE/AVX")
-                is_simd_fpu = True
-            if all_instr_regs & YMM_REGS:
-                used_simd_reg_types.add("AVX/AVX2")
-                is_simd_fpu = True
-            if all_instr_regs & ZMM_REGS:
-                used_simd_reg_types.add("AVX-512")
-                is_simd_fpu = True
-        if is_simd_fpu:
+        usage = register_usage.get(instr_assembly)
+        if usage is None:
+            regs_read, regs_written = _extract_register_usage(
+                instr_assembly,
+                parsed_obj,
+                lower_arch,
+                arch_reg_set,
+                parsed_instr=parsed_instr,
+            )
+            all_regs_read.update(regs_read)
+            all_regs_written.update(regs_written)
+            simd_types = frozenset(
+                name
+                for name, registers in simd_register_types
+                if not registers.isdisjoint(regs_read) or not registers.isdisjoint(regs_written)
+            )
+            used_simd_reg_types |= simd_types
+            usage = register_usage[instr_assembly] = (regs_read, regs_written, simd_types)
+        regs_read, regs_written, simd_types = usage
+        if simd_types:
             instruction_metrics["simd_fpu_count"] += 1
-        all_regs_read.update(regs_read)
-        all_regs_written.update(regs_written)
         if regs_read or regs_written:
             reg_data: dict = {"position": len(instruction_mnemonics) - 1}
             if regs_read:
@@ -2723,6 +2739,20 @@ def _writes_first_operand(mnemonic: str, is_aarch64: bool) -> bool:
     return mnemonic not in _X86_FIRST_OPERAND_READ and not mnemonic.startswith(("j", "cmp"))
 
 
+def _is_constant_operand(layout, instr, operand: str, is_aarch64: bool) -> bool:
+    """Whether an x86 operand of a COFF object states a number that is no address.
+
+    ``layout`` is the ``CoffImage`` of the object, None for a linked file. In
+    an object, only a relocation makes an address out of a stated number.
+    """
+    return (
+        layout is not None
+        and not is_aarch64
+        and "rip" not in operand.lower()
+        and not layout.states_address(instr.address, instr.address + len(instr.bytes))
+    )
+
+
 def _update_register_target(
     instr,
     reg_targets: dict,
@@ -2732,6 +2762,7 @@ def _update_register_target(
     is_windows: bool,
     chain_hop_limit: int = 2,
     parsed_instr=None,
+    layout=None,
 ):
     """Track register assignments used later for indirect call hints."""
     if parsed_instr is None:
@@ -2842,12 +2873,17 @@ def _update_register_target(
         addrs = _filter_windows_arm64_indirect_candidates(addrs, is_windows, is_aarch64)
         name = _extract_symbol_from_operand(src, arch_reg_set)
         raw = _raw_operand_text(src)
-        if addrs or name:
+        is_constant = _is_constant_operand(layout, instr, src, is_aarch64)
+        if is_constant:
+            addrs, name = [], ""
+        if addrs or name or is_constant:
             reg_targets[dst_reg] = _build_reg_target(
                 target_name=name,
                 target_addrs=addrs,
                 raw_operand=raw,
             )
+            if layout is not None:
+                reg_targets[dst_reg]["operand_address"] = instr.address
             return
         reg_targets.pop(dst_reg, None)
         return
@@ -2941,8 +2977,14 @@ def _resolve_direct_calls(
     parsed_instrs: list | None = None,
     arm32_context: dict | None = None,
     mips_gp_base: int | None = None,
+    layout=None,
 ) -> tuple[list, list]:
-    """Identifies direct calls and returns both legacy names and rich call targets."""
+    """Identifies direct calls and returns both legacy names and rich call targets.
+
+    ``layout`` is the ``CoffImage`` of an object, which knows which numbers
+    are addresses. Each target then has the ``operand_address`` of the line
+    that its operand is from.
+    """
     potential_callees: list[str] = []
     direct_call_targets: list[dict] = []
     lower_arch = _normalize_arch_target(arch_target)
@@ -3058,6 +3100,7 @@ def _resolve_direct_calls(
             is_mips=is_mips,
             is_windows=is_windows,
             parsed_instr=parsed_instr,
+            layout=layout,
         )
         if is_arm32:
             _arm32_track(line_index, instr, parsed_instr)
@@ -3331,6 +3374,7 @@ def _resolve_direct_calls(
                     target_addrs=exposed_target_addrs,
                     raw_operand=reg_target.get("raw_operand", reg_token),
                     site_index=line_index,
+                    operand_address=reg_target.get("operand_address"),
                 )
                 continue
 
@@ -3354,6 +3398,8 @@ def _resolve_direct_calls(
                 target_addrs = _resolve_operand_target_addresses(
                     mnemonic, operand, instr, is_aarch64, is_mips, is_windows
                 )
+                if _is_constant_operand(layout, instr, operand, is_aarch64):
+                    target_addrs = []
                 if not target_name:
                     target_name = _lookup_target_name(target_addrs, addr_to_name_map)
                 if not target_name:
@@ -3366,6 +3412,7 @@ def _resolve_direct_calls(
                         target_name=target_name,
                         raw_operand=raw_operand,
                         site_index=line_index,
+                        operand_address=instr.address if layout is not None else None,
                     )
             continue
 
@@ -3472,6 +3519,8 @@ def _resolve_direct_calls(
                     slot_addrs = _resolve_operand_target_addresses(
                         mnemonic, operand, tail_instr, is_aarch64, is_mips, is_windows
                     )
+                    if _is_constant_operand(layout, tail_instr, operand, is_aarch64):
+                        slot_addrs = []
                     target_name = _lookup_target_name(slot_addrs, addr_to_name_map)
                     if target_name:
                         _append_call_target(
@@ -3480,6 +3529,9 @@ def _resolve_direct_calls(
                             target_name=target_name,
                             raw_operand=_raw_operand_text(operand),
                             site_index=line_index,
+                            operand_address=(
+                                tail_instr.address if layout is not None else None
+                            ),
                         )
                 elif not any(ch in operand for ch in ("[", "]")):
                     target_addrs = _resolve_operand_target_addresses(
@@ -3623,8 +3675,12 @@ def _try_disassemble(
         return None
 
 
-def _longest_decodable_prefix(instance, byte_list, address: int, *, structured: bool = False) -> list:
+def _longest_decodable_prefix(
+    instance, byte_list, address: int, *, structured: bool = False, limit: int = 1 << 20
+) -> list:
     """The largest instruction prefix of ``byte_list`` nyxstone can decode.
+
+    ``limit`` is the number of instructions after which the search stops.
 
     A full-call failure hides how far decoding got, so probe with rising
     instruction counts (the call succeeds whenever the bad word sits beyond
@@ -3637,7 +3693,7 @@ def _longest_decodable_prefix(instance, byte_list, address: int, *, structured: 
         if probe is None or len(probe) < upper:
             instructions = probe or []
             break
-        if upper >= (1 << 20):
+        if upper >= limit:
             return probe
         lower, upper = upper, upper * 2
     if len(instructions) == upper:
@@ -3654,7 +3710,74 @@ def _longest_decodable_prefix(instance, byte_list, address: int, *, structured: 
     return good
 
 
-def _disassemble_arm32_span(instance, byte_list, address: int, pre_v8=None) -> list:
+class ListedInstruction(NamedTuple):
+    """One line of a listing: what blint keeps of nyxstone's instruction record."""
+
+    address: int
+    assembly: str
+    bytes: bytes
+
+
+def _outside_it_block(instructions: list) -> int:
+    """How many leading instructions can be kept without ending in an IT block.
+
+    A Thumb ``it`` makes up to four following instructions conditional, and
+    the decoder has to see it together with them.
+    """
+    for back in range(1, min(len(instructions) - 1, 4) + 1):
+        if instructions[-back].assembly.lstrip().startswith("it"):
+            return len(instructions) - back
+    return len(instructions)
+
+
+def _decode_listing(
+    instance, byte_list, address: int, limit: int | None = None
+) -> tuple[list[ListedInstruction], bool]:
+    """Decode ``byte_list`` from the start, and say whether all of it decoded.
+
+    The bytes go to nyxstone in pieces of at most ``_DECODE_CHUNK``
+    instructions, so its own records exist for one piece at a time, and an
+    undecodable word costs a search in its piece and not in the whole
+    function. The instructions are those that one call for all the bytes
+    returns, or the longest prefix that decodes when there is no such call.
+    Decoding stops at ``limit``, ``MAX_FUNCTION_INSTRUCTIONS`` by default.
+    """
+    limit = MAX_FUNCTION_INSTRUCTIONS if limit is None else limit
+    view = byte_list if isinstance(byte_list, memoryview) else memoryview(bytes(byte_list))
+    listing: list[ListedInstruction] = []
+    # Equal texts and equal encodings are one object each.
+    texts: dict[str, str] = {}
+    encodings: dict[bytes, bytes] = {}
+    total = view.nbytes
+    offset = 0
+    while offset < total and len(listing) < limit:
+        window = view[offset : offset + _DECODE_CHUNK * _MAX_INSTRUCTION_BYTES]
+        decoded = _try_disassemble(instance, window, address + offset, _DECODE_CHUNK)
+        failed = decoded is None
+        if decoded is None:
+            decoded = _longest_decodable_prefix(
+                instance, window, address + offset, limit=_DECODE_CHUNK
+            )
+        elif offset + sum(len(ins.bytes) for ins in decoded) < total:
+            del decoded[_outside_it_block(decoded) :]
+        for ins in decoded[: limit - len(listing)]:
+            text, encoding = ins.assembly, bytes(ins.bytes)
+            listing.append(
+                ListedInstruction(
+                    ins.address,
+                    texts.setdefault(text, text),
+                    encodings.setdefault(encoding, encoding),
+                )
+            )
+            offset += len(encoding)
+        if failed:
+            return listing, False
+    return listing, True
+
+
+def _disassemble_arm32_span(
+    instance, byte_list, address: int, pre_v8=None, limit: int | None = None
+) -> list:
     """Decode one code span, resuming past words nyxstone cannot decode.
 
     ARM32 functions carry literal pools and jump tables inline; objdump
@@ -3666,22 +3789,22 @@ def _disassemble_arm32_span(instance, byte_list, address: int, pre_v8=None) -> l
     state without the ARMv8 features, gets one try at a word before it is
     skipped, so the ARMv7 encodings ARMv8 removed (swp, swpb, generic
     coprocessor transfers) decode as they do without the crypto features.
+    ``limit`` is the number of instructions the function has left.
     """
+    limit = MAX_FUNCTION_INSTRUCTIONS if limit is None else limit
     instructions: list = []
     cursor = 0
     total = len(byte_list)
     skips = 0
-    while cursor < total:
-        chunk = _try_disassemble(instance, byte_list[cursor:], address + cursor)
-        if chunk:
-            instructions.extend(chunk)
-            cursor += sum(len(instr.bytes) for instr in chunk)
-            skips = 0
-            continue
-        prefix = _longest_decodable_prefix(instance, byte_list[cursor:], address + cursor)
+    while cursor < total and len(instructions) < limit:
+        prefix, complete = _decode_listing(
+            instance, byte_list[cursor:], address + cursor, limit - len(instructions)
+        )
         if prefix:
             instructions.extend(prefix)
-            cursor += sum(len(instr.bytes) for instr in prefix)
+            cursor = prefix[-1].address + len(prefix[-1].bytes) - address
+        if complete:
+            break
         older = (
             _try_disassemble(pre_v8, byte_list[cursor : cursor + 4], address + cursor, 1)
             if pre_v8 is not None
@@ -4037,9 +4160,144 @@ class _CfgMemoryView:
 
 
 
+class _WithoutStrayNumbers:
+    """The memory of a COFF object as one function may read it.
+
+    A number of the program that happens to be an address of the layout is no
+    address, so nothing is read there.
+    """
+
+    def __init__(self, memory: _CfgMemoryView, stray: frozenset[int]) -> None:
+        self._memory = memory
+        self._stray = stray
+
+    def __deepcopy__(self, memo) -> "_WithoutStrayNumbers":
+        return self
+
+    def __getattr__(self, name: str):
+        return getattr(self._memory, name)
+
+    def read_memory(self, address: int, size: int):
+        return None if address in self._stray else self._memory.read_memory(address, size)
+
+    def is_read_only(self, address: int, size: int) -> bool:
+        return address not in self._stray and self._memory.is_read_only(address, size)
+
+
 def cfg_memory_view(parsed_obj) -> _CfgMemoryView:
     """The memory view the CFG builder reads one binary's jump tables through."""
     return _CfgMemoryView(parsed_obj)
+
+# The instruction sets whose record for an encoding depends on nothing but the
+# encoding and the address. Thumb instructions also depend on the IT block
+# they are in, and a RISC-V record on the ``auipc`` in front of it.
+_TEMPLATE_ISAS = frozenset({"x86_64", "i386", "aarch64"})
+_MAX_TEMPLATES = 1 << 16
+
+
+def _structured_chunks(instance, run: list, fallback) -> Iterator[list]:
+    """The structured decode of a contiguous listing, one piece at a time.
+
+    It ends at a word that neither ``instance`` nor ``fallback`` decodes.
+    """
+    if instance is None:
+        return
+    start = 0
+    while start < len(run):
+        piece = run[start : start + _DECODE_CHUNK]
+        if start + len(piece) < len(run):
+            del piece[_outside_it_block(piece) :]
+        start += len(piece)
+        data = memoryview(b"".join(bytes(instruction.bytes) for instruction in piece))
+        address = piece[0].address
+        offset = 0
+        while offset < len(data):
+            decoded = _try_disassemble(instance, data[offset:], address + offset, structured=True)
+            if decoded is None:
+                decoded = _longest_decodable_prefix(
+                    instance, data[offset:], address + offset, structured=True
+                )
+            offset += sum(len(ins.bytes) for ins in decoded)
+            if decoded:
+                yield decoded
+            if offset < len(data):
+                older = (
+                    _try_disassemble(
+                        fallback, data[offset : offset + 4], address + offset, 1, structured=True
+                    )
+                    if fallback is not None
+                    else None
+                )
+                if not older:
+                    return
+                offset += sum(len(ins.bytes) for ins in older)
+                yield older
+
+
+def _states_address(record) -> bool:
+    """Whether anything in an operand-model record follows from its address."""
+    return (
+        record.target is not None
+        or record.pc_relative_target is not None
+        or record.extras.pc_value is not None
+        or any(immediate.resolved_address is not None for immediate in record.immediates)
+        or any(
+            access is not None and access.pc_relative_address is not None
+            for access in (*record.memory, record.address_operand)
+        )
+    )
+
+
+def _record_at(template, address: int):
+    """A copy of an operand-model record at another address.
+
+    ``dataclasses.replace`` runs the checks of a new record again, which costs
+    eight times as much, and the fields it would check are the same objects.
+    """
+    record = object.__new__(type(template))
+    record.__dict__.update(template.__dict__)
+    record.__dict__["address"] = address
+    return record
+
+
+def _share_parts(record, parts: dict) -> None:
+    """Make equal register lists, accesses and extras of records one object."""
+    for name in ("regs_read", "regs_written", "memory", "extras"):
+        part = getattr(record, name)
+        if part in parts or len(parts) < _MAX_TEMPLATES:
+            record.__dict__[name] = parts.setdefault(part, part)
+
+
+def _records_from_templates(
+    decoded: Iterable[list], triple: str, mode: str | None, templates: dict
+) -> Iterator:
+    """The operand-model records of structured instructions, in order.
+
+    Code repeats a small number of encodings. A record that states no address
+    is built once, and each further instruction with the same bytes and text
+    gets a copy that shares everything but the address.
+    """
+    from blint.lib.memsafe.isa.structured import build_instructions
+    from blint.lib.memsafe.isa.x86_parser import apply_x86_prefix_records
+
+    parts: dict = {}
+    previous = None
+    for chunk in decoded:
+        for ins in chunk:
+            key = (triple, mode, bytes(ins.bytes), ins.assembly)
+            template = templates.get(key)
+            if template is not None:
+                record = _record_at(template, ins.address)
+            else:
+                record = build_instructions([(ins, mode)], arch=triple, mode=mode)[0]
+                _share_parts(record, parts)
+                if len(templates) < _MAX_TEMPLATES and not _states_address(record):
+                    templates[key] = record
+            if previous is not None and previous.mnemonic == "lock":
+                record = apply_x86_prefix_records([previous, record])[1]
+            yield record
+            previous = record
+
 
 def _operand_model_records(
     truncated_instr_list: list,
@@ -4048,6 +4306,7 @@ def _operand_model_records(
     arm32_line_modes: list[str | None] | None,
     default_mode: str | None,
     pre_v8_for=None,
+    templates: dict | None = None,
 ) -> list:
     """Operand-model records aligned one to one with a truncated listing.
 
@@ -4064,9 +4323,12 @@ def _operand_model_records(
     ARM32 instance without the ARMv8 features that the listing fell back to
     for a word the main instance rejects (see ``_disassemble_arm32_span``);
     the records follow the same fallback and carry on past that word.
+    ``templates`` keeps records for reuse across the functions of one binary
+    (see ``_records_from_templates``).
     """
     if not truncated_instr_list:
         return []
+    from blint.lib.memsafe.isa.decode import normalize_arch
     from blint.lib.memsafe.isa.model import Instruction
     from blint.lib.memsafe.isa.structured import build_instructions
 
@@ -4083,44 +4345,30 @@ def _operand_model_records(
         if not run:
             return
         instance, triple = instance_for(run_mode)
-        byte_data = b"".join(bytes(instruction.bytes) for instruction in run)
-        address = run[0].address
-        built: dict[int, object] = {}
         fallback = pre_v8_for(instance) if (pre_v8_for and instance is not None) else None
-        offset = 0
-        while instance is not None and offset < len(byte_data):
-            rest = list(byte_data[offset:])
-            decoded = _try_disassemble(instance, rest, address + offset, structured=True)
-            if decoded is None:
-                decoded = _longest_decodable_prefix(
-                    instance, rest, address + offset, structured=True
+        decoded = _structured_chunks(instance, run, fallback)
+        if normalize_arch(triple) in _TEMPLATE_ISAS:
+            built = _records_from_templates(
+                decoded, triple, run_mode, {} if templates is None else templates
+            )
+        else:
+            built = iter(
+                build_instructions(
+                    ((ins, run_mode) for chunk in decoded for ins in chunk),
+                    arch=triple,
+                    mode=run_mode,
                 )
-            offset += sum(len(ins.bytes) for ins in decoded or [])
-            if offset < len(byte_data) and fallback is not None:
-                older = _try_disassemble(
-                    fallback,
-                    list(byte_data[offset : offset + 4]),
-                    address + offset,
-                    1,
-                    structured=True,
-                )
-                if older:
-                    decoded = [*(decoded or []), *older]
-                    offset += sum(len(ins.bytes) for ins in older)
-                else:
-                    fallback = None
-            elif offset < len(byte_data):
-                fallback = None
-            if decoded:
-                for record in build_instructions(
-                    [(ins, run_mode) for ins in decoded], arch=triple, mode=run_mode
-                ):
-                    built[record.address] = record
-            if fallback is None:
-                break
+            )
+        candidate = next(built, None)
         for instruction in run:
-            record = built.get(instruction.address)
-            if record is None or record.bytes != bytes(instruction.bytes):
+            while candidate is not None and candidate.address < instruction.address:
+                candidate = next(built, None)
+            record = candidate
+            if (
+                record is None
+                or record.address != instruction.address
+                or record.bytes != bytes(instruction.bytes)
+            ):
                 mnemonic, _, operands = str(instruction.assembly).strip().partition(" ")
                 record = Instruction.not_parsed(
                     address=instruction.address,
@@ -4551,8 +4799,6 @@ def fill_noreturn_calls(
     the block graph drops the fall-through edge of an unconditional call
     marked here.
     """
-    from dataclasses import replace
-
     from blint.lib.call_names import is_noreturn_import
     from blint.lib.memsafe.isa.model import InstructionKind
 
@@ -4591,6 +4837,7 @@ def disassemble_functions(
     immediate_style: int = 0,
     code_ranges: list[CodeRange] | None = None,
     range_kind: str = "",
+    layout=None,
 ) -> dict:
     """
     Disassembles functions found in the metadata dictionary using Nyxstone.
@@ -4609,6 +4856,8 @@ def disassemble_functions(
             range of that kind are decoded: this call decodes one instruction
             set of the image and the caller runs it again for the others.
         range_kind (str): The kind of ``code_ranges`` this call owns.
+        layout (CoffImage): Given when ``parsed_obj`` is the layout of a COFF
+            object. It knows which numbers in the code are addresses.
 
     Returns:
         dict: A dictionary mapping function names/addresses to their disassembly results.
@@ -4662,11 +4911,6 @@ def disassemble_functions(
     mips16_nyxstone_instance = None
     micromips_nyxstone_instance = None
     is_mips = "mips" in arch_target.lower()
-    # Every instruction is four bytes on these, so a decodable prefix of a
-    # function is real code; on x86 a prefix ending in data proves nothing.
-    is_fixed_width = arch_target.lower().startswith(
-        ("ppc", "powerpc", "mips", "aarch64", "arm64", "riscv")
-    )
     if is_mips:
         try:
             mips16_features = (features + ",+mips16").strip(",")
@@ -4771,6 +5015,7 @@ def disassemble_functions(
 
         import_name_lookup = call_name_lookup(parsed_obj, metadata)
     cfg_memory = _CfgMemoryView(parsed_obj)
+    record_templates: dict = {}
     # An architecture the operand model does not cover gets no block
     # graph; the function record states cfg_not_modelled instead of
     # running under another architecture's rules.
@@ -5108,7 +5353,8 @@ def disassemble_functions(
             or func_entry.get("length")
         )
         has_exact_size = True
-        if not isinstance(size_to_disasm, int) or size_to_disasm <= 0:
+        states_size = isinstance(size_to_disasm, int) and size_to_disasm > 0
+        if not states_size:
             current_index = addr_to_index.get(func_addr)
             if current_index is not None and current_index + 1 < len(all_func_addrs_sorted):
                 next_func_addr = all_func_addrs_sorted[current_index + 1]
@@ -5139,6 +5385,7 @@ def disassemble_functions(
         if size_to_disasm <= 0:
             LOG.debug(f"Function '{func_name}' has a size of 0. Skipping.")
             continue
+        claimed_size = size_to_disasm
         if size_to_disasm > MAX_DISASSEMBLY_WINDOW:
             # A declared size beyond any real function is a crafted header
             # claim; clamp it so the read (and the per-instruction objects
@@ -5233,6 +5480,9 @@ def disassemble_functions(
                 arm32_spans = _arm32_code_spans(func_addr, size_to_disasm, arm32_section_modes)
                 arm32_data_spans = _arm32_skipped_regions(func_addr, size_to_disasm, arm32_spans)
                 for span_start, span_len in arm32_spans:
+                    instructions_left = MAX_FUNCTION_INSTRUCTIONS - len(instr_list)
+                    if instructions_left <= 0:
+                        break
                     span_offset = span_start - func_addr
                     span_bytes = None
                     for byte_source, _source_name in bytes_sets:
@@ -5272,6 +5522,7 @@ def disassemble_functions(
                                         span_bytes,
                                         span_va,
                                         arm32_pre_v8_instances.get(id(instance)),
+                                        instructions_left,
                                     ),
                                 )
                                 for instance, mode_name in instance_order
@@ -5290,6 +5541,7 @@ def disassemble_functions(
                                 span_bytes,
                                 span_va,
                                 arm32_pre_v8_instances.get(id(instance)),
+                                instructions_left,
                             )
                             if candidate:
                                 span_instrs, span_used = candidate, mode_name
@@ -5324,31 +5576,12 @@ def disassemble_functions(
                             if source_len is not None and offset >= source_len:
                                 continue
                             bytes_to_try = byte_source[offset:]
-                            instr_list = _try_disassemble(instance, bytes_to_try, addr_to_try)
-                            if not instr_list and has_exact_size and is_fixed_width:
-                                # A symbol's size can cover data after the
-                                # code: GCC's PowerPC 64 traceback table sits
-                                # inside st_size after the final blr. One
-                                # undecodable word fails the whole call, and
-                                # the 12-instruction retry below then cut
-                                # every such function short.
-                                instr_list = (
-                                    _longest_decodable_prefix(instance, bytes_to_try, addr_to_try)
-                                    or None
-                                )
-                            if not instr_list:
-                                # A full-window failure (padding or data in
-                                # the tail words) hides how far decoding got.
-                                # Take the largest prefix nyxstone decodes: a
-                                # fixed handful of instructions cut functions
-                                # off mid-body and lost their calls.
-                                instr_list = _longest_decodable_prefix(
-                                    instance, bytes_to_try, addr_to_try
-                                )
-                            if not instr_list:
-                                instr_list = _try_disassemble(
-                                    instance, bytes_to_try, addr_to_try, 2
-                                )
+                            # One undecodable word fails a whole nyxstone
+                            # call: padding or data in the tail, or GCC's
+                            # PowerPC 64 traceback table, which is inside
+                            # st_size after the final blr. The longest prefix
+                            # that decodes is the function then.
+                            instr_list, _ = _decode_listing(instance, bytes_to_try, addr_to_try)
                             if instr_list:
                                 used_nyxstone_instance = instance
                                 used_nyxstone_triple = mode_name
@@ -5365,8 +5598,27 @@ def disassemble_functions(
                     f"Could not find valid instructions for function '{func_name}' {func_addr_va} {inst_count}."
                 )
                 continue
+            # Where the code of the function would end without a limit.
+            code_end = func_addr + claimed_size
+            section_end = _exec_range_end(func_addr, exec_ranges_stored)
+            if section_end is not None:
+                code_end = min(code_end, section_end)
+            if is_arm32 and arm32_section_modes:
+                # A literal pool behind the code is not cut code.
+                spans = _arm32_code_spans(func_addr, code_end - func_addr, arm32_section_modes)
+                code_end = max((start + length for start, length in spans), default=code_end)
+            decoded_size = (
+                instr_list[-1].address + len(instr_list[-1].bytes) - func_addr_va
+            )
+            decode_limit_reached = decoded_size < code_end - func_addr and (
+                len(instr_list) >= MAX_FUNCTION_INSTRUCTIONS
+                or decoded_size > MAX_DISASSEMBLY_WINDOW - _MAX_INSTRUCTION_BYTES
+            )
             end_index = _find_function_end_index(instr_list, has_exact_size, arch_target)
             truncated_instr_list = instr_list[: end_index + 1] if end_index != -1 else instr_list
+            if len(truncated_instr_list) < len(instr_list) and not states_size:
+                # The function ends in front of the limit.
+                decode_limit_reached = False
             if is_arm32 and arm32_line_modes:
                 arm32_line_modes = arm32_line_modes[: len(truncated_instr_list)]
             if not truncated_instr_list:
@@ -5396,32 +5648,6 @@ def disassemble_functions(
                 _parse_instruction_text(instr.assembly) for instr in truncated_instr_list
             ]
             instr_addresses = [instr.address for instr in truncated_instr_list]
-            # Operand-model records for the block graph, from the same
-            # bytes and instruction set states the listing was decoded
-            # with. One structured decode per contiguous run of the
-            # listing; everything the CFG states comes from these
-            # records, never from a second reading of the printed text.
-            model_records = []
-            if cfg_model_supported:
-                # A record builder failure must not cost the function its
-                # listing: the graph then records why it is missing.
-                try:
-                    model_records = _operand_model_records(
-                        truncated_instr_list,
-                        instance_for=_cfg_instance_for,
-                        arm32_line_modes=arm32_line_modes or None,
-                        default_mode=used_arm32_mode,
-                        pre_v8_for=(
-                            (lambda inst: arm32_pre_v8_instances.get(id(inst)))
-                            if arm32_pre_v8_instances
-                            else None
-                        ),
-                    )
-                    if model_records and import_name_lookup:
-                        fill_noreturn_calls(model_records, import_name_lookup, is_arm32)
-                except Exception as exc:
-                    LOG.debug(f"Operand-model records failed for '{func_name}': {exc}")
-                    model_records = []
             arm32_context = None
             if is_arm32:
                 arm32_context = {
@@ -5466,6 +5692,7 @@ def disassemble_functions(
                 parsed_instrs,
                 arm32_context if is_arm32 else None,
                 mips_gp_base=mips_gp_base,
+                layout=layout,
             )
             if is_arm32:
                 _arm32_record_call_evidence(
@@ -5559,7 +5786,49 @@ def disassemble_functions(
                         {"address": hex(region_start), "size": region_len}
                         for region_start, region_len in arm32_data_spans
                     ]
+            if decode_limit_reached:
+                function_result["decode_limit_reached"] = True
             disassembly_results[f"{func_addr_va_hex}::{func_name}"] = function_result
+            # Operand-model records for the block graph, from the same
+            # bytes and instruction set states the listing was decoded
+            # with. One structured decode per contiguous run of the
+            # listing; everything the CFG states comes from these
+            # records, never from a second reading of the printed text.
+            model_records = []
+            stray_numbers = layout.stray_numbers(truncated_instr_list) if layout else None
+            if cfg_model_supported:
+                # A record builder failure must not cost the function its
+                # listing: the graph then records why it is missing.
+                try:
+                    model_records = _operand_model_records(
+                        truncated_instr_list,
+                        instance_for=_cfg_instance_for,
+                        arm32_line_modes=arm32_line_modes or None,
+                        default_mode=used_arm32_mode,
+                        pre_v8_for=(
+                            (lambda inst: arm32_pre_v8_instances.get(id(inst)))
+                            if arm32_pre_v8_instances
+                            else None
+                        ),
+                        templates=record_templates,
+                    )
+                    if model_records and import_name_lookup:
+                        names = import_name_lookup
+                        if stray_numbers:
+                            names = {a: n for a, n in names.items() if a not in stray_numbers}
+                        fill_noreturn_calls(model_records, names, is_arm32)
+                except Exception as exc:
+                    LOG.debug(f"Operand-model records failed for '{func_name}': {exc}")
+                    model_records = []
+            last_instr = truncated_instr_list[-1]
+            function_end = last_instr.address + len(last_instr.bytes)
+            function_memory = (
+                _WithoutStrayNumbers(cfg_memory, stray_numbers) if stray_numbers else cfg_memory
+            )
+            # Nothing below reads the listing, and the graph of a large
+            # function needs the memory it takes.
+            del instr_list, truncated_instr_list, parsed_instrs, instr_addresses
+            del plain_assembly_text, lower_assembly, instruction_mnemonics, joined_mnemonics
             # Structural block graph for the truncated instruction list. This
             # is computed after the flat metrics above and is additive: it
             # describes the function's shape without altering any of them.
@@ -5572,7 +5841,7 @@ def disassemble_functions(
                     function_cfg = not_modelled_cfg(reason)
                 else:
                     function_cfg = build_function_cfg(
-                        model_records, func_addr_va, memory=cfg_memory
+                        model_records, func_addr_va, memory=function_memory
                     )
                 if function_cfg:
                     function_result["cfg"] = function_cfg
@@ -5592,7 +5861,7 @@ def disassemble_functions(
                     ("decoded_strings", recover_decoded_strings),
                 ):
                     try:
-                        if found := analyze(model_records, function_result["cfg"], cfg_memory):
+                        if found := analyze(model_records, function_result["cfg"], function_memory):
                             function_result[field] = found
                     except Exception as exc:
                         LOG.debug(f"{field} failed for '{func_name}': {exc}")
@@ -5601,8 +5870,7 @@ def disassemble_functions(
                     "discovered"
                 ]
             if promoted_count < MAX_PROMOTED_FUNCTIONS:
-                last_instr = truncated_instr_list[-1]
-                span_end = last_instr.address + len(last_instr.bytes) - func_addr_va + func_addr
+                span_end = function_end - func_addr_va + func_addr
                 bisect.insort(disassembled_spans, (func_addr, span_end))
                 promoted = _promote_call_targets(
                     direct_call_targets,

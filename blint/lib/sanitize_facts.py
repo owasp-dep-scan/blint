@@ -206,6 +206,9 @@ def _trap_arch(parsed_obj: Any) -> tuple[str | None, str]:
 _GAP_CAP = 0x10000
 _RESYNC_PER_REGION = 256
 _RESYNC_TOTAL = 4096
+# How many instructions one decoder call returns, and the longest x86 encoding.
+_SCAN_CHUNK = 4096
+_X86_INSTRUCTION_BYTES = 15
 
 
 def _symbol_extents(parsed_obj: Any, low: int, high: int) -> list[tuple[int, int, str]]:
@@ -390,9 +393,10 @@ def _scan_x86(
     """Decode the regions with nyxstone and collect the ubsantrap ``ud1``s.
 
     The ``ud1`` encoding is two bytes other instructions can carry
-    inside them, so each region is decoded as instructions. A region is
-    bounded, so an undecodable byte (data in a code region) costs a
-    re-decode of that region only; the number of resynchronisations is
+    inside them, so each region is decoded as instructions, at most
+    ``_SCAN_CHUNK`` of them at a time to keep few of the decoder's
+    objects alive. An undecodable byte (data in a code region) costs a
+    re-decode of its piece only; the number of resynchronisations is
     capped, and a decode that exceeds the cap returns the reason it
     cannot be trusted. None means the scan finished.
     """
@@ -415,10 +419,11 @@ def _scan_x86(
         position = start
         failures = 0
         while position < end:
-            chunk = list(data[position - base : end - base])
-            decoded = _try_disassemble(instance, chunk, position, structured=True)
+            window = min(end, position + _SCAN_CHUNK * _X86_INSTRUCTION_BYTES)
+            chunk = list(data[position - base : window - base])
+            decoded = _try_disassemble(instance, chunk, position, _SCAN_CHUNK)
             if decoded is None:
-                decoded = _longest_decodable_prefix(instance, chunk, position, structured=True)
+                decoded = _longest_decodable_prefix(instance, chunk, position, limit=_SCAN_CHUNK)
             if not decoded:
                 position += 1
                 failures += 1

@@ -185,6 +185,7 @@ from blint.lib.binary_pe import (  # noqa: F401
     add_rdata_symbols,
     apply_pe_chk_call_facts,
     construct_pe_security_properties,
+    i386_address_test,
     parse_pe_authenticode,
     parse_pe_data,
     parse_pe_exceptions,
@@ -214,6 +215,7 @@ from blint.lib.coff_image import (
     build_coff_image,
     disassemble_coff_functions,
 )
+from blint.lib.coff_places import LayoutPointers, label_layout_addresses
 from blint.lib.control_flow_evidence import summarize_control_flow
 from blint.lib.crypto_constants import CRYPTO_SCAN_SECTIONS, analyze_crypto_material
 from blint.lib.debuginfo import read_debug_info
@@ -1594,6 +1596,7 @@ def parse(
             # a universal Mach-O disassembles its non-primary slices into a
             # block of their own; both live in blint.lib.code_slices. Every
             # other binary decodes as one architecture, as before.
+            coff_image: CoffImage | None = None
             hybrid_pe = isinstance(parsed_obj, lief.PE.Binary) and bool(
                 metadata.get("is_arm64ec") or metadata.get("is_arm64x")
             )
@@ -1609,10 +1612,11 @@ def parse(
                     metadata["disassembled_functions"] = {}
             else:
                 if isinstance(code_obj, CoffImage):
+                    coff_image = code_obj
                     metadata["disassembled_functions"] = disassemble_coff_functions(
-                        code_obj, metadata
+                        coff_image, metadata
                     )
-                    code_obj = code_obj.binary
+                    code_obj = coff_image.binary
                 else:
                     metadata["disassembled_functions"] = disassemble_functions(code_obj, metadata)
                 attach_function_hashes(metadata.get("disassembled_functions"))
@@ -1692,6 +1696,8 @@ def parse(
                     metadata.get("binary_type", ""),
                     resolve_string=_pointer_string_resolver(code_obj),
                     evidence=extract_abi_evidence(code_obj),
+                    is_address=None if coff_image else i386_address_test(code_obj),
+                    pointers=LayoutPointers(coff_image) if coff_image else None,
                 )
                 metadata["call_site_arguments_coverage"] = callsite_coverage
                 if callsite_entries:
@@ -1700,7 +1706,9 @@ def parse(
                 callsite_entries = metadata.get("call_site_arguments") or []
             # W5.4: RPC interface UUIDs, anchored to the registration call
             # sites the abstract interpreter resolved.
-            if rpc_interfaces := collect_rpc_interfaces(code_obj, callsite_entries):
+            if rpc_interfaces := collect_rpc_interfaces(
+                code_obj, callsite_entries, coff_image.can_read if coff_image else None
+            ):
                 metadata["rpc_interfaces"] = rpc_interfaces
             if isinstance(parsed_obj, lief.PE.Binary) and is_kernel_driver(metadata):
                 if driver_ioctls := collect_driver_ioctls(
@@ -1737,6 +1745,8 @@ def parse(
                 from blint.lib.code_slices import disassemble_universal_slices
 
                 disassemble_universal_slices(exe_file, metadata)
+            if coff_image:
+                label_layout_addresses(coff_image, metadata)
         if isinstance(metadata.get("memory_safety"), dict):
             # The shipped-sanitizer and C++ hardening facts read the symbol
             # tables and attach on every run; the kind-encoded trap counts
@@ -1891,6 +1901,13 @@ def _build_analysis_coverage(metadata: dict, disassemble: bool) -> dict:
         and not metadata.get("disassembly_skipped")
     ):
         degradations.append("disassembly_unavailable")
+    # Functions longer than the disassembler reads (MAX_DISASSEMBLY_WINDOW and
+    # MAX_FUNCTION_INSTRUCTIONS): their records cover the first part only.
+    decode_limit_reached = sum(
+        bool(record.get("decode_limit_reached")) for record in disassembled.values()
+    )
+    if decode_limit_reached:
+        degradations.append("function_decode_limit_reached")
     if metadata.get("is_encrypted"):
         degradations.append("fairplay_encrypted")
     # W5.6: an export directory lief could not read is a named blind spot -
@@ -1960,6 +1977,8 @@ def _build_analysis_coverage(metadata: dict, disassemble: bool) -> dict:
         },
         "degradations": sorted(degradations),
     }
+    if decode_limit_reached:
+        coverage["functions"]["decode_limit_reached"] = decode_limit_reached
     # The ELF extent reconciliation's repair counts: sizes dropped because no
     # source produced a possible extent, and sizes replaced by a
     # higher-precedence source. Present whenever reconciliation ran (ELF),

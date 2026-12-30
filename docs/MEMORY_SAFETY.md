@@ -1367,7 +1367,8 @@ only the checks and reviews.
   binary, with the level from the severity (`critical` and `high` are `error`,
   `medium` is `warning`, `low` and `info` are `note`). **Reviews** are results of
   kind `review` and, as SARIF requires for any kind other than `fail`, level
-  `none`, with their evidence in `properties`. A check's or review's
+  `none`, with their evidence in `properties`. Evidence about a COFF object
+  names a `section_location` and has no address. A check's or review's
   `partialFingerprints["blintPairingKey/v1"]` is the pairing key of
   `blint.lib.finding_ids`: the rule and, for a check, its evidence, without the
   file digest, so a rebuilt binary keeps its alerts. The finding id or review

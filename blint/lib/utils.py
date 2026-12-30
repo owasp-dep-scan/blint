@@ -792,26 +792,35 @@ def cleanup_dict_lief_errors(old_dict: dict[Any, Any]) -> dict[Any, Any]:
     """
     Removes lief_errors from a dictionary recursively.
 
+    A container without a lief error in it is returned as it is, not as a
+    copy: the listing of a large function has a million small ones.
+
     Args:
         old_dict (dict): The dictionary to remove lief_errors from.
 
     Returns:
-        dict: A new dictionary with lief_errors removed.
+        dict: A dictionary with lief_errors removed. ``old_dict`` is unchanged.
 
     """
-    new_dict = {}
+    new_dict: dict | None = None
     for key, value in old_dict.items():
-        if isinstance(value, lief.lief_errors):
-            continue
-        entry: dict | list
         if isinstance(value, dict):
-            entry = cleanup_dict_lief_errors(value)
+            entry: Any = cleanup_dict_lief_errors(value)
         elif isinstance(value, list):
             entry = cleanup_list_lief_errors(value)
+        elif isinstance(value, lief.lief_errors):
+            entry = None
         else:
-            entry = value
-        new_dict[key] = entry
-    return new_dict
+            continue
+        if entry is value:
+            continue
+        if new_dict is None:
+            new_dict = dict(old_dict)
+        if isinstance(value, lief.lief_errors):
+            del new_dict[key]
+        else:
+            new_dict[key] = entry
+    return old_dict if new_dict is None else new_dict
 
 
 def cleanup_list_lief_errors(d: list[Any]) -> list[Any]:
@@ -820,21 +829,24 @@ def cleanup_list_lief_errors(d: list[Any]) -> list[Any]:
 
     :param d: The list to be cleaned up.
 
-    :return: The new list
+    :return: A list without lief errors, which is ``d`` itself if it has none
     """
-    new_lst = []
-    for dl in d:
-        if isinstance(dl, lief.lief_errors):
-            continue
-        entry: dict | list
+    new_lst: list | None = None
+    for position, dl in enumerate(d):
         if isinstance(dl, dict):
-            entry = cleanup_dict_lief_errors(dl)
+            entry: Any = cleanup_dict_lief_errors(dl)
         elif isinstance(dl, list):
             entry = cleanup_list_lief_errors(dl)
         else:
             entry = dl
-        new_lst.append(entry)
-    return new_lst
+        is_error = isinstance(dl, lief.lief_errors)
+        if new_lst is None:
+            if entry is dl and not is_error:
+                continue
+            new_lst = d[:position]
+        if not is_error:
+            new_lst.append(entry)
+    return d if new_lst is None else new_lst
 
 
 def create_component_evidence(

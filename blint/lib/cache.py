@@ -114,7 +114,14 @@ from blint.logger import LOG
 #
 # 19: with --disassemble, the code of COFF objects: coff_layout, the function
 #     records with section and section_offset, and what follows from them.
-CACHE_SCHEMA_VERSION = 19
+#
+# 20: COFF objects: section_location and synthetic_addresses beside or in
+#     place of the layout's addresses, relocated_operands, import_slots, and
+#     jump tables that are relative to __ImageBase. On linked i386 ELF and PE
+#     files, call_site_arguments with the operand of an absolute lea. On x86-64,
+#     call_site_arguments with the operand of a movabs. On every format,
+#     decode_limit_reached for functions that are too long.
+CACHE_SCHEMA_VERSION = 20
 DEFAULT_MAX_CACHE_BYTES = 1024 * 1024 * 1024
 # Parse results without a recognized binary_type are not stored: an
 # unrecognized file parses to near-nothing in microseconds, and caching that

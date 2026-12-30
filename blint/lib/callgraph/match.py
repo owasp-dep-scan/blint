@@ -429,10 +429,12 @@ def build_report(
         if not _meets_confidence(match.confidence, min_confidence):
             continue
         node = binary.nodes.get(match.binary_id)
+        place = node.section_location if node else None
         emitted.append(
             {
                 "binary_id": match.binary_id,
-                "address": node.address if node else None,
+                "address": node.address if node and not place else None,
+                **({"section_location": place} if place else {}),
                 "source": match.source_canon,
                 "confidence": match.confidence,
                 "layer": match.layer,
@@ -441,7 +443,12 @@ def build_report(
             }
         )
 
-    emitted.sort(key=lambda item: (item["address"] or "", item["source"]))
+    emitted.sort(
+        key=lambda item: (
+            item["address"] or item.get("section_location", {}).get("synthetic_address", ""),
+            item["source"],
+        )
+    )
 
     binary_total = len(binary)
     matched_total = len(result)

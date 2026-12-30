@@ -454,7 +454,7 @@ def test_calls_and_strings_resolve(disassemble, machine):
     )
     assert caller["address"] != helper["address"]
     assert set(caller["direct_calls"]) == {LOOKUP, f"{prefix}helper", "external_fn"}
-    assert (LOOKUP, 1, 0x2B003004, "Kerberos") in _arguments(metadata)
+    assert (LOOKUP, 1, None, "Kerberos") in _arguments(metadata)
     assert (f"{prefix}helper", 0, 7, None) in _arguments(metadata)
 
     callgraph = metadata["callgraph"]

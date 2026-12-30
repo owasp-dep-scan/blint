@@ -986,3 +986,25 @@ def test_call_through_a_thunk_names_the_final_callee_and_applies_moves():
     assert record["arguments"][0] == 2961  # the materialised path address
     assert record["arguments"][1] == 2  # the thunk's RTLD_NOW
     assert record["pointer_positions"] == (0,)
+
+
+def test_a_64_bit_immediate_replaces_the_value_of_its_register():
+    """The listing calls the ten-byte form ``movabs``."""
+    records = recover_call_site_arguments(
+        _resolved_func(
+            "mov ecx, 5\nmovabs rcx, 1311768467463790320\ncall qword ptr [rip + 4096]"
+        ),
+        "x86_64-pc-windows-msvc",
+        "PE",
+    )
+    assert records[0]["arguments"][0] == 0x123456789ABCDEF0
+    # A load from a 64-bit absolute address makes the register unknown.
+    records = recover_call_site_arguments(
+        _resolved_func(
+            "mov eax, 5\nmovabs rax, qword ptr [4886718345]\nmov rcx, rax\n"
+            "call qword ptr [rip + 4096]"
+        ),
+        "x86_64-pc-windows-msvc",
+        "PE",
+    )
+    assert records[0]["arguments"][0] is None
