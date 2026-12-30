@@ -1,0 +1,18 @@
+---
+text: Device inspection surface of native binaries
+group: BINARY_REVIEWS
+exe_type:
+  - MachO
+  - PE
+  - ELF
+rules:
+  - id: DEVICE_INSPECTION_SURFACE
+    title: Observes the machine it runs on in many unrelated ways
+    summary: Can Inspect the Device Broadly
+    description: |
+      The import table covers at least six separate kinds of observation about the machine and its user, such as running processes, open windows, input activity, display identifiers, the hardware registry, network interfaces, listening ports, the login session and device attestation. Each one is routine, and together they are what a device check or a fingerprint is built from. System monitors, remote support tools, browsers and automation agents have the same surface, so read this as what the binary is able to observe, not as proof that it collects or sends anything. When callable_from is javascript the binary is a Node addon, and the scripts of the application decide which of these run. When resolves_apis_at_runtime is true the binary can also reach APIs that no import table lists.
+    severity: info
+    attack:
+      - T1082 (System Information Discovery)
+      - T1057 (Process Discovery)
+    check_type: binary_analysis

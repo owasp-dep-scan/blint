@@ -265,11 +265,14 @@ def test_hostile_sections_never_raise() -> None:
     assert "gpu_code_objects" not in metadata
 
 
-def test_the_rocm_banner_is_read_from_rodata_only() -> None:
+def test_the_rocm_banner_is_read_from_data_sections_only() -> None:
     from blint.lib.gpu_objects import _rocm_version_of
 
     parsed = _Parsed([_Section(".text", b"roc-1.2.3"), _Section(".rodata", b"xx roc-6.4.4 yy")])
     assert _rocm_version_of(parsed) == "6.4.4"
+    # ROCm 6.4 states it only inside the device code embedded in .data.
+    embedded = _Parsed([_Section(".rodata", b"xx"), _Section(".data", b"llvm-project roc-6.4.4 25224")])
+    assert _rocm_version_of(embedded) == "6.4.4"
     assert _rocm_version_of(_Parsed([_Section(".text", b"roc-1.2.3")])) is None
 
 
@@ -342,7 +345,7 @@ def test_torch_cuda_library_fatbin_entries_carry_the_architectures() -> None:
 
 
 def test_the_rocm_arm_names_the_hip_runtime_and_its_version() -> None:
-    """The ROCm arm: libamdhip64 states its dotted version in rodata.
+    """The ROCm arm: libamdhip64 states its dotted version in its data.
 
     Skipped where the arm is not downloaded (it is large and stays
     local, from the official PyTorch ROCm index).

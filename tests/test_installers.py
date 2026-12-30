@@ -194,7 +194,7 @@ def test_sevenz_crc_rejects_false_signature():
     assert any(d.startswith("header_unusable") for d in degradations)
 
 
-def test_sfx_runner_members_and_leak_delta(tmp_path):
+def test_sfx_runner_members_and_leak_delta(tmp_path, private_tempdir):
     """The runner analyzes a real SFX's PE members as sfx-member units and
     leaves no temp directories (ground rule 18 asserted across the run)."""
     logging.disable(logging.CRITICAL)
@@ -482,7 +482,7 @@ def test_msg_attachments_are_found_and_extracted(tmp_path):
     assert Path(only_path).read_bytes() == pe_bytes
 
 
-def test_msg_attachment_becomes_its_own_unit(tmp_path):
+def test_msg_attachment_becomes_its_own_unit(tmp_path, private_tempdir):
     """The runner analyzes an extracted attachment as a ``msg-attachment``
     unit and leaves no temp directory behind (rule 18 as a live delta)."""
     logging.disable(logging.CRITICAL)

@@ -113,6 +113,7 @@ _INFO_PLIST_LOCATIONS: dict[str, tuple[str, ...]] = {
 _EMBEDDED_DIRS: dict[str, tuple[str, ...]] = {
     "app": (
         "Contents/Frameworks",
+        "Contents/Helpers",
         "Contents/PlugIns",
         "Contents/XPCServices",
         "Contents/Library",
@@ -438,7 +439,7 @@ def _walk_bundle(
         embedded_dir = os.path.join(bundle_dir, *relative.split("/"))
         if not os.path.isdir(embedded_dir):
             continue
-        in_library = relative.split("/")[-1] == "Library"
+        holds_helpers = relative.split("/")[-1] in ("Library", "Helpers")
         # Recursive: components nest (Contents/Library/LoginItems/*.app,
         # Contents/Library/LaunchServices/<helper>, PlugIns/<vendor>/*.appex).
         for walk_root, walk_dirs, walk_files in os.walk(embedded_dir):
@@ -454,18 +455,22 @@ def _walk_bundle(
                     _add_binary(binaries, full, "dylib", bundle_dir)
                 elif (
                     os.path.isfile(full)
-                    and in_library
+                    and holds_helpers
                     # Privileged helpers and login items live under
                     # Contents/Library (SMJobBless, SMAppService): the loose
                     # executables there run with elevated or persistent
-                    # rights, which makes them audit surface. The Mach-O
-                    # magic check matters here: Library also holds binary
-                    # resource files (.nib archives) that pass the weak
-                    # executable sniff.
+                    # rights, which makes them audit surface.
+                    # Contents/Helpers is Apple's place for the command-line
+                    # tools an app launches. The Mach-O magic check matters
+                    # here: Library also holds binary resource files (.nib
+                    # archives) that pass the weak executable sniff.
                     and is_exe(full)
                     and _is_macho_file(full)
                 ):
                     _add_binary(binaries, full, "helper", bundle_dir)
+
+    if kind == "app":
+        _add_unpacked_asar_binaries(bundle_dir, binaries)
 
     # Auxiliary executables shipped beside the main binary (a privileged
     # helper is not one of these; those live under Contents/Library above) —
@@ -481,6 +486,31 @@ def _walk_bundle(
     if host_plugin := bundle_info.get("host_plugin"):
         for entry in binaries[start:]:
             entry.setdefault("host_plugin", host_plugin)
+
+
+def _add_unpacked_asar_binaries(bundle_dir: str, binaries: list[dict]) -> None:
+    """Collect the native code an Electron app keeps beside its archive.
+
+    dyld cannot load a library from inside an ``.asar``, so Electron ships
+    the native addons and helper tools of ``Contents/Resources/<name>.asar``
+    in ``<name>.asar.unpacked``. It is the one part of a resource tree that
+    holds code by design. Only files with a Mach-O header are taken; the
+    directory also carries scripts, WebAssembly and data.
+    """
+    resources = os.path.join(bundle_dir, "Contents", "Resources")
+    if not os.path.isdir(resources):
+        return
+    for name in sorted(os.listdir(resources)):
+        unpacked = os.path.join(resources, name)
+        if not name.lower().endswith(".asar.unpacked") or not os.path.isdir(unpacked):
+            continue
+        for root, dirs, files in os.walk(unpacked):
+            dirs.sort()
+            for entry in sorted(files):
+                full = os.path.join(root, entry)
+                if os.path.isfile(full) and _is_macho_file(full):
+                    role = "addon" if entry.lower().endswith(".node") else "helper"
+                    _add_binary(binaries, full, role, bundle_dir)
 
 
 def _sweep_tool_binaries(

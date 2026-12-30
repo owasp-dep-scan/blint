@@ -279,7 +279,7 @@ def test_container_metadata_shape_and_exe_type(tmp_path):
     assert container["identities"][0]["identity"]["name"] == "Acme.Demo"
 
 
-def test_leak_delta_across_success_and_failures(tmp_path):
+def test_leak_delta_across_success_and_failures(tmp_path, private_tempdir):
     """Ground rule 18 asserted, not read: zero live blint_msix_ directories
     beyond the one the caller still owns, after every path."""
     before = _live_msix_temp_dirs()
@@ -452,7 +452,7 @@ def test_real_bundle_metadata_exports_and_container_findings(tmp_path):
     )
 
 
-def test_binary_count_cap_is_named_not_silently_truncated(tmp_path, monkeypatch):
+def test_binary_count_cap_is_named_not_silently_truncated(tmp_path, monkeypatch, private_tempdir):
     """A package shipping more PE members than the cap says so.
 
     Ground rule 33: the fixture exceeds the cap rather than sitting under

@@ -322,7 +322,7 @@ def test_read_bundle_info_rejects_non_dict_plist_roots(tmp_path):
         assert info == {"bundle_dir": "App.app"}
 
 
-def test_collect_ios_app_non_dict_plist_root_no_crash_no_leak(tmp_path):
+def test_collect_ios_app_non_dict_plist_root_no_crash_no_leak(tmp_path, private_tempdir):
     """The reviewer's repro: <plist version="1.0"/> must collect, not crash.
 
     The binaries inside are still analyzable (bundle info is simply empty),
@@ -347,7 +347,9 @@ def test_collect_ios_app_non_dict_plist_root_no_crash_no_leak(tmp_path):
     assert _blint_ios_app_dir_count() == before
 
 
-def test_collect_ios_app_detailed_cleans_up_on_unexpected_error(tmp_path, monkeypatch):
+def test_collect_ios_app_detailed_cleans_up_on_unexpected_error(
+    tmp_path, monkeypatch, private_tempdir
+):
     """Any exception mid-collection removes the extraction dir before raising.
 
     Error isolation makes surviving a bad archive the normal outcome, so the
