@@ -22,9 +22,9 @@ A custom rules file is a YAML document with the following top-level keys:
 
 A COFF object imports the same Windows APIs a PE does, so the `METHOD_REVIEWS`,
 `EXE_REVIEWS`, `SYMBOL_REVIEWS` and `IMPORT_REVIEWS` groups registered for
-`PE64` also run on `coffobject` files. `BINARY_REVIEWS` run only when they list
-`coffobject`, and hardening checks never do, because the properties they read
-are decided when the object is linked.
+`PE64` also run on `coffobject` files. `BINARY_REVIEWS` and `FUNCTION_REVIEWS`
+run only when they list `coffobject`, and hardening checks never do, because
+the properties they read are decided when the object is linked.
 
 ## Rule Definition Structure
 

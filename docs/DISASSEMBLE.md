@@ -767,6 +767,80 @@ blint's disassembly engine is designed for resilience, especially when analyzing
 
 ---
 
+## COFF Object Files
+
+The code of a COFF object cannot be decoded in place. Compilers give most
+functions a section of their own that starts at offset zero, and every
+reference to another section or to an undefined symbol is a relocation whose
+bytes are still a placeholder. For an x86, x86-64 or ARM64 object,
+`blint/lib/coff_image.py` therefore does the part of a linker's work that the
+decoding needs. It works on copies and writes nothing to disk.
+
+**Addresses are synthetic.** The loaded sections are placed one after another
+from `0x2b000000`, grouped by permission and in file order, so the addresses
+never overlap and are the same on every run. They are not where the code is
+loaded when it runs. Each function record also carries `section`,
+`section_index` and `section_offset`, which locate the function in the file.
+The [`coff_layout`](./METADATA.md#for-coff-object-files) block lists the
+address given to each section.
+
+**Relocations** are applied with the addends stored in the section bytes:
+
+| Machine | Types |
+| :------ | :---- |
+| x86-64 | `ADDR64`, `ADDR32`, `ADDR32NB`, `REL32`, `REL32_1` to `REL32_5`, `SECTION`, `SECREL` |
+| x86 | `DIR32`, `DIR32NB`, `REL32`, `SECTION`, `SECREL` |
+| ARM64 | `BRANCH26`, `BRANCH19`, `BRANCH14`, `PAGEBASE_REL21`, `REL21`, `PAGEOFFSET_12A`, `PAGEOFFSET_12L`, `ADDR64`, `ADDR32`, `ADDR32NB`, `REL32`, `SECTION`, `SECREL`, `SECREL_LOW12A`, `SECREL_HIGH12A`, `SECREL_LOW12L` |
+
+A relocation that cannot be applied leaves the bytes as they are. It is
+counted in `coff_layout.relocations_skipped` as `unknown_type`,
+`site_outside_section`, `target_unavailable` or `out_of_range`, and
+`analysis_coverage.degradations` gains `coff_relocations_skipped`.
+
+**Calls to undefined symbols** resolve to the normalised import name. Each
+undefined symbol gets a slot in a synthetic import table, so a call through
+`__imp_SECUR32$LsaConnectUntrusted` appears as
+`SECUR32.dll::LsaConnectUntrusted` in `direct_calls`, in the callgraph's
+`external` list and in `call_site_arguments`. A direct call to an undefined
+symbol is named the same way. A call through the memory of a symbol without
+the `__imp_` prefix, as in `extern void (*fp)(int); fp(7);`, goes to whatever
+the variable holds and names no callee.
+
+**32-bit x86 conventions.** The import name has lost its decoration, so each
+entry of `direct_call_targets` carries it as `decorated_name`, and the
+argument recovery reads the convention from there: `_LsaClose@4` is stdcall and
+`@name@12` fastcall. `callee_pop_bytes` is stated for cdecl and stdcall. A
+fastcall name counts the arguments in registers too, without saying which those
+are, so no count is stated for one with arguments. The convention table has no
+vectorcall (`name@@16`), and calls to such a function have no recovered
+arguments.
+
+**Function extents.** A function ends at the next function symbol, at a table
+of three or more adjacent pointer relocations (a jump table that the compiler
+placed in the code section) or at the end of its section. Bytes between two
+known functions are not searched for more. Code in a section without a
+function symbol is: its start is taken for a function (`section-start`), and
+the rest is searched as in a PE. What is found there is listed in
+`discovered_functions` by section and offset. A code section that defines
+functions is decoded even when its flags tell the linker to drop it, because a
+loader need not heed them.
+
+**A weak function** that the object defines is listed under its own name, not
+under the compiler's name for the default, and calls to it stay in the object.
+
+Limits:
+
+- Other machines, ARM64EC and 32-bit ARM among them, are not decoded.
+  `disassembly_skipped` carries `coff_machine_not_supported`, or
+  `coff_layout_failed` when the tables are too damaged to lay out.
+- An ordinary undefined symbol names no library, so `ExitProcess` in an object
+  is not [treated as no-return](#calls-treated-as-no-return), which requires
+  the library to be known.
+- The memory-safety rules do not claim COFF objects. Their coverage record
+  says `platform-not-claimed` even when the functions were disassembled.
+
+---
+
 ## More Than One Instruction Set in One File
 
 Two inputs carry more than one instruction set, and blint never decodes

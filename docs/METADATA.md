@@ -404,6 +404,13 @@ A COFF object (`.obj`, `.o`, or a member of a static `.lib`) is compiler output 
 - **`security_properties`** is empty and `security_properties_scope` is `relocatable_object`. NX, ASLR, signing and the rest are decided when the object is linked and loaded, so no hardening check runs on an object and none is reported as passed. `binary_composition.linking_type` is `relocatable`.
 - **`coff_table_status`** (optional): the `sections`, `symbols` or `relocations` tables that were read only in part (`partial`), not at all (`unreadable`) or up to a bound (`truncated`). A name is cut at 64 KiB, and long names are left out once the listed ones add up to eight times the string table and 4 MiB, because many records can point at one long string. Each entry also appears in `analysis_coverage.degradations` as `coff_<table>_<state>`. When the tables cannot be parsed at all, the header fields are still reported.
 
+With `--disassemble`, the functions of x86, x86-64 and ARM64 objects are decoded as [DISASSEMBLE.md](./DISASSEMBLE.md#coff-object-files) describes, and these are added:
+
+- **`coff_layout`:** the addresses blint gave the sections in order to decode them. `synthetic_addresses` is always `true`: nothing in the file states these addresses. `image_base` and `sections` (`section_index`, `address`, `size`) describe the layout, `relocations_applied` counts the relocations written into the copy, and `relocations_skipped` counts the others by reason. These counts are present when they are not zero: `unplaced_sections` (sections too large for the layout), `short_sections` (sections whose data lies outside the file, in whole or in part), `functions_not_decoded` (functions of the symbol table without bytes to decode) and `code_sections_not_searched` (code sections without a function symbol beyond the first 8192).
+- **`disassembled_functions`:** each record has `section`, `section_index` and `section_offset` besides its synthetic `address`.
+- **`import_call_addresses`:** the synthetic slot addresses of the undefined symbols.
+- **`analysis_coverage.degradations`:** `coff_relocations_skipped`, `coff_sections_not_laid_out`, `coff_sections_short`, `coff_functions_not_decoded` and `coff_code_sections_not_searched` when part of the object was not analyzed, and `coff_machine_not_supported` or `coff_layout_failed` when nothing was decoded.
+
 **Beacon Object Files (`bof`, optional).** A Beacon Object File is a COFF object written for an in-memory loader, a format Cobalt Strike introduced and other frameworks and standalone loaders accept. The block is present only when undefined symbols show that the object needs such a loader. One of these is required:
 
 - an exact name from the published loader headers: the 54 `Beacon*` functions of Cobalt Strike's `beacon.h`, or `AxAddScreenshot` and `AxDownloadMemory` from AdaptixC2;
@@ -1266,13 +1273,14 @@ For WASM binaries the same payload is produced by converting the `wasm_tools` st
 - Edge `kind` keeps the upstream semantics: `direct` edges are exact, `indirect-approx` (element-segment over-approximation for `call_indirect`) and `typed-approx` (signature-based approximation for `call_ref`) are candidates, and only `direct` edges carry `high` confidence.
 - Call sites to the same target collapse into edge `count`; node `key` uses the function body offset as its address.
 
-### `import_call_addresses` (Mach-O, requires `--disassemble`)
+### `import_call_addresses` (Mach-O and COFF objects, requires `--disassemble`)
 
 A top-level dict mapping Mach-O import landing addresses to the imported symbol's name, built once when disassembly starts (`blint/lib/disassembler.py::build_macho_import_address_map`). Mach-O has no ELF-style PLT/GOT relocations, so imported calls would otherwise land on anonymous `sub_*` stub nodes; this table is what lets the callgraph builder classify such calls as external import edges instead of misattributing them to whichever internal function happens to span the slot address (the mechanism the Swift-symbols note above refers to).
 
 - Two address families are covered: dyld binding-table slots (`__got` and the lazy/non-lazy symbol-pointer sections) and `__stubs` entries (indexed through the indirect symbol table via the section's `reserved1`/`reserved2`).
+- For a COFF object the keys are the synthetic slot addresses of its undefined symbols, and the values are the names in `imports`.
 - Keys are hex virtual-address strings; values are demangled symbol names. Observed on `/bin/ls` (175 entries), e.g. `"0x100005000": "__DefaultRuneLocale"`, and on `/usr/bin/log` (793 entries), where the C++ mangled binding `__ZNSt3__112__next_primeEm` appears as `"0x100037340": "std::__1::__next_prime(unsigned long)"`.
-- The key appears only for Mach-O inputs and only when disassembly runs; without `--disassemble` it is absent (not empty). An empty dict would mean a Mach-O with no bindings and no stubs: distinct from the key never having been built. ELF needs no such table: imported names are resolved from GOT/PLT relocations directly.
+- The key appears only for Mach-O inputs and COFF objects, and only when disassembly runs; without `--disassemble` it is absent (not empty). An empty dict would mean a Mach-O with no bindings and no stubs: distinct from the key never having been built. ELF needs no such table: imported names are resolved from GOT/PLT relocations directly.
 - The callgraph's `external` edges consume it: a call target that lands on a known slot is a call out to a dynamic library, never an internal edge, and the recovered name is what makes the edge's `library` attribution (and its confidence raise from `low` to `medium`) possible.
 
 ### `abi_analysis`

@@ -1,6 +1,6 @@
 ---
 group: FUNCTION_REVIEWS
-exe_type: [PE32, PE64, genericbinary, ELF, MachO]
+exe_type: [PE32, PE64, genericbinary, ELF, MachO, coffobject]
 rules:
   - id: DECODED_CONSTANT_STRINGS
     title: Function Decodes Constant Strings

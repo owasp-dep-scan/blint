@@ -100,6 +100,7 @@ from blint.lib.abi import (
     AbiEvidence,
     convention_for_callee,
     decorated_argument_bytes,
+    format_family,
     resolve_convention,
     variadic_register_positions,
     x86_64_union_caller_saved,
@@ -5042,6 +5043,15 @@ def _i386_register_holds_one_slot(
     return writes[register]
 
 
+def _stated_by_target(direct_call_targets: list[dict] | None, field: str) -> dict:
+    """What the call targets themselves state in a field, by line index."""
+    return {
+        entry["site_index"]: entry[field]
+        for entry in direct_call_targets or []
+        if isinstance(entry, dict) and field in entry and "site_index" in entry
+    }
+
+
 def _i386_call_pops(
     lines: list[str],
     model: ArchModel,
@@ -5053,9 +5063,11 @@ def _i386_call_pops(
     Only calls the disassembler resolved at that line to an import the API
     table lists are included: a direct call (to an import thunk), a call
     through an absolute slot, or a register call whose register provably
-    holds one slot's value.
+    holds one slot's value. The decorated symbol of a COFF object states the
+    count itself, which the target entry then carries as ``callee_pop_bytes``.
     """
     call_sites = _callee_resolvers(direct_call_targets)[0]
+    stated = _stated_by_target(direct_call_targets, "callee_pop_bytes")
     pops: dict[int, int] = {}
     writes: dict[str, bool] = {}
     starts: list[int] = []
@@ -5065,9 +5077,12 @@ def _i386_call_pops(
         parts = lines[position].strip().lower().split(None, 1)
         if len(parts) != 2 or parts[0] != "call":
             continue
-        api = win_api_stack.lookup_qualified(next(iter(names)))
-        if api is None:
-            continue
+        pop_bytes = stated.get(position)
+        if pop_bytes is None:
+            api = win_api_stack.lookup_qualified(next(iter(names)))
+            if api is None:
+                continue
+            pop_bytes = api.pop_bytes
         operand = parts[1].strip()
         if not (_parse_immediate(operand) is not None or _I386_IAT_OPERAND_RE.match(operand)):
             info = model.register(operand)
@@ -5079,7 +5094,7 @@ def _i386_call_pops(
                 lines, model, position, block_start, info[0], writes
             ):
                 continue
-        pops[position] = api.pop_bytes
+        pops[position] = pop_bytes
     return pops
 
 
@@ -5133,7 +5148,10 @@ def _call_site_records(
     i386 PE callee (``_name@N``, ``@name@N``, whose own convention the
     record then reads) bounds it at the ``N`` bytes its decoration states,
     and an i386 PE import the Windows API table lists with a fixed
-    parameter list bounds it at the bytes of those parameters.
+    parameter list bounds it at the bytes of those parameters. A target
+    entry that carries the decoration itself (``decorated_name``, for the
+    undecorated import name of a COFF object) is read the same way. The
+    table has no vectorcall convention, so such a site has no arguments.
     Positions count argument slots, not C parameters: a 64-bit value
     occupies two on a 32-bit target. x86-64 and AArch64 records stay
     register-only: their conventions exhaust the first arguments in
@@ -5152,6 +5170,7 @@ def _call_site_records(
     call_sites, tail_sites, call_operands, tail_operands, site_addrs = _callee_resolvers(
         direct_call_targets
     )
+    decorated_names = _stated_by_target(direct_call_targets, "decorated_name")
     last_line = len(lines) - 1
     records: list[dict] = []
     for block_index, (start, end) in enumerate(spans):
@@ -5211,12 +5230,16 @@ def _call_site_records(
                     callee = thunk["callee"]
                     via_thunk = thunk["name"]
                     snapshot = _state_after_thunk(model, state, thunk)
+                decorated_name = decorated_names.get(start + offset)
+                is_vectorcall = bool(decorated_name) and "@@" in decorated_name
                 site_convention = (
-                    convention_for_callee(convention, callee)
-                    if "pe" in binary_format.lower()
+                    convention_for_callee(convention, decorated_name or callee)
+                    if "pe" in format_family(binary_format)
                     else convention
                 )
-                arg_families = site_convention.integer_argument_registers
+                arg_families = (
+                    () if is_vectorcall else site_convention.integer_argument_registers
+                )
                 arguments = []
                 pointer_positions = []
                 materialised = 0
@@ -5255,12 +5278,14 @@ def _call_site_records(
                             if arguments[index] % 4096 == 0:
                                 materialised_page -= 1
                         arguments[index] = None
-                if model.reads_stack_arguments and all(
+                if model.reads_stack_arguments and not is_vectorcall and all(
                     family in snapshot.registers.touched for family in arg_families
                 ):
                     stack = site_convention.stack
                     limit = MAX_STACK_ARGUMENT_SLOTS
-                    decorated = decorated_argument_bytes(callee) if site_convention is not convention else None
+                    decorated = None
+                    if site_convention is not convention:
+                        decorated = decorated_argument_bytes(decorated_name or callee)
                     if decorated is None and model is I386_PE_MODEL:
                         api = win_api_stack.lookup_qualified(callee)
                         decorated = api.argument_bytes if api is not None else None
@@ -5776,9 +5801,9 @@ def model_for_target(arch_target: str, binary_format: str = "") -> ArchModel | N
     if arch.startswith(("arm", "thumb")):
         return ARM32_MODEL
     if any(marker in lowered for marker in ("x86_64", "x86-64", "amd64", "x64")):
-        return X86_64_WIN_MODEL if "pe" in (binary_format or "").lower() else X86_64_MODEL
+        return X86_64_WIN_MODEL if "pe" in format_family(binary_format) else X86_64_MODEL
     if any(marker in lowered for marker in _I386_TARGET_MARKERS):
-        return I386_PE_MODEL if "pe" in (binary_format or "").lower() else I386_MODEL
+        return I386_PE_MODEL if "pe" in format_family(binary_format) else I386_MODEL
     if arch.startswith("riscv64"):
         return RISCV64_MODEL
     if arch.startswith("mips"):

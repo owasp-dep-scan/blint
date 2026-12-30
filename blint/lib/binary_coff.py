@@ -45,7 +45,6 @@ COFF_EXE_TYPE = "coffobject"
 # The value of ``security_properties_scope`` for an unlinked object, whose
 # ``security_properties`` block is empty because no property applies.
 COFF_SECURITY_SCOPE = "relocatable_object"
-COFF_DISASSEMBLY_SKIPPED = "coff_disassembly_not_supported"
 
 # Listing bounds. Large generated objects stay well below both; a table that
 # exceeds one is cut there and named in analysis_coverage.degradations.

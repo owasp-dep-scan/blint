@@ -37,7 +37,6 @@ from blint.lib.absint import (  # noqa: F401
 )
 from blint.lib.binary_coff import (
     COFF_BINARY_TYPE,
-    COFF_DISASSEMBLY_SKIPPED,
     COFF_SECURITY_SCOPE,
     add_coff_metadata,
     add_unparsed_coff_metadata,
@@ -208,6 +207,12 @@ from blint.lib.codesign_macho import (  # noqa: F401
     SUPERBLOB_MAGIC,
     parse_superblob,
     signature_summary,
+)
+from blint.lib.coff_image import (
+    LAYOUT_FAILED,
+    CoffImage,
+    build_coff_image,
+    disassemble_coff_functions,
 )
 from blint.lib.control_flow_evidence import summarize_control_flow
 from blint.lib.crypto_constants import CRYPTO_SCAN_SECTIONS, analyze_crypto_material
@@ -1406,7 +1411,7 @@ def parse(
                 metadata["security_properties"] = {}
                 metadata["security_properties_scope"] = COFF_SECURITY_SCOPE
                 if disassemble:
-                    metadata["disassembly_skipped"] = COFF_DISASSEMBLY_SKIPPED
+                    metadata["disassembly_skipped"] = LAYOUT_FAILED
                 metadata["analysis_coverage"] = _build_analysis_coverage(metadata, disassemble)
             return metadata
         metadata["is_shared_library"] = is_shared_library(parsed_obj)
@@ -1580,11 +1585,7 @@ def parse(
                 from blint.lib.code_slices import disassemble_universal_slices
 
                 disassemble_universal_slices(exe_file, metadata)
-        elif disassemble and metadata.get("binary_type") == COFF_BINARY_TYPE:
-            metadata["disassembly_skipped"] = COFF_DISASSEMBLY_SKIPPED
-        elif disassemble and isinstance(
-            parsed_obj, (lief.ELF.Binary, lief.PE.Binary, lief.MachO.Binary)
-        ):
+        elif disassemble and (code_obj := _code_object(exe_file, metadata, parsed_obj)):
             # A hybrid Windows-on-ARM image (ARM64EC or ARM64X) splits its
             # code per instruction set through the CHPE code range map, and
             # a universal Mach-O disassembles its non-primary slices into a
@@ -1604,7 +1605,13 @@ def parse(
                     # the skip reason above states why it is empty.
                     metadata["disassembled_functions"] = {}
             else:
-                metadata["disassembled_functions"] = disassemble_functions(parsed_obj, metadata)
+                if isinstance(code_obj, CoffImage):
+                    metadata["disassembled_functions"] = disassemble_coff_functions(
+                        code_obj, metadata
+                    )
+                    code_obj = code_obj.binary
+                else:
+                    metadata["disassembled_functions"] = disassemble_functions(code_obj, metadata)
                 attach_function_hashes(metadata.get("disassembled_functions"))
             if isinstance(parsed_obj, lief.ELF.Binary) and isinstance(
                 metadata.get("android"), dict
@@ -1680,8 +1687,8 @@ def parse(
                     metadata["disassembled_functions"],
                     metadata.get("llvm_target_tuple", ""),
                     metadata.get("binary_type", ""),
-                    resolve_string=_pointer_string_resolver(parsed_obj),
-                    evidence=extract_abi_evidence(parsed_obj),
+                    resolve_string=_pointer_string_resolver(code_obj),
+                    evidence=extract_abi_evidence(code_obj),
                 )
                 metadata["call_site_arguments_coverage"] = callsite_coverage
                 if callsite_entries:
@@ -1690,7 +1697,7 @@ def parse(
                 callsite_entries = metadata.get("call_site_arguments") or []
             # W5.4: RPC interface UUIDs, anchored to the registration call
             # sites the abstract interpreter resolved.
-            if rpc_interfaces := collect_rpc_interfaces(parsed_obj, callsite_entries):
+            if rpc_interfaces := collect_rpc_interfaces(code_obj, callsite_entries):
                 metadata["rpc_interfaces"] = rpc_interfaces
             if isinstance(parsed_obj, lief.PE.Binary) and is_kernel_driver(metadata):
                 if driver_ioctls := collect_driver_ioctls(
@@ -1834,6 +1841,19 @@ def parse(
     return cleanup_dict_lief_errors(metadata)
 
 
+def _code_object(exe_file: str, metadata: dict, parsed_obj):
+    """What the disassembler reads the code of a binary from, or None.
+
+    That is the parsed binary itself, except for a COFF object, whose sections
+    have no addresses until they are laid out.
+    """
+    if metadata.get("binary_type") == COFF_BINARY_TYPE:
+        return build_coff_image(exe_file, metadata)
+    if isinstance(parsed_obj, (lief.ELF.Binary, lief.PE.Binary, lief.MachO.Binary)):
+        return parsed_obj
+    return None
+
+
 def _build_analysis_coverage(metadata: dict, disassemble: bool) -> dict:
     """Account for what was analyzed versus what was discovered.
 
@@ -1856,7 +1876,17 @@ def _build_analysis_coverage(metadata: dict, disassemble: bool) -> dict:
     degradations = []
     if metadata.get("disassembly_skipped"):
         degradations.append(metadata["disassembly_skipped"])
-    if disassemble and not disassembled and not metadata.get("disassembly_skipped"):
+    # A COFF object can hold data only, which leaves nothing to disassemble.
+    has_code = metadata.get("binary_type") != COFF_BINARY_TYPE or any(
+        section["raw_size"] and "MEM_EXECUTE" in section["characteristics"]
+        for section in metadata.get("sections") or []
+    )
+    if (
+        disassemble
+        and has_code
+        and not disassembled
+        and not metadata.get("disassembly_skipped")
+    ):
         degradations.append("disassembly_unavailable")
     if metadata.get("is_encrypted"):
         degradations.append("fairplay_encrypted")
@@ -1874,6 +1904,18 @@ def _build_analysis_coverage(metadata: dict, disassemble: bool) -> dict:
     # COFF object tables read only in part, not at all, or up to a bound.
     for table, state in (metadata.get("coff_table_status") or {}).items():
         degradations.append(f"coff_{table}_{state}")
+    # What the layout of a COFF object for disassembly had to leave out.
+    layout = metadata.get("coff_layout") or {}
+    if layout.get("relocations_skipped"):
+        degradations.append("coff_relocations_skipped")
+    for count, name in (
+        ("unplaced_sections", "coff_sections_not_laid_out"),
+        ("short_sections", "coff_sections_short"),
+        ("functions_not_decoded", "coff_functions_not_decoded"),
+        ("code_sections_not_searched", "coff_code_sections_not_searched"),
+    ):
+        if layout.get(count):
+            degradations.append(name)
     # Executable ranges whose entropy marks them as packed or encrypted: the
     # functions that were disassembled do not speak for the code inside them.
     packing = (metadata.get("entropy") or {}).get("packing") or {}

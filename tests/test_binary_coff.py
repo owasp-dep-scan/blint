@@ -222,13 +222,6 @@ def test_no_hardening_check_reads_an_object(parse_bytes, tmp_path, machine):
     assert run_checks(str(tmp_path / "sample.obj"), metadata) == []
 
 
-def test_disassembly_is_reported_as_not_done(parse_bytes):
-    metadata = parse_bytes(_object(AMD64, entry="local_fn"), disassemble=True)
-    assert metadata["disassembly_skipped"] == "coff_disassembly_not_supported"
-    assert "disassembled_functions" not in metadata
-    assert metadata["analysis_coverage"]["degradations"] == ["coff_disassembly_not_supported"]
-
-
 def test_memory_safety_records_an_object_as_not_assessed(parse_bytes, tmp_path):
     metadata = parse_bytes(_object(AMD64, "strcpy", entry="local_fn"))
     report = analyze_binary(str(tmp_path / "sample.obj"), metadata)

@@ -108,7 +108,10 @@ from blint.logger import LOG
 #
 # 17: COFF objects: identity, sections, symbols, functions, imports, bof and
 #     coff_table_status. They were stored with a digest and little else.
-CACHE_SCHEMA_VERSION = 17
+#
+# 18: with --disassemble, the code of COFF objects: coff_layout, the function
+#     records with section and section_offset, and what follows from them.
+CACHE_SCHEMA_VERSION = 18
 DEFAULT_MAX_CACHE_BYTES = 1024 * 1024 * 1024
 # Parse results without a recognized binary_type are not stored: an
 # unrecognized file parses to near-nothing in microseconds, and caching that
