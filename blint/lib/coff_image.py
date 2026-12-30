@@ -28,6 +28,7 @@ import re
 import struct
 from collections import Counter
 from collections.abc import Callable, Iterator
+from enum import Enum
 from itertools import pairwise
 from typing import Any, BinaryIO, NamedTuple
 
@@ -67,7 +68,7 @@ _RELOCATION_SIZE = 10
 
 _MACHINE_I386 = 0x014C
 _MACHINE_AMD64 = 0x8664
-_MACHINE_ARM64 = 0xAA64
+MACHINE_ARM64 = 0xAA64
 
 _SCN_CODE = 0x00000020
 _SCN_INITIALIZED_DATA = 0x00000040
@@ -83,11 +84,72 @@ _SCN_WRITE = 0x80000000
 _ORDINAL = (1 << 63).to_bytes(8, "little")
 # The Itanium names of operator new and delete with an unsigned long long size.
 _SIZE_T_OPERATOR_RE = re.compile(r"_Z(?:nw|na|dlPv|daPv)y")
-_REL_SECREL = 0x0B  # x86 and x86-64
+_REL_SECREL = {_MACHINE_I386: 0x0B, _MACHINE_AMD64: 0x0B, MACHINE_ARM64: 0x08}
 # Types of x86-64.
 REL_ADDR64, REL_ADDR32, REL_ADDR32NB, REL_SECTION, REL_SECREL = 0x01, 0x02, 0x03, 0x0A, 0x0B
 _RELATIVE_KINDS = range(0x04, 0x0A)  # REL32, and REL32_1 to REL32_5
-_FIELD_NOTES = {REL_ADDR32NB: "imagerel", REL_SECTION: "section", REL_SECREL: "secrel"}
+_ARM64_BRANCH26 = 0x03
+_ARM64_PAGEOFFSET_12A = 0x06
+_ARM64_PAGEOFFSET_12L = 0x07
+
+
+class FieldForm(str, Enum):
+    """What a relocated field holds. The value is how a trace marks it."""
+
+    ADDRESS = ""
+    # The distance from the end of the instruction or of the field.
+    RELATIVE = "relative"
+    IMAGE_RELATIVE = "imagerel"
+    SECTION = "section"
+    SECTION_RELATIVE = "secrel"
+    # AArch64 only: the distance of a branch, the distance in an ``adr``, the
+    # 4 KiB page in an ``adrp``, the low 12 bits of an address, and the low
+    # and high 12 bits of an offset into the linked section.
+    BRANCH = "branch"
+    ADR = "adr"
+    PAGE = "page"
+    PAGE_OFFSET = "pageoffset"
+    SECTION_RELATIVE_LOW = "secrel_low"
+    SECTION_RELATIVE_HIGH = "secrel_high"
+
+
+_NOTED_FORMS = {
+    FieldForm.IMAGE_RELATIVE,
+    FieldForm.SECTION,
+    FieldForm.SECTION_RELATIVE,
+    FieldForm.PAGE,
+    FieldForm.PAGE_OFFSET,
+    FieldForm.SECTION_RELATIVE_LOW,
+    FieldForm.SECTION_RELATIVE_HIGH,
+}
+_FIELD_FORMS = {
+    _MACHINE_AMD64: {
+        REL_ADDR64: FieldForm.ADDRESS,
+        REL_ADDR32: FieldForm.ADDRESS,
+        REL_ADDR32NB: FieldForm.IMAGE_RELATIVE,
+        **dict.fromkeys(_RELATIVE_KINDS, FieldForm.RELATIVE),
+        REL_SECTION: FieldForm.SECTION,
+        REL_SECREL: FieldForm.SECTION_RELATIVE,
+    },
+    MACHINE_ARM64: {
+        0x01: FieldForm.ADDRESS,
+        0x02: FieldForm.IMAGE_RELATIVE,
+        _ARM64_BRANCH26: FieldForm.BRANCH,
+        0x04: FieldForm.PAGE,
+        0x05: FieldForm.ADR,
+        _ARM64_PAGEOFFSET_12A: FieldForm.PAGE_OFFSET,
+        _ARM64_PAGEOFFSET_12L: FieldForm.PAGE_OFFSET,
+        0x08: FieldForm.SECTION_RELATIVE,
+        0x09: FieldForm.SECTION_RELATIVE_LOW,
+        0x0A: FieldForm.SECTION_RELATIVE_HIGH,
+        0x0B: FieldForm.SECTION_RELATIVE_LOW,
+        0x0D: FieldForm.SECTION,
+        0x0E: FieldForm.ADDRESS,
+        0x0F: FieldForm.BRANCH,
+        0x10: FieldForm.BRANCH,
+        0x11: FieldForm.RELATIVE,
+    },
+}
 _OPCODE_LEA = 0x8D
 
 _SYM_ABSOLUTE = -1
@@ -109,7 +171,7 @@ _ACTIVE_RANGE = "code"
 _TRIPLES = {
     _MACHINE_I386: "i686-pc-windows-msvc",
     _MACHINE_AMD64: "x86_64-pc-windows-msvc",
-    _MACHINE_ARM64: "aarch64-pc-windows-msvc",
+    MACHINE_ARM64: "aarch64-pc-windows-msvc",
 }
 
 # The three 32-bit x86 decorations that state an argument size: stdcall
@@ -148,14 +210,15 @@ class RelocatedField(NamedTuple):
     inside: bool
     # Whether the symbol is a number, which no layout or linker changes.
     constant: bool
+    form: FieldForm
 
     @property
     def is_address(self) -> bool:
-        return self.kind in (REL_ADDR64, REL_ADDR32)
+        return self.form is FieldForm.ADDRESS
 
     @property
     def is_relative(self) -> bool:
-        return self.kind in _RELATIVE_KINDS
+        return self.form is FieldForm.RELATIVE
 
 
 class _Site(NamedTuple):
@@ -258,20 +321,21 @@ def _adr(page_bits: int) -> Callable[[_Site], None]:
     return apply
 
 
-def _low_12(place: Callable[[_Site], int], load: bool = False) -> Callable[[_Site], None]:
-    """The 12-bit immediate of an AArch64 ``add``, or of a load or store.
+def _access_scale(word: int) -> int:
+    """The bits by which an AArch64 load or store shifts its 12-bit immediate.
 
-    A load or store scales the immediate by its access size, which its top two
-    bits give, with one more bit set for a 128-bit vector register.
+    The top two bits of the instruction give them, and a 128-bit vector
+    register adds four.
     """
+    return (word >> 30) + (4 if word & 0x04800000 == 0x04800000 else 0)
+
+
+def _low_12(place: Callable[[_Site], int], load: bool = False) -> Callable[[_Site], None]:
+    """The 12-bit immediate of an AArch64 ``add``, or of a load or store."""
 
     def apply(site: _Site) -> None:
         word = _field(site, 4)
-        scale = 0
-        if load:
-            scale = word >> 30
-            if word & 0x04800000 == 0x04800000:
-                scale += 4
+        scale = _access_scale(word) if load else 0
         value = place(site) + ((word >> 10 & 0xFFF) << scale) & 0xFFF
         if value & ((1 << scale) - 1):
             raise RelocationError("out_of_range")
@@ -316,7 +380,7 @@ _RELOCATIONS: dict[int, dict[int, _Rule]] = {
         0x0B: (_section_relative, 4),  # SECREL
         0x14: (_relative(0), 4),  # REL32
     },
-    _MACHINE_ARM64: {
+    MACHINE_ARM64: {
         0x01: (_absolute(4), 4),  # ADDR32
         0x02: (_absolute(4, IMAGE_BASE), 4),  # ADDR32NB
         0x03: (_branch(26, 0), 4),  # BRANCH26
@@ -340,8 +404,103 @@ _RELOCATIONS: dict[int, dict[int, _Rule]] = {
 _POINTER_TYPES = {
     _MACHINE_AMD64: {0x01: 8, 0x02: 4, 0x03: 4},
     _MACHINE_I386: {0x06: 4, 0x07: 4},
-    _MACHINE_ARM64: {0x01: 4, 0x02: 4, 0x0E: 8},
+    MACHINE_ARM64: {0x01: 4, 0x02: 4, 0x0E: 8},
 }
+
+
+def _arm64_addend(kind: int, data: bytearray, offset: int) -> int:
+    """The addend that an ARM64 relocation finds in its field, in bytes.
+
+    Those of the 12-bit fields are the low bits of the distance only.
+    """
+    form = _FIELD_FORMS[MACHINE_ARM64].get(kind)
+    if form is None:
+        return 0
+    size = _RELOCATIONS[MACHINE_ARM64][kind][1]
+    if not 0 <= offset <= len(data) - size:
+        return 0
+    word = int.from_bytes(data[offset : offset + size], "little")
+    if form is FieldForm.BRANCH:
+        bits, shift = {_ARM64_BRANCH26: (26, 0), 0x0F: (19, 5), 0x10: (14, 5)}[kind]
+        return _sign_extend(word >> shift & (1 << bits) - 1, bits) * 4
+    if form in (FieldForm.PAGE, FieldForm.ADR):
+        return _sign_extend((word >> 29 & 0x3) | (word >> 3 & 0x1FFFFC), 21)
+    if form is FieldForm.SECTION_RELATIVE_HIGH:
+        return (word >> 10 & 0xFFF) << 12
+    if form in (FieldForm.PAGE_OFFSET, FieldForm.SECTION_RELATIVE_LOW):
+        is_add = kind in (_ARM64_PAGEOFFSET_12A, 0x09)
+        return (word >> 10 & 0xFFF) << (0 if is_add else _access_scale(word)) & 0xFFF
+    return _sign_extend(word, size * 8)
+
+
+# How many instructions behind an ``add`` of a symbol's address are looked at.
+_ACCESS_WINDOW = 16
+
+
+def _general_destinations(word: int) -> tuple[int, ...]:
+    """The general registers that an AArch64 instruction may write.
+
+    A base register that a load or store updates is left out, because such an
+    instruction is an access through that register. A register that only some
+    instructions of a group write counts for the whole group.
+    """
+    first, second, status = word & 0x1F, word >> 10 & 0x1F, word >> 16 & 0x1F
+    is_vector = word >> 26 & 1
+    if word & 0x0A000000 == 0x08000000:  # Loads and stores.
+        if is_vector:
+            return ()
+        group, loads = word >> 27 & 0x7, word >> 22 & 0x3
+        if group == 0b001:
+            # Exclusive accesses write a status, and a compare and swap writes
+            # the register, or the pair, that it compares with. Every unused
+            # field holds 31, which is no register that could hold an address.
+            found = (status, status | 1)
+            return (*found, first, second) if loads & 1 else found
+        if group == 0b101:
+            return (first, second) if loads & 1 else ()
+        if group == 0b011 and not word >> 24 & 1:
+            return () if word >> 30 == 3 else (first,)  # A literal, or prfm.
+        if group == 0b111:
+            has_offset = word >> 24 & 1 or not word >> 21 & 1 or second & 0x3 == 0b10
+            if not has_offset:
+                return (first,)  # An atomic operation or an authenticated load.
+            if word >> 30 == 3 and loads == 2:
+                return ()  # prfm, whose field says what to fetch.
+        return (first,) if loads else ()
+    if word & 0x0E000000 == 0x0E000000:
+        # Vector and floating-point instructions. Only conversions to an
+        # integer and moves out of a vector register write a general one.
+        converts = word & 0x5F20FC00 == 0x1E200000 or word & 0x5F200000 == 0x1E000000
+        moves = word & 0xBFE0FC00 in (0x0E002C00, 0x0E003C00)
+        return (first,) if moves or converts and word >> 16 & 0x7 in (0, 1, 4, 5, 6) else ()
+    if word >> 24 == 0xD5:
+        return (first,) if word >> 21 & 1 else ()  # Of these, mrs has a result.
+    if word & 0x1FE00000 == 0x1A400000:
+        return ()  # A conditional compare has condition flags in that field.
+    return (first,)
+
+
+def _is_accessed(data: bytearray, offset: int) -> bool:
+    """Whether AArch64 code accesses the memory at an address it just computed.
+
+    The instruction at ``offset`` writes the address of a symbol to a register.
+    A load or store with that register as its base, before the register is
+    written again and before the code branches, accesses the symbol itself.
+    """
+    if not 0 <= offset < len(data):
+        return False
+    register = data[offset] & 0x1F
+    end = min(len(data) - 3, offset + 4 * (_ACCESS_WINDOW + 1))
+    for position in range(offset + 4, end, 4):
+        word = int.from_bytes(data[position : position + 4], "little")
+        # A load from a literal pool has a distance where others have the base.
+        is_literal = word & 0x3B000000 == 0x18000000
+        if word & 0x0A000000 == 0x08000000 and not is_literal and word >> 5 & 0x1F == register:
+            return True
+        is_branch = word & 0x1C000000 == 0x14000000 and word >> 24 != 0xD5
+        if is_branch or register in _general_destinations(word):
+            return False
+    return False
 
 
 def apply_relocation(
@@ -481,12 +640,13 @@ class CoffImage:
     With ``for_analysis``, the PE also states two things that data-flow analysis
     needs, at the same addresses. The x86-64 unwind records of all ``.pdata``
     sections form one table behind everything else, which the exception
-    directory names. The import table names functions only, in the spelling the
-    API summaries know (``_names_for_analysis``), so that a call through a
-    variable is not a call to a library function of that name. ``fields`` then
-    has every relocated field by its address, and a weak external symbol is
-    at a place of its own, because a linker may take another definition than
-    the default one that the object names.
+    directory names. ARM64 records are left out, because the analysis does not
+    read those of a linked image either. The import table names functions only,
+    in the spelling the API summaries know (``_names_for_analysis``), so that a
+    call through a variable is not a call to a library function of that name.
+    ``fields`` then has every relocated field by its address, and a weak
+    external symbol is at a place of its own, because a linker may take another
+    definition than the default one that the object names.
     """
 
     def __init__(self, exe_file: str, metadata: dict, for_analysis: bool = False):
@@ -505,7 +665,7 @@ class CoffImage:
         # The address of every field whose relocation was not applied. One that
         # lies outside its own section is no field of the object.
         self.skipped_sites: list[int] = []
-        self.for_analysis = for_analysis and self.machine == _MACHINE_AMD64
+        self.for_analysis = for_analysis and self.machine in _FIELD_FORMS
         self.fields: dict[int, RelocatedField] = {}
         self._weak: dict[int, int] = {}
         self.applied = 0
@@ -536,7 +696,8 @@ class CoffImage:
         unwind_table = b""
         if self.for_analysis:
             import_table = self._names_for_analysis(import_table)
-            unwind_table = self._unwind_table()
+            if self.machine == _MACHINE_AMD64:
+                unwind_table = self._unwind_table()
         if unwind_table:
             self._groups[_UNWIND_SECTION] = _align(self._end, _SECTION_ALIGNMENT)
             self._end = self._groups[_UNWIND_SECTION] + len(unwind_table)
@@ -692,6 +853,9 @@ class CoffImage:
             pointers = {}
             for offset, index, kind in section.relocations():
                 target = self._target(index)
+                stored = 0
+                if self.for_analysis and self.machine == MACHINE_ARM64:
+                    stored = _arm64_addend(kind, section.data, offset)
                 try:
                     if kind and target is None:
                         raise RelocationError("target_unavailable")
@@ -712,21 +876,43 @@ class CoffImage:
                 self.applied += 1
                 if self.for_analysis and kind and target is not None:
                     site = IMAGE_BASE + section.address + offset
-                    self.fields[site] = self._field_of(section, offset, site, index, kind, target)
+                    self.fields[site] = self._field_of(
+                        section, offset, site, index, kind, target, stored
+                    )
                 if section.is_code and kind in pointer_types:
                     pointers[offset] = pointer_types[kind]
             if pointers:
                 self._pointer_sites[section.index] = pointers
 
     def _field_of(
-        self, section: _Section, offset: int, site: int, index: int, kind: int, target: _Target
+        self,
+        section: _Section,
+        offset: int,
+        site: int,
+        index: int,
+        kind: int,
+        target: _Target,
+        stored: int,
     ) -> RelocatedField:
-        """What an applied relocation of x86-64 made of its field."""
+        """What an applied relocation made of its field.
+
+        ``stored`` is the addend that an ARM64 field had. Such a field keeps
+        only some bits of the result, so the result does not give it back.
+        """
+        form = _FIELD_FORMS[self.machine][kind]
         size = _RELOCATIONS[self.machine][kind][1]
         value = int.from_bytes(section.data[offset : offset + size], "little")
         distance: int | None
-        if kind == REL_SECTION:
+        if form is FieldForm.SECTION:
             distance = None
+        elif self.machine == MACHINE_ARM64:
+            distance = stored
+            room = self._sections[target.section_index].size if target.section_index else 0
+            if form is FieldForm.PAGE_OFFSET and (target.section_offset or 0) + stored > room:
+                # The field has 12 bits, so a negative addend wraps.
+                wrapped = stored - 0x1000
+                if target.section_index and (target.section_offset or 0) + wrapped >= 0:
+                    distance = wrapped
         elif kind == REL_SECREL:
             distance = value - (target.section_offset or 0)
         elif kind in _RELATIVE_KINDS:
@@ -736,7 +922,7 @@ class CoffImage:
         symbol = self._reader.symbol(index)
         constant = symbol is not None and symbol.section_index == _SYM_ABSOLUTE
         inside = constant or self._is_inside(index, target, distance)
-        return RelocatedField(kind, size, index, target, distance, inside, constant)
+        return RelocatedField(kind, size, index, target, distance, inside, constant, form)
 
     def _is_inside(self, index: int, target: _Target, distance: int | None) -> bool:
         """Whether a distance from a symbol is still in what the symbol names."""
@@ -757,7 +943,8 @@ class CoffImage:
         """
         fields = []
         for site, field in self.fields_in(start, end):
-            if field.is_relative and field.offset is not None and not field.constant:
+            is_operand = field.is_relative and self.machine == _MACHINE_AMD64
+            if is_operand and field.offset is not None and not field.constant:
                 offset = field.offset + end - (site + field.kind)
                 inside = self._is_inside(field.symbol, field.target, offset)
                 field = field._replace(offset=offset, inside=inside)
@@ -770,6 +957,18 @@ class CoffImage:
         last = bisect.bisect_left(self._field_sites, end)
         found = ((site, self.fields[site]) for site in self._field_sites[first:last])
         return [(site, field) for site, field in found if site + field.size > start]
+
+    def last_address_of(self, field: RelocatedField) -> int:
+        """The last address in what the symbol of a field names.
+
+        The end of a section counts, because code may name it.
+        """
+        target = field.target
+        if target.section_index is not None:
+            section = self._sections[target.section_index]
+            return IMAGE_BASE + section.address + section.size
+        room = _WEAK_ROOM if field.symbol in self._weak else self._commons.get(field.symbol, 0)
+        return target.address + (room or self._pointer_size) - 1
 
     def describe_field(self, field: RelocatedField) -> str:
         """What a relocated field refers to, as the object states it."""
@@ -784,8 +983,7 @@ class CoffImage:
             symbol = self._reader.symbol(field.symbol)
             name = entry.name if entry else self._reader.name(symbol) if symbol else ""
             text = f"{name}{offset:+#x}" if offset else name
-        note = _FIELD_NOTES.get(field.kind)
-        return f"{note}({text})" if note else text
+        return f"{field.form.value}({text})" if field.form in _NOTED_FORMS else text
 
     def section_name(self, index: int) -> str:
         """The name of a section by its number, empty when the list lacks it."""
@@ -821,6 +1019,7 @@ class CoffImage:
         target was not laid out keeps the bytes the file has.
         """
         found: dict[str, bytes] = {}
+        secrel = _REL_SECREL[self.machine]
         with open(self._file, "rb") as handle:
             for header in read_section_headers(self._file):
                 name = self.section_name(header.index)
@@ -831,7 +1030,7 @@ class CoffImage:
                     target = self._target(index)
                     if target is None:
                         symbol = self._reader.symbol(index)
-                        if symbol is None or symbol.section_index <= 0 or kind != _REL_SECREL:
+                        if symbol is None or symbol.section_index <= 0 or kind != secrel:
                             continue
                         # Only the offset is used, so the address is not.
                         target = _Target(0, symbol.section_index, symbol.value)
@@ -841,19 +1040,36 @@ class CoffImage:
         return found
 
     def variable_slots(self) -> set[int]:
-        """The slots of undefined symbols that x86-64 code reads or writes as data.
+        """The slots of undefined symbols that code reads or writes as data.
 
         The slots are offsets from the image base.
 
         A symbol without the ``__imp_`` prefix names a function when it is
         called and a variable when an instruction accesses the memory at it.
         A RIP-relative operand is a ModRM byte with mod 0 and r/m 5 right in
-        front of the relocated field, and only ``lea`` does not access it.
+        front of the relocated field, and only ``lea`` does not access it. An
+        AArch64 load or store has a relocation type of its own, and code that
+        first computes the address accesses the memory shortly after.
+        A symbol that AArch64 code calls is a function whatever else it does
+        with the address.
         """
         slots = {
             index: entry.slot for index, entry in self.imports.items() if not entry.names_slot
         }
         found = set()
+        if self.machine == MACHINE_ARM64:
+            called = set()
+            for section in self._code_sections:
+                for offset, index, kind in section.relocations():
+                    if index not in slots:
+                        continue
+                    if kind == _ARM64_BRANCH26:
+                        called.add(slots[index])
+                    elif kind == _ARM64_PAGEOFFSET_12L or (
+                        kind == _ARM64_PAGEOFFSET_12A and _is_accessed(section.data, offset)
+                    ):
+                        found.add(slots[index])
+            return found - called
         if self.machine != _MACHINE_AMD64:
             return found
         for section in self._code_sections:
@@ -908,7 +1124,7 @@ class CoffImage:
                 continue
             # The x86 breakpoint instruction and the AArch64 ``udf #0``, which
             # is what linkers put between functions.
-            fill = b"\xcc" if name == ".text" and self.machine != _MACHINE_ARM64 else b"\0"
+            fill = b"\xcc" if name == ".text" and self.machine != MACHINE_ARM64 else b"\0"
             # Zeros behind the last function would read as code after it.
             data = bytearray(fill * _align(size, _FILE_ALIGNMENT))
             for section in members:
@@ -1082,7 +1298,7 @@ class CoffImage:
         second = None
         if not extents:
             first = self._groups[".text"]
-            second = first + (4 if self.machine == _MACHINE_ARM64 else 1)
+            second = first + (4 if self.machine == MACHINE_ARM64 else 1)
             extents = [(first, second)]
         gaps = [
             start

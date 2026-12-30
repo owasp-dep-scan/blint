@@ -11,6 +11,7 @@ import lief
 
 if TYPE_CHECKING:
     from blint.lib.call_names import ImportName
+    from blint.lib.memsafe.isa.model import LayoutPage
 
 from blint.config import (
     APPLE_PROPRIETARY_INSTRUCTION_RANGES,
@@ -4155,10 +4156,22 @@ _ADR_OPERAND_RE = re.compile(r"^\s*([a-z]\d+)\s*,\s*#?\s*(-?(?:0x[0-9a-fA-F]+|\d
 _PC_REGISTER_FAMILIES = ("rip", "pc")
 
 
+def _slot_of_access(base: "int | LayoutPage", access) -> int | None:
+    """The address an access reaches from the page or address in its base register.
+
+    In an unlinked object the register holds the page of a symbol, and the
+    operand the low 12 bits of an address. Neither is a number on its own.
+    """
+    part = access.layout_part
+    if not isinstance(base, int):
+        return base.address_with(part) if part is not None else None
+    return base + int(access.displacement or 0) if part is None else None
+
+
 def _track_slot_load(
     record,
     carriers: dict[str, int],
-    address_registers: dict[str, int] | None = None,
+    address_registers: "dict[str, int | LayoutPage] | None" = None,
 ) -> None:
     """Remember the import slot a pc-relative or page-relative load fills.
 
@@ -4183,7 +4196,9 @@ def _track_slot_load(
             immediate = int(match.group(2), 0)
             address = int(getattr(record, "address", 0) or 0)
             page = (address & ~0xFFF) if mnemonic == "adrp" else address
-            address_registers[written[0].family] = page + immediate
+            operand = record.address_operand
+            part = operand.layout_part if operand is not None else None
+            address_registers[written[0].family] = part or page + immediate
         return
     if address_registers is not None:
         reads = [
@@ -4195,12 +4210,12 @@ def _track_slot_load(
             and access.base.family in address_registers
         ]
         if len(reads) == 1:
-            slot = address_registers[reads[0].base.family] + int(reads[0].displacement or 0)
+            slot = _slot_of_access(address_registers[reads[0].base.family], reads[0])
             for reg in record.regs_written:
                 carriers.pop(reg.family, None)
                 address_registers.pop(reg.family, None)
             written = [w for w in record.regs_written if w.width >= 32 and not w.implicit]
-            if len(written) == 1:
+            if len(written) == 1 and slot is not None:
                 carriers[written[0].family] = slot
             return
     if mnemonic == "mov" and not record.memory:
@@ -4460,7 +4475,7 @@ def import_names_of_calls(
     }
     names: dict[int, ImportName] = {}
     carriers: dict[str, int] = {}
-    address_registers: dict[str, int] = {}
+    address_registers: dict[str, int | LayoutPage] = {}
     mips_values = _mips_entry_values(records, mips_gp_base)
     for record in records:
         if record.address in branch_targets:
@@ -4542,7 +4557,7 @@ def fill_noreturn_calls(
     from blint.lib.memsafe.isa.model import InstructionKind
 
     carriers: dict[str, int] = {}
-    address_registers: dict[str, int] = {}
+    address_registers: dict[str, int | LayoutPage] = {}
     for index, record in enumerate(model_records):
         _track_slot_load(record, carriers, address_registers)
         import_name = import_name_of_call_or_carrier(record, carriers, import_name_lookup, thumb)

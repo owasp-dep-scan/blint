@@ -333,11 +333,11 @@ no rule claims `coff-windows` until a user names it.
 An object file is recorded as not assessed by default, because no rule has a
 measured precision on objects. `--memory-safety-rules` is the way to run the
 rules on one anyway: a rule that the option names, by its id or through `all`,
-runs on x86-64 objects. `default` does not, and in `default,BLINT-MS-INT-001`
-only the rule with an id runs; each of the others gets a `rule` entry with
-`platform-not-claimed`. An object for another machine, i386 and ARM64 among
-them, stays not assessed whatever is selected, and the entry's detail names the
-machine.
+runs on x86-64 and ARM64 objects. `default` does not, and in
+`default,BLINT-MS-INT-001` only the rule with an id runs; each of the others gets
+a `rule` entry with `platform-not-claimed`. An object for another machine, i386,
+ARM64EC and ARM64X among them, stays not assessed whatever is selected, and the
+entry's detail names the machine.
 
 ```bash
 blint -i payload.x64.o -o reports --memory-safety --memory-safety-rules all
@@ -355,7 +355,11 @@ Nothing in an object has an address, so the output names places instead:
   section, its number and the offset) in place of each operand that a relocation
   fills in. `imagerel(...)` is an address relative to the image base,
   `secrel(...)` an offset into the linked section and `section(...)` its number.
-  Any other number is printed as the object has it.
+  ARM64 code builds an address from two instructions, so `page(...)` is the 4 KiB
+  page of the place and `pageoffset(...)` its low 12 bits; `secrel_low(...)` and
+  `secrel_high(...)` are the halves of an offset into the linked section. A
+  branch names its target instead of the distance to it. Any other number is
+  printed as the object has it.
 - `source` comes from the object's own DWARF sections, once their relocations
   are applied. CodeView records in an object are not read.
 
@@ -363,7 +367,10 @@ What the object does not know stays unknown. The value of an undefined symbol
 and the contents of a common block are never read as data. The address of a
 symbol works as a pointer, but it is not a known number: a copy whose length is
 such an address, which is how code reads a value that the linker sets, has an
-unknown length. An absolute symbol is a number and stays one. Another object may
+unknown length. On ARM64 the same holds for the page and for the low 12 bits, and
+the two form an address only when both belong to the same symbol. An absolute
+symbol is a number and stays one, and so is a constant that `mov` and `movk`
+build. Another object may
 replace the default definition of a weak external symbol, so neither its
 contents nor what the function does is used for the code that refers to it. The
 default function itself is analysed like any other. Code that reads a
@@ -380,7 +387,8 @@ function first, so `MSVCRT$memcpy` is `memcpy` from `msvcrt.dll`.
 An object exports nothing (blint does not read `/EXPORT` options in `.drectve`
 as exports), so the parameters of its functions are not the outside input that
 those of an exported DLL function are, and a rule that needs such an input
-reports less on the object than on the DLL.
+reports less on the object than on the DLL. For the same reason the ratio
+`landing_pads` of an object is `not_applicable`.
 
 ### Memory-safe languages and platform contracts
 
@@ -932,7 +940,8 @@ memcpy and requires the gate to fail on the negative controls, as a proof
 the gate bites. `--cells` also prints the counts by rule, format,
 architecture, optimisation level and stripped state. The corpus's
 `tools/build_coff.py` writes COFF objects and the DLLs linked from them to
-`out-coff`, which `--corpus` accepts as a root of its own; the committed
+`out-coff` (`--arch aarch64` writes ARM64 ones to `out-coff-arm64`), either of
+which `--corpus` accepts as a root of its own; the committed
 baseline has no entries for objects, so pass `--baseline none` with it. The exit
 code is then 1 for any hit on a negative control, because no baseline accepts
 one. The gate does not run in CI; corpus tests stay behind

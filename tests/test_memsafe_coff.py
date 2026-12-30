@@ -32,7 +32,6 @@ from blint.lib.memsafe.runner import analyze_binary
 from blint.lib.sarif import build_sarif
 from tests.coff_fixtures import (
     AMD64,
-    ARM64,
     BSS_FLAGS,
     DATA_FLAGS,
     FUNCTION,
@@ -353,8 +352,10 @@ def test_a_function_without_code_is_listed_by_its_place(analyse):
     assert entry.reason is NotAssessedReason.NOT_DISASSEMBLED
 
 
-def _with_line_table(code: bytes) -> bytes:
-    """``code`` as one function at offset 0, whose call at 18 is line 7 of a.c.
+def _with_line_table(
+    code: bytes, machine=AMD64, call=(20, 3, REL32), secrel=SECREL, address64=ADDR64, name=MEMCPY
+) -> bytes:
+    """``code`` as one function at offset 0, whose code from 18 on is line 7 of a.c.
 
     The DWARF 4 sections have what the compiler leaves to the linker: the
     addresses of the function and the offsets of the other sections.
@@ -371,30 +372,29 @@ def _with_line_table(code: bytes) -> bytes:
     address = 4 + len(lines) + 3
     lines += program
     debug = 0x42100040  # CNT_INITIALIZED_DATA | ALIGN_1BYTES | MEM_DISCARDABLE | MEM_READ
-    secrel = 11
     return build_coff(
-        AMD64,
+        machine,
         [
-            Section(".text", code, relocations=[(20, 3, REL32)]),
+            Section(".text", code, relocations=[call]),
             Section(".debug_abbrev", b"\0" + abbreviations, debug),
             Section(
                 ".debug_info",
                 len(unit).to_bytes(4, "little") + unit,
                 debug,
-                [(6, 1, secrel), (12, 2, secrel), (16, 0, ADDR64)],
+                [(6, 1, secrel), (12, 2, secrel), (16, 0, address64)],
             ),
             Section(
                 ".debug_line",
                 b"\0" + len(lines).to_bytes(4, "little") + lines,
                 debug,
-                [(1 + address, 0, ADDR64)],
+                [(1 + address, 0, address64)],
             ),
         ],
         [
             Symbol("copy64", 1, 0, FUNCTION),
             Symbol("abbrev", 2, 1, storage=3),
             Symbol("line", 4, 1, storage=3),
-            Symbol(MEMCPY),
+            Symbol(name),
         ],
     )
 
@@ -407,15 +407,16 @@ def test_the_source_line_comes_from_the_relocated_dwarf_sections(analyse):
 
 
 @pytest.mark.needs_disassembler
-@pytest.mark.parametrize(("machine", "name"), [(I386, "i386"), (ARM64, "aarch64")])
+@pytest.mark.parametrize(
+    ("machine", "name"), [(I386, "i386"), (0xA641, "arm64ec"), (0xA64E, "arm64x")]
+)
 def test_objects_for_other_machines_stay_not_assessed(analyse, machine, name):
-    code = {I386: b"\xc3", ARM64: bytes.fromhex("c0035fd6")}[machine]
-    data = build_coff(machine, [Section(".text", code)], [Symbol("f", 1, 0, FUNCTION)])
+    data = build_coff(machine, [Section(".text", b"\xc3")], [Symbol("f", 1, 0, FUNCTION)])
     (record,) = analyse(data, rules="all").coverage
     assert (record.functions_known, record.functions_analysed) == (1, 0)
     (entry,) = record.not_assessed
     assert (entry.scope, entry.reason) == ("binary", NotAssessedReason.PLATFORM_NOT_CLAIMED)
-    assert entry.detail == f"only x86_64 COFF objects can be analysed, not {name}"
+    assert entry.detail == (f"only x86_64 and aarch64 COFF objects can be analysed, not {name}")
 
 
 @pytest.mark.needs_disassembler

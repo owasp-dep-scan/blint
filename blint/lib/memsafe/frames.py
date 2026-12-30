@@ -653,7 +653,7 @@ def _operand_offset(
         # The displacement counts vector lengths, or each element sits at
         # its own address: no constant byte offset names the access.
         return None
-    if mem.pc_relative_address is not None or mem.address_unknown:
+    if mem.pc_relative_address is not None or mem.address_unknown or mem.layout_part is not None:
         return None
     if mem.base.implicit and not allow_implicit:
         return None

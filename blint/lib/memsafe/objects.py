@@ -5,7 +5,7 @@ an object file has neither a loaded image nor addresses. ``load_object`` lays
 the object out again, exactly as the disassembler did when the metadata was
 made (``blint.lib.coff_image``), and returns the image together with a view of
 the metadata in which every function has its address in that layout. The
-detectors and the API summaries then see an ordinary x86-64 PE.
+detectors and the API summaries then see an ordinary x86-64 or ARM64 PE.
 
 What the layout invents must not leave the analysis as a fact. ``place_report``
 puts the section and the offset on every record of the finished report, and
@@ -15,9 +15,10 @@ An address of the layout works as a pointer in the analysis and is no number: a
 program that uses the address of a symbol as a length, as code does with a
 symbol whose value the linker sets, gets a value that this module cannot know.
 ``ObjectMemory`` therefore looks at the relocations inside each instruction and
-marks the operands they filled in (``resolve_operands``). A constant with no
-relocation stays the number it is, also when the layout has an address of the
-same value.
+marks the operands they filled in (``resolve_operands``). The module
+``objects_arm64`` does so for ARM64, where two instructions make up an address.
+A constant with no relocation stays the number it is, also when the layout has
+an address of the same value.
 
 An undefined symbol has a slot in the image's import table, and a common block
 has room in its ``.bss``. Both are writable memory there, which the engine
@@ -43,7 +44,7 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import Any
 
-from blint.lib.coff_image import CoffImage, RelocatedField
+from blint.lib.coff_image import MACHINE_ARM64, CoffImage, RelocatedField
 from blint.lib.debuginfo import DebugInfo, read_debug_info
 from blint.lib.debuginfo.sections import ExtractedSections
 from blint.lib.disassembler import _CfgMemoryView
@@ -64,10 +65,12 @@ from blint.lib.memsafe.model import (
     SectionPlace,
     is_identity_name,
 )
+from blint.lib.memsafe.objects_arm64 import resolve as resolve_arm64
+from blint.lib.memsafe.objects_arm64 import rewrite as rewrite_arm64
 from blint.lib.memsafe.source import attach_source_positions
 
-# The only machine whose objects the rules can be run on.
-OBJECT_ARCHITECTURE = "x86_64"
+# The machines whose objects the rules can be run on.
+OBJECT_ARCHITECTURES = ("x86_64", "aarch64")
 
 # Metadata lists whose entries hold offsets into sections, not addresses.
 _SYMBOL_LISTS = ("symtab_symbols", "dynamic_symbols")
@@ -146,6 +149,8 @@ class ObjectMemory(_CfgMemoryView):
 
     def _resolved(self, ins: Instruction) -> Instruction:
         fields = self._image.operand_fields(ins.address, ins.address + ins.size)
+        if ins.arch == "aarch64":
+            return resolve_arm64(ins, fields[0][1] if fields else None, self._image)
         relative = next((found for _, found in fields if found.is_relative), None)
         ins = self._with_marked_target(ins, relative)
         for site, found in fields:
@@ -287,6 +292,10 @@ class ObjectUnit:
     def parsed_obj(self) -> Any:
         return self.image.binary
 
+    @property
+    def is_arm64(self) -> bool:
+        return self.metadata.get("machine_type_value") == MACHINE_ARM64
+
     @cached_property
     def memory(self) -> ObjectMemory:
         return ObjectMemory(self.image)
@@ -295,7 +304,8 @@ class ObjectUnit:
     def debug_info(self) -> DebugInfo:
         """The object's DWARF information, in the addresses of the layout."""
         extracted = ExtractedSections()
-        extracted.format, extracted.arch = "coff", "AMD64"
+        extracted.format = "coff"
+        extracted.arch = "ARM64" if self.is_arm64 else "AMD64"
         for name, data in self.image.debug_sections().items():
             extracted.add(name, data)
         return read_debug_info(self.path, extracted=extracted)
@@ -327,6 +337,8 @@ class ObjectUnit:
         if end is None:
             return ""
         fields = self.image.operand_fields(address, end)
+        if self.is_arm64:
+            return rewrite_arm64(text, address, fields[0][1] if fields else None, self.image)
         relative = next((found for _, found in fields if found.is_relative), None)
 
         def target(match: re.Match[str]) -> str:

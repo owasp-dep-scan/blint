@@ -65,7 +65,7 @@ from blint.lib.memsafe.model import (
     is_identity_name,
     sort_findings,
 )
-from blint.lib.memsafe.objects import OBJECT_ARCHITECTURE, ObjectUnit, load_object
+from blint.lib.memsafe.objects import OBJECT_ARCHITECTURES, ObjectUnit, load_object
 from blint.lib.memsafe.registry import (
     MODELLED_ARCHITECTURES,
     Budget,
@@ -583,8 +583,9 @@ def _object_unit(
     reason = NotAssessedReason.PLATFORM_NOT_CLAIMED
     if not selected:
         return None, reason, "no rule claims relocatable COFF objects"
-    if arch != OBJECT_ARCHITECTURE:
-        return None, reason, f"only {OBJECT_ARCHITECTURE} COFF objects can be analysed, not {arch}"
+    if arch not in OBJECT_ARCHITECTURES:
+        known = " and ".join(OBJECT_ARCHITECTURES)
+        return None, reason, f"only {known} COFF objects can be analysed, not {arch}"
     if not metadata.get("disassembled_functions"):
         detail = str(metadata.get("disassembly_skipped") or "no function was disassembled")
         return None, NotAssessedReason.NOT_DISASSEMBLED, detail

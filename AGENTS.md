@@ -27,7 +27,7 @@ Primary workflows:
 - `blint/lib/binary_elf.py`, `binary_pe.py`, `binary_macho.py`, `binary_wasm.py`: per-format metadata extraction.
 - `blint/lib/binary_coff.py`: COFF object files (`.obj`, `.o`, `.lib` members) and Beacon Object File recognition. Symbol values are section offsets and are never exported as `address`.
 - `blint/lib/coff_image.py`: lays a COFF object out as an in-memory PE for `--disassemble`: synthetic addresses, relocations, import slots. Every address it produces exists in that layout only.
-- `blint/lib/memsafe/objects.py`: gives the memory-safety engine that layout of an x86-64 object, and names sections and offsets instead of addresses in the report.
+- `blint/lib/memsafe/objects.py`: gives the memory-safety engine that layout of an x86-64 or ARM64 object, and names sections and offsets instead of addresses in the report. `objects_arm64.py` beside it handles addresses that two ARM64 instructions build.
 - `blint/lib/disassembler.py`: nyxstone-backed function disassembly and metrics.
 - `blint/lib/sbom.py`: CycloneDX object construction and dependency modeling.
 - `blint/lib/android.py`: APK/AAB metadata extraction and component mapping.

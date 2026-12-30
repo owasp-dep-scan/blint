@@ -80,6 +80,8 @@ from blint.lib.memsafe.isa.arm32_tables import split_arm32_mnemonic
 from blint.lib.memsafe.isa.model import (
     Instruction,
     InstructionKind,
+    LayoutAddress,
+    LayoutPage,
     MemoryAccess,
     MemoryDirection,
     RegisterUse,
@@ -1051,6 +1053,8 @@ def _address(state: AbstractState, mem: MemoryAccess, ctx: TransferContext, *, a
     """
     if mem.pc_relative_address is not None:
         return Pointer(Region(RegionKind.DATA, mem.pc_relative_address), domain.constant(0, ctx.ptr_width))
+    if mem.layout_part is not None:
+        return _layout_address(state, mem, ctx)
     if mem.address_unknown or mem.segment in ("fs", "gs"):
         # A thread-local access addresses the segment's base, which the
         # engine does not know.
@@ -1089,6 +1093,25 @@ def _address(state: AbstractState, mem: MemoryAccess, ctx: TransferContext, *, a
     if index is not None:
         offset = domain.sub(offset, index) if mem.offset_subtract else domain.add(offset, index)
     return Pointer(pointer.region, domain.add(offset, displacement))
+
+
+def _layout_address(state: AbstractState, mem: MemoryAccess, ctx: TransferContext) -> Pointer:
+    """The page of a symbol of an unlinked object, or the symbol's address.
+
+    The low 12 bits of an address say something only together with the page of
+    the same symbol, so they are never added to anything else.
+    """
+    part = mem.layout_part
+    if isinstance(part, LayoutPage):
+        return Pointer(Region(RegionKind.DATA, part), domain.unknown(ctx.ptr_width))
+    if part is not None and mem.base is not None:
+        base = state.registers.get(mem.base.family)
+        if isinstance(base, Pointer) and isinstance(base.region.key, LayoutPage):
+            address = base.region.key.address_with(part)
+            if address is not None:
+                region = Region(RegionKind.DATA, LayoutAddress(address))
+                return Pointer(region, domain.constant(0, ctx.ptr_width))
+    return _unknown_pointer(ctx)
 
 
 def _is_pristine_parameter(value: StateValue | None, ctx: TransferContext) -> bool:
@@ -1729,16 +1752,17 @@ def _x86_mov(state: AbstractState, ins: Instruction, ctx: TransferContext, outco
     if ins.immediates:
         _write_family(state, dest, domain.constant(ins.immediates[-1].value, dest.width), ctx)
         return True
-    return _x86_mov_address(state, ins, ctx, outcome)
+    return _write_layout_operand(state, ins, ctx, outcome)
 
 
-def _x86_mov_address(
+def _write_layout_operand(
     state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome
 ) -> bool:
-    """A move whose immediate is the address of something in an unlinked object.
+    """An instruction that computes the address of something in an unlinked object.
 
-    Only the memory view of such an object turns an immediate into an address
-    operand, so the instructions of a linked binary are not handled here.
+    Only the memory view of such an object turns the immediate of a move, an
+    ``adrp`` or an ``add`` into an address operand, so the instructions of a
+    linked binary are not handled here.
     """
     destinations = _destinations(ins)
     if ins.memory or ins.address_operand is None or not destinations:
@@ -2093,7 +2117,7 @@ _X86_CONDITIONS = ("e", "ne", "s", "ns", "g", "ge", "l", "le", "a", "ae", "b", "
 
 _X86_HANDLERS: dict[str, Handler] = {
     "mov": _x86_mov,
-    "movabs": _x86_mov_address,
+    "movabs": _write_layout_operand,
     "movzx": _x86_movx,
     "movsx": _x86_movx,
     "movsxd": _x86_movx,
@@ -2216,6 +2240,8 @@ def _aarch64_second_operand(
 
 def _aarch64_alu(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
     """add, sub, and, orr, eor and their flag-setting forms."""
+    if _write_layout_operand(state, ins, ctx, outcome):
+        return True
     destinations = _destinations(ins)
     reads = _non_flag_reads(ins)
     if not reads:
@@ -2277,6 +2303,8 @@ def _aarch64_compare(state: AbstractState, ins: Instruction, ctx: TransferContex
 
 def _aarch64_adrp(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
     """adrp and adr: a page or address the model resolved."""
+    if _write_layout_operand(state, ins, ctx, outcome):
+        return True
     destinations = _destinations(ins)
     resolved = next(
         (imm.resolved_address for imm in reversed(ins.immediates) if imm.resolved_address is not None),

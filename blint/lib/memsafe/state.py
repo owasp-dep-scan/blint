@@ -67,6 +67,7 @@ from blint.lib.memsafe.domain import (
 
 if TYPE_CHECKING:
     from blint.lib.memsafe.frames import FrameLayout
+    from blint.lib.memsafe.isa.model import LayoutPage
 
 # The pointer width of the 64-bit architectures, and the default everywhere
 # a width is not named. A state carries the width of the architecture it
@@ -108,11 +109,12 @@ class Region:
     pointer was formed from (its slots key on the absolute address, the
     key plus the offset), the address of a read-only object, the
     call-site address of a heap object, and the zero-based index of a
-    parameter.
+    parameter. The page of an address that an unlinked object's layout made up
+    has a ``LayoutPage`` as its key and an unknown offset.
     """
 
     kind: RegionKind
-    key: str | int = ""
+    key: str | int | LayoutPage = ""
 
     def desc(self) -> str:
         if self.kind in (RegionKind.FRAME, RegionKind.UNKNOWN):
