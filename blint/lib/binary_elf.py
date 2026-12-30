@@ -24,6 +24,7 @@ from blint.lib.binary_common import (
     RESOLVE_LINK_CLOSURE,
     SHF_EXECINSTR,
     _rwx_permissions_str,
+    attach_bundle_deps_json,
     consolidate_dlopen_dependencies,
     detect_exe_type,
     parse_functions,
@@ -104,6 +105,7 @@ from blint.lib.elf_dlopen import recover_runtime_dependencies, summarize_runtime
 from blint.lib.elf_linkmap import elf_dynamic_symbols, resolve_link_closure
 from blint.lib.framework_ident import attach_frameworks
 from blint.lib.jni import parse_static_jni_surface
+from blint.lib.pe_dotnet_shape import read_native_bundle_deps
 from blint.lib.utils import (
     demangle_symbolic_name,
     enum_to_str,
@@ -1728,7 +1730,12 @@ def add_elf_metadata(exe_file: str, metadata: dict, parsed_obj: lief.ELF.Binary)
     metadata["functions"] = parse_functions(_elf_function_starts(parsed_obj))
     metadata["ctor_functions"] = parse_functions(parsed_obj.ctor_functions)
     metadata["dtor_functions"] = parse_functions(parsed_obj.dtor_functions)
-    metadata["dotnet_dependencies"] = parse_overlay(parsed_obj)
+    bundle_deps = read_native_bundle_deps(parsed_obj, exe_file)
+    if bundle_deps is None:
+        metadata["dotnet_dependencies"] = parse_overlay(parsed_obj)
+    else:
+        metadata["dotnet_dependencies"] = {}
+        attach_bundle_deps_json(metadata, bundle_deps)
     metadata["go_dependencies"], metadata["go_formulation"] = parse_go_buildinfo(parsed_obj)
     metadata["rust_dependencies"] = parse_rust_buildinfo(parsed_obj)
     metadata["graalvm_sbom"] = parse_graalvm_sbom(parsed_obj)

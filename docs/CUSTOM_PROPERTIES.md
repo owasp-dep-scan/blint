@@ -114,6 +114,29 @@ The assembly version and the package version are different numbers (measured ove
 
 The public key token is a purl **qualifier**, not a property: `pkg:nuget/Newtonsoft.Json@13.0.0.0?token=30ad4fe6b2a6aeed`. A token in the purl is matchable by a consumer that has not found the component yet; the same token in a property is only visible after the component is found. Unsigned assemblies and unsigned AssemblyRefs carry no qualifier rather than an empty one.
 
+### Single-file programs
+
+A single-file program carries its `.deps.json` in the bundle that is appended to the native host. Its entries of the type `package` become `pkg:nuget` components. The program itself and the projects it references have the type `project` and are left out: they were never published, and a purl made of their names could match an unrelated package.
+
+A package that put no file in the program has the scope `optional` instead of `required`. The SDK lists such packages because they only refer to other packages, or because the runtime has a newer copy of the same assemblies.
+
+A runtime pack becomes the runtime it carries, under the identity blint gives a .NET runtime recognised by its native code: `pkg:github/dotnet/runtime`, `pkg:github/dotnet/aspnetcore` or `pkg:github/dotnet/windowsdesktop`, with the version of the pack. When both kinds of evidence name one runtime there is one component.
+
+| Property                       | Object                     | Value type   | When emitted                                        | What it captures                                                                             |
+| ------------------------------ | -------------------------- | ------------ | --------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `internal:dotnet_runtime_pack` | .NET runtime component     | single value | When the deps.json of a single-file program names it | The NuGet package of the runtime pack, e.g. `Microsoft.NETCore.App.Runtime.linux-x64/10.0.16`. |
+
+## Go module properties
+
+A Go module that was replaced in the build appears as its replacement, with the version and the `h1:` hash of the replacement. A module that was compiled from a directory, through a `replace` directive or a `go.work` workspace, is a component with the name of the module and neither a version nor a purl. Its code can differ from every published version, so an advisory for a published version must not match it. Its `bom-ref` is `go-local/<module>`.
+
+| Property                       | Object                          | Value type              | When emitted                                                | What it captures                                                                                                                                         |
+| ------------------------------ | ------------------------------- | ----------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `internal:go_replaced_module`  | Go library component            | one property per module | When the component replaces another module                  | The module and version it stands for, e.g. `rsc.io/quote@v1.5.2`. One replacement can stand for several modules.                                         |
+| `internal:go_module_source`    | Go library component            | single value            | When the module was compiled from a directory               | Always `local`.                                                                                                                                          |
+| `internal:go_replacement_path` | Go library component            | single value            | When the directory is relative to the main module           | The directory, e.g. `./shim`. An absolute path is never written, because it describes the machine that built the program.                                |
+| `internal:module_replacement`  | application component           | single value            | When the main module of the program was replaced            | `<module>@<version>`, or `local` for a directory. `internal:module` keeps the original name.                                                             |
+
 ## WebAssembly Component Model properties
 
 These properties appear when `blint sbom --wasm-sbom` is run over a WebAssembly Component Model binary. `blint sbom` skips `.wasm` inputs unless the opt-in is passed, and core modules (non-component wasm) are always skipped because their imports carry no version evidence. The binary itself becomes the parent application component, and each imported WIT package becomes a required library component with a `pkg:generic/<namespace>/<package>@<version>?type=wasm` purl.
