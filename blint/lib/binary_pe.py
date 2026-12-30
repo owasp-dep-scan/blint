@@ -7,7 +7,6 @@ orchestrator that imports it.
 # pylint: disable=too-many-lines,consider-using-f-string
 import codecs
 import contextlib
-import json
 import re
 import warnings
 from collections.abc import Callable, Iterable
@@ -24,6 +23,7 @@ from blint.lib.binary_common import (
     ADDRESS_FMT,
     PE_STACK_CHK_MARKERS,
     _rwx_permissions_str,
+    attach_bundle_deps_json,
     format_symbol_section_index,
     guess_exe_type,
     parse_functions,
@@ -54,7 +54,7 @@ from blint.lib.pe_debug import (
     parse_pe_debug,
 )
 from blint.lib.pe_dotnet import parse_pe_dotnet
-from blint.lib.pe_dotnet_shape import classify_dotnet_shape, read_bundle_deps_json
+from blint.lib.pe_dotnet_shape import classify_dotnet_shape, load_bundle_deps_json
 from blint.lib.pe_driver import build_driver_block
 from blint.lib.pe_imports import (
     TAG_FORWARDER,
@@ -1657,25 +1657,20 @@ def add_pe_metadata(exe_file: str, metadata: dict, parsed_obj: lief.PE.Binary) -
                 metadata["dynamic_entries"].append(
                     {"name": module_name, "tag": TAG_PINVOKE}
                 )
-        metadata["dotnet_dependencies"] = parse_overlay(parsed_obj)
         # W3.3: a single-file publish is the one shape that carries its whole
-        # dependency set inside the executable, and it was the one shape
-        # ``parse_overlay`` came back empty on — measured, {} on the 88 MB
-        # single-file publish, because it searches the overlay for the
-        # deps.json prefix and the bundler stores the file by offset with no
-        # marker of its own. The manifest says where it is, so it is read
-        # there instead of searched for, and the SBOM stops being empty for
-        # exactly the applications that ship everything in one file.
-        if not metadata["dotnet_dependencies"] and shape_block is not None:
-            bundle_manifest = shape_block.get("bundle") or {}
-            if raw_deps := read_bundle_deps_json(exe_file, bundle_manifest):
-                with contextlib.suppress(Exception):
-                    decoded = json.loads(raw_deps.decode("utf-8", "replace"))
-                    if isinstance(decoded, dict) and decoded.get("libraries"):
-                        metadata["dotnet_dependencies"] = decoded
-                        metadata["dotnet"]["shape"]["deps_json_source"] = (
-                            "single_file_bundle_manifest"
-                        )
+        # dependency set inside the executable. The bundle manifest says where
+        # the deps.json is, so it is read there. ``parse_overlay`` only
+        # searches the overlay for the deps.json prefix: measured, it finds
+        # nothing on the 88 MB single-file publish, and what it finds in a
+        # damaged bundle could belong to any embedded file, so it is left to
+        # the other shapes.
+        if shape_block is not None and shape_block["kind"] == "single_file_bundle":
+            metadata["dotnet_dependencies"] = {}
+            if bundle_deps := load_bundle_deps_json(exe_file, shape_block.get("bundle") or {}):
+                attach_bundle_deps_json(metadata, bundle_deps)
+                shape_block["deps_json_source"] = "single_file_bundle_manifest"
+        else:
+            metadata["dotnet_dependencies"] = parse_overlay(parsed_obj)
         metadata["go_dependencies"], metadata["go_formulation"] = parse_go_buildinfo(parsed_obj)
         metadata["rust_dependencies"] = parse_rust_buildinfo(parsed_obj)
         metadata["graalvm_sbom"] = parse_graalvm_sbom(parsed_obj)

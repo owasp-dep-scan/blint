@@ -6,6 +6,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import lief
@@ -41,6 +42,7 @@ from blint.lib.binary_common import (
     parse_go_toolchain_version,
 )
 from blint.lib.codesign_macho import parse_superblob
+from blint.lib.sbom import process_go_dependencies
 from blint.lib.tbd_index import SDK_ATTRIBUTIONS_KEY
 from tests.test_codesign_macho import (
     CSMAGIC_BLOBWRAPPER,
@@ -3127,6 +3129,20 @@ func main() {
 }
 """
 
+_GO_REPLACED_MAIN_SRC = """package main
+
+import (
+	"fmt"
+
+	"example.com/blint-fixture/greet"
+	"example.com/blint-fixture/upstream"
+)
+
+func main() {
+	fmt.Println(greet.Hello(), upstream.Name())
+}
+"""
+
 
 def _go_build_env():
     """A hermetic environment for fixture builds: no network, no workspace."""
@@ -3165,6 +3181,24 @@ def _go_buildinfo_identity(go_exe, binary):
     if path is None or module is None:
         pytest.skip(f"go version -m reported no path/module for {binary}")
     return path, module
+
+
+def _go_version_m_modules(go_exe, binary):
+    """The modules in the binary as `go version -m` reports them: replaced
+    modules as their replacement, and directories without a version."""
+    result = subprocess.run([go_exe, "version", "-m", str(binary)], capture_output=True, text=True)
+    if result.returncode != 0:
+        pytest.skip(f"go version -m refused the fixture: {result.stderr.strip()}")
+    modules = []
+    for line in result.stdout.splitlines():
+        fields = line.removeprefix("\t").split("\t")
+        if fields[0] == "dep":
+            modules.append((fields[1], fields[2]))
+        elif fields[0] == "=>" and fields[2] == "(devel)":
+            modules[-1] = (modules[-1][0], None)
+        elif fields[0] == "=>":
+            modules[-1] = (fields[1], fields[2])
+    return modules
 
 
 # cmd/go/internal/modload's framing sentinels, used by the synthetic blob
@@ -3273,6 +3307,51 @@ def go_fixtures(tmp_path_factory):
     if result.returncode != 0:
         pytest.skip(f"host go cannot build the pathful fixture: {result.stderr.strip()}")
 
+    # Module build with one dependency replaced by another module at another
+    # version and one replaced by a directory. The replacement comes from a
+    # module proxy on disk, so this needs no network either.
+    fork = "example.com/blint-fixture/fork"
+    fork_mod = f"module {fork}\n\ngo 1.18\n"
+    proxy_dir = workdir / "proxy" / fork / "@v"
+    proxy_dir.mkdir(parents=True)
+    (proxy_dir / "v1.2.3.info").write_text('{"Version":"v1.2.3"}', encoding="utf-8")
+    (proxy_dir / "v1.2.3.mod").write_text(fork_mod, encoding="utf-8")
+    with zipfile.ZipFile(proxy_dir / "v1.2.3.zip", "w") as module_zip:
+        module_zip.writestr(f"{fork}@v1.2.3/go.mod", fork_mod)
+        module_zip.writestr(
+            f"{fork}@v1.2.3/upstream.go",
+            'package upstream\n\nfunc Name() string { return "fork" }\n',
+        )
+    replaced_dir = workdir / "replaced"
+    shutil.copytree(module_dir / "greet", replaced_dir / "greet")
+    (replaced_dir / "go.mod").write_text(
+        "module example.com/blint-fixture/replaced\n\n"
+        "go 1.18\n\n"
+        "require (\n"
+        "\texample.com/blint-fixture/greet v1.0.0\n"
+        "\texample.com/blint-fixture/upstream v1.9.0\n"
+        ")\n\n"
+        "replace example.com/blint-fixture/greet => ./greet\n\n"
+        f"replace example.com/blint-fixture/upstream => {fork} v1.2.3\n",
+        encoding="utf-8",
+    )
+    (replaced_dir / "main.go").write_text(_GO_REPLACED_MAIN_SRC, encoding="utf-8")
+    replaced_bin = replaced_dir / "replaced-bin"
+    result = subprocess.run(
+        [go_exe, "build", "-modcacherw", "-o", str(replaced_bin), "."],
+        cwd=replaced_dir,
+        env={
+            **env,
+            "GOPROXY": (workdir / "proxy").as_uri(),
+            "GOSUMDB": "off",
+            "GOMODCACHE": str(workdir / "modcache"),
+        },
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        pytest.skip(f"host go cannot build the replaced fixture: {result.stderr.strip()}")
+
     # Module-less build: `go build file.go` outside any module.
     bare_dir = workdir / "bare"
     bare_dir.mkdir()
@@ -3305,6 +3384,7 @@ def go_fixtures(tmp_path_factory):
         "go_exe": go_exe,
         "module_bin": module_bin,
         "pathful_bin": pathful_bin,
+        "replaced_bin": replaced_bin,
         "bare_bin": bare_bin,
         "pe_bin": pe_bin,
     }
@@ -3364,6 +3444,35 @@ def test_go_buildinfo_path_survives_dependency_ending_in_path(go_fixtures):
     assert deps["example.com/blint-fixture/jsonpath"]["version"] == "v1.0.0"
 
 
+def test_go_buildinfo_keeps_replacements(go_fixtures):
+    deps, _ = parse_go_buildinfo(lief.parse(str(go_fixtures["replaced_bin"])))
+    assert set(deps) == {"example.com/blint-fixture/greet", "example.com/blint-fixture/upstream"}
+    greet = deps["example.com/blint-fixture/greet"]
+    assert greet["version"] == "v1.0.0"
+    assert greet["replace"] == {
+        "path": "./greet",
+        "version": None,
+        "hash": None,
+        "local": True,
+    }
+    upstream = deps["example.com/blint-fixture/upstream"]
+    assert upstream["version"] == "v1.9.0"
+    assert upstream["replace"]["path"] == "example.com/blint-fixture/fork"
+    assert upstream["replace"]["version"] == "v1.2.3"
+    assert upstream["replace"]["hash"].startswith("h1:")
+
+
+@pytest.mark.parametrize("fixture", ["module_bin", "pathful_bin", "replaced_bin"])
+def test_go_components_match_go_version_m(go_fixtures, fixture):
+    # The SBOM names what was compiled in, which for a replaced module is the
+    # replacement and not the version that go.mod required.
+    deps, _ = parse_go_buildinfo(lief.parse(str(go_fixtures[fixture])))
+    components = [c.model_dump(mode="json") for c in process_go_dependencies(deps)]
+    assert [(c["name"], c["version"]) for c in components] == _go_version_m_modules(
+        go_fixtures["go_exe"], go_fixtures[fixture]
+    )
+
+
 def test_go_buildinfo_fallback_when_blob_unreadable(go_fixtures, tmp_path):
     # Force the flattened-text fallback on a real artifact: clear
     # the inline flag byte so the blob reader refuses the section, exactly
@@ -3386,6 +3495,12 @@ def test_go_buildinfo_fallback_when_blob_unreadable(go_fixtures, tmp_path):
     patched.write_bytes(bytes(data))
     deps, formulation = parse_go_buildinfo(lief.parse(str(patched)))
     assert deps["example.com/blint-fixture/jsonpath"]["version"] == "v1.0.0"
+    assert deps["example.com/blint-fixture/jsonpath"]["replace"] == {
+        "path": "./jsonpath",
+        "version": None,
+        "hash": None,
+        "local": True,
+    }
     assert "GOARCH" in formulation
     assert "path" not in formulation
     assert "module" not in formulation
@@ -3508,8 +3623,13 @@ def test_read_go_inline_blob_recovers_framed_modinfo():
     }
     assert deps["example.com/no-hash"] == {"version": "v1.0.0", "hash": None}
     assert deps["example.com/empty-hash"] == {"version": "v1.0.0", "hash": None}
-    assert deps["example.com/lonely"] == {"version": None, "hash": None}
-    # Replacement lines are not dependencies.
+    # A replacement line belongs to the dependency before it and is not a
+    # dependency of its own.
+    assert deps["example.com/lonely"] == {
+        "version": None,
+        "hash": None,
+        "replace": {"path": "./local", "version": None, "hash": None, "local": True},
+    }
     assert "./local" not in deps
     # The build value is cut at the first "=" only, dash-keys keep the
     # historical "-"-stripped spelling, and malformed lines are skipped.
@@ -3557,6 +3677,7 @@ def test_parse_go_buildinfo_text_fallback_is_anchored_and_hardened():
         "mod example.com/keep-out v1.0.0 h1:x\n"
         "dep example.com/Intevation/jsonpath v0.0.0-20210407135951-1de76d718b3f h1:Wl78Ap\n"
         "dep example.com/lonely\n"
+        "=> ../local dir (devel) \n"
         "build DefaultGODEBUG=tracebacklabels=0,x509sslcertoverrideplatform=0\n"
         "build broken-no-equals\n"
         "build =novalue"
@@ -3569,7 +3690,11 @@ def test_parse_go_buildinfo_text_fallback_is_anchored_and_hardened():
             "version": "v0.0.0-20210407135951-1de76d718b3f",
             "hash": "h1:Wl78Ap",
         },
-        "example.com/lonely": {"version": None, "hash": None},
+        "example.com/lonely": {
+            "version": None,
+            "hash": None,
+            "replace": {"path": "../local dir", "version": None, "hash": None, "local": True},
+        },
     }
     # No identity fields from flattened text, ever.
     assert "path" not in formulation
