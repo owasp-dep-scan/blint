@@ -1,0 +1,65 @@
+docs/CRYPTO.md
+  s_e9399d418be8b3::t_5ad15ba1fb69c3 190-192
+blint/lib/binary_reviews.py
+  s_e9399d418be8b3::t_5ad15ba1fb69c3 577-591,612-613
+  s_e9399d418be8b3::t_3fdfd0531ae5ff 614
+blint/data/annotations/review_usermode_win.yml
+  s_e9399d418be8b3::t_5ad15ba1fb69c3 10
+blint/data/schema/memory-safety.schema.json
+  s_e9399d418be8b3::t_5ad15ba1fb69c3 143
+docs/RULES.md
+  s_e9399d418be8b3::t_5ad15ba1fb69c3 19,23-27
+  s_e9399d418be8b3::t_ae894d3f160d95 28
+blint/lib/review_runner.py
+  s_e9399d418be8b3::t_5ad15ba1fb69c3 25-29,226,262-264,266-278
+AGENTS.md
+  s_e9399d418be8b3::t_5ad15ba1fb69c3 7,28
+README.md
+  s_e9399d418be8b3::t_5ad15ba1fb69c3 34
+tests/coff_fixtures.py
+  s_e9399d418be8b3::t_5ad15ba1fb69c3 1-133
+blint/lib/binary.py
+  s_e9399d418be8b3::t_5ad15ba1fb69c3 38-45,502,647-652,685-686,1382-1386,1401-1410,1419-1420,1583-1584,1874-1876,2093-2104
+  s_e9399d418be8b3::t_1aec6ee9964a61 2105-2116
+blint/lib/cache.py
+  s_e9399d418be8b3::t_d28d125a3aa4d1 108-111
+blint/lib/binary_coff.py
+  s_e9399d418be8b3::t_5ad15ba1fb69c3 1-20,23-27,29-53,61-68,73-159,161-166,170-234,299,301,303-305,307-324,329-339,345-346,366,382-386,389,419-429,436-515,517-538,540-548,550-573,577,581-597,599-602,604,609-611,614-618,629-632,635-636,641-658,666-667,669,671-674,676-705,707-722,724-765,767-790
+  s_e9399d418be8b3::t_466c459f71d5a1 347-348,356-358,361
+  s_e9399d418be8b3::t_1f03c32496a2b4 160,723,766
+  s_e9399d418be8b3::t_fc906afe1da22a 21-22,28,54-60,69-72,167-169,235-298,300,302,306,325-328,340-344,349-355,359-360,362-365,367-381,387-388,390-418,430-435,539,549,574-576,578-580,598,603,605-608,612-613,619-628,633-634,637-640,659-665,668,670,675,706
+  s_e9399d418be8b3::t_d28d125a3aa4d1 516
+blint/data/annotations/review_coff_bof.yml
+  s_e9399d418be8b3::t_fc906afe1da22a 9
+  s_e9399d418be8b3::t_5ad15ba1fb69c3 1-8,10-16
+blint/lib/languages.py
+  s_e9399d418be8b3::t_5ad15ba1fb69c3 1225-1226,1231
+blint/lib/crypto_algorithms.py
+  s_e9399d418be8b3::t_5ad15ba1fb69c3 616-622,649-652
+  s_e9399d418be8b3::t_fc906afe1da22a 626-636
+docs/METADATA.md
+  s_e9399d418be8b3::t_5ad15ba1fb69c3 394-401,403-404,406-412,414-424
+  s_e9399d418be8b3::t_2382fd0e81ac63 402,405,413
+tests/test_binary_coff.py
+  s_e9399d418be8b3::t_fb4ea2bfc6946f 116-117,260,271
+  s_e9399d418be8b3::t_d28d125a3aa4d1 13-32,41,65,75,77,81-82,96-97,106,118,128,146,150,160,192,201,215,217,219,259,261,263,268,270,273-737
+  s_e9399d418be8b3::t_31e8b8cb0efebb 1-12,33-40,42-64,66-74,76,78-80,83-95,98-105,107-115,119-127,129-145,147-149,151-159,161-191,193-200,202-214,216,218,220-258,262,264-267,269,272
+blint/lib/memsafe/runner.py
+  s_e9399d418be8b3::t_5ad15ba1fb69c3 76,435-448
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9a7a3aeaa674a463dd322a6d6f919a62015cbcce",
+  "prompts": {},
+  "sessions": {
+    "s_e9399d418be8b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b93c261f-e57e-4291-b7a9-40f9a61003f5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
