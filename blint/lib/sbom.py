@@ -1,6 +1,5 @@
 import base64
 import binascii
-import codecs
 import hashlib
 import os
 import re
@@ -52,9 +51,14 @@ from blint.lib.android_blintdb import screen_standalone_matches
 from blint.lib.android_services import detect_services
 from blint.lib.banners import detect_vendored_banners
 from blint.lib.binary import is_wasm_file, parse
+from blint.lib.binary_common import DEPS_SOURCE_BUNDLE, GO_DEVEL_VERSION
 from blint.lib.cab import is_cab_file, parse_cab
 from blint.lib.clickonce import parse_clickonce
-from blint.lib.embedded_ident import BROTLI_FIX_STATE_RANK
+from blint.lib.embedded_ident import (
+    BROTLI_FIX_STATE_RANK,
+    DOTNET_RUNTIME_CPE,
+    DOTNET_RUNTIME_PURL,
+)
 from blint.lib.exclude import relative_posix
 from blint.lib.ios import collect_ios_app
 from blint.lib.macos_bundle import collect_macos_bundle
@@ -2009,7 +2013,11 @@ def process_exe_file(
             comp = create_dynamic_component(entry, exe)
             lib_components.append(comp)
     # Convert libraries and targets from dotnet binaries
-    if metadata.get("dotnet_dependencies"):
+    if metadata.get("dotnet_dependencies_source") == DEPS_SOURCE_BUNDLE:
+        lib_components = merge_dotnet_bundle_components(
+            lib_components, metadata["dotnet_dependencies"], dependencies_dict, exe
+        )
+    elif metadata.get("dotnet_dependencies"):
         pe_components = process_dotnet_dependencies(
             metadata.get("dotnet_dependencies"), dependencies_dict
         )
@@ -3525,6 +3533,21 @@ def process_cab_file(
     return member_components
 
 
+def _decoded_digest(value: object, prefix: str, length: int) -> str | None:
+    """The hex form of a prefixed base64 digest, or None when it is not one.
+
+    A digest of the wrong length is not a hash of its algorithm, and the
+    CycloneDX model refuses it, which would cost the program its whole SBOM.
+    """
+    if not isinstance(value, str):
+        return None
+    try:
+        raw = base64.b64decode(value.removeprefix(prefix), validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    return raw.hex() if len(raw) == length else None
+
+
 def process_dotnet_dependencies(
     dotnet_deps: dict[str, dict], dependencies_dict: dict[str, set]
 ) -> list[Component]:
@@ -3555,17 +3578,8 @@ def process_dotnet_dependencies(
             continue
         name, version = key
         purl = f"pkg:nuget/{name}@{version}"
-        hash_content = ""
-        digest = v.get("sha512")
-        if isinstance(digest, str):
-            try:
-                hash_content = codecs.encode(
-                    base64.b64decode(digest.removeprefix("sha512-"), validate=True),
-                    encoding="hex",
-                )
-            except (binascii.Error, ValueError):
-                hash_content = ""
         path = v.get("path")
+        hash_path = v.get("hashPath")
         comp = Component(
             type=Type.application if v.get("type") == "project" else Type.library,
             name=name,
@@ -3580,11 +3594,14 @@ def process_dotnet_dependencies(
                 # AssemblyRef path carries in the same slot.
                 Property(name="internal:version_source", value="package_version"),
                 Property(name="internal:serviceable", value=str(v.get("serviceable")).lower()),
-                Property(name="internal:hash_path", value=v.get("hashPath")),
+                Property(
+                    name="internal:hash_path",
+                    value=hash_path if isinstance(hash_path, str) else None,
+                ),
             ],
         )
-        if hash_content:
-            comp.hashes = [Hash(alg=HashAlg.SHA_512, content=hash_content)]
+        if digest := _decoded_digest(v.get("sha512"), "sha512-", 64):
+            comp.hashes = [Hash(alg=HashAlg.SHA_512, content=digest)]
         comp.bom_ref = RefType(purl)
         components.append(comp)
     targets = dotnet_deps.get("targets") if isinstance(dotnet_deps, dict) else None
@@ -3611,9 +3628,163 @@ def process_dotnet_dependencies(
     return components
 
 
+# The .NET runtime packs a self-contained program names in its deps.json as
+# ``runtimepack.<framework>.Runtime.<rid>/<version>``, with the identity of the
+# repository they are built from. That is how blint names a .NET runtime it
+# recognises by its native code (blint.lib.embedded_ident), so one runtime is one
+# component whichever evidence found it. The Windows Desktop runtime has no
+# product of its own in the CPE dictionary.
+DOTNET_RUNTIME_PACKS = {
+    "Microsoft.NETCore.App": (DOTNET_RUNTIME_PURL, DOTNET_RUNTIME_CPE),
+    "Microsoft.AspNetCore.App": (
+        "pkg:github/dotnet/aspnetcore",
+        "cpe:2.3:a:microsoft:asp.net_core:{version}:*:*:*:*:*:*:*",
+    ),
+    "Microsoft.WindowsDesktop.App": ("pkg:github/dotnet/windowsdesktop", None),
+}
+DOTNET_RUNTIME_PACK_RE = re.compile(
+    r"runtimepack\.(?P<framework>[A-Za-z.]+)\.Runtime\.(?P<rid>[A-Za-z0-9.-]+)"
+)
+# The characters of a NuGet package id and the shape of a normalized version. The
+# deps.json of a scanned program is untrusted, and anything else in a purl would
+# name another package.
+NUGET_ID_RE = re.compile(r"[A-Za-z0-9_]+(?:[.-][A-Za-z0-9_]+)*")
+NUGET_VERSION_RE = re.compile(r"\d+(?:\.\d+){1,3}(?:-[0-9A-Za-z.-]+)?")
+
+
+def _bundle_library_keys(libraries: dict, library_type: str) -> dict[str, tuple[str, str]]:
+    """The ``name/version`` keys of one library type with their two parts."""
+    keys = {}
+    for key, library in libraries.items():
+        if not isinstance(library, dict) or library.get("type") != library_type:
+            continue
+        name, _, version = key.partition("/")
+        if NUGET_ID_RE.fullmatch(name) and NUGET_VERSION_RE.fullmatch(version):
+            keys[key] = (name, version)
+        else:
+            LOG.debug(f"Skipping malformed deps.json library entry {key!r}")
+    return keys
+
+
+def merge_dotnet_bundle_components(
+    lib_components: list[Component],
+    deps: dict[str, Any],
+    dependencies_dict: dict[str, set],
+    exe: str,
+) -> list[Component]:
+    """Add what the deps.json inside a .NET single-file program names.
+
+    Packages become ``pkg:nuget`` components and runtime packs become the
+    runtime they carry. The program and the projects it references are left
+    out: they have a name and a version of their own but were never published,
+    and a purl made of the two could name an unrelated package.
+
+    The SDK also lists packages that put no file in the program, because the
+    package only refers to others or because the runtime has a newer copy of
+    the same assemblies. They were resolved but are not in the program, which
+    is what the ``optional`` scope says.
+    """
+    libraries = deps.get("libraries")
+    libraries = libraries if isinstance(libraries, dict) else {}
+    packages = _bundle_library_keys(libraries, "package")
+    runtime_target = deps.get("runtimeTarget")
+    target_name = runtime_target.get("name") if isinstance(runtime_target, dict) else None
+    targets = deps.get("targets")
+    if isinstance(targets, dict) and isinstance(target_name, str):
+        target = targets.get(target_name)
+    else:
+        target = None
+    target = target if isinstance(target, dict) else {}
+    package_target = {}
+    without_files = set()
+    for key, (name, version) in packages.items():
+        entry = target.get(key)
+        if not isinstance(entry, dict):
+            continue
+        if not _publishes_files(entry):
+            without_files.add(f"pkg:nuget/{name}@{version}")
+        needs = entry.get("dependencies")
+        package_target[key] = {
+            "dependencies": {
+                needed: needed_version
+                for needed, needed_version in (needs if isinstance(needs, dict) else {}).items()
+                if f"{needed}/{needed_version}" in packages
+            }
+        }
+    components = process_dotnet_dependencies(
+        {
+            "libraries": {key: libraries[key] for key in packages},
+            "targets": {"runtime": package_target},
+        },
+        dependencies_dict,
+    )
+    for comp in components:
+        if comp.purl in without_files:
+            comp.scope = Scope.optional
+    merged = lib_components + components
+    for name, version in _bundle_library_keys(libraries, "runtimepack").values():
+        match = DOTNET_RUNTIME_PACK_RE.fullmatch(name)
+        identity = DOTNET_RUNTIME_PACKS.get(match.group("framework")) if match else None
+        if identity is None:
+            LOG.debug(f"Skipping the unknown runtime pack {name!r}")
+            continue
+        merged = _merge_runtime_pack(
+            merged, identity, name.removeprefix("runtimepack."), version, exe
+        )
+    return merged
+
+
+def _publishes_files(target_entry: dict) -> bool:
+    """Whether a package's entry in the runtime target puts files in the program.
+
+    ``_._`` is how NuGet marks a folder that is empty on purpose.
+    """
+    listings = (
+        target_entry.get(kind) for kind in ("runtime", "native", "resources", "runtimeTargets")
+    )
+    return any(
+        os.path.basename(path) != "_._"
+        for listing in listings
+        if isinstance(listing, dict)
+        for path in listing
+    )
+
+
+def _merge_runtime_pack(
+    lib_components: list[Component],
+    identity: tuple[str, str | None],
+    pack: str,
+    version: str,
+    exe: str,
+) -> list[Component]:
+    """Add the runtime one pack carries, or tag the component that names it."""
+    base_purl, cpe = identity
+    purl = f"{base_purl}@{version}"
+    pack_property = Property(name="internal:dotnet_runtime_pack", value=f"{pack}/{version}")
+    for comp in lib_components:
+        if comp.purl == purl:
+            comp.properties = (comp.properties or []) + [pack_property]
+            return lib_components
+    comp = create_dynamic_component({"purl": purl, "tag": "NEEDED"}, exe)
+    comp.properties = (comp.properties or []) + [pack_property]
+    # The CPE of a prerelease keeps the tag in another field, and .NET Core 3
+    # was another product.
+    if cpe and re.fullmatch(r"(?:[5-9]|\d{2,})\.\d+\.\d+", version):
+        comp.cpe = cpe.format(version=version)
+    # The same runtime, recognised by its native code but without a version.
+    return [known for known in lib_components if known.purl != base_purl] + [comp]
+
+
 def process_go_dependencies(go_deps: dict[str, dict]) -> list[Component]:
     """
     Process the go dependencies metadata extracted for binary overlays
+
+    A ``replace`` entry names what was compiled in, so the component is the
+    replacement and the module it stands for is kept in the
+    ``internal:go_replaced_module`` property. Several modules can have the same
+    replacement, which is one component. A module compiled from a directory gets
+    a component without a version and without a purl, because no published
+    version, and so no advisory, describes its code.
 
     Args:
         go_deps (dict[str, str]): dependencies metadata
@@ -3621,37 +3792,62 @@ def process_go_dependencies(go_deps: dict[str, dict]) -> list[Component]:
     Returns:
         list: New component list
     """
-    components = []
-    # Key is the name and value is the version
+    components: dict[str, Component] = {}
+    for name, entry in go_deps.items():
+        properties = []
+        module = {"path": name, **entry}
+        replacement = entry.get("replace") or {}
+        if replacement:
+            replaced = f"{name}@{entry['version']}" if entry.get("version") else name
+            properties.append(Property(name="internal:go_replaced_module", value=replaced))
+            if not replacement.get("local"):
+                module = replacement
+        # A module of a go.work workspace has the version ``(devel)`` and no
+        # replacement line. It comes from a directory just the same.
+        if replacement.get("local") or module.get("version") in (None, "", GO_DEVEL_VERSION):
+            comp = _local_go_component(name, replacement.get("path"))
+        else:
+            comp = _published_go_component(module)
+        known = components.setdefault(comp.bom_ref.root, comp)
+        known.hashes = known.hashes or comp.hashes
+        if properties:
+            known.properties = (known.properties or []) + properties
+    return list(components.values())
+
+
+def _local_go_component(name: str, directory: str | None) -> Component:
+    """A Go module that was compiled from a directory of the build machine."""
+    comp = Component(
+        type=Type.library,
+        name=name,
+        scope=Scope.required,
+        properties=[Property(name="internal:go_module_source", value="local")],
+    )
+    if directory:
+        comp.properties.append(Property(name="internal:go_replacement_path", value=directory))
+    comp.bom_ref = RefType(f"go-local/{name}")
+    return comp
+
+
+def _published_go_component(module: dict) -> Component:
+    """A Go module at a published version, with the module's own h1 hash."""
+    name, version = module["path"], module["version"]
     # We need to construct a purl by pretending the module name is the name with no namespace
     # This would make this compatible with cdxgen and depscan
-    # See https://github.com/CycloneDX/cdxgen/issues/897
-    for k, v in go_deps.items():
-        # See #83
-        # purl specification uses namespace hack for go to make this identifier use slash
-        purl = f"""pkg:golang/{k.lower()}@{v.get("version")}"""
-        comp = Component(
-            type=Type.library,
-            name=k,
-            version=v.get("version"),
-            purl=purl,
-            scope=Scope.required,
-            evidence=create_component_evidence(k, 1.0),
-        )
-        hash_content = ""
-        if v_hash := v.get("hash"):
-            try:
-                hash_content = codecs.encode(
-                    base64.b64decode(v_hash.removeprefix("h1:"), validate=True),
-                    encoding="hex",
-                )
-            except binascii.Error:
-                hash_content = str(v_hash.removeprefix("h1:"))
-        if hash_content:
-            comp.hashes = [Hash(alg=HashAlg.SHA_256, content=hash_content)]
-        comp.bom_ref = RefType(f"""pkg:golang/{k}@{v.get("version")}""")
-        components.append(comp)
-    return components
+    # See https://github.com/CycloneDX/cdxgen/issues/897 and #83
+    # purl specification uses namespace hack for go to make this identifier use slash
+    comp = Component(
+        type=Type.library,
+        name=name,
+        version=version,
+        purl=f"pkg:golang/{name.lower()}@{version}",
+        scope=Scope.required,
+        evidence=create_component_evidence(name, 1.0),
+    )
+    if digest := _decoded_digest(module.get("hash"), "h1:", 32):
+        comp.hashes = [Hash(alg=HashAlg.SHA_256, content=digest)]
+    comp.bom_ref = RefType(f"pkg:golang/{name}@{version}")
+    return comp
 
 
 def process_rust_dependencies(

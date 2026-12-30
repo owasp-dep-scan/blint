@@ -57,9 +57,15 @@ value blint did not determine (ground rule 11).
 from __future__ import annotations
 
 import contextlib
+import mmap
 import os
 import struct
+import zlib
 from typing import Any
+
+import orjson
+
+from blint.logger import LOG
 
 # The .NET single-file bundle signature (Microsoft.NET.HostModel
 # BundleManifest.BundleSignature). Kept here rather than imported from
@@ -116,14 +122,27 @@ BUNDLE_FILE_TYPES = {
     5: "symbols",
 }
 
-# How far back from the end of the file the signature is looked for. The
-# host writes it into the apphost's own data, so it sits inside the
-# sections, not the overlay - the whole file is searched, but the search is
-# a single rfind rather than a scan.
-_READ_CHUNK = 1 << 20
+# .NET Core 3 numbered the member types differently (dotnet/core-setup
+# release/3.1, Bundle/FileType.cs). Later SDKs write version 1 bundles too,
+# for programs that target .NET Core 3, and give every member the type 0, so
+# 0 says nothing.
+BUNDLE_V1_FILE_TYPES = {
+    0: "unknown",
+    1: "ready_to_run",
+    2: "deps_json",
+    3: "runtime_config_json",
+    4: "extract",
+}
+
+# The host keeps the marker in an initialized variable, which every toolchain
+# places in the data section (measured on the 8.0 and 10.0 host packs for
+# Linux, macOS and Windows). Looking there and nowhere else matters: a bundled
+# assembly can hold the signature too (Microsoft.NET.HostModel does), and the
+# eight bytes before such a copy are not a position.
+HOST_DATA_SECTIONS = frozenset({".data", "__data"})
 
 
-def _read_7bit_length(data: bytes, pos: int) -> tuple[int, int] | None:
+def _read_7bit_length(data: bytes | mmap.mmap, pos: int) -> tuple[int, int] | None:
     """A .NET 7-bit-encoded length prefix. Returns (value, next position)."""
     value = 0
     shift = 0
@@ -138,7 +157,7 @@ def _read_7bit_length(data: bytes, pos: int) -> tuple[int, int] | None:
         shift += 7
 
 
-def _read_bundle_string(data: bytes, pos: int) -> tuple[str, int] | None:
+def _read_bundle_string(data: bytes | mmap.mmap, pos: int) -> tuple[str, int] | None:
     header = _read_7bit_length(data, pos)
     if header is None:
         return None
@@ -148,13 +167,14 @@ def _read_bundle_string(data: bytes, pos: int) -> tuple[str, int] | None:
     return data[pos : pos + length].decode("utf-8", "replace"), pos + length
 
 
-def read_bundle_manifest(data: bytes, header_offset: int) -> dict[str, Any] | None:
+def read_bundle_manifest(data: bytes | mmap.mmap, header_offset: int) -> dict[str, Any] | None:
     """Decode the single-file bundle manifest at ``header_offset``.
 
     The layout is Microsoft.NET.HostModel's ``BundleManifest``: version
     pair, file count, bundle id, then (from major 2) the deps.json and
     runtimeconfig.json locations and a flags word, then one entry per
     embedded file. From major 6 each entry also carries a compressed size.
+    Major 1 has no deps.json location, so it is taken from the file entries.
     Every field is bounds-checked against the buffer, because the offset
     that got us here came out of the file (ground rule 30).
     """
@@ -185,6 +205,8 @@ def read_bundle_manifest(data: bytes, header_offset: int) -> dict[str, Any] | No
             manifest["runtime_config_json_offset"] = fields[2]
             manifest["runtime_config_json_size"] = fields[3]
     members: list[dict[str, Any]] = []
+    file_types = BUNDLE_V1_FILE_TYPES if major == 1 else BUNDLE_FILE_TYPES
+    root_configs: dict[str, tuple[int, int, int]] = {}
     entry_size = 17 + (8 if major >= 6 else 0)
     for _index in range(declared):
         if pos + entry_size > len(data):
@@ -203,24 +225,99 @@ def read_bundle_manifest(data: bytes, header_offset: int) -> dict[str, Any] | No
             manifest["members_truncated"] = True
             break
         path, pos = parsed_path
+        if major == 1:
+            if "/" not in path and path.endswith((".deps.json", ".runtimeconfig.json")):
+                root_configs[path] = (offset, size, file_type)
+        elif compressed and offset == manifest.get("deps_json_offset"):
+            manifest["deps_json_compressed_size"] = compressed
         if len(members) < MAX_LISTED_BUNDLE_MEMBERS:
             member: dict[str, Any] = {
                 "path": path,
                 "offset": offset,
                 "size": size,
-                "type": BUNDLE_FILE_TYPES.get(file_type, f"unknown_{file_type}"),
+                "type": file_types.get(file_type, f"unknown_{file_type}"),
             }
             if compressed:
                 member["compressed_size"] = compressed
             members.append(member)
+    if place := _v1_deps_json_place(root_configs):
+        manifest["deps_json_offset"], manifest["deps_json_size"] = place
     manifest["members"] = members
     if declared > len(members) and not manifest.get("members_truncated"):
         manifest["members_listing_capped"] = True
     return manifest
 
 
-def _find_bundle_signature(data: bytes) -> int:
-    return data.rfind(BUNDLE_SIGNATURE)
+def _v1_deps_json_place(configs: dict[str, tuple[int, int, int]]) -> tuple[int, int] | None:
+    """Where a version 1 bundle keeps the deps.json of its program.
+
+    ``configs`` holds the configuration files at the root of the bundle as
+    ``{path: (offset, size, type)}``. The bundler names the program's own pair
+    ``<app>.deps.json`` and ``<app>.runtimeconfig.json``, so with several
+    manifests the one with a runtimeconfig.json is the program's. When that
+    leaves more than one, none is picked.
+    """
+    manifests = {
+        path: place
+        for path, place in configs.items()
+        if path.endswith(".deps.json")
+        and BUNDLE_V1_FILE_TYPES.get(place[2]) in ("deps_json", "unknown")
+    }
+    if len(manifests) > 1:
+        manifests = {
+            path: place
+            for path, place in manifests.items()
+            if path.removesuffix(".deps.json") + ".runtimeconfig.json" in configs
+        }
+    if len(manifests) != 1:
+        return None
+    offset, size, _file_type = next(iter(manifests.values()))
+    return offset, size
+
+
+def _host_data_ranges(parsed_obj, file_size: int) -> list[tuple[int, int]]:
+    """The byte ranges of the host's data sections, cut to the file.
+
+    An image without any section leaves the whole file to search. Sections
+    that overlap are joined, so a forged section table cannot make blint
+    search the same bytes again and again.
+    """
+    # Section offsets of a universal Mach-O count from the start of the slice.
+    base = int(getattr(parsed_obj, "fat_offset", 0) or 0)
+    sections = list(parsed_obj.sections)
+    if not sections:
+        return [(0, file_size)]
+    ranges: list[tuple[int, int]] = []
+    for section in sections:
+        name = str(getattr(section, "name", "") or "").rstrip("\0")
+        if name not in HOST_DATA_SECTIONS:
+            continue
+        start = base + int(getattr(section, "offset", 0) or 0)
+        end = min(start + int(getattr(section, "size", 0) or 0), file_size)
+        if 0 < start < end:
+            ranges.append((start, end))
+    joined: list[tuple[int, int]] = []
+    for start, end in sorted(ranges):
+        if joined and start <= joined[-1][1]:
+            joined[-1] = (joined[-1][0], max(joined[-1][1], end))
+        else:
+            joined.append((start, end))
+    return joined
+
+
+def _bundle_header_offsets(data: bytes | mmap.mmap, ranges: list[tuple[int, int]]) -> set[int]:
+    """Every header position written before a bundle signature in ``ranges``.
+
+    Empty when there is no signature. A host without a bundle has the
+    position 0.
+    """
+    offsets: set[int] = set()
+    for start, end in ranges:
+        position = start + 8
+        while (hit := data.find(BUNDLE_SIGNATURE, position, end)) != -1:
+            offsets.add(struct.unpack_from("<q", data, hit - 8)[0])
+            position = hit + len(BUNDLE_SIGNATURE)
+    return offsets
 
 
 def _section_rows(parsed_obj) -> list[tuple[str, int, int, int, int]]:
@@ -339,11 +436,12 @@ def classify_dotnet_shape(
 
     # No CLI header. The remaining shapes are native images whose managed
     # origin has to be evidenced positively.
-    marker = _find_bundle_signature(data)
-    if marker >= 8:
-        (header_offset,) = struct.unpack_from("<q", data, marker - 8)
-        if 0 < header_offset < len(data):
-            manifest = read_bundle_manifest(data, header_offset)
+    header_offsets = _bundle_header_offsets(data, _host_data_ranges(parsed_obj, len(data)))
+    if header_offsets:
+        written = [offset for offset in header_offsets if 0 < offset < len(data)]
+        if written:
+            # Two different positions leave no way to tell the host's own.
+            manifest = read_bundle_manifest(data, written[0]) if len(written) == 1 else None
             if manifest is not None:
                 return {
                     "kind": "single_file_bundle",
@@ -403,12 +501,77 @@ def read_bundle_deps_json(exe_file: str, manifest: dict[str, Any]) -> bytes | No
     size = int(manifest.get("deps_json_size") or 0)
     if offset <= 0 or not 0 < size <= MAX_DEPS_JSON_BYTES:
         return None
+    # The bundler leaves the deps.json uncompressed because the host reads it
+    # in place, but the format lets any file of a version 6 bundle be a raw
+    # deflate stream.
+    compressed = int(manifest.get("deps_json_compressed_size") or 0)
+    stored = compressed or size
+    if not 0 < stored <= MAX_DEPS_JSON_BYTES:
+        return None
     try:
         with open(exe_file, "rb") as handle:
             file_size = handle.seek(0, 2)
-            if offset + size > file_size:
+            if offset + stored > file_size:
                 return None
             handle.seek(offset)
-            return handle.read(size)
+            raw = handle.read(stored)
     except OSError:
         return None
+    if not compressed:
+        return raw
+    try:
+        inflated = zlib.decompressobj(-zlib.MAX_WBITS).decompress(raw, size + 1)
+    except zlib.error:
+        return None
+    return inflated if len(inflated) == size else None
+
+
+def load_bundle_deps_json(exe_file: str, manifest: dict[str, Any]) -> dict[str, Any]:
+    """The parsed ``deps.json`` of a single-file bundle, or {} without one.
+
+    A manifest that cannot be read or decoded costs the bundle its
+    components and nothing else.
+    """
+    if not manifest.get("deps_json_size"):
+        return {}
+    raw = read_bundle_deps_json(exe_file, manifest)
+    if raw is None:
+        LOG.debug(f"The bundle of {exe_file} names a deps.json that cannot be read")
+        return {}
+    try:
+        decoded = orjson.loads(raw.removeprefix(b"\xef\xbb\xbf"))
+    except orjson.JSONDecodeError as e:
+        LOG.debug(f"The deps.json in the bundle of {exe_file} is not valid JSON: {e}")
+        return {}
+    if isinstance(decoded, dict) and isinstance(decoded.get("libraries"), dict):
+        return decoded if decoded["libraries"] else {}
+    LOG.debug(f"The deps.json in the bundle of {exe_file} is not a dependency manifest")
+    return {}
+
+
+def read_native_bundle_deps(parsed_obj, exe_file: str) -> dict[str, Any] | None:
+    """The deps.json of an ELF or Mach-O single-file program.
+
+    None says that the file is not a single-file program. {} says that it is
+    one, and that its bundle has no readable deps.json. A PE reaches the same
+    readers through ``classify_dotnet_shape``. The file is mapped rather than
+    read, so a large native program without a bundle costs one search of its
+    data section.
+    """
+    try:
+        with (
+            open(exe_file, "rb") as handle,
+            mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data,
+        ):
+            offsets = _bundle_header_offsets(data, _host_data_ranges(parsed_obj, len(data)))
+            written = [offset for offset in offsets if offset != 0]
+            if not written:
+                return None
+            manifest = read_bundle_manifest(data, written[0]) if len(written) == 1 else None
+    except (OSError, ValueError, struct.error) as e:
+        LOG.debug(f"Unable to look for a .NET bundle in {exe_file}: {type(e).__name__}: {e}")
+        return None
+    if manifest is None:
+        LOG.debug(f"{exe_file} has a .NET bundle whose header cannot be read")
+        return {}
+    return load_bundle_deps_json(exe_file, manifest)
