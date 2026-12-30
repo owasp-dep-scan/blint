@@ -1969,7 +1969,7 @@ def analyze_binary(
         function_ends[fn.address] = end
     exported = exported_function_addresses(parsed_obj)
     targets = CallTargets.from_binary(parsed_obj, sizes)
-    fallback = ApiSummaryProvider.for_binary(parsed_obj)
+    fallback = ApiSummaryProvider.for_binary(parsed_obj, memory=memory)
     import_lookup = import_lookup if import_lookup is not None else call_name_lookup(parsed_obj)
     memory = memory if memory is not None else cfg_memory_view(parsed_obj)
     out = BinaryAnalysis(arch=arch_target)

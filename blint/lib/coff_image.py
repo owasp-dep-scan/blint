@@ -23,6 +23,7 @@ they never overlap, and they are not where the code is loaded when it runs.
 """
 
 import bisect
+import contextlib
 import re
 import struct
 from collections import Counter
@@ -78,9 +79,27 @@ _SCN_EXECUTE = 0x20000000
 _SCN_READ = 0x40000000
 _SCN_WRITE = 0x80000000
 
+# PE32+ marks an import by ordinal with the highest bit of its entry.
+_ORDINAL = (1 << 63).to_bytes(8, "little")
+# The Itanium names of operator new and delete with an unsigned long long size.
+_SIZE_T_OPERATOR_RE = re.compile(r"_Z(?:nw|na|dlPv|daPv)y")
+_REL_SECREL = 0x0B  # x86 and x86-64
+# Types of x86-64.
+REL_ADDR64, REL_ADDR32, REL_ADDR32NB, REL_SECTION, REL_SECREL = 0x01, 0x02, 0x03, 0x0A, 0x0B
+_RELATIVE_KINDS = range(0x04, 0x0A)  # REL32, and REL32_1 to REL32_5
+_FIELD_NOTES = {REL_ADDR32NB: "imagerel", REL_SECTION: "section", REL_SECREL: "secrel"}
+_OPCODE_LEA = 0x8D
+
 _SYM_ABSOLUTE = -1
 _CLASS_EXTERNAL = 2
+_UNWIND_SECTION = ".pdata"
+_UNWIND_ENTRY_SIZE = 12
 _CLASS_WEAK_EXTERNAL = 105
+# Where the definitions of weak external symbols are said to be, relative to
+# the image base, when the layout is for analysis: behind every section.
+_WEAK_START = _LAYOUT_LIMIT + 0x1000000
+_WEAK_ROOM = 16
+_IMAGE_BASE_SYMBOL = "__ImageBase"
 
 # Three pointer relocations in a row, with no byte between them, cannot be
 # operands: no instruction holds more than two adjacent 32-bit fields.
@@ -114,6 +133,29 @@ class _Target(NamedTuple):
     # that is not in a section of the object.
     section_index: int | None = None
     section_offset: int | None = None
+
+
+class RelocatedField(NamedTuple):
+    """A field that holds what a relocation put there."""
+
+    kind: int
+    size: int
+    symbol: int
+    target: _Target
+    # How far from the symbol the field refers to, None for a section number.
+    offset: int | None
+    # Whether that is still inside what the symbol names.
+    inside: bool
+    # Whether the symbol is a number, which no layout or linker changes.
+    constant: bool
+
+    @property
+    def is_address(self) -> bool:
+        return self.kind in (REL_ADDR64, REL_ADDR32)
+
+    @property
+    def is_relative(self) -> bool:
+        return self.kind in _RELATIVE_KINDS
 
 
 class _Site(NamedTuple):
@@ -373,6 +415,7 @@ _GROUP_FLAGS = {
     ".rdata": _SCN_INITIALIZED_DATA | _SCN_READ,
     ".data": _SCN_INITIALIZED_DATA | _SCN_READ | _SCN_WRITE,
     ".bss": _SCN_UNINITIALIZED_DATA | _SCN_READ | _SCN_WRITE,
+    _UNWIND_SECTION: _SCN_INITIALIZED_DATA | _SCN_READ,
 }
 
 
@@ -433,9 +476,20 @@ def stated_convention(raw_name: str) -> dict[str, Any]:
 
 
 class CoffImage:
-    """An object laid out as an in-memory PE."""
+    """An object laid out as an in-memory PE.
 
-    def __init__(self, exe_file: str, metadata: dict):
+    With ``for_analysis``, the PE also states two things that data-flow analysis
+    needs, at the same addresses. The x86-64 unwind records of all ``.pdata``
+    sections form one table behind everything else, which the exception
+    directory names. The import table names functions only, in the spelling the
+    API summaries know (``_names_for_analysis``), so that a call through a
+    variable is not a call to a library function of that name. ``fields`` then
+    has every relocated field by its address, and a weak external symbol is
+    at a place of its own, because a linker may take another definition than
+    the default one that the object names.
+    """
+
+    def __init__(self, exe_file: str, metadata: dict, for_analysis: bool = False):
         header = read_coff_header(exe_file)
         if header is None or header.machine not in _RELOCATIONS:
             raise ValueError("not an object of a supported machine")
@@ -443,7 +497,17 @@ class CoffImage:
         self._pointer_size = 4 if self.machine == _MACHINE_I386 else 8
         self._reader = SymbolTableReader(exe_file, header)
         self._functions = metadata.get("functions") or []
+        self._file = exe_file
+        self._section_names = [
+            str(section.get("name") or "") for section in metadata.get("sections") or []
+        ]
         self.skipped: Counter[str] = Counter()
+        # The address of every field whose relocation was not applied. One that
+        # lies outside its own section is no field of the object.
+        self.skipped_sites: list[int] = []
+        self.for_analysis = for_analysis and self.machine == _MACHINE_AMD64
+        self.fields: dict[int, RelocatedField] = {}
+        self._weak: dict[int, int] = {}
         self.applied = 0
         self.unplaced_sections = 0
         self.short_sections = 0
@@ -469,7 +533,29 @@ class CoffImage:
         )
         self._code_starts = [section.address for section in self._code_sections]
         self._relocate()
-        self.binary = self._parse(self._write(import_table))
+        unwind_table = b""
+        if self.for_analysis:
+            import_table = self._names_for_analysis(import_table)
+            unwind_table = self._unwind_table()
+        if unwind_table:
+            self._groups[_UNWIND_SECTION] = _align(self._end, _SECTION_ALIGNMENT)
+            self._end = self._groups[_UNWIND_SECTION] + len(unwind_table)
+        self.binary = self._parse(self._write(import_table, unwind_table), bool(unwind_table))
+        self._index_places()
+
+    def _index_places(self) -> None:
+        """Sort what is laid out, so that an address can be looked up."""
+        self._by_address = sorted(
+            (s for s in self._sections.values() if s.size), key=lambda s: s.address
+        )
+        self._starts = [section.address for section in self._by_address]
+        self._slots = {entry.slot: entry for entry in self.imports.values()}
+        self._common_places = sorted(
+            (target.address, index)
+            for index in self._commons
+            if (target := self._targets.get(index)) is not None
+        )
+        self._field_sites = sorted(self.fields)
 
     # Layout
 
@@ -534,7 +620,9 @@ class CoffImage:
             address_table += table_size
         descriptors += b"\0" * 20
         descriptors += b"\0" * (_align(len(descriptors), size) - len(descriptors))
-        # The address table on disk is a second copy of the lookup table.
+        # The address table on disk is a second copy of the lookup tables, so
+        # an entry has its copy this many bytes in front of it.
+        self._lookup_distance = len(thunks)
         return bytes(descriptors + thunks + thunks + names)
 
     def _place_sections(self, loaded: list[_Section], import_size: int) -> dict[int, _Section]:
@@ -576,8 +664,15 @@ class CoffImage:
 
     def _resolve(self, index: int) -> _Target | None:
         if imported := self.imports.get(index):
+            # Every linker defines this one, as the start of the image. A jump
+            # table of image-relative addresses is read through it.
+            if self.for_analysis and imported.name == _IMAGE_BASE_SYMBOL:
+                return _Target(IMAGE_BASE)
             return _Target(IMAGE_BASE + imported.slot)
         definition = self._reader.weak_definition(index)
+        if self.for_analysis and definition not in (None, index):
+            self._weak[index] = _WEAK_START + len(self._weak) * _WEAK_ROOM
+            return _Target(IMAGE_BASE + self._weak[index])
         symbol = self._reader.symbol(index if definition is None else definition)
         if symbol is None:
             return None
@@ -611,23 +706,200 @@ class CoffImage:
                         )
                 except RelocationError as reason:
                     self.skipped[str(reason)] += 1
+                    if 0 <= offset < section.size:
+                        self.skipped_sites.append(IMAGE_BASE + section.address + offset)
                     continue
                 self.applied += 1
+                if self.for_analysis and kind and target is not None:
+                    site = IMAGE_BASE + section.address + offset
+                    self.fields[site] = self._field_of(section, offset, site, index, kind, target)
                 if section.is_code and kind in pointer_types:
                     pointers[offset] = pointer_types[kind]
             if pointers:
                 self._pointer_sites[section.index] = pointers
 
-    # The in-memory PE
+    def _field_of(
+        self, section: _Section, offset: int, site: int, index: int, kind: int, target: _Target
+    ) -> RelocatedField:
+        """What an applied relocation of x86-64 made of its field."""
+        size = _RELOCATIONS[self.machine][kind][1]
+        value = int.from_bytes(section.data[offset : offset + size], "little")
+        distance: int | None
+        if kind == REL_SECTION:
+            distance = None
+        elif kind == REL_SECREL:
+            distance = value - (target.section_offset or 0)
+        elif kind in _RELATIVE_KINDS:
+            distance = _sign_extend(value, 32) + site + kind - target.address
+        else:
+            distance = value - target.address + (IMAGE_BASE if kind == REL_ADDR32NB else 0)
+        symbol = self._reader.symbol(index)
+        constant = symbol is not None and symbol.section_index == _SYM_ABSOLUTE
+        inside = constant or self._is_inside(index, target, distance)
+        return RelocatedField(kind, size, index, target, distance, inside, constant)
 
-    def _write(self, import_table: bytes) -> bytes:
-        """The PE bytes: headers, the import table and the four section groups."""
+    def _is_inside(self, index: int, target: _Target, distance: int | None) -> bool:
+        """Whether a distance from a symbol is still in what the symbol names."""
+        if distance is None:
+            return True
+        if target.section_index is not None:
+            place = (target.section_offset or 0) + distance
+            return 0 <= place <= self._sections[target.section_index].size
+        room = _WEAK_ROOM if index in self._weak else self._commons.get(index, 0)
+        return 0 <= distance < (room or self._pointer_size)
+
+    def operand_fields(self, start: int, end: int) -> list[tuple[int, RelocatedField]]:
+        """The relocated fields of the instruction from ``start`` to ``end``.
+
+        A relative operand counts from the end of the instruction. When an
+        immediate follows the field, some compilers say so with the type of the
+        relocation and others make up for it in the number they store there.
+        """
+        fields = []
+        for site, field in self.fields_in(start, end):
+            if field.is_relative and field.offset is not None and not field.constant:
+                offset = field.offset + end - (site + field.kind)
+                inside = self._is_inside(field.symbol, field.target, offset)
+                field = field._replace(offset=offset, inside=inside)
+            fields.append((site, field))
+        return fields
+
+    def fields_in(self, start: int, end: int) -> list[tuple[int, RelocatedField]]:
+        """The relocated fields with a byte in a range of addresses."""
+        first = bisect.bisect_right(self._field_sites, start - 8)
+        last = bisect.bisect_left(self._field_sites, end)
+        found = ((site, self.fields[site]) for site in self._field_sites[first:last])
+        return [(site, field) for site, field in found if site + field.size > start]
+
+    def describe_field(self, field: RelocatedField) -> str:
+        """What a relocated field refers to, as the object states it."""
+        target, offset = field.target, field.offset or 0
+        if target.section_index is not None:
+            place = (target.section_offset or 0) + offset
+            sign = "-" if place < 0 else "+"
+            name = self.section_name(target.section_index)
+            text = f"{name}[{target.section_index}]{sign}{abs(place):#x}"
+        else:
+            entry = self.imports.get(field.symbol)
+            symbol = self._reader.symbol(field.symbol)
+            name = entry.name if entry else self._reader.name(symbol) if symbol else ""
+            text = f"{name}{offset:+#x}" if offset else name
+        note = _FIELD_NOTES.get(field.kind)
+        return f"{note}({text})" if note else text
+
+    def section_name(self, index: int) -> str:
+        """The name of a section by its number, empty when the list lacks it."""
+        return self._section_names[index - 1] if index <= len(self._section_names) else ""
+
+    def _unwind_table(self) -> bytes:
+        """The RUNTIME_FUNCTION records of the object, sorted by address.
+
+        A section with a relocation that was not applied is left out, because
+        its records do not say which code they describe.
+        """
+        records = []
+        skipped = sorted(self.skipped_sites)
+        for section in self._sections.values():
+            if not self.section_name(section.index).startswith(_UNWIND_SECTION):
+                continue
+            start = IMAGE_BASE + section.address
+            following = bisect.bisect_left(skipped, start)
+            if following < len(skipped) and skipped[following] < start + section.size:
+                continue
+            whole = len(section.data) // _UNWIND_ENTRY_SIZE * _UNWIND_ENTRY_SIZE
+            records += struct.iter_unpack("<III", section.data[:whole])
+        return b"".join(
+            struct.pack("<III", *record)
+            for record in sorted(records)
+            if record[0] < record[1] and self.locate(IMAGE_BASE + record[0])
+        )
+
+    def debug_sections(self) -> dict[str, bytes]:
+        """The DWARF sections by name, with their relocations applied.
+
+        The code addresses in them are those of this layout. A field whose
+        target was not laid out keeps the bytes the file has.
+        """
+        found: dict[str, bytes] = {}
+        with open(self._file, "rb") as handle:
+            for header in read_section_headers(self._file):
+                name = self.section_name(header.index)
+                if not name.startswith(".debug_") or name in found:
+                    continue
+                section = _Section(header, handle)
+                for offset, index, kind in section.relocations():
+                    target = self._target(index)
+                    if target is None:
+                        symbol = self._reader.symbol(index)
+                        if symbol is None or symbol.section_index <= 0 or kind != _REL_SECREL:
+                            continue
+                        # Only the offset is used, so the address is not.
+                        target = _Target(0, symbol.section_index, symbol.value)
+                    with contextlib.suppress(RelocationError):
+                        apply_relocation(self.machine, kind, section.data, offset, 0, target)
+                found[name] = bytes(section.data)
+        return found
+
+    def variable_slots(self) -> set[int]:
+        """The slots of undefined symbols that x86-64 code reads or writes as data.
+
+        The slots are offsets from the image base.
+
+        A symbol without the ``__imp_`` prefix names a function when it is
+        called and a variable when an instruction accesses the memory at it.
+        A RIP-relative operand is a ModRM byte with mod 0 and r/m 5 right in
+        front of the relocated field, and only ``lea`` does not access it.
+        """
+        slots = {
+            index: entry.slot for index, entry in self.imports.items() if not entry.names_slot
+        }
+        found = set()
+        if self.machine != _MACHINE_AMD64:
+            return found
+        for section in self._code_sections:
+            for offset, index, kind in section.relocations():
+                if (
+                    index in slots
+                    and 0x04 <= kind <= 0x09
+                    and 2 <= offset <= section.size
+                    and section.data[offset - 1] & 0xC7 == 0x05
+                    and section.data[offset - 2] != _OPCODE_LEA
+                ):
+                    found.add(slots[index])
+        return found
+
+    def _names_for_analysis(self, import_table: bytes) -> bytes:
+        """The import table with the names that the API summaries can use.
+
+        A variable has an ordinal in place of its name. A C++ allocation
+        operator has the spelling for a ``size_t`` of ``unsigned long``, which
+        is the one the summaries list: ``_Znwm`` and not the ``_Znwy`` of
+        mingw-w64, where ``size_t`` is ``unsigned long long``.
+        """
+        table = bytearray(import_table)
+        start = self._groups.get(".idata", 0)
+        variables = self.variable_slots()
+        for entry in self.imports.values():
+            at = entry.slot - start
+            name = int.from_bytes(table[at : at + 8], "little") - start + 2
+            if match := _SIZE_T_OPERATOR_RE.match(entry.function):
+                table[name + match.end() - 1] = ord("m")
+            if entry.slot in variables:
+                for position in (at, at - self._lookup_distance):
+                    table[position : position + 8] = _ORDINAL
+        return bytes(table)
+
+    def _write(self, import_table: bytes, unwind_table: bytes = b"") -> bytes:
+        """The PE bytes: headers, the import table and the section groups."""
         is_pe32 = self._pointer_size == 4
         contents: list[tuple[str, int, bytes, int]] = []
         bounds = [*self._groups.items(), ("", self._end)]
         for (name, start), (_, following) in pairwise(bounds):
             if name == ".idata":
                 contents.append((name, start, import_table, len(import_table)))
+                continue
+            if name == _UNWIND_SECTION:
+                contents.append((name, start, unwind_table, len(unwind_table)))
                 continue
             members = [s for s in self._sections.values() if s.group == name]
             size = max((s.address + s.size for s in members), default=start) - start
@@ -701,13 +973,16 @@ class CoffImage:
         directories = [(0, 0)] * 16
         if import_table:
             directories[1] = (self._groups[".idata"], len(import_table))
+        if unwind_table:
+            directories[3] = (self._groups[_UNWIND_SECTION], len(unwind_table))
         optional += b"".join(struct.pack("<II", *entry) for entry in directories)
         headers = (dos + coff + optional + bytes(table)).ljust(headers_size, b"\0")
         return headers + bytes(body)
 
     @staticmethod
-    def _parse(data: bytes) -> lief.PE.Binary:
-        binary = lief.PE.parse(data)
+    def _parse(data: bytes, unwind: bool = False) -> lief.PE.Binary:
+        config = lief.PE.ParserConfig.all if unwind else lief.PE.ParserConfig()
+        binary = lief.PE.parse(data, config)
         if not isinstance(binary, lief.PE.Binary):
             raise ValueError("the laid out object could not be parsed")
         return binary
@@ -831,6 +1106,55 @@ class CoffImage:
                     }
                 )
         return found
+
+    start = IMAGE_BASE
+
+    def address_of(self, section_index: int, offset: int) -> int | None:
+        """The address of a byte of a section, None when it was not laid out."""
+        section = self._sections.get(section_index)
+        if section is None or not 0 <= offset < section.size:
+            return None
+        return IMAGE_BASE + section.address + offset
+
+    def place(self, address: int) -> tuple[int, int] | None:
+        """The section number and offset of any address in a laid out section."""
+        relative = address - IMAGE_BASE
+        position = bisect.bisect_right(self._starts, relative) - 1
+        if position < 0:
+            return None
+        section = self._by_address[position]
+        if relative >= section.address + section.size:
+            return None
+        return section.index, relative - section.address
+
+    def in_layout(self, address: int) -> bool:
+        """Whether the layout has given an address of this range to something."""
+        relative = address - IMAGE_BASE
+        weak_end = _WEAK_START + len(self._weak) * _WEAK_ROOM
+        return 0 <= relative < self._end or _WEAK_START <= relative < weak_end
+
+    def describe_address(self, address: int) -> str | None:
+        """What the object has at an address of the layout, None for any other number."""
+        relative = address - IMAGE_BASE
+        weak = (relative - _WEAK_START) // _WEAK_ROOM
+        if 0 <= weak < len(self._weak):
+            return self._reader.name(self._reader.symbol(list(self._weak)[weak]))
+        if not 0 <= relative <= self._end:
+            return None
+        if found := self.place(address):
+            index, offset = found
+            return f"{self.section_name(index)}[{index}]+{offset:#x}"
+        # The slots are aligned to their size.
+        if entry := self._slots.get(relative - relative % self._pointer_size):
+            return entry.name
+        position = bisect.bisect_right(self._common_places, (address, float("inf"))) - 1
+        if position >= 0:
+            start, index = self._common_places[position]
+            symbol = self._reader.symbol(index)
+            if symbol and address < start + self._commons[index]:
+                name = self._reader.name(symbol)
+                return f"{name}+{address - start:#x}" if address > start else name
+        return "outside every section"
 
     def code_ranges(self, entries: list[dict]) -> list[CodeRange]:
         """Where the disassembler may start a function, for its range filter.

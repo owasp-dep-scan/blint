@@ -494,7 +494,13 @@ def summarize_coverage(
     fortified = [f for f in fortifiable if f["fortified_calls"]]
     ratios["fortify"] = _ratio(fortified, fortifiable)
 
-    if arch in _LANDING_PAD_ARCHS:
+    if format == "coff":
+        # Which functions other code can reach indirectly is decided by the
+        # export table and the relocations of the image the object ends up in.
+        ratios["landing_pads"] = _not_applicable(
+            "an unlinked object exports no functions; the linked image does"
+        )
+    elif arch in _LANDING_PAD_ARCHS:
         pad_denominator = [f for f in functions if f["name"] in exported_names]
         pad_protected = [f for f in pad_denominator if f["landing_pad"]]
         ratios["landing_pads"] = _ratio(pad_protected, pad_denominator)

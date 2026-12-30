@@ -362,6 +362,11 @@ def analyze_function(
         segment_starts.append(len(instructions))
         ranges.append((fragment_address, fragment_address + fragment_size))
         instructions = [*instructions, *fragment]
+    # The memory view of an unlinked object knows which operands a relocation
+    # filled in, and says what they mean.
+    resolve = getattr(memory, "resolve_operands", None)
+    if resolve is not None:
+        instructions = resolve(instructions)
     import_names: dict[int, str] = {}
     import_libraries: dict[int, str] = {}
     if lookup:

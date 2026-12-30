@@ -24,7 +24,7 @@ from blint.lib.memsafe.apis import ApiEntry
 from blint.lib.memsafe.apis import table as api_table
 from blint.lib.memsafe.effects import CallSite, bare_name
 from blint.lib.memsafe.frames import data_object_bound, data_object_extent
-from blint.lib.memsafe.isa.model import InstructionKind
+from blint.lib.memsafe.isa.model import InstructionKind, LayoutAddress
 from blint.lib.memsafe.model import (
     Confidence,
     Finding,
@@ -194,7 +194,10 @@ def value_at(
     ptr = _ptr
     if ptr is not None and ptr.region.kind is RegionKind.DATA:
         # A constant the driver promoted to a data pointer at offset
-        # zero: the region key is the constant itself.
+        # zero: the region key is the constant itself. The address of
+        # something in an unlinked object is no constant.
+        if isinstance(ptr.region.key, LayoutAddress):
+            return None
         if isinstance(ptr.region.key, int) and ptr.offset.as_constant() == 0:
             return domain.constant(ptr.region.key, ptr.offset.width)
     return None

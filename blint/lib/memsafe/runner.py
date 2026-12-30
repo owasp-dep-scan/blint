@@ -23,6 +23,11 @@ own ``slice_disassembly`` block with its own architecture, the slices sharing
 the one per-binary budget in fat-index order (primary first). A slice that
 was not disassembled still gets a binary-level ``not-disassembled`` entry.
 
+An unlinked COFF object is not assessed unless the rules are selected by name
+or with ``all``, and then only for x86-64. Its functions are analysed in the
+layout ``blint.lib.memsafe.objects`` rebuilds, and its findings name a section
+and an offset, because that layout's addresses are not real.
+
 A hybrid Windows-on-ARM image (ARM64EC, ARM64X) keeps its own architecture
 name; its functions decode per code range as one of the modelled instruction
 sets, and a function crossing a range boundary is named with the reason
@@ -60,6 +65,7 @@ from blint.lib.memsafe.model import (
     is_identity_name,
     sort_findings,
 )
+from blint.lib.memsafe.objects import OBJECT_ARCHITECTURE, ObjectUnit, load_object
 from blint.lib.memsafe.registry import (
     MODELLED_ARCHITECTURES,
     Budget,
@@ -68,6 +74,7 @@ from blint.lib.memsafe.registry import (
     RegisteredRule,
     platform_not_claimed,
     platform_of,
+    rules_for_objects,
     select_rules,
 )
 from blint.lib.similarity import function_fuzzy_hash
@@ -432,19 +439,31 @@ def analyze_binary(
     known = known_functions(metadata, arch)
 
     no_model = _no_model_detail(metadata, arch)
+    unit: ObjectUnit | None = None
     if primary.format == "coff":
-        # No rule has a measured precision on unlinked objects, whether or not
-        # their functions were disassembled. Their function list has offsets
-        # instead of addresses, so it is counted directly.
-        records.append(
-            _binary_level(
+        selected = rules_for_objects(rules)
+        unit, reason, detail = _object_unit(file_path, metadata, arch, selected)
+        if unit is None:
+            # Their function list has offsets instead of addresses, so it is
+            # counted directly.
+            count = len(metadata.get("functions") or ())
+            records.append(_binary_level(primary, count, reason, detail, budget))
+        else:
+            view = unit.metadata
+            record, found, below, function_suppressed = _analyse_functions(
                 primary,
-                len(metadata.get("functions") or ()),
-                NotAssessedReason.PLATFORM_NOT_CLAIMED,
-                "no rule claims relocatable COFF objects",
+                view,
+                known_functions(view, arch),
+                selected,
+                threshold,
                 budget,
+                file_path,
+                debug_dirs,
+                unit,
             )
-        )
+            findings.extend(found)
+            suppressed.extend(function_suppressed)
+            records.append(record)
     elif no_model:
         records.append(
             _binary_level(
@@ -542,7 +561,7 @@ def analyze_binary(
         suppressed.extend(slice_suppressed)
         records.append(record)
     ran = tuple(rule.metadata for rule in selected) if any(r.rules_run for r in records) else ()
-    return MemorySafetyReport(
+    report = MemorySafetyReport(
         findings=tuple(sort_findings(findings)),
         coverage=tuple(records),
         rules=ran,
@@ -550,6 +569,30 @@ def analyze_binary(
         findings_below_min_confidence=below,
         suppressed=tuple(suppressed),
     )
+    return report if unit is None else unit.place_report(report)
+
+
+def _object_unit(
+    file_path: str, metadata: Mapping[str, Any], arch: str, selected: list[RegisteredRule]
+) -> tuple[ObjectUnit | None, NotAssessedReason, str]:
+    """A COFF object ready for analysis, or None with the reason why it is not.
+
+    No rule has a measured precision on unlinked objects, so the rules have to
+    be selected explicitly (``rules_for_objects``).
+    """
+    reason = NotAssessedReason.PLATFORM_NOT_CLAIMED
+    if not selected:
+        return None, reason, "no rule claims relocatable COFF objects"
+    if arch != OBJECT_ARCHITECTURE:
+        return None, reason, f"only {OBJECT_ARCHITECTURE} COFF objects can be analysed, not {arch}"
+    if not metadata.get("disassembled_functions"):
+        detail = str(metadata.get("disassembly_skipped") or "no function was disassembled")
+        return None, NotAssessedReason.NOT_DISASSEMBLED, detail
+    try:
+        return load_object(file_path, metadata), reason, ""
+    except (OSError, ValueError) as error:
+        detail = f"the object could not be laid out: {type(error).__name__}: {error}"
+        return None, NotAssessedReason.ANALYSIS_ERROR, detail
 
 
 def _no_model_detail(metadata: Mapping[str, Any], arch: str) -> str | None:
@@ -581,6 +624,7 @@ def _analyse_functions(
     budget: Budget,
     file_path: str = "",
     debug_dirs: list[str] | None = None,
+    unit: ObjectUnit | None = None,
 ) -> tuple[CoverageRecord, list[Finding], int, list[SuppressedFinding]]:
     arch = ref.architecture
     # The slices of a universal binary share one budget; each record states
@@ -649,6 +693,7 @@ def _analyse_functions(
                 arch_key=farch,
                 arch_target_str=group_arch_target.get(farch) or None,
                 max_steps=remaining,
+                unit=unit,
             )
     rules_run_ids: set[str] = set()
     for start in all_starts:
@@ -806,8 +851,9 @@ def _analyse_functions(
             )
             continue
         except Exception as error:
+            where = f"{start:#x}" if unit is None else str(unit.place(start))
             LOG.warning(
-                f"Memory-safety rules failed on the function at {start:#x} in {ref.path}: "
+                f"Memory-safety rules failed on the function at {where} in {ref.path}: "
                 f"{type(error).__name__}: {error}"
             )
             not_assessed.append(
@@ -836,7 +882,7 @@ def _analyse_functions(
             )
         )
     mitigation = _mitigation_coverage_of(
-        ref, metadata, engines, disassembled, file_path, debug_dirs
+        ref, metadata, engines, disassembled, file_path, debug_dirs, unit
     )
     gpu = metadata.get("gpu_code_objects") or {}
     if gpu.get("objects"):
@@ -871,6 +917,7 @@ def _mitigation_coverage_of(
     disassembled: Mapping[int, Mapping[str, Any]],
     file_path: str,
     debug_dirs: list[str] | None,
+    unit: ObjectUnit | None = None,
 ) -> dict[str, Any] | None:
     """The per-binary mitigation coverage ratios, from the engine pass.
 
@@ -905,8 +952,10 @@ def _mitigation_coverage_of(
         parsed_obj = next((e.parsed_obj for e in engines.values() if e.parsed_obj), None)
         info = None
         with contextlib.suppress(Exception):
-            info = read_debug_info(
-                file_path, lief_obj=parsed_obj, debug_dirs=debug_dirs
+            info = (
+                unit.debug_info
+                if unit is not None
+                else read_debug_info(file_path, lief_obj=parsed_obj, debug_dirs=debug_dirs)
             )
         if info is not None:
             debug_variables = [
@@ -1302,20 +1351,25 @@ def _run_engine_pass(
     arch_key: str | None = None,
     arch_target_str: str | None = None,
     max_steps: int = 0,
+    unit: ObjectUnit | None = None,
 ) -> _EnginePass:
     """Run the bottom-up engine pass over one binary or slice.
 
     ``arch_key`` names the modelled architecture to analyse under
     when the binary is a hybrid image analysed per code range; the
     functions given are then that range's functions only. ``max_steps``
-    (0 for none) is the step limit the pass stops at.
+    (0 for none) is the step limit the pass stops at. ``unit`` is the laid-out
+    image of a COFF object, which is read in place of the file.
     """
     arch = arch_key or ref.architecture
     if arch in ("arm64ec", "arm64x"):
         return _EnginePass(
             error="the engine pass does not run over a hybrid image as a whole"
         )
-    parsed_obj = _parsed_object(file_path, ref) if file_path else None
+    if unit is not None:
+        parsed_obj = unit.parsed_obj
+    else:
+        parsed_obj = _parsed_object(file_path, ref) if file_path else None
     if parsed_obj is None:
         return _EnginePass(error="the binary could not be parsed for the engine pass")
     try:
@@ -1335,7 +1389,9 @@ def _run_engine_pass(
             or _FALLBACK_TRIPLES.get(arch, "")
         )
         debug_info = _suppress_none(
-            lambda: read_debug_info(file_path, lief_obj=parsed_obj, debug_dirs=debug_dirs)
+            lambda: unit.debug_info
+            if unit is not None
+            else read_debug_info(file_path, lief_obj=parsed_obj, debug_dirs=debug_dirs)
         )
         attribution = _suppress_none(
             lambda: languages.attribute_functions(
@@ -1361,7 +1417,7 @@ def _run_engine_pass(
                 name = getattr(record, "name", None) or ""
                 if name and int(address) not in binary_names:
                     binary_names[int(address)] = name
-        memory = cfg_memory_view(parsed_obj)
+        memory = cfg_memory_view(parsed_obj) if unit is None else unit.memory
         out = pass_binary(
             parsed_obj,
             arch_target=arch_target,
@@ -1372,12 +1428,14 @@ def _run_engine_pass(
             import_lookup=call_name_lookup(parsed_obj),
             memory=memory,
             max_steps=max_steps,
+            # An object has no entry point.
+            find_program_entry=unit is None,
             language_map=_language_map_of(attribution),
             go_abi0=getattr(attribution, "go_abi0", None),
             irp_functions=_driver_irp_addresses(metadata, disassembled),
         )
         targets = CallTargets.from_binary(parsed_obj, {fn.address: fn.size for fn in functions})
-        provider = _detectors_provider(targets, out, parsed_obj)
+        provider = _detectors_provider(targets, out, parsed_obj, memory)
         import_names: dict[int, tuple[str, str]] = dict(targets.import_names)
         bound_calls: dict[int, int] = {}
         for analysis in out.analyses.values():
@@ -1594,13 +1652,13 @@ def _suppress_none(produce: Any) -> Any:
         return None
 
 
-def _detectors_provider(targets: Any, out: Any, parsed_obj: Any) -> Any:
+def _detectors_provider(targets: Any, out: Any, parsed_obj: Any, memory: Any = None) -> Any:
     """The summary provider the detectors ask, built over the pass's summaries."""
     from blint.lib.memsafe.apis import ApiSummaryProvider
     from blint.lib.memsafe.summaries import FunctionSummaryProvider
 
     return FunctionSummaryProvider(
-        targets, dict(out.summaries), ApiSummaryProvider.for_binary(parsed_obj)
+        targets, dict(out.summaries), ApiSummaryProvider.for_binary(parsed_obj, memory=memory)
     )
 
 

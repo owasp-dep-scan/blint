@@ -995,7 +995,13 @@ def _names_mapped_memory(address: int, ctx: TransferContext) -> bool:
     stays out of the data region: a data object at an unmapped address
     would let a store narrow to one slot instead of forgetting what
     the write may reach.
+
+    In an unlinked object a constant names nothing: what looks like an address
+    of the layout is only a number that happens to be equal to one.
     """
+    in_layout = getattr(ctx.memory, "in_layout", None)
+    if in_layout is not None and in_layout(address):
+        return False
     if ctx.ptr_width != 32 or ctx.memory is None:
         return True
     return ctx.memory.maps(address)
@@ -1723,7 +1729,23 @@ def _x86_mov(state: AbstractState, ins: Instruction, ctx: TransferContext, outco
     if ins.immediates:
         _write_family(state, dest, domain.constant(ins.immediates[-1].value, dest.width), ctx)
         return True
-    return False
+    return _x86_mov_address(state, ins, ctx, outcome)
+
+
+def _x86_mov_address(
+    state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome
+) -> bool:
+    """A move whose immediate is the address of something in an unlinked object.
+
+    Only the memory view of such an object turns an immediate into an address
+    operand, so the instructions of a linked binary are not handled here.
+    """
+    destinations = _destinations(ins)
+    if ins.memory or ins.address_operand is None or not destinations:
+        return False
+    address = _address(state, ins.address_operand, ctx, as_integer=False)
+    _write_family(state, destinations[0], address, ctx)
+    return True
 
 
 def _source_from_address(state: AbstractState, mem: MemoryAccess, ctx: TransferContext) -> StateValue:
@@ -2071,6 +2093,7 @@ _X86_CONDITIONS = ("e", "ne", "s", "ns", "g", "ge", "l", "le", "a", "ae", "b", "
 
 _X86_HANDLERS: dict[str, Handler] = {
     "mov": _x86_mov,
+    "movabs": _x86_mov_address,
     "movzx": _x86_movx,
     "movsx": _x86_movx,
     "movsxd": _x86_movx,

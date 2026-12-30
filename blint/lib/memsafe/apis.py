@@ -42,6 +42,7 @@ from typing import Any
 
 import yaml
 
+from blint.lib.import_attribution import UNATTRIBUTED_LIBRARY
 from blint.lib.memsafe.effects import CallSite, CallSummary, FormatPass, ReturnSpec, WriteLength
 
 # The platform families an entry may name. The C families come from the
@@ -957,7 +958,10 @@ def platform_families(parsed_obj: Any) -> tuple[str, ...]:
     Mach-O is darwin, with libc++ as its C++ runtime. PE reads the
     imported DLLs: ``ucrtbase.dll`` and the ``api-ms-win-crt-*`` sets
     are the UCRT, ``msvcrt.dll`` is msvcrt, and the mingw-w64 startup
-    imports name a mingw build.
+    imports name a mingw build. An import that names no library, as an
+    undefined symbol of an unlinked object does, can come from any of the
+    Windows C and C++ runtimes. No entry gives two of them different
+    contracts, and an entry one of them lacks names only the others.
     """
     import lief
 
@@ -1005,6 +1009,8 @@ def platform_families(parsed_obj: Any) -> tuple[str, ...]:
             families.append("mingw")
         if any(dll.startswith("msvcp") for dll in dlls):
             families.append("msvccxx")
+        if f"{UNATTRIBUTED_LIBRARY}.dll" in dlls:
+            families = ["ucrt", "msvcrt", "mingw", "msvccxx", "libstdcxx", "libcxx"]
         return tuple(families)
     return ()
 
@@ -1067,8 +1073,11 @@ class MemoryReader:
     form instruction operands carry.
     """
 
-    def __init__(self, parsed_obj: Any) -> None:
+    def __init__(self, parsed_obj: Any, memory: Any | None = None) -> None:
         self.parsed_obj = parsed_obj
+        # Answers whether a range holds a byte that only a linker knows. The
+        # memory view of a linked binary does not have the question.
+        self._holds_unknown = getattr(memory, "holds_unknown", None)
         self._readable_ranges: list[tuple[int, int, bool]] | None = None
 
     def __deepcopy__(self, memo: dict[int, Any]) -> MemoryReader:
@@ -1089,6 +1098,8 @@ class MemoryReader:
             raw = bytes(self.parsed_obj.get_content_from_virtual_address(address, cap))
             end = raw.find(b"\x00")
             if end >= 0:
+                if self._holds_unknown is not None and self._holds_unknown(address, end + 1):
+                    return None
                 return raw[:end]
         return None
 
@@ -1303,7 +1314,9 @@ class ApiSummaryProvider:
         return self
 
     @classmethod
-    def for_binary(cls, parsed_obj: Any, table: ApiTable | None = None) -> ApiSummaryProvider:
+    def for_binary(
+        cls, parsed_obj: Any, table: ApiTable | None = None, memory: Any | None = None
+    ) -> ApiSummaryProvider:
         """The provider for one binary, built from its own tables."""
         table = table if table is not None else load()
         imported, defined = _imported_and_defined_names(parsed_obj)
@@ -1325,7 +1338,7 @@ class ApiSummaryProvider:
         return cls(
             table,
             families,
-            MemoryReader(parsed_obj),
+            MemoryReader(parsed_obj, memory),
             hooked=bool(imported & table.hook_names) or bool(defined & table.heap_names) or "\0unreadable" in defined,
             defined_names=frozenset(defined),
             selector_strings=selector_strings,

@@ -91,6 +91,14 @@ class RegisterUse:
         }
 
 
+class LayoutAddress(int):
+    """An address that an in-memory layout of an unlinked object made up.
+
+    It says where something is in that layout and works as a pointer. It is
+    not the number the program sees, so it is no length, size or index.
+    """
+
+
 @dataclass(frozen=True)
 class MemoryAccess:
     """One memory access (or effective-address expression) on an instruction.

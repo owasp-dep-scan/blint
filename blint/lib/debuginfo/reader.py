@@ -912,6 +912,7 @@ def read_debug_info(
     debug_dirs: list[str] | None = None,
     budgets: Budgets | None = None,
     units_only: bool = False,
+    extracted: sections.ExtractedSections | None = None,
 ) -> DebugInfo:
     """Read the debug information of one binary.
 
@@ -925,10 +926,20 @@ def read_debug_info(
     after the binary's own directory. budgets default to the environment
     values (see Budgets). units_only reads just the compile units'
     language, producer and version, without line tables, functions or
-    variables. The result is always a DebugInfo, empty and quiet when the
-    binary carries no debug information.
+    variables. extracted, when given, holds the debug sections of a file
+    whose bytes cannot be used as they are, such as a COFF object, whose
+    debug sections need their relocations applied; nothing is then read from
+    path. The result is always a DebugInfo, empty and quiet when the binary
+    carries no debug information.
     """
     budgets = budgets or Budgets.from_env()
+    if extracted is not None:
+        info = DebugInfo(path=path)
+        extracted.source_file = path
+        read_dwarf_sections(extracted, info, budgets, units_only)
+        if info.status == "no_debug_info":
+            info.source_file = None
+        return info.finish()
     fmt = sections.detect_format(path)
     info = DebugInfo(path=path)
     if fmt == "unknown":

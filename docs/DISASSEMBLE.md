@@ -836,8 +836,9 @@ Limits:
 - An ordinary undefined symbol names no library, so `ExitProcess` in an object
   is not [treated as no-return](#calls-treated-as-no-return), which requires
   the library to be known.
-- The memory-safety rules do not claim COFF objects. Their coverage record
-  says `platform-not-claimed` even when the functions were disassembled.
+- The memory-safety rules run on x86-64 objects only when they are
+  [selected explicitly](./MEMORY_SAFETY.md#coff-objects). Otherwise the coverage
+  record says `platform-not-claimed` even when the functions were disassembled.
 
 ---
 

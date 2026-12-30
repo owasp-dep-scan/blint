@@ -54,6 +54,7 @@ from blint.lib.memsafe.model import (
     Finding,
     MemorySafetyReport,
     RuleMetadata,
+    SectionPlace,
     TraceRole,
 )
 from blint.lib.memsafe.runner import architecture_of, binary_format
@@ -255,17 +256,49 @@ class _Builder:
         return index
 
     def parent_address(
-        self, binary: BinaryRef, artifact_index: int, start: int, name: str | None
+        self,
+        binary: BinaryRef,
+        artifact_index: int,
+        start: int,
+        name: str | None,
+        place: SectionPlace | None = None,
     ) -> int:
-        """The index in ``run.addresses`` of the function that starts at ``start``."""
+        """The index in ``run.addresses`` of the function that starts at ``start``.
+
+        A function of an unlinked object has no address. It is an offset into
+        its section, which is an entry of its own.
+        """
         key = (artifact_index, binary.slice.index if binary.slice else -1, start)
         index = self._address_index.get(key)
         if index is None:
             entry: dict[str, Any] = {"absoluteAddress": start, "kind": "function"}
+            if place is not None:
+                entry = {
+                    "kind": "function",
+                    "fullyQualifiedName": str(place),
+                    "offsetFromParent": place.section_offset,
+                    "parentIndex": self._section_address(artifact_index, place),
+                }
             if name:
                 entry["name"] = name
             index = len(self.addresses)
             self.addresses.append(entry)
+            self._address_index[key] = index
+        return index
+
+    def _section_address(self, artifact_index: int, place: SectionPlace) -> int:
+        """The index in ``run.addresses`` of a section of an unlinked object."""
+        key = (artifact_index, -1, -place.section_index)
+        index = self._address_index.get(key)
+        if index is None:
+            index = len(self.addresses)
+            self.addresses.append(
+                {
+                    "kind": "section",
+                    "name": place.section,
+                    "properties": {"sectionIndex": place.section_index},
+                }
+            )
             self._address_index[key] = index
         return index
 
@@ -302,15 +335,28 @@ def _memsafe_rule_descriptor(meta: RuleMetadata, builder: _Builder) -> dict[str,
     }
 
 
-def _address(address: int, function_start: int, parent_index: int | None) -> dict[str, Any]:
+def _address(
+    address: int,
+    function_start: int,
+    parent_index: int | None,
+    place: SectionPlace | None = None,
+) -> dict[str, Any]:
     entry: dict[str, Any] = {
         "absoluteAddress": address,
         "kind": "instruction",
         "offsetFromParent": address - function_start,
     }
+    if place is not None:
+        del entry["absoluteAddress"]
+        entry["fullyQualifiedName"] = str(place)
     if parent_index is not None:
         entry["parentIndex"] = parent_index
     return entry
+
+
+def _spell(address: int, place: SectionPlace | None) -> str:
+    """An address as text, or the section and offset in an unlinked object."""
+    return f"{address:#x}" if place is None else str(place)
 
 
 def _memsafe_result(finding: Finding, rule_index: int, builder: _Builder) -> dict[str, Any]:
@@ -322,19 +368,25 @@ def _memsafe_result(finding: Finding, rule_index: int, builder: _Builder) -> dic
     )
     binary_location = builder.artifact_location(finding.binary.path)
     parent = builder.parent_address(
-        finding.binary, artifact_index, finding.function.start, finding.function.name
+        finding.binary,
+        artifact_index,
+        finding.function.start,
+        finding.function.name,
+        finding.function.place,
     )
-    where = finding.function.name or f"the function at {finding.function.start:#x}"
+    at = _spell(finding.address, finding.place)
+    function_at = _spell(finding.function.start, finding.function.place)
+    where = finding.function.name or f"the function at {function_at}"
     logical = [
         {
-            "name": finding.function.name or f"{finding.function.start:#x}",
+            "name": finding.function.name or function_at,
             "kind": "function",
         }
     ]
     instruction: dict[str, Any] = {
         "physicalLocation": {
             "artifactLocation": binary_location,
-            "address": _address(finding.address, finding.function.start, parent),
+            "address": _address(finding.address, finding.function.start, parent, finding.place),
         },
         "logicalLocations": logical,
     }
@@ -360,7 +412,7 @@ def _memsafe_result(finding: Finding, rule_index: int, builder: _Builder) -> dic
             {
                 "id": 0,
                 **instruction,
-                "message": _text(f"the instruction at {finding.address:#x}"),
+                "message": _text(f"the instruction at {at}"),
             }
         )
     else:
@@ -368,13 +420,19 @@ def _memsafe_result(finding: Finding, rule_index: int, builder: _Builder) -> dic
     flow_locations = []
     for step in finding.trace:
         step_parent = builder.parent_address(
-            finding.binary, artifact_index, step.function_start, step.function_name
+            finding.binary,
+            artifact_index,
+            step.function_start,
+            step.function_name,
+            step.function_place,
         )
         entry: dict[str, Any] = {
             "location": {
                 "physicalLocation": {
                     "artifactLocation": binary_location,
-                    "address": _address(step.address, step.function_start, step_parent),
+                    "address": _address(
+                        step.address, step.function_start, step_parent, step.place
+                    ),
                 },
                 "message": _text(
                     f"{step.role.value}: {step.caller} -> {step.callee}: {step.instruction}"
@@ -387,7 +445,7 @@ def _memsafe_result(finding: Finding, rule_index: int, builder: _Builder) -> dic
             "importance": "essential",
             "properties": {
                 "role": step.role.value,
-                "functionStart": f"{step.function_start:#x}",
+                "functionStart": _spell(step.function_start, step.function_place),
                 "instruction": step.instruction,
                 **(
                     {"caller": step.caller, "callee": step.callee}
@@ -404,13 +462,13 @@ def _memsafe_result(finding: Finding, rule_index: int, builder: _Builder) -> dic
         "ruleIndex": rule_index,
         "kind": "fail",
         "level": _level(finding.severity.value),
-        "message": _text(f"{finding.title} in {where} at {finding.address:#x}"),
+        "message": _text(f"{finding.title} in {where} at {at}"),
         "locations": locations,
         "codeFlows": [{"threadFlows": [{"locations": flow_locations}]}],
         "partialFingerprints": {FINGERPRINT_KEY: finding.fingerprint},
         "properties": {
             "findingId": finding.finding_id,
-            "instructionAddress": f"{finding.address:#x}",
+            "instructionAddress": at,
             "severity": finding.severity.value,
             "confidence": finding.confidence.value,
             "cwe": f"CWE-{finding.cwe}",

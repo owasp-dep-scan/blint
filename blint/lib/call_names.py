@@ -40,6 +40,7 @@ from dataclasses import dataclass
 
 import lief
 
+from blint.lib.import_attribution import UNATTRIBUTED_LIBRARY
 from blint.lib.pe_imports import delay_import_slot
 from blint.logger import LOG
 
@@ -874,6 +875,10 @@ def pe_import_slots(parsed_obj) -> dict[int, ImportName]:
         for import_ in table or []:
             with contextlib.suppress(AttributeError, TypeError):
                 dll = (import_.name or "").rsplit("/", 1)[-1]
+                if dll == f"{UNATTRIBUTED_LIBRARY}.dll":
+                    # The laid-out image of a COFF object lists the undefined
+                    # symbols that name no library under this descriptor.
+                    dll = ""
                 for position, entry in enumerate(import_.entries or []):
                     with contextlib.suppress(AttributeError, TypeError, ValueError):
                         name = entry.name or ""
