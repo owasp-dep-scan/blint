@@ -1,0 +1,65 @@
+blint/data/annotations/review_device_inspection.yml
+  s_e9399d418be8b3::t_c549d431a3fa10 1-18
+blint/data/annotations/review_symbols_macho_inspection.yml
+  s_e9399d418be8b3::t_d8c6f97e8c9597 1-77
+blint/lib/binary.py
+  s_e9399d418be8b3::t_3aa9b3a3a4ae34 221,1508-1509
+blint/lib/binary_reviews.py
+  s_e9399d418be8b3::t_01fb2e7bc3ac78 16-19,607-609
+blint/lib/binary_wasm.py
+  s_e9399d418be8b3::t_5815e68686883c 517-522
+blint/lib/cache.py
+  s_e9399d418be8b3::t_e3ea8ca24611ec 109-112,115,117
+blint/lib/device_inspection.py
+  s_e9399d418be8b3::t_99a66ec834e785 1-212
+blint/lib/gpu_objects.py
+  s_e9399d418be8b3::t_b07cde81212442 50,117-118,231,265
+blint/lib/macos_bundle.py
+  s_e9399d418be8b3::t_9fea980fab157c 116,442,458,462-466,472-474,491-515
+docs/METADATA.md
+  s_e9399d418be8b3::t_4335115b6381ba 526-533,536,622,635,690,697-700
+docs/RULES.md
+  s_e9399d418be8b3::t_23623e3850563e 473-479
+poetry.lock
+  s_e9399d418be8b3::t_2d340211e20ca7 2780,2786-2787,2791,2800
+pyproject.toml
+  s_e9399d418be8b3::t_7e156784a8035b 25
+tests/conftest.py
+  s_e9399d418be8b3::t_6ee92efc5779a1 12,65-78
+tests/test_binary.py
+  s_e9399d418be8b3::t_6c5c801412da92 561-586
+tests/test_cab.py
+  s_e9399d418be8b3::t_c82e75da0fb91a 183
+tests/test_container_framework.py
+  s_e9399d418be8b3::t_f5bb6f60ed8852 188,197
+tests/test_device_inspection.py
+  s_e9399d418be8b3::t_addf2e3e186bb0 1-157
+tests/test_gpu_objects.py
+  s_e9399d418be8b3::t_67cbdcd2c22164 268,273-275,348
+tests/test_installers.py
+  s_e9399d418be8b3::t_2084f0c1faf549 197,485
+tests/test_ios.py
+  s_e9399d418be8b3::t_685f373a57e17a 325,350-352
+tests/test_macos_bundle.py
+  s_e9399d418be8b3::t_0a878b212cf6d9 19,292-317
+tests/test_msix.py
+  s_e9399d418be8b3::t_bc9388077c64b3 282,455
+tests/test_runners.py
+  s_e9399d418be8b3::t_e4d3e6c10e3919 523
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b6d0bf327fe93f62e7b17c0148c1161501027ac8",
+  "prompts": {},
+  "sessions": {
+    "s_e9399d418be8b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b93c261f-e57e-4291-b7a9-40f9a61003f5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
