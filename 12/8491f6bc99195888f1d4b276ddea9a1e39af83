@@ -1,0 +1,44 @@
+blint/lib/binary_pe.py
+  s_e9399d418be8b3::t_c1790603b8ccda 26,57,1661-1673
+blint/lib/binary_elf.py
+  s_e9399d418be8b3::t_c1790603b8ccda 27,108,1733-1738
+blint/lib/sbom.py
+  s_e9399d418be8b3::t_c1790603b8ccda 54,57-61,2016-2020,3536-3550,3582,3597-3600,3603-3604,3631-3777,3782-3788,3795-3834,3837-3850
+docs/CUSTOM_PROPERTIES.md
+  s_e9399d418be8b3::t_c1790603b8ccda 117-139
+blint/lib/binary_macho.py
+  s_e9399d418be8b3::t_c1790603b8ccda 33,77,676
+blint/lib/binary_common.py
+  s_e9399d418be8b3::t_c1790603b8ccda 16,806-810,896-902,1066-1127,1137-1141,1143-1145,1147,1156,1160-1166,1183-1188,1190-1198,1202-1212
+blint/lib/pe_dotnet_shape.py
+  s_e9399d418be8b3::t_c1790603b8ccda 60,63,66-69,125-135,137-142,144-145,160,170,177,208-209,228-232,238,243-244,251-320,439-444,504-510,514,517,520-577
+docs/METADATA.md
+  s_e9399d418be8b3::t_c1790603b8ccda 1066,1068-1069,1073-1093,1100
+blint/lib/cache.py
+  s_e9399d418be8b3::t_c1790603b8ccda 112-115
+  s_e9399d418be8b3::t_a914914d0c6776 116-117,120,122
+tests/native_image_fixtures.py
+  s_e9399d418be8b3::t_2886985189f33f 1-244
+tests/test_binary.py
+  s_e9399d418be8b3::t_e4d3f573740223 9,45,3132-3145,3186-3203,3310-3354,3387,3447-3475,3498-3503,3626-3632,3680,3693-3697
+tests/test_dotnet_bundle.py
+  s_e9399d418be8b3::t_d1fbbdd89bdf4f 1-302
+tests/test_go_replace.py
+  s_e9399d418be8b3::t_32c08d8f0ddb5f 1-245
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "128491f6bc99195888f1d4b276ddea9a1e39af83",
+  "prompts": {},
+  "sessions": {
+    "s_e9399d418be8b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b93c261f-e57e-4291-b7a9-40f9a61003f5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
