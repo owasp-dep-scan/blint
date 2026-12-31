@@ -1,0 +1,4 @@
+{"program": "x86_64/lpstart", "tables": 1, "ranges": [
+  {"function": "split_pads", "begin": "0x3ae", "end": "0x3b3", "pad": "0x391", "kind": "cleanup", "calls": ["0x3ae"]},
+  {"function": "split_pads", "begin": "0x3b5", "end": "0x3ba", "pad": "0x3a3", "kind": "cleanup", "calls": ["0x3b5"]}
+]}

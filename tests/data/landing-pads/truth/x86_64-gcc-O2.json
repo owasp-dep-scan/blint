@@ -1,0 +1,21 @@
+{"program": "x86_64/gcc-O2", "tables": 19, "ranges": [
+  {"function": "nested_catch", "begin": "0xabe", "end": "0xac3", "pad": "0xaf9", "kind": "cleanup", "calls": ["0xabe"]},
+  {"function": "nested_catch", "begin": "0xae5", "end": "0xaea", "pad": "0xb28", "kind": "catch", "calls": ["0xae5"]},
+  {"function": "nested_catch", "begin": "0xb14", "end": "0xb19", "pad": "0xaa5", "kind": "catch", "calls": ["0xb14"]},
+  {"function": "rethrow", "begin": "0xb43", "end": "0xb4d", "pad": "0xb4d", "kind": "cleanup", "calls": ["0xb43", "0xb48"]},
+  {"function": "cold_split", "begin": "0xbca", "end": "0xbcf", "pad": "0xbd4", "kind": "cleanup", "calls": ["0xbca"]},
+  {"function": "string_in_catch", "begin": "0xc71", "end": "0xc76", "pad": "0xc80", "kind": "cleanup", "calls": ["0xc71"]},
+  {"function": "flag_in_catch", "begin": "0xcba", "end": "0xcbf", "pad": "0xcd8", "kind": "cleanup", "calls": ["0xcba"]},
+  {"function": "simple_catch", "begin": "0xcf8", "end": "0xcfd", "pad": "0xd04", "kind": "catch", "calls": ["0xcf8"]},
+  {"function": "nested_catch", "begin": "0xd2c", "end": "0xd31", "pad": "0xd4c", "kind": "catch", "calls": ["0xd2c"]},
+  {"function": "nested_catch", "begin": "0xd33", "end": "0xd3f", "pad": "0xd58", "kind": "catch", "calls": ["0xd33", "0xd3a"]},
+  {"function": "nested_catch", "begin": "0xd43", "end": "0xd48", "pad": "0xd4c", "kind": "catch", "calls": ["0xd43"]},
+  {"function": "rethrow", "begin": "0xd77", "end": "0xd7c", "pad": "0xd7e", "kind": "catch", "calls": ["0xd77"]},
+  {"function": "cleanup_only", "begin": "0xdbe", "end": "0xdd5", "pad": "0xe21", "kind": "cleanup", "calls": ["0xdbe", "0xdd0"]},
+  {"function": "cleanup_only", "begin": "0xdd8", "end": "0xde4", "pad": "0xe15", "kind": "cleanup", "calls": ["0xdd8", "0xddf"]},
+  {"function": "catch_all", "begin": "0xea8", "end": "0xead", "pad": "0xeb2", "kind": "catch", "calls": ["0xea8"]},
+  {"function": "cold_split", "begin": "0xf1f", "end": "0xf2b", "pad": "0xf58", "kind": "cleanup", "calls": ["0xf1f", "0xf26"]},
+  {"function": "switch_catch", "begin": "0xf78", "end": "0x103a", "pad": "0x1044", "kind": "catch", "calls": ["0xf78", "0xfa5", "0xfbd", "0xfd5", "0xfed", "0x1005", "0x101d", "0x1035"]},
+  {"function": "string_in_catch", "begin": "0x1079", "end": "0x107e", "pad": "0x1099", "kind": "catch", "calls": ["0x1079"]},
+  {"function": "flag_in_catch", "begin": "0x10b5", "end": "0x10ba", "pad": "0x10be", "kind": "catch", "calls": ["0x10b5"]}
+]}

@@ -340,7 +340,7 @@ PE (Portable Executable) files are the standard for Windows.
 
 - **Stack-built strings (`stack_strings`, requires `--disassemble`):** String literals the binary assembles on its stack from arithmetic rather than storing in a data section. These appear in no other string channel, so without this they are invisible to string scanning, to YARA rules written against literals, and to a reviewer reading the file.
   - Each entry carries `value`, `encoding` (`utf-16le` or `ascii`), the `function` and `address` it was built in, and the `frame` slot.
-  - Recovery is a fixed-point dataflow over the function's CFG: a register or frame byte survives a control-flow merge only when every incoming path agrees on its value, and blocks unreachable from the entry contribute nothing. A value assembled on one branch of a conditional is therefore not reported; treat entries as paths that certainly execute, and confirm the reconstruction before acting on it.
+  - Recovery is a fixed-point dataflow over the function's CFG: a register or frame byte survives a control-flow merge only when every incoming path agrees on its value, and blocks unreachable from the entry contribute nothing. In x86-64 and AArch64 ELF files, C++ catch and cleanup code counts as reachable from the calls that can throw into it (see `exception_tables`), so such an entry shows what the program builds when an exception is thrown. A value assembled on one branch of a conditional is therefore not reported; treat entries as paths that certainly execute, and confirm the reconstruction before acting on it.
   - `stack_strings_coverage` records how the pass covered the binary: `functions_total`, `functions_dataflow` (CFG fixed point), `functions_fallback` (no usable CFG; straight-line pass), and `functions_iteration_cap_hit` (the loop iteration cap was reached; those functions contribute no entries, because a half-converged state is residue rather than evidence).
 
 - **Decoded strings (`decoded_strings`, requires `--disassemble`):** Strings that a function decodes from constant bytes in the binary with a constant key, through a loop or the unrolled and vectorised code a compiler makes of one. The encoded bytes are in the image, but the text is not, so a string scan does not find it. x86-64, i386 and AArch64 are read.
@@ -1313,6 +1313,10 @@ For WASM binaries the same payload is produced by converting the `wasm_tools` st
 - Imported host functions become `external` targets with reason `import` (e.g. `wasi_snapshot_preview1.fd_write`) rather than nodes; the nodes are the locally defined functions.
 - Edge `kind` keeps the upstream semantics: `direct` edges are exact, `indirect-approx` (element-segment over-approximation for `call_indirect`) and `typed-approx` (signature-based approximation for `call_ref`) are candidates, and only `direct` edges carry `high` confidence.
 - Call sites to the same target collapse into edge `count`; node `key` uses the function body offset as its address.
+
+### `exception_tables` (ELF, requires `--disassemble`)
+
+What blint read from the C++ exception tables (`.gcc_except_table`) of an x86-64, i386 or AArch64 file: `table_count` (the functions or function parts that name a table) and `landing_pad_count` (the distinct landing pads in them). `unread_table_count` is added when tables could not be read to their end, because of damage or a form that is not supported, and landing pads may be missing then. The pads themselves are in the `cfg` of each function, described in `docs/DISASSEMBLE.md`. The key is absent when the file has no such table.
 
 ### `import_call_addresses` (Mach-O, requires `--disassemble`)
 

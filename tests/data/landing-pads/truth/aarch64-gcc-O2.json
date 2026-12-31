@@ -1,0 +1,20 @@
+{"program": "aarch64/gcc-O2", "tables": 10, "ranges": [
+  {"function": "simple_catch", "begin": "0x9c8", "end": "0x9cc", "pad": "0x9d8", "kind": "catch", "calls": ["0x9c8"]},
+  {"function": "nested_catch", "begin": "0xa14", "end": "0xa18", "pad": "0xa44", "kind": "catch", "calls": ["0xa14"]},
+  {"function": "nested_catch", "begin": "0xa1c", "end": "0xa28", "pad": "0xa5c", "kind": "catch", "calls": ["0xa1c", "0xa24"]},
+  {"function": "nested_catch", "begin": "0xa30", "end": "0xa34", "pad": "0xa44", "kind": "catch", "calls": ["0xa30"]},
+  {"function": "nested_catch", "begin": "0xa4c", "end": "0xa50", "pad": "0xaa0", "kind": "cleanup", "calls": ["0xa4c"]},
+  {"function": "nested_catch", "begin": "0xa78", "end": "0xa7c", "pad": "0xac0", "kind": "catch", "calls": ["0xa78"]},
+  {"function": "nested_catch", "begin": "0xa90", "end": "0xa94", "pad": "0xab0", "kind": "catch", "calls": ["0xa90"]},
+  {"function": "rethrow", "begin": "0xad4", "end": "0xad8", "pad": "0xae4", "kind": "catch", "calls": ["0xad4"]},
+  {"function": "rethrow", "begin": "0xaec", "end": "0xaf4", "pad": "0xaf4", "kind": "cleanup", "calls": ["0xaec", "0xaf0"]},
+  {"function": "cleanup_only", "begin": "0xb3c", "end": "0xb4c", "pad": "0xbd4", "kind": "cleanup", "calls": ["0xb3c", "0xb48"]},
+  {"function": "cleanup_only", "begin": "0xb50", "end": "0xb5c", "pad": "0xba0", "kind": "cleanup", "calls": ["0xb50", "0xb58"]},
+  {"function": "catch_all", "begin": "0xc78", "end": "0xc7c", "pad": "0xc84", "kind": "catch", "calls": ["0xc78"]},
+  {"function": "cold_split", "begin": "0xd18", "end": "0xd54", "pad": "0xd8c", "kind": "cleanup", "calls": ["0xd18", "0xd20", "0xd28", "0xd50"]},
+  {"function": "switch_catch", "begin": "0xdc8", "end": "0xe90", "pad": "0xe9c", "kind": "catch", "calls": ["0xdc8", "0xdf0", "0xe1c", "0xe30", "0xe44", "0xe58", "0xe6c", "0xe8c"]},
+  {"function": "string_in_catch", "begin": "0xee0", "end": "0xee4", "pad": "0xf14", "kind": "catch", "calls": ["0xee0"]},
+  {"function": "string_in_catch", "begin": "0xf6c", "end": "0xf70", "pad": "0xf78", "kind": "cleanup", "calls": ["0xf6c"]},
+  {"function": "flag_in_catch", "begin": "0xfb8", "end": "0xfbc", "pad": "0xfc8", "kind": "catch", "calls": ["0xfb8"]},
+  {"function": "flag_in_catch", "begin": "0xfd8", "end": "0xfdc", "pad": "0xff0", "kind": "cleanup", "calls": ["0xfd8"]}
+]}

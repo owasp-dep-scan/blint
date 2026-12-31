@@ -99,6 +99,14 @@ established them. ``kind`` says what the jump is:
 The list holds at most 256 entries. When it is cut,
 ``unresolved_indirect_jumps_truncated`` counts the entries left out.
 
+Code that only the C++ exception unwinder enters has no edge here, because
+no instruction transfers control to it. The disassembler adds the landing
+pads of a function to the finished graph in fields of their own (see
+:mod:`blint.lib.landing_pads`), and nothing this module computes reads them.
+A table base loaded outside the dispatch chain counts as unknown when code
+the entry does not reach, such as a landing pad, writes its register on the
+way to the jump.
+
 Architectures the operand model does not cover get no graph: the caller
 records ``cfg_not_modelled`` through :func:`not_modelled_cfg` instead of
 letting them run under another architecture's rules.

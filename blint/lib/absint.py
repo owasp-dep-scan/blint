@@ -29,6 +29,11 @@ blocks never enter the worklist and contribute nothing, so residue after a
 indirect branch have no incoming edge in the CFG (an indirect transfer can
 land anywhere), so they are unreachable to this pass as well.
 
+C++ landing pads are the exception on x86-64 and AArch64. The graph lists them
+apart from its edges (:mod:`blint.lib.landing_pads`), and this pass enters
+each with the join of the states at the calls that can throw into it
+(:func:`_split_at_landing_pads`).
+
 What is *reported* is the set of strings fully assembled in any reachable
 block's state (``harvest_strings_over_cfg``): evidence of construction. A
 buffer a function builds on one path and reuses for something else on
@@ -80,8 +85,10 @@ from __future__ import annotations
 
 import contextlib
 import re
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterator, Mapping
+from heapq import heappop, heappush
+from itertools import pairwise
 from typing import Any, NamedTuple, Protocol
 
 from blint.config import get_int_from_env
@@ -4655,11 +4662,107 @@ def _cfg_spans_and_graph(
     return spans, successors, predecessors
 
 
+class _PadFlow(NamedTuple):
+    """How the unwinder enters the blocks of one function.
+
+    ``sources`` maps a landing pad's block to the blocks whose last
+    instruction is a call that can throw into it, ``targets`` is the reverse,
+    and ``unlisted`` holds the pads that something else may enter as well.
+    """
+
+    sources: dict[int, list[int]]
+    targets: dict[int, list[int]]
+    unlisted: frozenset[int]
+
+
+def _split_at_landing_pads(
+    blocks: list[dict],
+    edges: list[dict],
+    spans: list[tuple[int, int]],
+    address_spans: list[tuple[int, int]] | None,
+    landing_pads: list[dict] | None,
+) -> tuple[list[dict], list[dict], _PadFlow | None]:
+    """Cut the blocks so that landing pads can be entered with the right state.
+
+    An exception leaves a block at the call that throws, not at its end. Each
+    block is cut behind such a call, so the state a pad receives is the out
+    state of a block: the one in which the call has just made the caller-saved
+    registers unknown, and in which later instructions have not run. A pad
+    inside a block starts a block here too. The graph in the metadata keeps
+    its blocks. Without pads, or without the addresses to place them, blocks
+    and edges come back as they are.
+    """
+    if not landing_pads or address_spans is None:
+        return blocks, edges, None
+    line_at = {start: line for line, (start, _end) in enumerate(address_spans)}
+    pads: dict[int, tuple[list[int], bool]] = {}
+    cuts: set[int] = set()
+    for pad in landing_pads:
+        line = line_at.get(int(pad["address"], 16))
+        if line is None:
+            continue
+        calls = [line_at.get(int(call, 16)) for call in pad["calls"]]
+        placed = [call for call in calls if call is not None]
+        pads[line] = (placed, bool(pad.get("unlisted_entry")) or len(placed) != len(calls))
+        cuts.add(line)
+        cuts.update(call + 1 for call in placed)
+    ordered = sorted(cuts)
+    pieces: list[dict] = []
+    first_piece: list[int] = []
+    last_piece: list[int] = []
+    begins: list[int] = []
+    flow_edges: list[dict] = []
+    for start, end in spans:
+        first_piece.append(len(pieces))
+        inner = ordered[bisect_right(ordered, start) : bisect_left(ordered, end)]
+        limits = [start, *inner, end]
+        for low, high in pairwise(limits):
+            if low != start:
+                flow_edges.append({"src": len(pieces) - 1, "dst": len(pieces)})
+            begins.append(low)
+            pieces.append({"instructions": high - low})
+        last_piece.append(len(pieces) - 1)
+    for edge in edges:
+        src, dst = edge.get("src"), edge.get("dst")
+        if (
+            isinstance(src, int)
+            and isinstance(dst, int)
+            and 0 <= src < len(blocks)
+            and 0 <= dst < len(blocks)
+        ):
+            flow_edges.append({"src": last_piece[src], "dst": first_piece[dst]})
+    sources: dict[int, list[int]] = {}
+    targets: dict[int, list[int]] = {}
+    unlisted = set()
+    for line, (calls, other) in sorted(pads.items()):
+        pad = bisect_right(begins, line) - 1
+        if other:
+            unlisted.add(pad)
+        for call in calls:
+            piece = bisect_right(begins, call) - 1
+            sources.setdefault(pad, []).append(piece)
+            targets.setdefault(piece, []).append(pad)
+    return pieces, flow_edges, _PadFlow(sources, targets, frozenset(unlisted))
+
+
+def _followed_landing_pads(model: ArchModel, cfg: dict) -> list[dict] | None:
+    """The landing pads of a graph, for the models that can enter them.
+
+    On i386 the unwinder also takes the arguments a call pushed off the
+    stack, by an amount this pass does not read. The i386 model follows the
+    stack pointer through every push, so it keeps to the ordinary edges.
+    """
+    if not isinstance(model, (X86_64Model, Arm64Model)):
+        return None
+    return cfg.get("landing_pads")
+
+
 def _block_in_state(
     model: ArchModel,
     block_index: int,
     predecessors: list[list[int]],
     out_states: list[FrameState | None],
+    pads: _PadFlow | None = None,
 ) -> FrameState | None:
     """Join the visited predecessors' out-states into one block's in-state.
 
@@ -4669,9 +4772,19 @@ def _block_in_state(
     not established on the first iteration and must not survive the join. A
     non-entry block whose predecessors have not produced an out-state yet
     returns None and is retried later by the worklist.
+
+    A landing pad also joins the out-states of the calls that throw into it.
+    The unwinder restores the callee-saved registers and the stack pointer to
+    what the call had and passes the exception in caller-saved registers,
+    which the call has made unknown. A pad with an entry nothing is known
+    about joins the state that knows nothing, like block 0.
     """
-    state: FrameState | None = FrameState(model) if block_index == 0 else None
-    for pred in predecessors[block_index]:
+    unknown_entry = block_index == 0 or (pads is not None and block_index in pads.unlisted)
+    state: FrameState | None = FrameState(model) if unknown_entry else None
+    incoming = predecessors[block_index]
+    if pads is not None and block_index in pads.sources:
+        incoming = [*incoming, *pads.sources[block_index]]
+    for pred in incoming:
         pred_out = out_states[pred]
         if pred_out is None:
             continue
@@ -4760,6 +4873,7 @@ def _converge_over_cfg(
     address_spans: list[tuple[int, int]] | None = None,
     call_pops: dict[int, int] | None = None,
     sources: PointerSources | None = None,
+    pads: _PadFlow | None = None,
 ) -> (
     tuple[list[tuple[int, int]], list[list[int]], list[list[int]], list[FrameState | None]] | None
 ):
@@ -4777,6 +4891,11 @@ def _converge_over_cfg(
     (rather than a half-converged state) keeps such a function's residue out
     of every result built on this pass.
 
+    ``pads`` comes from :func:`_split_at_landing_pads` together with the
+    blocks and edges, and makes the landing pads reachable. They stay out of
+    the returned successors and predecessors: a throw is no way out of the
+    block for the terminator to be judged by.
+
     Returns the block→line spans, the successor and predecessor lists and
     the final out-state per block (None for blocks never reached), or None
     when the iteration cap was hit. Raises ValueError when the blocks do not
@@ -4786,13 +4905,18 @@ def _converge_over_cfg(
     block_count = len(blocks)
     out_states: list[FrameState | None] = [None] * block_count
     visits = [0] * block_count
-    worklist = [0]
+    worklist = [0] if pads is None else sorted(pads.unlisted | {0})
     while worklist:
-        index = worklist.pop()
+        if pads is None:
+            index = worklist.pop()
+        else:
+            # A pad collects the states of many calls. Taking the lowest block
+            # first lets those settle, which keeps the pad within its visits.
+            index = heappop(worklist)
         visits[index] += 1
         if visits[index] > MAX_BLOCK_VISITS:
             return None
-        state = _block_in_state(model, index, predecessors, out_states)
+        state = _block_in_state(model, index, predecessors, out_states, pads)
         if state is None:
             # A non-entry block queued before any predecessor ran: retried
             # when one lands.
@@ -4829,9 +4953,16 @@ def _converge_over_cfg(
             or previous.sp_adjustment != state.sp_adjustment
         ):
             out_states[index] = state
-            for successor in successors[index]:
-                if successor not in worklist:
+            following = successors[index]
+            if pads is not None and index in pads.targets:
+                following = [*following, *pads.targets[index]]
+            for successor in following:
+                if successor in worklist:
+                    continue
+                if pads is None:
                     worklist.append(successor)
+                else:
+                    heappush(worklist, successor)
     return spans, successors, predecessors, out_states
 
 
@@ -4888,6 +5019,7 @@ def harvest_strings_over_cfg(
     model: ArchModel,
     blocks: list[dict],
     edges: list[dict],
+    pads: _PadFlow | None = None,
 ) -> list[dict] | None:
     """Recover the strings a function constructs at any reachable program point.
 
@@ -4911,7 +5043,7 @@ def harvest_strings_over_cfg(
     Returns None when the iteration cap was hit. Raises ValueError when the
     blocks do not tile the assembly text.
     """
-    converged = _converge_over_cfg(lines, model, blocks, edges)
+    converged = _converge_over_cfg(lines, model, blocks, edges, pads=pads)
     if converged is None:
         return None
     _, _, _, out_states = converged
@@ -5300,6 +5432,7 @@ def _call_site_records(
     binary_format: str = "",
     call_pops: dict[int, int] | None = None,
     sources: PointerSources | None = None,
+    pads: _PadFlow | None = None,
 ) -> list[dict]:
     """Snapshot the argument registers at every call instruction.
 
@@ -5360,7 +5493,7 @@ def _call_site_records(
     for block_index, (start, end) in enumerate(spans):
         if out_states[block_index] is None:
             continue  # unreachable to the dataflow: contributes nothing
-        state = _block_in_state(model, block_index, predecessors, out_states)
+        state = _block_in_state(model, block_index, predecessors, out_states, pads)
         if state is None:
             continue
         block_leaves_function = not successors[block_index]
@@ -5632,6 +5765,9 @@ def recover_call_site_arguments_with_method(
         sources = pointers.sources(func_data)
     elif is_address is not None and address_spans is not None and isinstance(model, I386Model):
         sources = _linked_i386_sources(lines, address_spans, is_address)
+    blocks, edges, pads = _split_at_landing_pads(
+        blocks, edges, spans, address_spans, _followed_landing_pads(model, cfg)
+    )
     converged = _converge_over_cfg(
         lines,
         model,
@@ -5640,6 +5776,7 @@ def recover_call_site_arguments_with_method(
         address_spans=address_spans,
         call_pops=call_pops,
         sources=sources,
+        pads=pads,
     )
     if converged is None:
         return [], "cap_hit"
@@ -5658,6 +5795,7 @@ def recover_call_site_arguments_with_method(
         binary_format=binary_format,
         call_pops=call_pops,
         sources=sources,
+        pads=pads,
     )
     return records, "dataflow"
 
@@ -6118,9 +6256,18 @@ def recover_function_stack_strings_with_method(
     # needs the CFG to tile the text exactly. A mismatch means the CFG and
     # the listing describe different functions; falling back silently would
     # hide exactly that bug, so it warns.
-    tiles = _block_line_spans(blocks, lines) is not None
-    if tiles and len(lines) <= MAX_INSTRUCTIONS:
-        runs = harvest_strings_over_cfg(lines, model, blocks, edges)
+    spans = _block_line_spans(blocks, lines)
+    tiles = spans is not None
+    if spans is not None and len(lines) <= MAX_INSTRUCTIONS:
+        pads = None
+        if landing_pads := _followed_landing_pads(model, cfg):
+            address_spans, _ = _line_address_spans(
+                model, lines, blocks, spans, func_data.get("instruction_lengths")
+            )
+            blocks, edges, pads = _split_at_landing_pads(
+                blocks, edges, spans, address_spans, landing_pads
+            )
+        runs = harvest_strings_over_cfg(lines, model, blocks, edges, pads)
         if runs is None:
             return [], "cap_hit"
         return runs, "dataflow"

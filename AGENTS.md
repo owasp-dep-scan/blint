@@ -29,6 +29,7 @@ Primary workflows:
 - `blint/lib/coff_image.py`: lays a COFF object out as an in-memory PE for `--disassemble`: synthetic addresses, relocations, import slots. Every address it produces exists in that layout only.
 - `blint/lib/coff_places.py`: turns those addresses into sections and offsets in the metadata, the review evidence and the callgraph exports. A new evidence field that holds an address has to be listed there.
 - `blint/lib/memsafe/objects.py`: gives the memory-safety engine that layout of an x86-64 or ARM64 object, and names sections and offsets instead of addresses in the report. `objects_arm64.py` beside it handles addresses that two ARM64 instructions build.
+- `blint/lib/landing_pads.py`: C++ exception tables (`.gcc_except_table`) of ELF files and the landing-pad fields they add to a function's graph.
 - `blint/lib/disassembler.py`: nyxstone-backed function disassembly and metrics.
 - `blint/lib/sbom.py`: CycloneDX object construction and dependency modeling.
 - `blint/lib/android.py`: APK/AAB metadata extraction and component mapping.
