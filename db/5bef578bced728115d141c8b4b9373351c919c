@@ -1,0 +1,35 @@
+tests/data/memory-safety-frames/src/digits.c
+  s_e9399d418be8b3::t_d30f2df1df92f9 7-9
+  s_e9399d418be8b3::t_18b0683605d258 31-32
+  s_e9399d418be8b3::t_68a4454d00eb06 2-4,17-21
+  s_e9399d418be8b3::t_2d17b8d0234b86 5-6,10-16,22-30,33-40
+  s_e9399d418be8b3::t_0258cc85333cb2 1
+tests/data/memory-safety-frames/build.sh
+  s_e9399d418be8b3::t_0258cc85333cb2 13
+tests/test_memsafe_frame_objects.py
+  s_e9399d418be8b3::t_d9f735907ac038 27
+  s_e9399d418be8b3::t_68a4454d00eb06 16-17,28,41-42,677-737
+docs/MEMORY_SAFETY.md
+  s_e9399d418be8b3::t_b34d6e57fc699b 736-740
+  s_e9399d418be8b3::t_197bbe2fbd5ec0 300
+blint/lib/memsafe/detectors/intidx_rules.py
+  s_e9399d418be8b3::t_fce6c3be7bf6d8 722-745,748,753-754,756-760,762-765,769,771-772,776-777,779-781,783-784,786-798,802-804,808-812,814,816,818-835,837-847,1085,1211
+  s_e9399d418be8b3::t_e0948ed00a6dc9 1010-1012,1018
+  s_e9399d418be8b3::t_2b488595aa753f 746-747,749-752,755,761,766-768,770,773-775,778,782,785,799-801,805-807,813,815,817,836
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "db5bef578bced728115d141c8b4b9373351c919c",
+  "prompts": {},
+  "sessions": {
+    "s_e9399d418be8b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b93c261f-e57e-4291-b7a9-40f9a61003f5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
