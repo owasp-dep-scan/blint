@@ -1,0 +1,65 @@
+blint/lib/memsafe/cfa.py
+  s_69ed22fbfa7b93::t_487bd0246b5094 30-31,139-152,177-179,372-420,431,473,483,507,539,541-551,564
+tests/data/landing-pads/truth.py
+  s_69ed22fbfa7b93::t_487bd0246b5094 1-172
+AGENTS.md
+  s_69ed22fbfa7b93::t_487bd0246b5094 33
+tests/data/landing-pads/truth/x86_64-gcc-O2.json
+  s_69ed22fbfa7b93::t_487bd0246b5094 1-21
+tests/data/landing-pads/README.md
+  s_69ed22fbfa7b93::t_487bd0246b5094 1-27
+tests/data/landing-pads/lpstart-x86_64.s
+  s_69ed22fbfa7b93::t_487bd0246b5094 1-73
+blint/lib/disassembler.py
+  s_69ed22fbfa7b93::t_487bd0246b5094 61,5019-5021,5850-5851
+tests/data/landing-pads/build.sh
+  s_69ed22fbfa7b93::t_487bd0246b5094 1-51
+blint/lib/cache.py
+  s_69ed22fbfa7b93::t_3df12538003060 133
+  s_69ed22fbfa7b93::t_487bd0246b5094 134-135
+  s_69ed22fbfa7b93::t_956122aebe92c4 132,136
+docs/DISASSEMBLE.md
+  s_69ed22fbfa7b93::t_487bd0246b5094 98-101,136-154
+  s_69ed22fbfa7b93::t_bdf58d90b6164b 155
+tests/data/landing-pads/lpstart-aarch64.s
+  s_69ed22fbfa7b93::t_487bd0246b5094 1-76
+tests/data/landing-pads/pads.cpp
+  s_69ed22fbfa7b93::t_487bd0246b5094 1-156
+tests/data/landing-pads/truth/x86_64-gcc-O2-noncall.json
+  s_69ed22fbfa7b93::t_487bd0246b5094 1-30
+blint/lib/cfg.py
+  s_69ed22fbfa7b93::t_487bd0246b5094 109-116
+blint/lib/landing_pads.py
+  s_69ed22fbfa7b93::t_487bd0246b5094 1-438
+tests/data/landing-pads/truth/aarch64-clang-O0.json
+  s_69ed22fbfa7b93::t_487bd0246b5094 1-30
+tests/data/landing-pads/truth/aarch64-gcc-O2.json
+  s_69ed22fbfa7b93::t_487bd0246b5094 1-20
+blint/lib/absint.py
+  s_69ed22fbfa7b93::t_487bd0246b5094 32-36,88,90-91,4665-4759,4765,4775-4780,4782-4787,4876,4894-4898,4908,4910-4915,4919,4956-4962,4964-4965,5022,5046,5435,5496,5768-5770,5779,5798,6259-6270
+docs/METADATA.md
+  s_69ed22fbfa7b93::t_487bd0246b5094 343,1317-1319
+  s_69ed22fbfa7b93::t_63806aca2f7521 1320
+tests/data/landing-pads/truth/x86_64-clang-O2.json
+  s_69ed22fbfa7b93::t_487bd0246b5094 1-36
+tests/data/landing-pads/truth/x86_64-lpstart.json
+  s_69ed22fbfa7b93::t_487bd0246b5094 1-4
+tests/test_landing_pads.py
+  s_69ed22fbfa7b93::t_487bd0246b5094 1-568
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "08d6f39d59c87f9b691c8654d8a7044cc6cb9d42",
+  "prompts": {},
+  "sessions": {
+    "s_69ed22fbfa7b93": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a695b614-37c6-4f68-8bb4-fb8b6f2cabf8",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
