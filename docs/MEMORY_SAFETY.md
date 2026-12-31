@@ -258,12 +258,12 @@ all six modelled architectures.
 
 | Rule | CWE | Confidence | Default | Precision (subset gate) |
 | ---- | --- | ---------- | ------- | ----------------------- |
-| `BLINT-MS-COPY-001` | 121, 122, 787 | high | off | 100% (72 findings) |
+| `BLINT-MS-COPY-001` | 121, 122, 787 | high | off | 100% (76 findings) |
 | `BLINT-MS-COPY-002` | 121, 787 | high | on | 100% (42 findings) |
-| `BLINT-MS-COPY-003` | 120 | medium | off | 79% (86 findings) |
+| `BLINT-MS-COPY-003` | 120 | medium | off | 78% (98 findings) |
 | `BLINT-MS-COPY-004` | 805 | medium | off | 50% (32 findings) |
 | `BLINT-MS-STR-001` | 131 | high | on | 100% (50 findings) |
-| `BLINT-MS-STR-002` | 170 | medium | off | 83% (24 findings) |
+| `BLINT-MS-STR-002` | 170 | medium | off | 100% (20 findings) |
 | `BLINT-MS-SIZE-001` | 467 | medium | off | 100% (1 findings) |
 | `BLINT-MS-COPY-005` | 475 | high | off | 100% (44 findings) |
 | `BLINT-MS-RET-001` | 787 | high | off | 100% (36 findings) |
@@ -271,35 +271,35 @@ all six modelled architectures.
 | `BLINT-MS-UNINIT-002` | 457 | medium | on | 100% (10 findings) |
 | `BLINT-MS-NULL-002` | 690 | medium | off | 100% (52 findings) |
 | `BLINT-MS-NULL-003` | 253 | high | on | 100% (10 findings) |
-| `BLINT-MS-FMT-002` | 685 | low | off | 62% (16 findings) |
-| `BLINT-MS-STACK-002` | 562, 825 | high | off | 62% (96 findings) |
+| `BLINT-MS-FMT-002` | 685 | low | off | 63% (16 findings) |
+| `BLINT-MS-STACK-002` | 562, 825 | high | off | 48% (124 findings) |
 | `BLINT-MS-STACK-003` | 770 | high | off | 95% (44 findings) |
-| `BLINT-MS-UNINIT-001` | 457, 908 | low | off | 7% (148 findings) |
+| `BLINT-MS-UNINIT-001` | 457, 908 | low | off | 2% (507 findings) |
 | `BLINT-MS-FD-001` | 416, 415 | high | off | 56% (36 findings) |
 | `BLINT-MS-FD-002` | 672, 1341 | medium | off | 91% (22 findings) |
-| `BLINT-MS-HEAP-007` | 416, 415 | medium | off | 33% (30 findings) |
-| `BLINT-MS-HEAP-008` | 401 | high/low | off | 11% (38 findings) |
+| `BLINT-MS-HEAP-007` | 416, 415 | medium | off | 56% (18 findings) |
+| `BLINT-MS-HEAP-008` | 401 | high/low | off | 13% (32 findings) |
 | `BLINT-MS-IDX-003` | 122, 787, 125 | high | on | 100% (10 findings) |
-| `BLINT-MS-IDX-004` | 129, 839 | medium | off | 3% (984 findings) |
-| `BLINT-MS-INT-004` | 789 | medium | off | 29% (84 findings) |
-| `BLINT-MS-PTR-001` | 822 | low | off | 38% (26 findings) |
-| `BLINT-MS-PTR-002` | 469 | medium | off | 60% (20 findings) |
+| `BLINT-MS-IDX-004` | 129, 839 | medium | off | 8% (364 findings) |
+| `BLINT-MS-INT-004` | 789 | medium | off | 30% (80 findings) |
+| `BLINT-MS-PTR-001` | 822 | low | off | 10% (98 findings) |
+| `BLINT-MS-PTR-002` | 469 | medium | off | 50% (24 findings) |
 | `BLINT-MS-API-001` | 242 | low (info) | on (review) | counted apart |
 | `BLINT-MS-API-002` | 676 | low (info) | on (review) | counted apart |
 | `BLINT-MS-HEAP-001` | 416 | high | off | 71% (62 findings) |
 | `BLINT-MS-HEAP-002` | 415 | high | off | 100% (8 findings) |
-| `BLINT-MS-HEAP-003` | 590 | high | off | 72% (86 findings) |
+| `BLINT-MS-HEAP-003` | 590 | high | off | 73% (88 findings) |
 | `BLINT-MS-HEAP-004` | 761 | high | on | 100% (10 findings) |
-| `BLINT-MS-HEAP-005` | 762 | high | on | 100% (42 findings) |
+| `BLINT-MS-HEAP-005` | 762 | high | on | 100% (46 findings) |
 | `BLINT-MS-HEAP-006` | 401 | medium | off | 75% (16 findings) |
-| `BLINT-MS-NULL-001` | 690 | medium | off | 21% (58 findings) |
+| `BLINT-MS-NULL-001` | 690 | medium | off | 19% (62 findings) |
 | `BLINT-MS-FMT-001` | 134 | medium | off | 100% (132 findings) |
-| `BLINT-MS-INT-001` | 190, 680 | medium | off | 75% (8 findings, x86_64 only) |
-| `BLINT-MS-INT-002` | 195 | medium | off | 100% (8 findings) |
+| `BLINT-MS-INT-001` | 190, 680 | medium | off | 64% (28 findings) |
+| `BLINT-MS-INT-002` | 195 | medium | off | 100% (10 findings) |
 | `BLINT-MS-INT-003` | 197 | medium | off | 100% (6 findings) |
-| `BLINT-MS-IDX-001` | 129, 787, 125 | medium | off | 100% (13 findings, x86_64 only) |
-| `BLINT-MS-IDX-002` | 193 | low | off | no findings on the subset (x86_64 only) |
-| `BLINT-MS-STACK-001` | 789, 770 | medium | off | 67% (24 findings) |
+| `BLINT-MS-IDX-001` | 129, 787, 125 | medium | off | 66% (56 findings) |
+| `BLINT-MS-IDX-002` | 193 | low | off | no findings on the subset |
+| `BLINT-MS-STACK-001` | 789, 770 | medium | off | 67% (42 findings) |
 
 Rules also claim binary formats beside architectures (`formats` on the
 registry entry: `elf`, `pe`, `macho`, `coff`, `wasm`, `dex`). Every production rule
