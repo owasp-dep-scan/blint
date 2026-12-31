@@ -349,7 +349,8 @@ def test_replayed_states_read_off_the_disassembly():
             # the buffer unknown, and the 4-byte slot at -20 that the
             # range covers goes with it.
             (0x1115C, "{-96}", {(-84, 128): "unknown1024"}, {}),
-            (0x11160, "{-96}", {(-96, 8): "unknown64"}, {}),
+            # Its result is -1 or at most that count.
+            (0x11160, "{-96}", {(-96, 8): "[-1,128]"}, {}),
             (0x11174, "{-96}", {}, {"x0": "frame@{-84}"}),
             (0x11178, "{-96}", {}, {}),
         ]

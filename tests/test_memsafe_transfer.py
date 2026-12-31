@@ -28,6 +28,7 @@ from blint.lib.memsafe.state import (
     PTR_WIDTH,
     AbstractState,
     CompareFacts,
+    Location,
     Pointer,
     Region,
     RegionKind,
@@ -958,8 +959,18 @@ def test_decoded_subs_replaces_earlier_compare_facts() -> None:
 
 
 @needs_disassembler
-def test_decoded_cmn_ends_earlier_compare_facts() -> None:
+def test_decoded_cmn_compares_with_the_negated_constant() -> None:
     state = run("aarch64", "ldr x0, [x1]\ncmp x0, #5\ncmn x3, #1")
+    assert state.flags is not None
+    assert state.flags.left_loc == Location.register("x3")
+    assert state.flags.right.signed_constant() == -1
+
+
+@needs_disassembler
+@pytest.mark.parametrize("compare", ["cmn x3, x4", "cmn x3, #0"])
+def test_decoded_cmn_without_a_constant_to_negate_keeps_no_facts(compare) -> None:
+    """The carry of an addition of zero is clear, that of ``cmp x3, #0`` is set."""
+    state = run("aarch64", f"ldr x0, [x1]\ncmp x0, #5\n{compare}")
     assert state.flags is None
 
 

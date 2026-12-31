@@ -30,7 +30,7 @@ from pathlib import Path
 
 import pytest
 
-from blint.lib.memsafe.apis import load
+from blint.lib.memsafe.apis import load, prototype_count
 
 HERE = Path(__file__).resolve().parent
 SNAPSHOT = HERE / "data" / "memory-safety" / "apis-prototypes.json"
@@ -118,6 +118,28 @@ def test_entries_agree_with_the_prototype_snapshot():
                 if name in declared:
                     found += problems(entry, family, name, declared[name])
                     checked += 1
+    assert not found, "\n".join(sorted(set(found)))
+    assert checked > 2000, checked
+
+
+def test_the_parameter_count_of_every_entry_is_the_prototypes():
+    """A stack slot past the last parameter is never read as an argument, so
+    a count below the prototype's would hide one."""
+    snapshot = json.loads(SNAPSHOT.read_text(encoding="utf-8"))["families"]
+    found: list[str] = []
+    checked = 0
+    for entry in load().entries:
+        count, open_ended = prototype_count(entry)
+        if count is None:
+            continue
+        for family in entry.families:
+            declared = snapshot.get(family, {}).get("declared", {})
+            for name in entry.names:
+                if name in declared:
+                    fixed, variadic = declared[name][0], bool(declared[name][1])
+                    checked += 1
+                    if fixed != count or variadic != open_ended:
+                        found.append(f"{name} [{family}] has {fixed} parameters, the table says {count}")
     assert not found, "\n".join(sorted(set(found)))
     assert checked > 2000, checked
 

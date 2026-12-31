@@ -8,7 +8,8 @@ count and the unprotected risky functions by name:
 - ``canary``: functions that call the stack-check failure routine
   (``__stack_chk_fail``, ``__security_check_cookie`` and their
   spellings; a guard load alone, recognised by segment slot, GOT or
-  TLS slot, or cookie name, does not count), out of the functions whose
+  TLS slot, or cookie name, does not count) or that verify a known
+  guard and reach an unnamed routine which never returns, out of the functions whose
   frame holds an array or whose frame address escapes, which is the
   compiler's own ``-fstack-protector-strong`` rule read from the
   recovered frame objects, never from names. Arrays come from the debug
@@ -28,7 +29,10 @@ count and the unprotected risky functions by name:
 - ``cfg``: indirect calls through the guard dispatch pointer, out of
   all indirect calls in PE images.
 - ``stack_clash``: large-frame functions with probes, out of the
-  functions whose frame exceeds the probe interval.
+  functions whose frame exceeds the probe interval. A call to a stack
+  probe helper (``__chkstk`` and its relatives) is a probe. In Windows
+  code a function that allocates a run-time amount counts as well,
+  because its compilers probe such an allocation through the same call.
 
 Every ratio needs disassembly. Without it the ratio reports ``not
 determined`` and no function is counted either way.
@@ -45,7 +49,7 @@ denominator.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from typing import Any
 
@@ -79,6 +83,13 @@ _CANARY_GUARD_RES = (
 _CANARY_FAIL_RE = re.compile(r"__stack_chk_fail|security_check_cookie|__GSHandlerCheck")
 # The names a guard slot (GOT, binding or TLS-free data slot) resolves to.
 _GUARD_SLOT_RE = re.compile(r"^_{0,3}(?:stack_chk_guard|security_cookie)$")
+
+
+def names_stack_guard(name: str) -> bool:
+    """Whether a symbol is the stack guard."""
+    return _GUARD_SLOT_RE.match(name) is not None
+
+
 _AARCH64_ADRP_RE = re.compile(r"^(x\d+), #?(-?(?:0x[0-9a-f]+|\d+))$")
 _AARCH64_LDR_RE = re.compile(
     r"^(x\d+), \[(x\d+)(?:, #?(-?(?:0x[0-9a-f]+|\d+)))?\]$"
@@ -246,6 +257,14 @@ def _escaped_offsets(analysis: Any) -> set[int | None]:
     return escaped
 
 
+def _may_exceed_page(site: Any) -> bool:
+    """Whether one run-time stack allocation may be a page or larger."""
+    if site.size_register is None:
+        return False
+    reading = site.extent.signed_reading() if site.extent is not None else None
+    return reading is None or reading[0] < 0 or reading[1] >= STACK_PROBE_PAGE
+
+
 def _stack_probe_facts(assembly: str, arch: str) -> tuple[bool, bool]:
     """(has page-sized adjustment, has probe) for one function.
 
@@ -345,13 +364,16 @@ def coverage_for_function(
     debug_variables: list[Any],
     call_names: Mapping[int, str],
     start: int | None = None,
+    guard_checked: Callable[[], bool] | None = None,
 ) -> dict[str, Any] | None:
     """One function's contributions to the six ratios.
 
     Returns None when the function has no disassembly to read. Every
     field a ratio needs but this function's evidence cannot give stays
     None, and the binary-level sum reports those as not recovered
-    rather than as clean.
+    rather than as clean. ``guard_checked`` answers from the function's
+    instructions whether it verifies the stack guard; it is asked only
+    when no name shows it.
     """
     assembly = str(record.get("assembly") or "")
     if not assembly:
@@ -373,6 +395,8 @@ def coverage_for_function(
     # makes it is protected even where the guard load is in a spelling
     # nothing recognised. A guard load with no failure call is not.
     canary_protected: bool | None = None
+    if not has_fail and guard_checked is not None:
+        has_fail = guard_checked()
     if has_guard or has_fail:
         canary_protected = has_fail
     if frame is None:
@@ -419,6 +443,9 @@ def coverage_for_function(
         # recovered frame the probe-interval test falls back to the
         # adjustment itself.
         large_frame = True
+    probes = getattr(frame, "probes", None) or {}
+    if format in ("pe", "coff") and frame is not None and not large_frame:
+        large_frame = any(_may_exceed_page(site) for site in frame.alloca_sites)
 
     return {
         "name": name,
@@ -433,7 +460,7 @@ def coverage_for_function(
         "guarded_indirect_calls": guarded_calls,
         "indirect_calls": indirect_calls,
         "stack_clash_risky": bool(large_frame),
-        "stack_clash_probed": bool(large_frame and probe),
+        "stack_clash_probed": bool(large_frame and (probe or probes)),
     }
 
 

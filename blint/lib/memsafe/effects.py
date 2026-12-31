@@ -73,8 +73,10 @@ from blint.lib.abi import (
     decorated_argument_bytes,
 )
 from blint.lib.memsafe import domain
-from blint.lib.memsafe.domain import Value, with_input_flags
+from blint.lib.memsafe.domain import Value, input_flags, with_input_flags
+from blint.lib.memsafe.probes import StackProbe
 from blint.lib.memsafe.state import (
+    OUTGOING_ARGUMENT_BYTES,
     AbstractState,
     Pointer,
     Region,
@@ -141,6 +143,19 @@ class WriteLength:
     # input flag: the API table's ``input`` fact for a library call,
     # or a callee that fills its argument from such a source.
     from_input: bool = False
+    # Where the callee compared the length first: the lowest and highest
+    # value it writes with, both included. Only for ``argument``.
+    argument_range: tuple[int, int] | None = None
+
+    def admits(self, value: Value | None) -> bool:
+        """Whether every value the length argument may hold passes the callee's own check."""
+        if self.argument_range is None:
+            return True
+        low, high = self.argument_range
+        if value is None:
+            return False
+        reading = value.signed_reading() if low < 0 else value.unsigned_reading()
+        return reading is not None and low <= reading[0] and reading[1] <= high
 
     @classmethod
     def unknown(
@@ -157,8 +172,16 @@ class WriteLength:
         bound: str = "exact",
         *,
         from_input: bool = False,
+        argument_range: tuple[int, int] | None = None,
     ) -> WriteLength:
-        return cls(argument=position, plus=plus, offset=offset, bound=bound, from_input=from_input)
+        return cls(
+            argument=position,
+            plus=plus,
+            offset=offset,
+            bound=bound,
+            from_input=from_input,
+            argument_range=argument_range,
+        )
 
     @classmethod
     def of_constant(
@@ -203,6 +226,18 @@ class ReturnSpec:
     # True when the returned value is the address of a cell holding
     # input, the way ``__p___argc`` returns the argument count's.
     points_to_input: bool = False
+    # True when the returned value counts the bytes an object holds, so
+    # it lies between zero and PTRDIFF_MAX.
+    object_count: bool = False
+    # The argument position the returned number never exceeds, and
+    # whether the callee returns -1 when it fails. An ``int`` result
+    # leaves the upper half of a 64-bit register open.
+    at_most: int | None = None
+    may_be_negative: bool = False
+    int_result: bool = False
+    # The argument position whose string the callee converts to the
+    # value it returns: ``atoi`` of input bytes returns input.
+    converts: int | None = None
 
     @classmethod
     def allocation(cls, family: str = "", may_null: bool = False) -> ReturnSpec:
@@ -417,13 +452,26 @@ def call_effect(
     the callee escapes either way, so the calls after this one may
     change what it points to.
     """
+    probe = ctx.frame.probes.get(call.address) if ctx.frame is not None else None
+    if probe is not None:
+        _apply_stack_probe(state, probe, ctx)
+        return CallEffect(state=state)
     convention = ctx.convention
-    registers = convention.integer_argument_registers
     layout = argument_layout(
         ctx,
         _argument_widths(ctx, call),
         callee_name=call.import_name or call.name,
     )
+    registers = convention.integer_argument_registers
+    outgoing_bytes = OUTGOING_ARGUMENT_BYTES
+    count = _parameter_count(ctx, call)
+    if count is not None:
+        # Past the last parameter of a known prototype the registers and
+        # the stack hold the caller's own values, which the callee never
+        # receives.
+        registers = registers[:count]
+        layout = [slot if position < count else None for position, slot in enumerate(layout)]
+        outgoing_bytes = _stack_argument_bytes(layout, ctx)
     summary = None
     if provider is not None:
         call = replace(call, argument_addresses=_argument_addresses(state, ctx, layout))
@@ -432,6 +480,8 @@ def call_effect(
     # its destination) is read before the clobber: the argument
     # registers are caller-saved, and the clobber would empty them.
     return_pointer = _returned_argument(summary, layout, state, ctx)
+    converted = _converted_input(summary, layout, state, ctx)
+    counted = _counted_result(summary, layout, state, ctx)
     # The buffers a known input source fills, and every argument
     # buffer already holding input bytes, read before the clobber:
     # the write through the first keeps the flag on its destination,
@@ -453,13 +503,14 @@ def call_effect(
             home_area_bytes=convention.stack.home_area_bytes,
             indirect_result_register=convention.indirect_result_register,
             stack_argument_pointers=_stack_argument_pointers(state, ctx, layout),
+            outgoing_bytes=outgoing_bytes,
         )
         _settle_callee_pop(state, call, convention, ctx)
         if summary is not None:
             if summary.returns_twice:
                 state.forget_frame()
             _drop_violated_callee_saved(state, summary, ctx)
-            _apply_return(state, summary, call.address, ctx, return_pointer)
+            _apply_return(state, summary, call.address, ctx, return_pointer, converted, counted)
             for position, ptr in input_pointers.items():
                 if ptr is not None:
                     offset = summary.writes[position].offset if position in summary.writes else 0
@@ -508,6 +559,7 @@ def call_effect(
         writes_elsewhere=not summary.writes_only_arguments,
         bounded_arguments=frozenset(bounded_positions),
         stack_argument_pointers=_stack_argument_pointers(state, ctx, layout),
+        outgoing_bytes=outgoing_bytes,
     )
     for ptr, count, position in bounded:
         from_input = position in input_positions
@@ -532,8 +584,27 @@ def call_effect(
     _mark_deref(state, ctx, deref_pointers)
     _settle_callee_pop(state, call, convention, ctx)
     _drop_violated_callee_saved(state, summary, ctx)
-    _apply_return(state, summary, call.address, ctx, return_pointer)
+    _apply_return(state, summary, call.address, ctx, return_pointer, converted, counted)
     return CallEffect(state=state, returns=not summary.never_returns)
+
+
+def _apply_stack_probe(state: AbstractState, probe: StackProbe, ctx: TransferContext) -> None:
+    """The effect of a call that only touches the pages of a large frame.
+
+    It writes nothing the caller can see and keeps every register apart
+    from its scratch ones; the i386 helpers also move the stack pointer
+    down by the size they were given.
+    """
+    if probe.adjusts:
+        size = state.read_register(probe.size_family)
+        state.sp_frame_offset = (
+            domain.sub(state.sp_frame_offset, size)
+            if size is not None and size.width == ctx.ptr_width
+            else unknown(ctx.ptr_width)
+        )
+    for family in probe.scratch:
+        state.write_register(family, unknown(ctx.ptr_width))
+    state.flags = None
 
 
 def _drop_violated_callee_saved(state: AbstractState, summary: CallSummary, ctx: TransferContext) -> None:
@@ -676,6 +747,23 @@ def _argument_addresses(state: AbstractState, ctx: TransferContext, layout: list
     return tuple(addresses)
 
 
+def _parameter_count(ctx: TransferContext, call: CallSite) -> int | None:
+    """How many parameters an import takes, None where that is unknown or open."""
+    lookup = getattr(ctx.summary_provider, "argument_count", None)
+    if lookup is None or not call.import_name:
+        return None
+    count, open_ended = lookup(call.import_name, call.import_library)
+    return None if open_ended else count
+
+
+def _stack_argument_bytes(layout: list, ctx: TransferContext) -> int:
+    """The bytes above the stack pointer a known prototype's arguments fill."""
+    return max(
+        (int(slot[1]) + ctx.ptr_width // 8 for slot in layout if slot is not None and slot[0] == "stack"),
+        default=0,
+    )
+
+
 def _stack_argument_pointers(state: AbstractState, ctx: TransferContext, layout: list) -> dict[int, Pointer | None]:
     """The pointer of each argument position that lives outside a register.
 
@@ -763,7 +851,7 @@ def _length_bytes(
         count = length.constant
     elif length.argument is not None and length.argument < len(layout):
         _ptr, value = argument_reading(state, ctx, layout[length.argument])
-        count = value.as_constant() if value is not None else None
+        count = value.as_constant() if value is not None and length.admits(value) else None
         if count is not None:
             count += length.plus
     else:
@@ -832,6 +920,22 @@ def _input_sources(
     return sources, call
 
 
+def _converted_input(
+    summary: CallSummary | None, layout: list, state: AbstractState, ctx: TransferContext
+) -> dict[str, bool]:
+    """The input flags of a string a conversion such as ``atoi`` reads its result from."""
+    position = summary.returns.converts if summary is not None else None
+    if position is None or position >= len(layout) or layout[position] is None:
+        return {}
+    ptr, value = argument_reading(state, ctx, layout[position])
+    if isinstance(value, Value) and value.points_to_input:
+        return {"from_input": True, "from_input_call": True}
+    if ptr is None:
+        return {}
+    found, call, _deref = state.input_tag(ptr, 1)
+    return {"from_input": True, "from_input_call": call} if found else {}
+
+
 def _mark_deref(state: AbstractState, ctx: TransferContext, pointers: list[Pointer | None]) -> None:
     """Mark the pointer cells a call filled with the address of an input buffer."""
     for ptr in pointers:
@@ -852,6 +956,22 @@ def _argument_pointer_at(
     return ptr
 
 
+def _counted_result(
+    summary: CallSummary | None, layout: list, state: AbstractState, ctx: TransferContext
+) -> Value | None:
+    """The range of a result that never exceeds one of the call's arguments."""
+    position = summary.returns.at_most if summary is not None else None
+    if position is None or position >= len(layout) or layout[position] is None:
+        return None
+    _ptr, asked = argument_reading(state, ctx, layout[position])
+    reading = asked.unsigned_reading() if asked is not None else None
+    width = 32 if summary.returns.int_result else ctx.ptr_width
+    if reading is None or reading[1] > domain.signed_max(width):
+        return None
+    low = -1 if summary.returns.may_be_negative else 0
+    return domain.interval(low, reading[1], width, signed=low < 0)
+
+
 def _is_self_copy(ptr: Pointer, sources: list[Pointer]) -> bool:
     """Whether ``ptr`` is the very buffer a copy reads from."""
     return any(
@@ -866,19 +986,40 @@ def _apply_return(
     site: int,
     ctx: TransferContext,
     return_pointer: Pointer | None = None,
+    converted: dict[str, bool] | None = None,
+    counted: Value | None = None,
 ) -> None:
-    """Set the return register from a summary's return spec."""
+    """Set the return register from a summary's return spec.
+
+    ``converted`` holds the input flags of the string the callee turned
+    into its result, and ``counted`` the range the callee's own argument
+    puts on its result, both read before the clobber.
+    """
     if summary.returns.kind == "allocation":
         state.write_register(ctx.convention.integer_return_registers[0], state.allocate(site))
     elif summary.returns.kind == "argument" and return_pointer is not None and not summary.returns.may_null:
         # A callee that may return NULL instead leaves the register
         # unknown: the pointer alone would claim it is never NULL.
         state.write_register(ctx.convention.integer_return_registers[0], return_pointer)
-    elif summary.returns.from_input or summary.returns.points_to_input:
+    elif counted is not None:
+        family = ctx.convention.integer_return_registers[0]
+        flags = input_flags(state.read_register(family))
+        if counted.width == ctx.ptr_width:
+            state.write_register(family, with_input_flags(counted, flags))
+        else:
+            state.write_register(family, domain.unknown(ctx.ptr_width, **flags))
+            state.low_views[family] = with_input_flags(counted, flags)
+    elif summary.returns.object_count:
+        family = ctx.convention.integer_return_registers[0]
+        flags = input_flags(state.read_register(family))
+        state.write_register(
+            family, domain.interval(0, domain.signed_max(ctx.ptr_width), ctx.ptr_width, **flags)
+        )
+    elif summary.returns.from_input or summary.returns.points_to_input or converted:
         # The flags ride on whatever the clobber left, a cell or none,
         # so the register's shape stays what the summary alone gives.
         family = ctx.convention.integer_return_registers[0]
-        flags: dict[str, bool] = {}
+        flags = dict(converted or {})
         if summary.returns.from_input:
             flags.update(from_input=True, from_input_call=True)
         if summary.returns.points_to_input:

@@ -587,6 +587,11 @@
      0,
      "vp"
     ],
+    "iswctype": [
+     2,
+     0,
+     "vv"
+    ],
     "iswdigit_l": [
      2,
      0,
@@ -2401,6 +2406,11 @@
      2,
      0,
      "vp"
+    ],
+    "iswctype": [
+     2,
+     0,
+     "vv"
     ],
     "iswdigit_l": [
      2,
@@ -4670,10 +4680,20 @@
      0,
      "v"
     ],
+    "_snprintf": [
+     3,
+     1,
+     "pvp"
+    ],
     "_snprintf_s": [
      4,
      1,
      "pvvp"
+    ],
+    "_snwprintf": [
+     3,
+     1,
+     "pvp"
     ],
     "_snwprintf_s": [
      4,
@@ -4730,7 +4750,22 @@
      0,
      "vp"
     ],
+    "_vsnprintf": [
+     4,
+     0,
+     "pvpp"
+    ],
     "_vsnprintf_s": [
+     5,
+     0,
+     "pvvpp"
+    ],
+    "_vsnwprintf": [
+     4,
+     0,
+     "pvpp"
+    ],
+    "_vsnwprintf_s": [
      5,
      0,
      "pvvpp"
@@ -5019,6 +5054,11 @@
      1,
      0,
      "v"
+    ],
+    "iswctype": [
+     2,
+     0,
+     "vv"
     ],
     "iswxdigit": [
      1,
@@ -5505,6 +5545,11 @@
      0,
      "pvpv"
     ],
+    "strnlen": [
+     2,
+     0,
+     "pv"
+    ],
     "strpbrk": [
      2,
      0,
@@ -5641,6 +5686,11 @@
      "ppp"
     ],
     "vsprintf_s": [
+     4,
+     0,
+     "pvpp"
+    ],
+    "vswprintf_s": [
      4,
      0,
      "pvpp"
@@ -6825,10 +6875,20 @@
      0,
      "v"
     ],
+    "_snprintf": [
+     3,
+     1,
+     "pvp"
+    ],
     "_snprintf_s": [
      4,
      1,
      "pvvp"
+    ],
+    "_snwprintf": [
+     3,
+     1,
+     "pvp"
     ],
     "_snwprintf_s": [
      4,
@@ -6885,7 +6945,22 @@
      0,
      "vp"
     ],
+    "_vsnprintf": [
+     4,
+     0,
+     "pvpp"
+    ],
     "_vsnprintf_s": [
+     5,
+     0,
+     "pvvpp"
+    ],
+    "_vsnwprintf": [
+     4,
+     0,
+     "pvpp"
+    ],
+    "_vsnwprintf_s": [
      5,
      0,
      "pvvpp"
@@ -7154,6 +7229,11 @@
      1,
      0,
      "v"
+    ],
+    "iswctype": [
+     2,
+     0,
+     "vv"
     ],
     "iswxdigit": [
      1,
@@ -7470,6 +7550,11 @@
      0,
      "pvpv"
     ],
+    "strnlen": [
+     2,
+     0,
+     "pv"
+    ],
     "strpbrk": [
      2,
      0,
@@ -7596,6 +7681,11 @@
      "ppp"
     ],
     "vsprintf_s": [
+     4,
+     0,
+     "pvpp"
+    ],
+    "vswprintf_s": [
      4,
      0,
      "pvpp"
@@ -8264,6 +8354,11 @@
      2,
      0,
      "vp"
+    ],
+    "iswctype": [
+     2,
+     0,
+     "vv"
     ],
     "iswdigit_l": [
      2,
@@ -10550,10 +10645,20 @@
      0,
      "v"
     ],
+    "_snprintf": [
+     3,
+     1,
+     "pvp"
+    ],
     "_snprintf_s": [
      4,
      1,
      "pvvp"
+    ],
+    "_snwprintf": [
+     3,
+     1,
+     "pvp"
     ],
     "_snwprintf_s": [
      4,
@@ -10610,7 +10715,22 @@
      0,
      "vp"
     ],
+    "_vsnprintf": [
+     4,
+     0,
+     "pvpp"
+    ],
     "_vsnprintf_s": [
+     5,
+     0,
+     "pvvpp"
+    ],
+    "_vsnwprintf": [
+     4,
+     0,
+     "pvpp"
+    ],
+    "_vsnwprintf_s": [
      5,
      0,
      "pvvpp"
@@ -10874,6 +10994,11 @@
      1,
      0,
      "v"
+    ],
+    "iswctype": [
+     2,
+     0,
+     "vv"
     ],
     "iswxdigit": [
      1,
@@ -11185,6 +11310,11 @@
      0,
      "pvpv"
     ],
+    "strnlen": [
+     2,
+     0,
+     "pv"
+    ],
     "strpbrk": [
      2,
      0,
@@ -11311,6 +11441,11 @@
      "ppp"
     ],
     "vsprintf_s": [
+     4,
+     0,
+     "pvpp"
+    ],
+    "vswprintf_s": [
      4,
      0,
      "pvpp"

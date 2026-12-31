@@ -35,6 +35,9 @@ _MAX_PATHS = 32
 
 _FILL_READS = frozenset({"read", "pread", "recv", "recvfrom", "readlink"})
 _FILL_COPIES = frozenset({"strncpy", "__strncpy_chk"})
+# The Microsoft bounded printfs, which write no terminator when the text
+# fills the buffer, by the position of their length.
+_FILL_PRINTS = {"_snprintf": 1, "_vsnprintf": 1}
 _SIZE_NAMES = frozenset(
     {
         "memcpy",
@@ -63,7 +66,7 @@ _SIZE_NAMES = frozenset(
 _COPY_005_NAMES = frozenset(
     {"memcpy", "strcpy", "strncpy", "__memcpy_chk", "__strcpy_chk", "__strncpy_chk"}
 )
-_SPRINTF_005_NAMES = frozenset({"sprintf", "snprintf", "__sprintf_chk", "__snprintf_chk"})
+_SPRINTF_005_NAMES = frozenset({"sprintf", "snprintf", "_snprintf", "__sprintf_chk", "__snprintf_chk"})
 # Calls that read a C string at the named argument position.
 _STRING_ARG0 = frozenset(
     {"strlen", "strnlen", "strcmp", "strncmp", "strchr", "strrchr", "strstr", "strpbrk", "puts"}
@@ -677,6 +680,22 @@ def _defined_summary(ctx: FunctionContext, observation):
     return result
 
 
+def defined_analysis(ctx: FunctionContext, call_address: int):
+    """The settled analysis of the one definition a call names in this binary, or None."""
+    from blint.lib.memsafe.effects import bare_name
+
+    target = (ctx.bound_calls or {}).get(call_address)
+    if target is None:
+        observation = common.observations_by_address(ctx).get(call_address)
+        name = bare_name(observation.call_name) if observation is not None else None
+        named = {
+            address for address, callee in ctx.call_names.items() if address in ctx.analyses and bare_name(callee) == name
+        }
+        target = named.pop() if name and len(named) == 1 else None
+    analysis = ctx.analyses.get(target)
+    return analysis if analysis is not None and analysis.converged and analysis.fixed_point is not None else None
+
+
 # What a conditional branch after ``cmp x, C`` (or ``subs``) proves on
 # its taken edge: (relation, signed). The fallthrough edge proves the
 # negation.
@@ -1063,6 +1082,39 @@ def _reloaded_oid(ctx: FunctionContext, observation, position: int, filled: dict
     return None
 
 
+def _prints_open_text(ctx: FunctionContext, observation, read) -> bool:
+    """Whether a bounded printf may print more text than its buffer holds.
+
+    True for a format the caller supplies, and for a constant one that
+    prints a whole string not known to fit. Numbers and fixed text have a
+    length a sized buffer was made for.
+    """
+    from blint.lib.memsafe.detectors.copy_rules import _string_fits
+
+    layout = _format_layout(ctx, observation)
+    if layout is None:
+        return False
+    text = common.pointer_at(read, observation, layout[0])
+    if text is not None and text.region.kind is RegionKind.PARAM:
+        return True
+    bound, _source = common.dest_bound(ctx, common.pointer_at(read, observation, 0))
+    for position in _string_argument_positions(ctx, observation, read):
+        source = _vararg_pointer(ctx, observation, read, position, layout[1])
+        extent, _source = common.dest_bound(ctx, source)
+        if bound is None or not (_string_fits(ctx, source, bound) or (extent is not None and extent < bound)):
+            return True
+    return False
+
+
+def _print_result_checked(ctx: FunctionContext, fill: int, use: int) -> bool:
+    """Whether every path from a bounded printf to a use of its text looks at its result."""
+    from blint.lib.memsafe.detectors.return_rules import _accept_any, _guarded
+
+    observation = common.observations_by_address(ctx).get(fill)
+    entry = _plain_entry(ctx, observation) if observation is not None else None
+    return entry is not None and entry.name in _FILL_PRINTS and _guarded(ctx, fill, use, _accept_any)
+
+
 def detect_str_002(ctx: FunctionContext):
     """STR-002: an unterminated filled buffer read as a string."""
     findings = []
@@ -1074,7 +1126,7 @@ def detect_str_002(ctx: FunctionContext):
     # non-terminating fill and a string use can meet: a settled-call
     # scan for either shape first (the path walk below re-reads
     # both in detail).
-    shapes = _FILL_READS | _FILL_COPIES | _STRING_ARG0 | _STRING_ARG1 | {"memset"}
+    shapes = _FILL_READS | _FILL_COPIES | _FILL_PRINTS.keys() | _STRING_ARG0 | _STRING_ARG1 | {"memset"}
     has_fill = False
     has_use = False
     for obs in analysis.observations:
@@ -1083,7 +1135,7 @@ def detect_str_002(ctx: FunctionContext):
         if summary is None:
             summary = _defined_summary(ctx, obs)
         if entry is not None and entry.name in shapes:
-            if entry.name in _FILL_READS or entry.name in _FILL_COPIES:
+            if entry.name in _FILL_READS or entry.name in _FILL_COPIES or entry.name in _FILL_PRINTS:
                 has_fill = True
             else:
                 has_use = True
@@ -1191,7 +1243,7 @@ def detect_str_002(ctx: FunctionContext):
                     if oid in terminated:
                         continue
                     fill_addr, prezero_ok = filled[oid]
-                    if prezero_ok:
+                    if prezero_ok or _print_result_checked(ctx, fill_addr, address):
                         continue
                     candidates.setdefault((address, oid), fill_addr)
                 if entry is None:
@@ -1234,6 +1286,8 @@ def detect_str_002(ctx: FunctionContext):
                     fill_pos, len_pos = 1, 2
                 elif name in _FILL_COPIES:
                     fill_pos, len_pos = 0, 2
+                elif name in _FILL_PRINTS and _prints_open_text(ctx, obs, read):
+                    fill_pos, len_pos = 0, _FILL_PRINTS[name]
                 if fill_pos is not None:
                     dest = _ptr_at(ctx, obs, read, fill_pos)
                     oid = _object_id(ctx, dest, variable=True)
@@ -1241,7 +1295,7 @@ def detect_str_002(ctx: FunctionContext):
                         continue
                     bound = _proven_extent(ctx, dest)
                     length = common.value_at(read, len_pos) if len_pos is not None else None
-                    if name in _FILL_COPIES:
+                    if name in _FILL_COPIES or name in _FILL_PRINTS:
                         lo = common.min_length(length)
                         hi = _max_length(length)
                         may_fill = bound is None or lo is None or hi is None or hi >= bound

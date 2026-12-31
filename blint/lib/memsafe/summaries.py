@@ -433,6 +433,10 @@ class FunctionSummaryProvider:
         """
         return self._fallback.argument_widths(import_name, library)
 
+    def argument_count(self, import_name: str, library: str = "") -> tuple[int | None, bool]:
+        """The parameter count of one import and whether it is variadic, from the API layer."""
+        return self._fallback.argument_count(import_name, library)
+
     @property
     def _reader(self) -> MemoryReader:
         # The fallback provider's reader is read-only over the binary,
@@ -1099,35 +1103,45 @@ def _add_composed_write(
         composed = WriteLength.of_constant(length.constant, offset=composed_offset, bound=length.bound)
     elif length.argument is not None:
         held = values[length.argument] if length.argument < len(values) else None
-        if held is not None and held.is_constant:
+        if held is not None and held.is_constant and length.admits(held):
             composed = WriteLength.of_constant(
                 held.as_constant() + length.plus, offset=composed_offset, bound=length.bound
             )
         else:
-            source = _pristine_parameter(values, length.argument)
+            source = held.param_source if held is not None and not held.is_constant else None
             if source is None:
                 composed = WriteLength.unknown(offset=composed_offset, bound=length.bound)
             else:
-                composed = WriteLength.of_argument(source, plus=length.plus, offset=composed_offset, bound=length.bound)
+                composed = WriteLength.of_argument(
+                    source,
+                    plus=length.plus,
+                    offset=composed_offset,
+                    bound=length.bound,
+                    argument_range=_checked_range(held, length.argument_range),
+                )
     else:
         composed = WriteLength.unknown(offset=composed_offset, bound=length.bound)
     walk.writes[landing] = _join_writes(walk.writes.get(landing), composed)
     return landing
 
 
-def _pristine_parameter(values: list[Any], position: int) -> int | None:
-    """The parameter whose pristine value one argument register still holds.
+def _checked_range(value: Any, passed: tuple[int, int] | None) -> tuple[int, int] | None:
+    """The values of a parameter that reach a call, by the compares before it and the callee's own.
 
-    ``None`` when the register holds anything else: a length said to be
-    another argument's value only transfers when that value is the
-    parameter itself, untouched.
+    The value still is the parameter: arithmetic drops its source, and a
+    parameter cut to its low bits equals them only inside their range.
     """
-    if position >= len(values):
-        return None
-    value = values[position]
-    if value is None or not value.is_unknown or value.param_source is None:
-        return None
-    return value.param_source
+    if value.is_unknown:
+        return passed
+    reading = value.signed_reading() if value.signed_bounds else value.unsigned_reading()
+    low, high = reading[0], reading[1]
+    if passed is None:
+        return low, high
+    if (low < 0) != (passed[0] < 0):
+        # One range is signed and the other is not: an empty range says no
+        # length is known to pass both.
+        return 0, -1
+    return max(low, passed[0]), min(high, passed[1])
 
 
 def _add_free_event(
@@ -1416,10 +1430,19 @@ def _join_writes(left: WriteLength | None, right: WriteLength) -> WriteLength:
     if left.is_unknown or right.is_unknown:
         return WriteLength.unknown(offset=left.offset, bound="at-most", from_input=from_input)
     if left.argument is not None and right.argument is not None:
-        if left.argument == right.argument and left.plus == right.plus:
+        if (
+            left.argument == right.argument
+            and left.plus == right.plus
+            and left.argument_range == right.argument_range
+        ):
             bound = "exact" if left.bound == "exact" and right.bound == "exact" else "at-most"
             return WriteLength.of_argument(
-                left.argument, plus=left.plus, offset=left.offset, bound=bound, from_input=from_input
+                left.argument,
+                plus=left.plus,
+                offset=left.offset,
+                bound=bound,
+                from_input=from_input,
+                argument_range=left.argument_range,
             )
         return WriteLength.unknown(offset=left.offset, bound="at-most", from_input=from_input)
     if left.argument is not None or right.argument is not None:

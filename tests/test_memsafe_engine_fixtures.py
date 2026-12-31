@@ -264,28 +264,26 @@ ROWS = (
         "i386-O2": Present(frame(-44), const(32)),
     }),
     ("binary__bin01_libc_call_sizes", 140, "strncat", "good_strncat_remaining", {
-        # strlen(buf) escapes buf, and the copies of &buf and in that
-        # the build keeps at rbp-0x40 and rbp-0x38 sit below buf with no
-        # spill slot between. The frame names buf at entry -56 but no
-        # second source verifies its extent, so nothing places its low
-        # end above those copies: the escape reaches them, and the
-        # reload of &buf after the call is unknown.
-        "x86_64-O0": Present(unknown_dest(), unknown()),
-        "x86_64-O2": Present(frame(-56), unknown()),
-        # The same at sp+8 and sp, below buf at sp+0x10.
-        "aarch64-O0": Present(unknown_dest(), unknown()),
-        "aarch64-O2": Present(frame(-64), unknown()),
+        # The build keeps a copy of &buf at rbp-0x40, below buf. strlen
+        # takes one argument, in a register, so the copy is no argument
+        # of it, and buf itself is only handed over for the calls after
+        # it: the reload of &buf after strlen still names buf.
+        "x86_64-O0": Present(frame(-56), signed(-9223372036854775776, 31)),
+        "x86_64-O2": Present(frame(-56), signed(-9223372036854775776, 31)),
+        # The same at sp+8, below buf at sp+0x10.
+        "aarch64-O0": Present(frame(-64), signed(-9223372036854775776, 31)),
+        "aarch64-O2": Present(frame(-64), signed(-9223372036854775776, 31)),
         # The reload of &buf from the spill at sp+8 reads unknown after
-        # strlen(buf) escaped it; buf itself is sp+12.
+        # the memcpy before it escaped buf; buf itself is sp+12.
         "arm32-O0": Present(unknown_dest(), unknown()),
         # The -O2 build keeps &buf in r5 and the length is rsb r2, r0, #31.
         "arm32-O2": Present(frame(-48), unknown()),
         # The reload of &buf from its spill at ebp-0x34 reads unknown
         # for the same escape; buf itself is at ebp-0x28.
-        "i386-O0": Present(unknown_dest(), unknown()),
+        "i386-O0": Present(unknown_dest(), signed(-2147483616, 31)),
         # The -O2 build keeps &buf in esi and the length is ecx after
         # movl $0x1f; subl %eax, %ecx.
-        "i386-O2": Present(frame(-48), unknown()),
+        "i386-O2": Present(frame(-48), signed(-2147483616, 31)),
     }),
     # bin02_format_strings: the size is a parameter.
     ("binary__bin02_format_strings", 29, "snprintf", "bad_snprintf_param", {
@@ -316,12 +314,12 @@ ROWS = (
         "i386-O2": Present(heap("malloc"), param_value(1)),
     }),
     ("binary__bin03_integer_sizes", 75, "memcpy", "good_truncated_rejected", {
-        "x86_64-O0": Present(heap("malloc"), unknown()),
+        "x86_64-O0": Present(heap("malloc"), unsigned(0, 65535)),
         # cmp rsi, 0xffff; ja rejects, so the tail jump sees [0, 65535].
         "x86_64-O2": Present(heap("malloc"), unsigned(0, 65535)),
-        # ldrh w8, [sp, #0x16]; mov w2, w8: the 32-bit copy of the
-        # truncated n, which no longer passes for the whole n.
-        "aarch64-O0": Present(heap("malloc"), unsigned(0, 4294967295)),
+        # ldrh w8, [sp, #0x16]; mov w2, w8: the 32-bit copy keeps the
+        # range of the 16-bit load.
+        "aarch64-O0": Present(heap("malloc"), unsigned(0, 65535)),
         # lsr x8, x1, #16; cbnz x8 tests a copy, so x1 keeps no bound.
         "aarch64-O2": Present(heap("malloc"), param_value(1)),
         # strh and ldrh through the spill slot keep the truncated copy,
@@ -332,7 +330,7 @@ ROWS = (
         "arm32-O2": Present(heap("malloc"), param_value(1)),
         # The 16-bit spill drops the parameter link, so the movzwl
         # reload reads as a plain unknown.
-        "i386-O0": Present(heap("malloc"), unknown()),
+        "i386-O0": Present(heap("malloc"), unsigned(0, 65535)),
         # The ja rejection leaves n <= 0xffff, which makes the
         # truncation a no-op: the build passes n itself, narrowed.
         "i386-O2": Present(heap("malloc"), unsigned(0, 65535)),
@@ -341,13 +339,14 @@ ROWS = (
         "x86_64-O0": Present(param(0, 0), signed(-2147483648, 64)),
         # cmp edx, 0x40; jle; movsxd rdx, edx; jmp memcpy.
         "x86_64-O2": Present(param(0, 0), signed(-2147483648, 64)),
-        # ldrsw x2, [sp, #0xc]: the sign-extended int, the check ran on a copy in w8.
-        "aarch64-O0": Present(param(0, 0), signed(-2147483648, 2147483647)),
+        # ldrsw x2, [sp, #0xc]: the check ran on a copy in w8, and bounds
+        # the slot it was loaded from.
+        "aarch64-O0": Present(param(0, 0), signed(-2147483648, 64)),
         # cmp w2, #0x40; b.le; sxtw x2, w2; b memcpy.
         "aarch64-O2": Present(param(0, 0), signed(-2147483648, 64)),
-        # The check runs on a copy reloaded from the spill slot; the
-        # length reload keeps the parameter without the bound.
-        "arm32-O0": Present(param(0, 0), param_value(2)),
+        # The check runs on a copy reloaded from the spill slot and
+        # bounds the slot, so the length reload has the bound too.
+        "arm32-O0": Present(param(0, 0), signed(-2147483648, 64)),
         # The guard is popgt {r11, pc}, a conditional return, and only
         # branches narrow: the tail jump keeps the raw parameter.
         "arm32-O2": Present(param(0, 0), param_value(2)),
@@ -358,13 +357,12 @@ ROWS = (
         "x86_64-O0": Present(param(0, 0), signed(0, 64)),
         # cmp edx, 0x40; jbe; mov edx, edx; jmp memcpy.
         "x86_64-O2": Present(param(0, 0), unsigned(0, 64)),
-        # ldrsw x2, [sp, #0xc]: the sign-extended int, the checks ran on copies in w8.
-        "aarch64-O0": Present(param(0, 0), signed(-2147483648, 2147483647)),
+        # ldrsw x2, [sp, #0xc]: the checks ran on copies in w8.
+        "aarch64-O0": Present(param(0, 0), signed(0, 64)),
         # cmp w2, #0x40; b.ls; mov w2, w2; b memcpy.
         "aarch64-O2": Present(param(0, 0), unsigned(0, 64)),
-        # The checks run on reloaded copies; the length reload keeps
-        # the parameter without a bound.
-        "arm32-O0": Present(param(0, 0), param_value(2)),
+        # The checks run on reloaded copies and bound the slot.
+        "arm32-O0": Present(param(0, 0), signed(0, 64)),
         # The guard is pophi {r11, pc}, a conditional return: the tail
         # jump keeps the raw parameter.
         "arm32-O2": Present(param(0, 0), param_value(2)),
@@ -418,24 +416,24 @@ ROWS = (
         "i386-O2": Absent(("malloc", "use_packet", "free")),
     }),
     ("binary__bin09_sizes_and_termination", 111, "memcpy", "good_strlen_plus_one", {
-        "x86_64-O0": Present(heap("malloc"), unknown()),
-        "x86_64-O2": Present(heap("malloc"), unknown()),
-        "aarch64-O0": Present(heap("malloc"), unknown()),
-        "aarch64-O2": Present(heap("malloc"), unknown()),
+        "x86_64-O0": Present(heap("malloc"), unsigned(1, 9223372036854775808)),
+        "x86_64-O2": Present(heap("malloc"), unsigned(1, 9223372036854775808)),
+        "aarch64-O0": Present(heap("malloc"), unsigned(1, 9223372036854775808)),
+        "aarch64-O2": Present(heap("malloc"), unsigned(1, 9223372036854775808)),
         "arm32-O0": Present(heap("malloc"), unknown()),
         "arm32-O2": Present(heap("malloc"), unknown()),
-        "i386-O0": Present(heap("malloc"), unknown()),
+        "i386-O0": Present(heap("malloc"), unsigned(1, 2147483648)),
         "i386-O2": Present(heap("malloc"), unknown()),
     }),
     ("binary__bin09_sizes_and_termination", 119, "memcpy", "bad_overlapping_memcpy", {
         "x86_64-O0": Present(param(0, 1), unsigned(7, 18446744073709551614)),
         # mov rdx, rsi happens before cmp rsi, 8, so rdx keeps no bound.
         "x86_64-O2": Present(param(0, 1), param_value(1, -1)),
-        "aarch64-O0": Present(param(0, 1), param_value(1, -1)),
+        "aarch64-O0": Present(param(0, 1), unsigned(7, 18446744073709551614)),
         "aarch64-O2": Present(param(0, 1), unsigned(7, 18446744073709551614)),
-        # The reloaded n keeps the parameter and sub r2, r2, #1 reads it
-        # at offset -1.
-        "arm32-O0": Present(param(0, 1), param_value(1, -1)),
+        # The check on the reloaded n bounds its slot, and sub r2, r2, #1
+        # moves the bound.
+        "arm32-O0": Present(param(0, 1), unsigned(7, 4294967294)),
         # The guard is poplo {r11, pc}, so r1 keeps the raw parameter
         # and sub r2, r1, #1 reads n - 1 at offset -1.
         "arm32-O2": Present(param(0, 1), param_value(1, -1)),
@@ -446,32 +444,31 @@ ROWS = (
     }),
     # bin10_returns_and_lifetimes: lengths and offsets from call results.
     ("binary__bin10_returns_and_lifetimes", 28, "memcpy", "bad_read_result_as_length", {
-        "x86_64-O0": Present(param(1, 0), unknown()),
-        "x86_64-O2": Present(param(1, 0), unknown()),
-        "aarch64-O0": Present(param(1, 0), unknown()),
-        "aarch64-O2": Present(param(1, 0), unknown()),
+        # read returns -1 or at most the 64 bytes asked for.
+        "x86_64-O0": Present(param(1, 0), signed(-1, 64)),
+        "x86_64-O2": Present(param(1, 0), signed(-1, 64)),
+        "aarch64-O0": Present(param(1, 0), signed(-1, 64)),
+        "aarch64-O2": Present(param(1, 0), signed(-1, 64)),
         "arm32-O0": Present(param(1, 0), unknown()),
         "arm32-O2": Present(param(1, 0), unknown()),
-        "i386-O0": Present(param(1, 0), unknown()),
-        "i386-O2": Present(param(1, 0), unknown()),
+        "i386-O0": Present(param(1, 0), signed(-1, 64)),
+        "i386-O2": Present(param(1, 0), signed(-1, 64)),
     }),
     ("binary__bin10_returns_and_lifetimes", 37, "memcpy", "good_read_result_checked", {
-        "x86_64-O0": Present(param(1, 0), signed(1, 9223372036854775807)),
-        "x86_64-O2": Present(param(1, 0), unknown()),
-        "aarch64-O0": Present(param(1, 0), unknown()),
-        "aarch64-O2": Present(param(1, 0), signed(1, 9223372036854775807)),
-        # got spills and the check runs on its reload; the length
-        # reload reads the spill as an unknown.
-        "arm32-O0": Present(param(1, 0), unknown()),
+        "x86_64-O0": Present(param(1, 0), signed(1, 64)),
+        "x86_64-O2": Present(param(1, 0), signed(1, 64)),
+        "aarch64-O0": Present(param(1, 0), signed(1, 64)),
+        "aarch64-O2": Present(param(1, 0), signed(1, 64)),
+        # got spills and the check runs on its reload, which bounds the
+        # spill for the length reload.
+        "arm32-O0": Present(param(1, 0), signed(1, 2147483647)),
         # cmp r0, #1 with blt narrows the register the call passes on.
         "arm32-O2": Present(param(1, 0), signed(1, 2147483647)),
         # cmpl $0x0 against the spill slot narrows the slot, so the
-        # reload keeps [1, 2147483647].
-        "i386-O0": Present(param(1, 0), signed(1, 2147483647)),
-        # The guard is testl %eax, %eax with jle, and a test narrows
-        # only on equal and not-equal: the pushed return value stays
-        # unknown.
-        "i386-O2": Present(param(1, 0), unknown()),
+        # reload keeps [1, 64].
+        "i386-O0": Present(param(1, 0), signed(1, 64)),
+        # The guard is testl %eax, %eax with jle.
+        "i386-O2": Present(param(1, 0), signed(1, 64)),
     }),
     ("binary__bin10_returns_and_lifetimes", 43, "snprintf", "bad_snprintf_result_as_offset", {
         "x86_64-O0": Present(param(0), param_value(1)),
@@ -486,21 +483,23 @@ ROWS = (
     ("binary__bin10_returns_and_lifetimes", 53, "snprintf", "good_snprintf_result_clamped", {
         "x86_64-O0": Present(param(0), param_value(1)),
         "x86_64-O2": Present(param(0), param_value(1)),
-        "aarch64-O0": Present(param(0), param_value(1)),
+        # Both operands of cap - used are bounded, and their difference
+        # may wrap: an unknown that no longer names the parameter.
+        "aarch64-O0": Present(param(0), unknown()),
         "aarch64-O2": Present(param(0), param_value(1)),
-        "arm32-O0": Present(param(0), param_value(1)),
-        "arm32-O2": Present(param(0), param_value(1)),
+        "arm32-O0": Present(param(0), unknown()),
+        "arm32-O2": Present(param(0), unknown()),
         "i386-O0": Present(param(0), param_value(1)),
         "i386-O2": Present(param(0), param_value(1)),
     }),
     ("binary__bin10_returns_and_lifetimes", 122, "memcpy", "good_buffer_outside_loop", {
         "x86_64-O0": Present(frame(-280), unsigned(0, 255)),
         "x86_64-O2": Present(frame(-312), unknown()),
-        "aarch64-O0": Present(frame(-304), unknown()),
-        "aarch64-O2": Present(frame(-336), unknown()),
-        # The spill keeps strlen on the bls edge, so the reload joins it
-        # with the clamped 255 into an unknown.
-        "arm32-O0": Present(frame(-280), unknown()),
+        "aarch64-O0": Present(frame(-304), unsigned(0, 255)),
+        "aarch64-O2": Present(frame(-336), unsigned(0, 255)),
+        # The bls edge bounds the spill of strlen, so the reload joins
+        # it with the clamped 255.
+        "arm32-O0": Present(frame(-280), unsigned(0, 255)),
         "arm32-O2": Present(frame(-296), unknown()),
         # cmpl $0xff against the spill slot narrows the slot, so the
         # reload keeps [0, 255].
@@ -532,7 +531,7 @@ ROWS = (
     ("binary__bin12_contracts_and_input", 125, "snprintf", "good_sprintf_append", {
         "x86_64-O0": Present(param(0), param_value(1)),
         "x86_64-O2": Present(param(0), param_value(1)),
-        "aarch64-O0": Present(param(0), param_value(1)),
+        "aarch64-O0": Present(param(0), unknown()),
         "aarch64-O2": Present(param(0), param_value(1)),
         "arm32-O0": Present(param(0), param_value(1)),
         "arm32-O2": Present(param(0), param_value(1)),
@@ -549,8 +548,8 @@ ROWS = (
         "aarch64-O0": Present(heap("realloc"), const(64)),
     }),
     ("c__cwe122_heap_buffer_overflow", 38, "memcpy", "good_sized", {
-        "x86_64-O0": Present(heap("malloc"), unknown()),
-        "aarch64-O0": Present(heap("malloc"), unknown()),
+        "x86_64-O0": Present(heap("malloc"), unsigned(1, 9223372036854775808)),
+        "aarch64-O0": Present(heap("malloc"), unsigned(1, 9223372036854775808)),
     }),
     # cwe134_format_string: the label's call also survives inlined into main.
     ("c__cwe134_format_string", 20, "snprintf", "bad_snprintf", {

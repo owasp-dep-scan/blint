@@ -68,6 +68,11 @@
 #     only for an entry whose prototype has one wider than a word (an
 #     off64_t, a long long). The 32-bit conventions place every later
 #     argument by these widths; unlisted positions are a word.
+#   parameters: the prototype's parameter count, given only where the
+#     positions the entry names do not reach the last parameter (0 for a
+#     function without any), or the word 'unknown' where its names differ
+#     in their count. A position past the last parameter is never read as
+#     an argument.
 #   input: argument positions the call fills from outside the process
 #     (a buffer ``read`` fills, the variadic outputs of a scanf call),
 #     as a list of positions or the one word 'variadic' for the
@@ -85,6 +90,18 @@
 #     call read from outside the process (fgetc).
 #   returns.input_object: true when the returned value is the address
 #     of a cell holding input (__p___argc, __p___argv).
+#   returns.object_count: true when the returned size_t counts bytes or
+#     characters an object holds (strlen, fread), so it is at most
+#     PTRDIFF_MAX and never reads as negative.
+#   returns.at_most: the position of the argument the returned number
+#     never exceeds (read, fread). With failure: negative the number may
+#     be -1 as well.
+#   returns.int: true when that number is an int and leaves the upper half
+#     of a 64-bit register open (the Microsoft C runtime's read and
+#     Winsock's recv).
+#   returns.converts: the position of the string the call converts to
+#     the number it returns (atoi, strtol): the number is input when
+#     that string holds input.
 #   terminates: argument positions the call always leaves
 #     NUL-terminated on return (strlcpy, snprintf, fgets).
 #   returns.failure: 'null', 'negative' or 'map_failed' when the
@@ -101,8 +118,8 @@
 #
 # Families differ in argument order (musl's qsort_r swaps glibc's
 # comparator and argument), in the C++ mangling of operator new and
-# delete (_Znwm on LP64, _Znwj on ILP32, ??2@YAPEAX_K@Z on MSVC x64,
-# with nothrow, aligned and sized forms), and in the UCRT, where printf
+# delete (_Znwm on LP64, _Znwy on 64-bit Windows, _Znwj on ILP32,
+# ??2@YAPEAX_K@Z on MSVC x64, with nothrow, aligned and sized forms), and in the UCRT, where printf
 # and its siblings reach __stdio_common_vfprintf with an options word
 # first. The mingw-w64 helpers (__mingw_printf, __ms_vsnprintf) have
 # their own prototypes and their own entries.
@@ -283,7 +300,7 @@ functions:
     families: [glibc, musl, bionic, darwin]
     roles: {0: destination, 1: source, 2: length}
     writes: {0: {length: {argument: 2}, bound: at-most}}
-    returns: {kind: count}
+    returns: {kind: count, object_count: true}
     terminates: [0]
     writes_only_arguments: true
     citation: "man 3bsd strlcpy; musl 1.2.4 added the BSD functions (always terminates when size is nonzero)"
@@ -292,7 +309,7 @@ functions:
     families: [darwin, musl]
     roles: {0: destination, 1: source, 2: length}
     writes: {0: {length: {argument: 2}, bound: at-most}}
-    returns: {kind: count}
+    returns: {kind: count, object_count: true}
     terminates: [0]
     writes_only_arguments: true
     citation: "man 3bsd strlcat; musl 1.2.4 added the BSD functions (always terminates when size is nonzero)"
@@ -322,16 +339,16 @@ functions:
   - name: strlen
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
     roles: {0: source}
-    returns: {kind: count}
+    returns: {kind: count, object_count: true}
     writes_only_arguments: true
     citation: "C17 7.24.6.3; man 3 strlen"
 
   - name: strnlen
-    families: [glibc, musl, bionic, darwin]
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
     roles: {0: source, 1: length}
-    returns: {kind: count}
+    returns: {kind: count, object_count: true, at_most: 1}
     writes_only_arguments: true
-    citation: "POSIX 2008; man 3 strnlen"
+    citation: "POSIX 2008; man 3 strnlen; Microsoft UCRT strnlen"
 
   - name: strcmp
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
@@ -385,14 +402,14 @@ functions:
   - name: strspn
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
     roles: {0: source, 1: source}
-    returns: {kind: count}
+    returns: {kind: count, object_count: true}
     writes_only_arguments: true
     citation: "C17 7.24.5.6; man 3 strspn"
 
   - name: strcspn
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
     roles: {0: source, 1: source}
-    returns: {kind: count}
+    returns: {kind: count, object_count: true}
     writes_only_arguments: true
     citation: "C17 7.24.5.3; man 3 strcspn"
 
@@ -492,6 +509,45 @@ functions:
     terminates: [0]
     writes_only_arguments: true
     citation: "C17 7.21.6.13; man 3 vsnprintf (returns the would-be length)"
+
+  # Microsoft's older bounded forms. They write a terminator only when the
+  # text is shorter than the count, and answer -1 when it does not fit,
+  # unlike the C99 snprintf beside them.
+  - name: _snprintf
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: length, 2: format, 3: variadic}
+    writes: {0: {length: {argument: 1}, bound: at-most}}
+    format: {argument: 2, variadic_from: 3}
+    returns: {kind: count, failure: negative}
+    writes_only_arguments: true
+    citation: "Microsoft Learn, _snprintf (stdio.h): no terminator and a return of -1 when the output is truncated"
+
+  - name: _vsnprintf
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: length, 2: format, 3: va_list}
+    writes: {0: {length: {argument: 1}, bound: at-most}, 3: {length: unknown}}
+    format: {argument: 2}
+    returns: {kind: count, failure: negative}
+    writes_only_arguments: true
+    citation: "Microsoft Learn, _vsnprintf (stdio.h): no terminator and a return of -1 when the output is truncated"
+
+  - name: _snwprintf
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: count, 2: format, 3: variadic}
+    writes: {0: {length: unknown}}
+    format: {argument: 2, variadic_from: 3, wide: true}
+    returns: {kind: count, failure: negative}
+    writes_only_arguments: true
+    citation: "Microsoft Learn, _snwprintf (stdio.h): the count is in wide characters; no terminator and a return of -1 when the output is truncated"
+
+  - name: _vsnwprintf
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: count, 2: format, 3: va_list}
+    writes: {0: {length: unknown}, 3: {length: unknown}}
+    format: {argument: 2, wide: true}
+    returns: {kind: count, failure: negative}
+    writes_only_arguments: true
+    citation: "Microsoft Learn, _vsnwprintf (stdio.h): the count is in wide characters; no terminator and a return of -1 when the output is truncated"
 
   - name: asprintf
     families: [glibc]
@@ -640,14 +696,14 @@ functions:
   - name: atoi
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
     roles: {0: source}
-    returns: {kind: count}
+    returns: {kind: count, converts: 0}
     writes_only_arguments: true
     citation: "C17 7.22.1.2; man 3 atoi"
 
   - name: atol
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
     roles: {0: source}
-    returns: {kind: count}
+    returns: {kind: count, converts: 0}
     writes_only_arguments: true
     citation: "C17 7.22.1.3; man 3 atol"
 
@@ -655,7 +711,7 @@ functions:
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
     roles: {0: source, 1: output_pointer, 2: count}
     writes: {1: {length: {constant: 8}, bound: exact}}
-    returns: {kind: count}
+    returns: {kind: count, converts: 0}
     writes_only_arguments: true
     citation: "C17 7.22.1.4; man 3 strtol"
 
@@ -663,7 +719,7 @@ functions:
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
     roles: {0: source, 1: output_pointer, 2: count}
     writes: {1: {length: {constant: 8}, bound: exact}}
-    returns: {kind: count}
+    returns: {kind: count, converts: 0}
     writes_only_arguments: true
     citation: "C17 7.22.1.6; man 3 strtoul"
 
@@ -764,7 +820,7 @@ functions:
       0: {length: unknown}
       3: {length: unknown}
     # A size_t short count, never negative and never above the count asked for.
-    returns: {kind: count}
+    returns: {kind: count, object_count: true, at_most: 2}
     input: [0]
     citation: "C17 7.21.8.1; man 3 fread (reads element bytes from the stream into the buffer)"
 
@@ -772,7 +828,7 @@ functions:
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
     roles: {0: source, 1: element_size, 2: count, 3: stream}
     writes: {3: {length: unknown}}
-    returns: {kind: count}
+    returns: {kind: count, object_count: true}
     citation: "C17 7.21.8.2; man 3 fwrite"
 
   - name: fflush
@@ -849,17 +905,24 @@ functions:
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
     roles: {0: descriptor, 1: destination, 2: length}
     writes: {1: {length: {argument: 2}, bound: at-most}}
-    returns: {kind: count, failure: negative}
+    returns: {kind: count, failure: negative, at_most: 2}
     input: [1]
     writes_only_arguments: true
     citation: "man 2 read; POSIX unistd.h (fills the buffer from the descriptor)"
+    overrides:
+      - family: msvcrt
+        returns: {kind: count, failure: negative, at_most: 2, int: true}
+      - family: ucrt
+        returns: {kind: count, failure: negative, at_most: 2, int: true}
+      - family: mingw
+        returns: {kind: count, failure: negative, at_most: 2, int: true}
 
   - name: pread
     families: [glibc, musl, bionic, darwin]
     names: [pread, pread64]
     roles: {0: descriptor, 1: destination, 2: length, 3: count}
     writes: {1: {length: {argument: 2}, bound: at-most}}
-    returns: {kind: count, failure: negative}
+    returns: {kind: count, failure: negative, at_most: 2}
     input: [1]
     writes_only_arguments: true
     citation: "man 2 pread; POSIX unistd.h (fills the buffer from the descriptor at the offset); glibc pread64 is the large-file name of the same call, whose offset is the last argument"
@@ -904,10 +967,17 @@ functions:
     families: [glibc, musl, bionic, darwin, msvcrt, mingw, ucrt]
     roles: {0: descriptor, 1: destination, 2: length, 3: options}
     writes: {1: {length: {argument: 2}, bound: at-most}}
-    returns: {kind: count, failure: negative}
+    returns: {kind: count, failure: negative, at_most: 2}
     input: [1]
     writes_only_arguments: true
     citation: "man 2 recv; POSIX sys/socket.h (fills the buffer from the socket)"
+    overrides:
+      - family: msvcrt
+        returns: {kind: count, failure: negative, at_most: 2, int: true}
+      - family: ucrt
+        returns: {kind: count, failure: negative, at_most: 2, int: true}
+      - family: mingw
+        returns: {kind: count, failure: negative, at_most: 2, int: true}
 
   - name: recvfrom
     families: [glibc, musl, bionic, darwin, msvcrt, mingw, ucrt]
@@ -916,9 +986,16 @@ functions:
       1: {length: {argument: 2}, bound: at-most}
       4: {length: unknown}
       5: {length: {constant: 4}, bound: exact}
-    returns: {kind: count, failure: negative}
+    returns: {kind: count, failure: negative, at_most: 2}
     input: [1]
     citation: "man 2 recvfrom; POSIX sys/socket.h (fills the buffer from the socket)"
+    overrides:
+      - family: msvcrt
+        returns: {kind: count, failure: negative, at_most: 2, int: true}
+      - family: ucrt
+        returns: {kind: count, failure: negative, at_most: 2, int: true}
+      - family: mingw
+        returns: {kind: count, failure: negative, at_most: 2, int: true}
 
   - name: send
     families: [glibc, musl, bionic, darwin, msvcrt, mingw, ucrt]
@@ -931,7 +1008,7 @@ functions:
     families: [glibc, musl, bionic, darwin]
     roles: {0: path, 1: destination, 2: length}
     writes: {1: {length: {argument: 2}, bound: at-most}}
-    returns: {kind: count, failure: negative}
+    returns: {kind: count, failure: negative, at_most: 2}
     input: [1]
     writes_only_arguments: true
     citation: "man 2 readlink; POSIX unistd.h (fills the buffer with the link contents)"
@@ -984,6 +1061,7 @@ functions:
 
   - name: getpid
     families: [glibc, musl, bionic, darwin]
+    parameters: 0
     returns: {kind: count}
     writes_only_arguments: true
     citation: "man 2 getpid; POSIX unistd.h"
@@ -1276,6 +1354,7 @@ functions:
 
   - name: vfork
     families: [glibc, musl, bionic, darwin]
+    parameters: 0
     returns_twice: true
     effect: conservative
     citation: "man 2 vfork"
@@ -1305,6 +1384,7 @@ functions:
 
   - name: abort
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    parameters: 0
     never_returns: true
     effect: conservative
     citation: "C17 7.22.4.1; man 3 abort"
@@ -1471,6 +1551,7 @@ functions:
     citation: "Microsoft Learn driver reference, KeBugCheck (ntddk.h): brings down the system"
 
   - name: KeBugCheckEx
+    parameters: 5
     families: [win32]
     roles: {0: count}
     never_returns: true
@@ -1479,6 +1560,7 @@ functions:
 
   - name: _endthread
     families: [msvcrt, ucrt, mingw]
+    parameters: 0
     never_returns: true
     effect: conservative
     citation: "Microsoft Learn C runtime reference, _endthread and _endthreadex (process.h): terminate the calling thread"
@@ -1492,11 +1574,13 @@ functions:
 
   - name: _invalid_parameter_noinfo_noreturn
     families: [msvcrt, ucrt, mingw]
+    parameters: 0
     never_returns: true
     effect: conservative
     citation: "Microsoft Learn C runtime reference, invalid parameter functions (corecrt.h): 'don't return to the caller'"
 
   - name: _invoke_watson
+    parameters: 5
     families: [msvcrt, ucrt, mingw]
     never_returns: true
     effect: conservative
@@ -1689,7 +1773,7 @@ functions:
     writes:
       0: {length: unknown}
       4: {length: unknown}
-    returns: {kind: count}
+    returns: {kind: count, object_count: true, at_most: 3}
     input: [0]
     overrides:
       # bionic's __fread_chk(dst, size, count, stream, bos) carries the
@@ -2004,9 +2088,9 @@ functions:
     citation: "GLib reference manual, g_strdup (glib/gstrfuncs.h)"
 
   # -- the C++ runtimes ------------------------------------------------------------------
-  # The mangling differs by ABI: _Znwm (LP64) and _Znwj (ILP32) are the
-  # Itanium forms of throwing operator new, ??2@YAPEAX_K@Z the MSVC x64
-  # form. The nothrow, aligned and sized forms are functions of their
+  # The mangling differs by ABI: _Znwm (LP64), _Znwy (64-bit Windows) and
+  # _Znwj (ILP32) are the Itanium forms of throwing operator new,
+  # ??2@YAPEAX_K@Z the MSVC x64 form. The nothrow, aligned and sized forms are functions of their
   # own, one entry each. A throwing operator new never returns NULL;
   # the nothrow form may. Sized delete takes the allocation's extent
   # after the pointer; aligned forms take the alignment.
@@ -2014,7 +2098,7 @@ functions:
   - name: operator new
     families: [libstdcxx, libcxx, msvccxx]
     names:
-      libstdcxx: ["_Znwm", "_Znwj"]
+      libstdcxx: ["_Znwm", "_Znwy", "_Znwj"]
       msvccxx: ["??2@YAPEAX_K@Z", "??2@YAPAXI@Z"]
     roles: {0: allocation_size}
     returns:
@@ -2028,7 +2112,7 @@ functions:
   - name: operator new nothrow
     families: [libstdcxx, libcxx, msvccxx]
     names:
-      libstdcxx: ["_ZnwmRKSt9nothrow_t", "_ZnwjRKSt9nothrow_t"]
+      libstdcxx: ["_ZnwmRKSt9nothrow_t", "_ZnwyRKSt9nothrow_t", "_ZnwjRKSt9nothrow_t"]
       msvccxx: ["??2@YAPEAX_KAEBUnothrow_t@std@@@Z"]
     roles: {0: allocation_size, 1: context}
     returns:
@@ -2042,7 +2126,7 @@ functions:
   - name: operator new aligned
     families: [libstdcxx, libcxx, msvccxx]
     names:
-      libstdcxx: ["_ZnwmSt11align_val_t", "_ZnwjSt11align_val_t"]
+      libstdcxx: ["_ZnwmSt11align_val_t", "_ZnwySt11align_val_t", "_ZnwjSt11align_val_t"]
     roles: {0: allocation_size, 1: count}
     returns:
       kind: allocation
@@ -2055,7 +2139,7 @@ functions:
   - name: operator new nothrow aligned
     families: [libstdcxx, libcxx]
     names:
-      libstdcxx: ["_ZnwmSt11align_val_tRKSt9nothrow_t", "_ZnwjSt11align_val_tRKSt9nothrow_t"]
+      libstdcxx: ["_ZnwmSt11align_val_tRKSt9nothrow_t", "_ZnwySt11align_val_tRKSt9nothrow_t", "_ZnwjSt11align_val_tRKSt9nothrow_t"]
     roles: {0: allocation_size, 1: count, 2: context}
     returns:
       kind: allocation
@@ -2068,7 +2152,7 @@ functions:
   - name: operator new array
     families: [libstdcxx, libcxx, msvccxx]
     names:
-      libstdcxx: ["_Znam", "_Znaj"]
+      libstdcxx: ["_Znam", "_Znay", "_Znaj"]
       msvccxx: ["??_U@YAPEAX_K@Z", "??_U@YAPAXI@Z"]
     roles: {0: allocation_size}
     returns:
@@ -2082,7 +2166,7 @@ functions:
   - name: operator new array nothrow
     families: [libstdcxx, libcxx, msvccxx]
     names:
-      libstdcxx: ["_ZnamRKSt9nothrow_t", "_ZnajRKSt9nothrow_t"]
+      libstdcxx: ["_ZnamRKSt9nothrow_t", "_ZnayRKSt9nothrow_t", "_ZnajRKSt9nothrow_t"]
     roles: {0: allocation_size, 1: context}
     returns:
       kind: allocation
@@ -2095,7 +2179,7 @@ functions:
   - name: operator new array aligned
     families: [libstdcxx, libcxx]
     names:
-      libstdcxx: ["_ZnamSt11align_val_t", "_ZnajSt11align_val_t"]
+      libstdcxx: ["_ZnamSt11align_val_t", "_ZnaySt11align_val_t", "_ZnajSt11align_val_t"]
     roles: {0: allocation_size, 1: count}
     returns:
       kind: allocation
@@ -2120,7 +2204,7 @@ functions:
   - name: operator delete sized
     families: [libstdcxx, libcxx, msvccxx]
     names:
-      libstdcxx: ["_ZdlPvm", "_ZdlPvj"]
+      libstdcxx: ["_ZdlPvm", "_ZdlPvy", "_ZdlPvj"]
       msvccxx: ["??3@YAXPEAX_K@Z", "??3@YAXPEAXI@Z"]
     roles: {0: freed_pointer, 1: allocation_size}
     writes: {0: {length: unknown}}
@@ -2143,7 +2227,7 @@ functions:
   - name: operator delete aligned sized
     families: [libstdcxx, libcxx]
     names:
-      libstdcxx: ["_ZdlPvmSt11align_val_t", "_ZdlPvjSt11align_val_t"]
+      libstdcxx: ["_ZdlPvmSt11align_val_t", "_ZdlPvySt11align_val_t", "_ZdlPvjSt11align_val_t"]
     roles: {0: freed_pointer, 1: allocation_size, 2: count}
     writes: {0: {length: unknown}}
     frees: [0]
@@ -2166,7 +2250,7 @@ functions:
   - name: operator delete array sized
     families: [libstdcxx, libcxx, msvccxx]
     names:
-      libstdcxx: ["_ZdaPvm", "_ZdaPvj"]
+      libstdcxx: ["_ZdaPvm", "_ZdaPvy", "_ZdaPvj"]
       msvccxx: ["??_V@YAXPEAX_K@Z", "??_V@YAXPEAXI@Z"]
     roles: {0: freed_pointer, 1: allocation_size}
     writes: {0: {length: unknown}}
@@ -2240,6 +2324,7 @@ functions:
 
   - name: sched_yield
     families: [wasi]
+    parameters: 0
     returns: {kind: count}
     effect: conservative
     citation: "WASI preview 1, sched_yield (wasi_snapshot_preview1); other threads run, as at nanosleep"
@@ -2254,12 +2339,14 @@ functions:
 
   - name: gettid
     families: [glibc, musl, bionic]
+    parameters: 0
     returns: {kind: count}
     writes_only_arguments: true
     citation: "man 2 gettid; Linux gettid(2)"
 
   - name: issetugid
     families: [musl, darwin]
+    parameters: 0
     returns: {kind: count}
     writes_only_arguments: true
     citation: "man 2 issetugid (OpenBSD, carried by musl and Darwin)"
@@ -2492,6 +2579,7 @@ functions:
 
   - name: rand
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    parameters: 0
     returns: {kind: count}
     effect: conservative
     citation: "C17 7.22.2.1; man 3 rand (advances libc-internal state)"
@@ -2584,7 +2672,7 @@ functions:
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
     roles: {0: source, 1: output_pointer, 2: count}
     writes: {1: {length: {constant: 8}, bound: exact}}
-    returns: {kind: count}
+    returns: {kind: count, converts: 0}
     writes_only_arguments: true
     citation: "C17 7.22.1.5; man 3 strtoll"
 
@@ -2592,7 +2680,7 @@ functions:
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
     roles: {0: source, 1: output_pointer, 2: count}
     writes: {1: {length: {constant: 8}, bound: exact}}
-    returns: {kind: count}
+    returns: {kind: count, converts: 0}
     writes_only_arguments: true
     citation: "C17 7.22.1.7; man 3 strtoull"
 
@@ -2657,7 +2745,7 @@ functions:
 
   - name: fcntl
     families: [glibc, musl, bionic, darwin]
-    roles: {0: descriptor, 1: options}
+    roles: {0: descriptor, 1: options, 2: variadic}
     effect: conservative
     citation: "man 2 fcntl; POSIX fcntl.h (variable third argument)"
 
@@ -2680,6 +2768,7 @@ functions:
 
   - name: getchar
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    parameters: 0
     returns: {kind: count, input: true}
     effect: conservative
     citation: "C17 7.21.7.6; man 3 getchar (getc on standard input: returns the byte it read)"
@@ -3060,6 +3149,12 @@ functions:
     writes_only_arguments: true
     citation: "C17 7.8.2.1; man 3 imaxabs"
 
+  - name: iswctype
+    families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
+    roles: {0: value, 1: value}
+    writes_only_arguments: true
+    citation: "C17 7.30.2.2.1; Microsoft Learn, iswctype (wctype.h)"
+
   - name: iswalpha_l
     families: [glibc, musl, darwin]
     roles: {0: count, 1: context}
@@ -3146,6 +3241,7 @@ functions:
 
   - name: localeconv
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw, wasi]
+    parameters: 0
     returns: {kind: argument}
     effect: conservative
     citation: "C17 7.11.2.1; man 3 localeconv (may write the lconv structure)"
@@ -3268,6 +3364,7 @@ functions:
 
   - name: kqueue
     families: [darwin]
+    parameters: 0
     returns: {kind: descriptor}
     writes_only_arguments: true
     citation: "Apple man 2 kqueue"
@@ -3352,6 +3449,7 @@ functions:
 
   - name: mach_absolute_time
     families: [darwin]
+    parameters: 0
     returns: {kind: count}
     writes_only_arguments: true
     citation: "Apple mach/mach_time.h mach_absolute_time"
@@ -3388,6 +3486,7 @@ functions:
     citation: "man 3 pthread_key_create; POSIX pthread.h (thread-local storage)"
 
   - name: pthread mutex core
+    parameters: unknown
     families: [glibc, musl, bionic, darwin, mingw]
     names: [pthread_mutex_init, pthread_mutex_destroy, pthread_mutex_trylock]
     roles: {0: context}
@@ -3422,6 +3521,7 @@ functions:
 
   - name: pthread_self
     families: [glibc, musl, bionic, darwin, mingw]
+    parameters: 0
     returns: {kind: argument}
     writes_only_arguments: true
     citation: "man 3 pthread_self; POSIX pthread.h"
@@ -3509,7 +3609,7 @@ functions:
   - name: wcslen
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
     roles: {0: source}
-    returns: {kind: count}
+    returns: {kind: count, object_count: true}
     writes_only_arguments: true
     citation: "C17 7.29.4.5.1; man 3 wcslen"
 
@@ -3540,7 +3640,7 @@ functions:
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
     roles: {0: source, 1: output_pointer, 2: count}
     writes: {1: {length: {constant: 8}, bound: exact}}
-    returns: {kind: count}
+    returns: {kind: count, converts: 0}
     writes_only_arguments: true
     citation: "C17 7.29.5.2.1; man 3 wcstol"
 
@@ -3556,7 +3656,7 @@ functions:
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
     roles: {0: source, 1: output_pointer, 2: count}
     writes: {1: {length: {constant: 8}, bound: exact}}
-    returns: {kind: count}
+    returns: {kind: count, converts: 0}
     writes_only_arguments: true
     citation: "C17 7.29.5.2.3; man 3 wcstoll"
 
@@ -3564,7 +3664,7 @@ functions:
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
     roles: {0: source, 1: output_pointer, 2: count}
     writes: {1: {length: {constant: 8}, bound: exact}}
-    returns: {kind: count}
+    returns: {kind: count, converts: 0}
     writes_only_arguments: true
     citation: "C17 7.29.5.2.2; man 3 wcstoul"
 
@@ -3572,7 +3672,7 @@ functions:
     families: [glibc, musl, bionic, darwin, msvcrt, ucrt, mingw]
     roles: {0: source, 1: output_pointer, 2: count}
     writes: {1: {length: {constant: 8}, bound: exact}}
-    returns: {kind: count}
+    returns: {kind: count, converts: 0}
     writes_only_arguments: true
     citation: "C17 7.29.5.2.4; man 3 wcstoull"
 
@@ -3624,24 +3724,28 @@ functions:
 
   - name: __ctype_b_loc
     families: [glibc]
+    parameters: 0
     returns: {kind: argument}
     writes_only_arguments: true
     citation: "glibc ctype.h __ctype_b_loc (the C classic-locale table pointer)"
 
   - name: __ctype_get_mb_cur_max
     families: [glibc, musl]
+    parameters: 0
     returns: {kind: count}
     writes_only_arguments: true
     citation: "glibc stdlib.h __ctype_get_mb_cur_max"
 
   - name: __ctype_tolower_loc
     families: [glibc]
+    parameters: 0
     returns: {kind: argument}
     writes_only_arguments: true
     citation: "glibc ctype.h __ctype_tolower_loc"
 
   - name: __ctype_toupper_loc
     families: [glibc]
+    parameters: 0
     returns: {kind: argument}
     writes_only_arguments: true
     citation: "glibc ctype.h __ctype_toupper_loc"
@@ -3698,12 +3802,14 @@ functions:
 
   - name: __errno_location
     families: [glibc, musl]
+    parameters: 0
     returns: {kind: argument}
     writes_only_arguments: true
     citation: "glibc errno.h __errno_location (the thread's errno address)"
 
   - name: __error
     families: [darwin]
+    parameters: 0
     returns: {kind: argument}
     writes_only_arguments: true
     citation: "Apple errno.h __error (the thread's errno address)"
@@ -3733,7 +3839,7 @@ functions:
     families: [glibc]
     roles: {0: source, 1: output_pointer, 2: count}
     writes: {1: {length: {constant: 8}, bound: exact}}
-    returns: {kind: count}
+    returns: {kind: count, converts: 0}
     writes_only_arguments: true
     citation: "glibc stdlib.h __isoc23_strtol (the C23 standard-replacing form of strtol)"
 
@@ -3746,6 +3852,7 @@ functions:
     citation: "glibc stdio.h __isoc99_fscanf and __isoc23_fscanf (the standard-replacing forms of fscanf: convert the stream's input into the variadic output arguments)"
 
   - name: __libc_start_main
+    parameters: 7
     families: [glibc, musl]
     roles: {0: callback}
     never_returns: true
@@ -3809,7 +3916,7 @@ functions:
   - name: __strlen_chk
     families: [bionic]
     roles: {0: source, 1: length}
-    returns: {kind: count}
+    returns: {kind: count, object_count: true}
     writes_only_arguments: true
     fortify: {checks: strlen, object_size_argument: 1}
     citation: "Android bionic string.h __strlen_chk"
@@ -4115,6 +4222,7 @@ functions:
     citation: "Microsoft Learn, CompareStringOrdinal (stringapiset.h)"
 
   - name: CopyFileExW
+    parameters: 6
     families: [msvcrt, ucrt, mingw, win32]
     roles: {0: path, 1: path, 2: callback, 3: context}
     callback_arguments: [2]
@@ -4146,6 +4254,7 @@ functions:
     citation: "Microsoft Learn, CreateFileMappingA (memoryapi.h)"
 
   - name: CreateFileW
+    parameters: 7
     families: [msvcrt, ucrt, mingw, win32]
     roles: {0: path, 1: options, 2: options, 3: options, 4: options}
     effect: conservative
@@ -4308,6 +4417,7 @@ functions:
 
   - name: GetCommandLineW
     families: [msvcrt, ucrt, mingw, win32]
+    parameters: 0
     effect: conservative
     citation: "Microsoft Learn, GetCommandLineW (processenv.h)"
 
@@ -4319,6 +4429,7 @@ functions:
 
   - name: GetConsoleOutputCP
     families: [msvcrt, ucrt, mingw, win32]
+    parameters: 0
     effect: conservative
     citation: "Microsoft Learn, GetConsoleOutputCP (consoleapi.h)"
 
@@ -4330,26 +4441,31 @@ functions:
 
   - name: GetCurrentProcess
     families: [msvcrt, ucrt, mingw, win32]
+    parameters: 0
     effect: conservative
     citation: "Microsoft Learn, GetCurrentProcess (processthreadsapi.h)"
 
   - name: GetCurrentProcessId
     families: [msvcrt, ucrt, mingw, win32]
+    parameters: 0
     effect: conservative
     citation: "Microsoft Learn, GetCurrentProcessId (processthreadsapi.h)"
 
   - name: GetCurrentThread
     families: [msvcrt, ucrt, mingw, win32]
+    parameters: 0
     effect: conservative
     citation: "Microsoft Learn, GetCurrentThread (processthreadsapi.h)"
 
   - name: GetCurrentThreadId
     families: [msvcrt, ucrt, mingw, win32]
+    parameters: 0
     effect: conservative
     citation: "Microsoft Learn, GetCurrentThreadId (processthreadsapi.h)"
 
   - name: GetEnvironmentStringsW
     families: [msvcrt, ucrt, mingw, win32]
+    parameters: 0
     returns:
       kind: allocation
       family: envstrings
@@ -4425,11 +4541,13 @@ functions:
 
   - name: GetLastError
     families: [msvcrt, ucrt, mingw, win32]
+    parameters: 0
     effect: conservative
     citation: "Microsoft Learn, GetLastError (errhandlingapi.h)"
 
   - name: GetLogicalDrives
     families: [msvcrt, ucrt, mingw, win32]
+    parameters: 0
     effect: conservative
     citation: "Microsoft Learn, GetLogicalDrives (fileapi.h)"
 
@@ -4471,6 +4589,7 @@ functions:
 
   - name: GetProcessHeap
     families: [msvcrt, ucrt, mingw, win32]
+    parameters: 0
     effect: conservative
     citation: "Microsoft Learn, GetProcessHeap (heapapi.h)"
 
@@ -4561,6 +4680,7 @@ functions:
 
   - name: IsThreadAFiber
     families: [msvcrt, ucrt, mingw, win32]
+    parameters: 0
     effect: conservative
     citation: "Microsoft Learn, IsThreadAFiber (fibapi.h)"
 
@@ -4623,6 +4743,7 @@ functions:
     citation: "Microsoft Learn driver docs, ZwCreateFile prototype (ntifs.h)"
 
   - name: NtCreateNamedPipeFile
+    parameters: 14
     families: [msvcrt, ucrt, mingw, win32]
     roles: {0: output_pointer, 2: source, 3: output_pointer}
     effect: conservative
@@ -4754,6 +4875,7 @@ functions:
     citation: "Microsoft Learn, RtlUnwindEx (winnt.h)"
 
   - name: RtlVirtualUnwind
+    parameters: 8
     families: [msvcrt, ucrt, mingw, win32]
     roles: {0: options, 1: count, 2: count, 3: source, 4: destination, 5: output_pointer, 6: output_pointer}
     effect: conservative
@@ -4859,6 +4981,7 @@ functions:
 
   - name: SwitchToThread
     families: [msvcrt, ucrt, mingw, win32]
+    parameters: 0
     effect: conservative
     citation: "Microsoft Learn, SwitchToThread (synchapi.h)"
 
@@ -4870,6 +4993,7 @@ functions:
 
   - name: TlsAlloc
     families: [msvcrt, ucrt, mingw, win32]
+    parameters: 0
     effect: conservative
     citation: "Microsoft Learn, TlsAlloc (processthreadsapi.h)"
 
@@ -4944,6 +5068,7 @@ functions:
 
   - name: WSAGetLastError
     families: [msvcrt, ucrt, mingw, win32]
+    parameters: 0
     effect: conservative
     citation: "Microsoft Learn, WSAGetLastError (winsock2.h)"
 
@@ -5048,11 +5173,13 @@ functions:
 
   - name: __p__environ
     families: [msvcrt, ucrt, mingw]
+    parameters: 0
     writes_only_arguments: true
     citation: "mingw-w64 corecrt.h declarations"
 
   - name: __p__fmode
     families: [msvcrt, ucrt, mingw]
+    parameters: 0
     writes_only_arguments: true
     citation: "mingw-w64 corecrt.h declarations"
 
@@ -5065,6 +5192,7 @@ functions:
 
   - name: _cexit
     families: [msvcrt, ucrt, mingw]
+    parameters: 0
     effect: conservative
     citation: "Microsoft Learn UCRT reference, _cexit (stdlib.h)"
 
@@ -5092,6 +5220,7 @@ functions:
 
   - name: _errno
     families: [msvcrt, ucrt, mingw]
+    parameters: 0
     writes_only_arguments: true
     citation: "mingw-w64 corecrt.h declarations"
 
@@ -5205,7 +5334,7 @@ functions:
     families: [msvcrt, ucrt, mingw]
     roles: {0: descriptor, 1: destination, 2: length}
     writes: {1: {length: {argument: 2}, bound: at-most}}
-    returns: {kind: count, failure: negative}
+    returns: {kind: count, failure: negative, at_most: 2, int: true}
     input: [1]
     writes_only_arguments: true
     citation: "Microsoft Learn UCRT reference, _read (io.h): fills the buffer from the file descriptor and returns the bytes read, -1 on error"
@@ -5323,11 +5452,13 @@ functions:
 
   - name: ___lc_codepage_func
     families: [ucrt]
+    parameters: 0
     writes_only_arguments: true
     citation: "mingw-w64 corecrt.h declarations"
 
   - name: ___mb_cur_max_func
     families: [ucrt]
+    parameters: 0
     writes_only_arguments: true
     citation: "mingw-w64 corecrt.h declarations"
 
@@ -5339,18 +5470,21 @@ functions:
 
   - name: __p___argc
     families: [ucrt]
+    parameters: 0
     writes_only_arguments: true
     returns: {kind: unknown, input_object: true}
     citation: "mingw-w64 corecrt.h declarations"
 
   - name: __p___argv
     families: [ucrt]
+    parameters: 0
     writes_only_arguments: true
     returns: {kind: unknown, input_object: true}
     citation: "mingw-w64 corecrt.h declarations"
 
   - name: __pctype_func
     families: [ucrt]
+    parameters: 0
     writes_only_arguments: true
     citation: "mingw-w64 corecrt.h declarations"
 
@@ -5363,6 +5497,7 @@ functions:
 
   - name: __sys_nerr
     families: [ucrt]
+    parameters: 0
     writes_only_arguments: true
     citation: "mingw-w64 corecrt.h declarations"
 
@@ -5386,6 +5521,7 @@ functions:
 
   - name: _initialize_narrow_environment
     families: [ucrt]
+    parameters: 0
     effect: conservative
     citation: "mingw-w64 crt startup sources (crt0_c.c)"
 
@@ -5547,6 +5683,7 @@ functions:
     families: [msvcrt, ucrt, mingw]
     roles: {0: destination, 1: length, 2: format, 3: variadic}
     writes: {0: {length: unknown, limit: {argument: 1}, bound: at-most}}
+    format: {argument: 2, variadic_from: 3}
     returns: {kind: count}
     terminates: [0]
     writes_only_arguments: true
@@ -5558,6 +5695,7 @@ functions:
     writes:
       0: {length: unknown, limit: {argument: 1}, bound: at-most}
       3: {length: unknown}
+    format: {argument: 2}
     returns: {kind: count}
     terminates: [0]
     writes_only_arguments: true
@@ -5568,6 +5706,7 @@ functions:
     names: [snprintf_s, _snprintf_s]
     roles: {0: destination, 1: length, 2: length, 3: format, 4: variadic}
     writes: {0: {length: unknown, limit: {argument: 1}, bound: at-most}}
+    format: {argument: 3, variadic_from: 4}
     returns: {kind: count}
     terminates: [0]
     writes_only_arguments: true
@@ -5580,6 +5719,7 @@ functions:
     writes:
       0: {length: unknown, limit: {argument: 1}, bound: at-most}
       4: {length: unknown}
+    format: {argument: 3}
     returns: {kind: count}
     terminates: [0]
     writes_only_arguments: true
@@ -5625,15 +5765,41 @@ functions:
     families: [msvcrt, ucrt, mingw]
     roles: {0: destination, 1: length, 2: format, 3: variadic}
     writes: {0: {length: unknown, limit: {argument: 1}, bound: at-most}}
+    format: {argument: 2, variadic_from: 3, wide: true}
     returns: {kind: count}
     terminates: [0]
     writes_only_arguments: true
     citation: "C11 K.3.5.3.7; Microsoft Learn swprintf_s (stdio.h): destsz counts wchar_t elements and bounds the output"
 
+  - name: vswprintf_s
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: length, 2: format, 3: va_list}
+    writes:
+      0: {length: unknown, limit: {argument: 1}, bound: at-most}
+      3: {length: unknown}
+    format: {argument: 2, wide: true}
+    returns: {kind: count}
+    terminates: [0]
+    writes_only_arguments: true
+    citation: "C11 K.3.9.1.8; Microsoft Learn vswprintf_s (stdio.h): the size counts wchar_t elements and bounds the output"
+
+  - name: _vsnwprintf_s
+    families: [msvcrt, ucrt, mingw]
+    roles: {0: destination, 1: length, 2: length, 3: format, 4: va_list}
+    writes:
+      0: {length: unknown, limit: {argument: 1}, bound: at-most}
+      4: {length: unknown}
+    format: {argument: 3, wide: true}
+    returns: {kind: count}
+    terminates: [0]
+    writes_only_arguments: true
+    citation: "Microsoft Learn _vsnwprintf_s (stdio.h): writes at most count wchar_t characters within sizeOfBuffer"
+
   - name: _snwprintf_s
     families: [msvcrt, ucrt, mingw]
     roles: {0: destination, 1: length, 2: length, 3: format, 4: variadic}
     writes: {0: {length: unknown, limit: {argument: 1}, bound: at-most}}
+    format: {argument: 3, variadic_from: 4, wide: true}
     returns: {kind: count}
     terminates: [0]
     writes_only_arguments: true
@@ -5708,7 +5874,7 @@ functions:
     families: [bionic]
     roles: {0: source, 1: length, 2: count, 3: stream, 4: length}
     writes: {3: {length: unknown}}
-    returns: {kind: count}
+    returns: {kind: count, object_count: true}
     writes_only_arguments: true
     fortify: {checks: fwrite, object_size_argument: 4}
     citation: "bionic libc/include/bits/fortify/stdio.h __fwrite_chk (API 24): fwrite(buf, size, count, stream) with __bos0(buf) last"
@@ -5805,7 +5971,7 @@ functions:
     families: [bionic]
     roles: {0: destination, 1: source, 2: length, 3: length}
     writes: {0: {length: {argument: 2}, bound: at-most}}
-    returns: {kind: count}
+    returns: {kind: count, object_count: true}
     terminates: [0]
     writes_only_arguments: true
     fortify: {checks: strlcpy, object_size_argument: 3}
@@ -5815,7 +5981,7 @@ functions:
     families: [bionic]
     roles: {0: destination, 1: source, 2: length, 3: length}
     writes: {0: {length: {argument: 2}, bound: at-most}}
-    returns: {kind: count}
+    returns: {kind: count, object_count: true}
     terminates: [0]
     writes_only_arguments: true
     fortify: {checks: strlcat, object_size_argument: 3}

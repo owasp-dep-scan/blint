@@ -639,7 +639,7 @@ def detect_uninit_001(ctx: FunctionContext):
                             amount_value = common.value_at(read, length.argument)
                             amount = (
                                 amount_value.as_constant()
-                                if amount_value is not None
+                                if amount_value is not None and length.admits(amount_value)
                                 else None
                             )
                             if amount is not None:

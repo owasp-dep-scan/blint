@@ -185,7 +185,7 @@ parts of the binary the rules were run over and which they could not be.
 | `complete` | True when `not_assessed` is empty. |
 | `rules_run` | The ids of the rules run on this binary. Empty when no rule was selected or the binary was not assessed. |
 | `budget` | The two limits and the instructions the binary used. |
-| `mitigation_coverage` | The per-binary mitigation coverage ratios the engine pass recovered. When the binary has disassembly but no engine analyses the block reads `{"ratios": null, "not_determined": "...", "functions_disassembled": N}`; when there is neither, the key is `null`. A measured block also carries `functions_covered`. Each ratio has `state` (`measured`, `no_candidates` for an empty denominator, or `not_applicable`), `protected`, `out_of`, the first 64 `unprotected` risky functions by name, `unprotected_count` and `not_recovered` (denominator functions without a name). A `not_applicable` ratio (`return_protection` outside AArch64 and PowerPC, `landing_pads` on architectures with no landing-pad instruction and in COFF objects, `cfg` outside PE) has `null` counts and a `not_determined` reason instead of `0/N`. C runtime and compiler glue (`_start`, `_init`, `_fini`, `__libc_csu_init`, `frame_dummy`, the TM-clone helpers and the like, matched by exact name, so stripped binaries keep theirs) is outside every denominator and counted in `crt_glue_excluded`. `canary` counts functions that call the stack-check failure routine (`__stack_chk_fail`, `__stack_chk_fail_local`, `__security_check_cookie`; the failure-call name pattern also matches the `__GSHandlerCheck` routines), whether or not the guard load was recognised (segment slot, GOT or binding slot named `__stack_chk_guard`, the AArch64 thread-pointer slot, or `__security_cookie`), out of the functions whose frame holds an array (from the debug information) or whose frame address escapes, which is the compiler's own `-fstack-protector-strong` rule; without debug information the ratio carries `lower_bound: true` because only escaped frames could be counted. `fortify` is per function: the denominator is the functions that directly call a fortifiable libc function or its `__*_chk` form (each distinct callee once, indirect-call hints never), and a function is protected when at least one such callee is a `__*_chk` form; `landing_pads` counts functions that start with `endbr64`, `endbr32`, `bti` or `lpad` and, on AArch64, a `paciasp`/`pacibsp` first instruction or a landing-pad `hint`, out of the exported and address-taken functions (the note names what the denominator holds); `return_protection` counts non-leaf functions with a PAC sign and authenticate pair, an `x18` shadow-call-stack slot, or PowerPC `hashst`/`hashchk`, out of the non-leaf functions; `cfg` counts indirect calls through the guard dispatch pointer, out of all indirect calls in PE images; `stack_clash` counts large-frame functions with probes, out of the functions whose frame exceeds the probe interval. |
+| `mitigation_coverage` | The per-binary mitigation coverage ratios the engine pass recovered. When the binary has disassembly but no engine analyses the block reads `{"ratios": null, "not_determined": "...", "functions_disassembled": N}`; when there is neither, the key is `null`. A measured block also carries `functions_covered`. Each ratio has `state` (`measured`, `no_candidates` for an empty denominator, or `not_applicable`), `protected`, `out_of`, the first 64 `unprotected` risky functions by name, `unprotected_count` and `not_recovered` (denominator functions without a name). A `not_applicable` ratio (`return_protection` outside AArch64 and PowerPC, `landing_pads` on architectures with no landing-pad instruction and in COFF objects, `cfg` outside PE) has `null` counts and a `not_determined` reason instead of `0/N`. C runtime and compiler glue (`_start`, `_init`, `_fini`, `__libc_csu_init`, `frame_dummy`, the TM-clone helpers and the like, matched by exact name, so stripped binaries keep theirs) is outside every denominator and counted in `crt_glue_excluded`. `canary` counts functions that call the stack-check failure routine (`__stack_chk_fail`, `__stack_chk_fail_local`, `__security_check_cookie`; the failure-call name pattern also matches the `__GSHandlerCheck` routines), whether or not the guard load was recognised (segment slot, GOT or binding slot named `__stack_chk_guard`, the AArch64 thread-pointer slot, or `__security_cookie`), and functions that store the guard in the prologue, compare it with a new load of the guard and end in a trap or a routine that never returns, whose name the binary may not give, or that call the routine comparing the load configuration's cookie. The compared value counts as the guard only when it is loaded from a place known to hold it (a symbol, relocation or import named `__stack_chk_guard` or `__security_cookie`, the load configuration's cookie, or the thread slot `fs:0x28`, `gs:0x14` or `tpidr_el0 + 0x28`) or was combined with the frame address before it was stored; a program that saves a global of its own and stops when it changed is not counted. The count is taken out of the functions whose frame holds an array (from the debug information) or whose frame address escapes, which is the compiler's own `-fstack-protector-strong` rule; without debug information the ratio carries `lower_bound: true` because only escaped frames could be counted. `fortify` is per function: the denominator is the functions that directly call a fortifiable libc function or its `__*_chk` form (each distinct callee once, indirect-call hints never), and a function is protected when at least one such callee is a `__*_chk` form; `landing_pads` counts functions that start with `endbr64`, `endbr32`, `bti` or `lpad` and, on AArch64, a `paciasp`/`pacibsp` first instruction or a landing-pad `hint`, out of the exported and address-taken functions (the note names what the denominator holds); `return_protection` counts non-leaf functions with a PAC sign and authenticate pair, an `x18` shadow-call-stack slot, or PowerPC `hashst`/`hashchk`, out of the non-leaf functions; `cfg` counts indirect calls through the guard dispatch pointer, out of all indirect calls in PE images; `stack_clash` counts large-frame functions with probes, out of the functions whose frame exceeds the probe interval. A call to a stack probe helper such as `__chkstk` is a probe; in Windows code a run-time allocation that may be a page or larger puts its function in the denominator as well. |
 
 Reasons:
 
@@ -251,13 +251,10 @@ reason and no detector runs on it.
 Each rule claims specific architectures. An unclaimed architecture is
 recorded as not assessed for that rule. The default-on rules claim x86-64,
 AArch64 and ARM32; the rules that ship disabled keep the x86-64
-and AArch64 pair their gate measured first, except `BLINT-MS-INT-001`,
-`BLINT-MS-IDX-001` and `BLINT-MS-IDX-002`, which claim x86-64 only because
-on AArch64 at `-O0` the engine's branch narrowing does not reach a reloaded
-slot, so checked twins read as unchecked there. i386 and MIPS64 stay
+and AArch64 pair their gate measured first. i386 and MIPS64 stay
 unclaimed: i386 failed the gate in its measurement, and RISC-V 64 and
-MIPS64 have no hand-read precision sample. The engine pass itself runs on all six modelled
-architectures.
+MIPS64 have no hand-read precision sample. The engine pass itself runs on
+all six modelled architectures.
 
 | Rule | CWE | Confidence | Default | Precision (subset gate) |
 | ---- | --- | ---------- | ------- | ----------------------- |
@@ -732,12 +729,22 @@ where the same allocation reaches a copy. `calloc` and a checked
 length narrowed only from above reaching a size argument. `INT-003` reports
 a length truncated for an allocation and used whole for the copy.
 `IDX-001` reports a load or store whose proven index range leaves a frame
-or data object; `IDX-002` (low confidence) reports a loop index whose range
+or data object, a terminator written at the full count of a call that
+fills the object (`n = fread(b, 1, sizeof b, f); b[n] = 0`), and an index
+that is the unchecked length of a string the caller passed
+(`char b[16]; b[strlen(s)] = 0`); the length of the indexed string itself
+(`s[strlen(s)] = 0`) stays inside it; `IDX-002` (low confidence) reports a loop index whose range
 reaches exactly one past a verified object. `STACK-001` reports `alloca` or
 a variable-length array sized by a parameter or input with no dominating
-upper-bound compare. Disassembler fragment functions that start inside
-another function are skipped by these rules: their entry state proves
-nothing.
+upper-bound compare. An index counts as bounded by any comparison that
+excludes its negative values on the path that reaches the access: a signed test against zero, an unsigned
+comparison (`cmp w0, #9` with `b.hi`), a sign-bit test, a mask test, a
+conditional compare chain, or the same test made in a local helper the
+index was handed to. A bound on a register also holds for the frame slot
+it was loaded from or stored to, and for the register it was copied or
+offset from, until either changes. Disassembler fragment functions that
+start inside another function are skipped by these rules: their entry
+state proves nothing.
 
 ### Defects through helpers
 
@@ -763,7 +770,9 @@ is the measured string, or a `memcpy`, `memmove`, `strncpy` or
 `stpncpy` whose length is proven at least `strlen + 1`. A
 length-prefixed `malloc(len); memcpy(p, s, len)` writes no terminator
 and stays silent. `STR-002` walks the enumerated paths of a function: a
-buffer filled by `strncpy` at the whole of its proven extent, or by
+buffer filled by `strncpy` at the whole of its proven extent, by
+`_snprintf` or `_vsnprintf` (which write no terminator when the text does
+not fit) without a look at their result, or by
 `read`, `recv`, `recvfrom`, `pread` or `readlink`, then read as a
 string on that path (by `strlen` and its kin, or by a callee whose
 summary reads a string) with no terminating store of zero, no
@@ -893,14 +902,18 @@ so an exported helper called internally does not taint its local
 callers. `IDX-003` fires where an
 access's constant offset falls at or past the constant size of the
 heap allocation it walks from (`calloc` counts both arguments).
-`IDX-004` fires where an index from input can step below its object:
+`IDX-004` fires where an index from input can step below its object. An
+index computed from a parameter, such as a counter over the words of a
+byte length, counts only when the code treats it as signed (a sign
+extension or a signed branch); the parameter itself, scaled or moved by
+a constant, always counts. It stays silent after
 an unsigned dominating compare on the same value (matched across
 register moves, slot reloads and entry-register copies, including a
 flag-setting `subs` whose facts the engine did not keep), an unsigned
 remainder (an x86 `div` remainder register, the AArch64
 `udiv`/`mul`/`subs` reconstruction, or the magic-multiply
-`imul`/`shr` sequence), or a mask provably inside the object each
-suppress it. `INT-004` fires where a heap allocation size is built
+`imul`/`shr` sequence), or a mask provably inside the object.
+`INT-004` fires where a heap allocation size is built
 from input bytes with no dominating upper-bound compare; a pristine
 parameter size stays `INT-001`'s ground. `PTR-001` fires where a
 pointer value read from input bytes (a pointer-width load from
@@ -913,9 +926,9 @@ the flag, and a base that reaches a function-entry argument register
 is a parameter pointer, never a finding. `PTR-002` fires where a
 subtraction between pointers into different objects is used as a
 length or index. IDX-004, INT-004, PTR-001 and PTR-002 keep the
-x86-64 and AArch64 pair; INT-001, IDX-001 and IDX-002 claim x86-64
-only. `IDX-003` ships enabled and claims x86-64, AArch64 and ARM32; the
-others ship disabled on their measured precision.
+x86-64 and AArch64 pair, as do INT-001, IDX-001 and IDX-002. `IDX-003`
+ships enabled and claims x86-64, AArch64 and ARM32; the others ship
+disabled on their measured precision.
 
 ## The corpus gate
 
@@ -1246,8 +1259,19 @@ the arguments: a 64-bit argument takes an even-odd register pair (AAPCS32
 skips a register to align a pair) or two stack words, an AAPCS32
 doubleword on the stack is 8-aligned, a `char` or `short` argument is
 widened into a word, and whatever misses the registers reaches the stack,
-so argument position and register number are not the same thing. A
-function summarised from its own code names its positions by where they
+so argument position and register number are not the same thing.
+
+A convention says where a stack argument would sit, not whether a call has
+one: on Win64 the slot above the 32-byte home area is the fifth argument of
+one call and a local of the caller at the next. A stack slot is read as an
+argument when the callee's prototype has that parameter, when a local
+callee's summary uses the position, or, for a callee nothing describes,
+when a store through the stack pointer fills it for this call, the
+positions below it are filled as well, and the slot lies below every local
+of the function. A position past the last parameter of a function that is
+not variadic is never an argument.
+
+A function summarised from its own code names its positions by where they
 sit at its entry, a register and then one stack word after another, and
 the call site reads the same places, so the two sides agree whatever the
 prototype is. At an i386 tail jump the return address already sits at the
@@ -1265,8 +1289,13 @@ round trip gives back, stays. A register the prologue saves in the frame
 also stays, even when a write through an escaped frame address made the
 engine forget its save slot: losing that slot takes an overflow, which
 the checks report, and the engine gives every callee without a summary
-the same trust. The engine takes the ABI at its word that
-a callee changes its own incoming argument slots only for itself: a
+the same trust. A call to a stack probe (`__chkstk`, `___chkstk_ms`,
+`_alloca_probe`, `___chkstk_darwin`) changes only the registers its own
+contract names. In a PE image without symbols the helper is recognised
+from its code: a loop that walks one register down a page at a time and
+touches every page. The frame it probes, constant or computed, then counts
+with its full size, on ARM64 in units of 16 bytes. The engine takes the
+ABI at its word that a callee changes its own incoming argument slots only for itself: a
 caller does not read an outgoing argument slot back after the call
 without storing it again.
 
