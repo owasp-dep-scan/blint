@@ -1,0 +1,61 @@
+AGENTS.md
+  s_69ed22fbfa7b93::t_a2db9779ef0f9f 32
+blint/lib/absint.py
+  s_69ed22fbfa7b93::t_58aa3df673c726 32-36,88,90-91,4665-4759,4765,4775-4780,4782-4787,4876,4894-4898,4908,4910-4915,4919,4956-4962,4964-4965,5022,5046,5435,5496,5768-5770,5779,5798,6259-6270
+blint/lib/cache.py
+  s_69ed22fbfa7b93::t_1b55b8594985db 129-133
+blint/lib/cfg.py
+  s_69ed22fbfa7b93::t_e7a489f9415c6e 102-109
+blint/lib/disassembler.py
+  s_69ed22fbfa7b93::t_d20cfafcabdaee 61,5019-5021,5850-5851
+blint/lib/landing_pads.py
+  s_69ed22fbfa7b93::t_466217a2c69ca0 1-438
+blint/lib/memsafe/cfa.py
+  s_69ed22fbfa7b93::t_d44e406d9b3926 30-31,139-152,177-179,372-420,431,473,483,507,539,541-551,564
+docs/DISASSEMBLE.md
+  s_69ed22fbfa7b93::t_b775bdfa4d604a 98-101,136-155
+docs/METADATA.md
+  s_69ed22fbfa7b93::t_da378f65d96337 343,1317-1320
+tests/data/landing-pads/README.md
+  s_69ed22fbfa7b93::t_76238fd347ae59 1-27
+tests/data/landing-pads/build.sh
+  s_69ed22fbfa7b93::t_388397abaea6c6 1-51
+tests/data/landing-pads/lpstart-aarch64.s
+  s_69ed22fbfa7b93::t_a267c90b01e19e 1-76
+tests/data/landing-pads/lpstart-x86_64.s
+  s_69ed22fbfa7b93::t_4bee94e33c0a55 1-73
+tests/data/landing-pads/pads.cpp
+  s_69ed22fbfa7b93::t_a9584a81938b7d 1-156
+tests/data/landing-pads/truth.py
+  s_69ed22fbfa7b93::t_408edc4c60eece 1-172
+tests/data/landing-pads/truth/aarch64-clang-O0.json
+  s_69ed22fbfa7b93::t_63e2cce02f0d9e 1-30
+tests/data/landing-pads/truth/aarch64-gcc-O2.json
+  s_69ed22fbfa7b93::t_c509426760a46a 1-20
+tests/data/landing-pads/truth/x86_64-clang-O2.json
+  s_69ed22fbfa7b93::t_5cb3403e77e309 1-36
+tests/data/landing-pads/truth/x86_64-gcc-O2-noncall.json
+  s_69ed22fbfa7b93::t_c7932105bb95eb 1-30
+tests/data/landing-pads/truth/x86_64-gcc-O2.json
+  s_69ed22fbfa7b93::t_b7687151d33dc9 1-21
+tests/data/landing-pads/truth/x86_64-lpstart.json
+  s_69ed22fbfa7b93::t_497417fb07a191 1-4
+tests/test_landing_pads.py
+  s_69ed22fbfa7b93::t_997718676ff3c8 1-568
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c2f81a3c95a4041c60fc249b219d6c5ff593af51",
+  "prompts": {},
+  "sessions": {
+    "s_69ed22fbfa7b93": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a695b614-37c6-4f68-8bb4-fb8b6f2cabf8",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
