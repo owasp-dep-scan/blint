@@ -292,11 +292,13 @@ def test_fortify_ratio_separates_the_levels_from_the_baseline():
 
 @pytest.mark.needs_disassembler
 def test_landing_pads_cover_the_address_taken_functions_on_cet():
+    # The relocated handler table names handle_text and handle_binary, and
+    # _start loads the address of main.
     cet = _coverage_ratios("zig-x86_64-cet-full")
-    assert cet["landing_pads"]["out_of"] == 2
-    assert cet["landing_pads"]["protected"] == 2
+    assert cet["landing_pads"]["out_of"] == 3
+    assert cet["landing_pads"]["protected"] == 3
     baseline = _coverage_ratios("zig-x86_64-baseline")
-    assert baseline["landing_pads"]["out_of"] == 2
+    assert baseline["landing_pads"]["out_of"] == 3
     assert baseline["landing_pads"]["protected"] == 0
 
 

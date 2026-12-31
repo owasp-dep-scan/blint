@@ -17,12 +17,14 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import lief
 import pytest
 
 TESTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TESTS.parent))
 
 from blint.lib.binary import parse
+from blint.lib.memsafe.address_taken import address_taken_functions
 from blint.lib.memsafe.coverage import (
     coverage_for_function,
     is_crt_glue,
@@ -158,7 +160,7 @@ def test_inapplicable_ratios_are_not_zero_over_n():
 
 def _facts(**over) -> dict:
     base = {
-        "name": "f", "crt_glue": False, "canary_protected": None, "canary_risky": False,
+        "name": "f", "address": 0x1000, "crt_glue": False, "canary_protected": None, "canary_risky": False,
         "fortified_calls": 0, "fortifiable_calls": 0, "landing_pad": False,
         "non_leaf": True, "return_protected": False, "guarded_indirect_calls": 0,
         "indirect_calls": 0, "stack_clash_risky": False, "stack_clash_probed": False,
@@ -168,23 +170,157 @@ def _facts(**over) -> dict:
 
 
 def test_cfg_separates_pe_without_indirect_calls_from_other_formats():
-    pe = summarize_coverage([_facts()], exported_names=set(), address_taken=0, arch="x86_64", format="pe")
+    pe = summarize_coverage([_facts()], indirect_targets=set(), arch="x86_64", format="pe")
     assert pe["ratios"]["cfg"]["state"] == "no_candidates"
     assert pe["ratios"]["cfg"]["out_of"] == 0
     pe = summarize_coverage(
         [_facts(indirect_calls=3, guarded_indirect_calls=2)],
-        exported_names=set(), address_taken=0, arch="x86_64", format="pe",
+        indirect_targets=set(), arch="x86_64", format="pe",
     )
     assert (pe["ratios"]["cfg"]["protected"], pe["ratios"]["cfg"]["out_of"]) == (2, 3)
-    elf = summarize_coverage([_facts()], exported_names=set(), address_taken=0, arch="x86_64", format="elf")
+    elf = summarize_coverage([_facts()], indirect_targets=set(), arch="x86_64", format="elf")
     assert elf["ratios"]["cfg"]["state"] == "not_applicable"
 
 
 def test_landing_pads_not_applicable_without_a_landing_pad_instruction():
-    block = summarize_coverage([_facts()], exported_names={"f"}, address_taken=0, arch="arm32", format="elf")
+    block = summarize_coverage([_facts()], indirect_targets={0x1000}, arch="arm32", format="elf")
     assert block["ratios"]["landing_pads"]["state"] == "not_applicable"
-    block = summarize_coverage([_facts()], exported_names={"f"}, address_taken=0, arch="x86_64", format="elf")
+    block = summarize_coverage([_facts()], indirect_targets={0x1000}, arch="x86_64", format="elf")
     assert block["ratios"]["landing_pads"]["state"] == "measured"
+
+
+# --------------------------------------------------- address-taken functions
+#
+# The expected names come from the sources (each function is called what is
+# done with its address) and from the compilers' -S output; the addresses of
+# the stripped file come from llvm-nm on the same build before stripping. See
+# tests/data/elf-address-taken/README.md.
+
+ADDRESS_TAKEN = TESTS / "data" / "elf-address-taken"
+BY_TABLE = {"by_table_a", "by_table_b", "by_table_c"}
+BY_CODE = {"by_argument", "by_store", "by_compare"}
+
+
+def _taken(name: str, arch: str):
+    """(AddressTaken, function names by address) without the engine pass."""
+    path = str(ADDRESS_TAKEN / name)
+    records = {int(r["address"], 16): r for r in parse(path, True)["disassembled_functions"].values()}
+    taken = address_taken_functions(lief.parse(path), arch, records, {})
+    return taken, {start: record["name"] for start, record in records.items()}
+
+
+@pytest.mark.needs_disassembler
+@pytest.mark.parametrize(
+    "name,arch,table_source,main_source",
+    [
+        # How the start file refers to main: glibc 2.39 loads its address with
+        # lea or mov on x86-64, reads a relocated word on i386, and calls it
+        # directly in the position-fixed AArch64 start file.
+        ("x86_64/gcc-pie-full", "x86_64", "relocations", "instructions"),
+        ("x86_64/clang-nopie-none", "x86_64", "data", "instructions"),
+        ("x86_64/gcc-m32-pie-full", "i386", "relocations", "relocations"),
+        ("aarch64/gcc-nopie-standard", "aarch64", "data", None),
+    ],
+)
+def test_address_taken_functions_by_source(name, arch, table_source, main_source):
+    taken, names = _taken(name, arch)
+    expected = {"relocations": set(), "data": set(), "instructions": set(BY_CODE)}
+    expected[table_source] |= BY_TABLE
+    if main_source:
+        expected[main_source].add("main")
+    for source, functions in expected.items():
+        assert {names[start] for start in getattr(taken, source)} == functions, source
+    # never_taken, never_taken_tail, never_taken_switch, dispatch and
+    # exported_direct are only called or jumped to; frame_dummy and
+    # __do_global_dtors_aux stand in the initializer arrays.
+    assert taken.counts() == {
+        "functions": 6 + bool(main_source),
+        **{source: len(functions) for source, functions in expected.items()},
+    }
+
+
+@pytest.mark.needs_disassembler
+def test_jump_table_entries_of_a_stripped_file_are_not_address_taken():
+    taken, names = _taken("x86_64/gcc-nopie-full-stripped", "x86_64")
+    assert taken.data == {0x4007E0, 0x4007F0, 0x400800}
+    assert taken.instructions == {0x400620, 0x400810, 0x400830, 0x400840}
+    # The last word of the jump table is the start of never_taken_switch.cold,
+    # which the unwind information lists as a function.
+    assert names[0x400610] == "sub_400610"
+
+
+@pytest.mark.needs_disassembler
+def test_numbers_that_equal_a_function_start():
+    taken, names = _taken("x86_64/gcc-number-STORED", "x86_64")
+    assert {names[start] for start in taken.addresses} == {"main"}
+    # A number in an argument register is encoded like a pointer.
+    taken, names = _taken("x86_64/gcc-number-AS_ARGUMENT", "x86_64")
+    assert {names[start] for start in taken.addresses} == {"main", "victim"}
+
+
+@pytest.mark.needs_disassembler
+def test_landing_pad_ratio_counts_address_taken_functions():
+    pads = _block(ADDRESS_TAKEN / "x86_64" / "gcc-pie-full")["ratios"]["landing_pads"]
+    assert (pads["protected"], pads["out_of"], pads["unprotected"]) == (7, 7, [])
+    assert pads["address_taken"] == {
+        "functions": 7, "relocations": 3, "data": 0, "instructions": 4,
+    }
+    assert pads["denominator_note"] == "exported and address-taken functions"
+    mixed = _block(ADDRESS_TAKEN / "x86_64" / "gcc-mixed-full")["ratios"]["landing_pads"]
+    assert (mixed["protected"], mixed["out_of"], mixed["unprotected"]) == (7, 8, ["asm_helper"])
+    none = _block(ADDRESS_TAKEN / "x86_64" / "clang-nopie-none")["ratios"]["landing_pads"]
+    assert (none["protected"], none["out_of"]) == (0, 7)
+    arm = _block(ADDRESS_TAKEN / "aarch64" / "gcc-nopie-standard")["ratios"]["landing_pads"]
+    assert (arm["protected"], arm["out_of"]) == (6, 6)
+
+
+def _built(assembly: str, arch: str, *, size: int = 4, start: int = 0x10000, fixed: bool = False) -> set[int]:
+    from blint.lib.memsafe.address_taken import _built_addresses
+    from blint.lib.memsafe.isa.decode import parse_instructions
+
+    lines = assembly.strip().split("\n")
+    items = [(line.strip(), start + size * index, size, b"") for index, line in enumerate(lines)]
+    return set(_built_addresses(parse_instructions(items, arch=arch), arch, fixed=fixed, got=None))
+
+
+def test_two_instruction_addresses():
+    # adrp gives the page of the instruction plus 0x2000, add the rest.
+    assert _built("adrp x0, #8192\nadd x0, x0, #0x340", "aarch64") == {0x12340}
+    # A conditional branch in between leaves the page in the register.
+    assert _built("adrp x0, #8192\ncbz x1, #16\nadd x2, x0, #0x340", "aarch64") == {0x12340}
+    # An overwritten register, a call and code reached from elsewhere do not.
+    assert _built("adrp x0, #8192\nmov x0, x1\nadd x0, x0, #0x340", "aarch64") == set()
+    assert _built("adrp x0, #8192\nbl #64\nadd x0, x0, #0x340", "aarch64") == set()
+    assert _built("adrp x0, #8192\nret\nadd x0, x0, #0x340", "aarch64") == set()
+    assert _built("adrp x19, #8192\nbl #64\nadd x0, x19, #0x340", "aarch64") == {0x12340}
+    assert _built("auipc a0, 2\naddi a0, a0, 832", "riscv64") == {0x12340}
+    assert _built("lui a0, 18\naddi a0, a0, 832", "riscv64") == {0x12340}
+
+
+def test_x86_operands_that_can_hold_an_address():
+    # 0x10000 + 7 + 0x2339 for the instruction-relative form.
+    assert _built("lea rdi, [rip + 9017]", "x86_64", size=7) == {0x12340}
+    assert _built("mov edi, 74560", "x86_64", fixed=True) == {0x12340}
+    assert _built("cmp rdi, 74560", "x86_64", fixed=True) == {0x12340}
+    assert _built("push 74560", "i386", fixed=True) == {0x12340}
+    # Position-independent code has no absolute addresses in its operands.
+    assert _built("mov edi, 74560", "x86_64") == set()
+    # Arithmetic, 32-bit variables and direct branches.
+    for line in ("add edi, 74560", "mov dword ptr [rsp], 74560", "cmp edi, 74560", "and rax, 74560"):
+        assert _built(line, "x86_64", fixed=True) == set(), line
+    assert _built("call 9019", "x86_64", size=5, fixed=True) == set()
+
+
+def test_functions_are_told_apart_by_address_not_by_name():
+    # Two static functions called init, of which only the second is exported
+    # or address-taken, and the first has the landing pad.
+    facts = [_facts(name="init", landing_pad=True), _facts(name="init", address=0x2000)]
+    pads = summarize_coverage(facts, indirect_targets={0x2000}, arch="x86_64", format="elf")
+    pads = pads["ratios"]["landing_pads"]
+    assert (pads["protected"], pads["out_of"], pads["unprotected"]) == (0, 1, ["init"])
+    both = summarize_coverage(facts, indirect_targets={0x1000, 0x2000}, arch="x86_64", format="elf")
+    both = both["ratios"]["landing_pads"]
+    assert (both["protected"], both["out_of"], both["unprotected_count"]) == (1, 2, 1)
 
 
 # --------------------------------------------------------------- fortify
@@ -236,8 +372,8 @@ def test_glue_is_outside_every_denominator():
         name="_init", crt_glue=True, canary_risky=True, fortifiable_calls=1,
         stack_clash_risky=True,
     )
-    own = _facts(name="work", canary_risky=True, canary_protected=True)
-    block = summarize_coverage([glue, own], exported_names={"_init", "work"}, address_taken=0, arch="x86_64", format="elf")
+    own = _facts(name="work", address=0x2000, canary_risky=True, canary_protected=True)
+    block = summarize_coverage([glue, own], indirect_targets={0x1000, 0x2000}, arch="x86_64", format="elf")
     ratios = block["ratios"]
     assert ratios["canary"]["out_of"] == 1
     assert ratios["fortify"]["out_of"] == 0

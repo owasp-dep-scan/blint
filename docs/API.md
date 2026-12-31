@@ -270,7 +270,7 @@ dep-scan files named below are where each field is read on dep-scan's
   `control_flow_guard`, `cet_ibt`, `cet_shadow_stack`, `fortified`),
   `security_properties_gaps`, and the `memory_safety` facts block
   (`sanitizers`, `cfi`, `fortify` with `status`, `cet` with `ibt` and
-  `shstk`, `stack_clash_protection` with `status`). It also reads the
+  `shstk` (and `instructions`, which dep-scan does not read), `stack_clash_protection` with `status`). It also reads the
   names in `functions[]`, `symtab_symbols[]` and `dynamic_symbols[]` for
   the symbol digest. The digest dep-scan writes (`binary-facts.json`) is
   read again by `packages/analysis-lib/src/analysis_lib/evidence/adapters/blint.py`.

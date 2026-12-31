@@ -431,7 +431,7 @@
       "additionalProperties": false
     },
     "mitigationRatio": {
-      "description": "One per-binary mitigation ratio (canary, fortify, landing_pads, return_protection, cfg, stack_clash), from summarize_coverage in blint/lib/memsafe/coverage.py. measured counts are real, possibly zero; no_candidates means the denominator was empty. The note fields are added per ratio: lower_bound and lower_bound_reason on canary when no debug information named the frame arrays, denominator_note on landing_pads.",
+      "description": "One per-binary mitigation ratio (canary, fortify, landing_pads, return_protection, cfg, stack_clash), from summarize_coverage in blint/lib/memsafe/coverage.py. measured counts are real, possibly zero; no_candidates means the denominator was empty. The note fields are added per ratio: lower_bound and lower_bound_reason on canary when no debug information named the frame arrays, denominator_note and address_taken on landing_pads.",
       "type": "object",
       "properties": {
         "state": {"type": "string", "enum": ["measured", "no_candidates"]},
@@ -463,7 +463,19 @@
         },
         "denominator_note": {
           "type": "string",
-          "description": "landing_pads only: exported and address-taken functions, or exported functions when the relocations gave no address-taken set."
+          "description": "landing_pads only: exported and address-taken functions, or exported functions when no function's address is taken."
+        },
+        "address_taken": {
+          "type": "object",
+          "properties": {
+            "functions": {"type": "integer", "minimum": 0},
+            "relocations": {"type": "integer", "minimum": 0},
+            "data": {"type": "integer", "minimum": 0},
+            "instructions": {"type": "integer", "minimum": 0}
+          },
+          "required": ["functions", "relocations", "data", "instructions"],
+          "additionalProperties": false,
+          "description": "landing_pads of ELF files only: the functions whose address is taken, and how many of them a relocation, a data word of a position-fixed executable or an instruction names. One found in two places counts in both. The functions the linker and the C runtime start files add are not counted."
         }
       },
       "required": [
@@ -856,13 +868,54 @@
       "additionalProperties": false
     },
     "cetFact": {
-      "description": "The x86 ELF CET bits of the GNU property note, from _decode_x86_cet in blint/lib/binary_elf.py. A note absent or without the bits reports false, not unknown.",
+      "description": "The x86 ELF CET bits of the GNU property note, from _decode_x86_cet in blint/lib/binary_elf.py, and the landing pads in the code. A note absent or without the bits reports false, not unknown.",
       "type": "object",
       "properties": {
         "ibt": {"type": "boolean"},
-        "shstk": {"type": "boolean"}
+        "shstk": {"type": "boolean"},
+        "instructions": {"$ref": "#/$defs/x86CetInstructions"}
       },
-      "required": ["ibt", "shstk"],
+      "required": ["ibt", "shstk", "instructions"],
+      "additionalProperties": false
+    },
+    "x86CetInstructions": {
+      "description": "Instruction evidence for x86 CET, from parse_x86_cet_instructions or its not-determined placeholder. Every value is null while the status is not determined.",
+      "type": "object",
+      "properties": {
+        "status": {"type": "string", "enum": ["measured", "not determined"]},
+        "function_count": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "Disassembled functions, without the PLT."
+        },
+        "landing_pad_function_count": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "Those that start with endbr64 or endbr32."
+        },
+        "pointer_only_function_count": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "Those that no direct call or jump reaches, without the functions of the C runtime start files."
+        },
+        "pointer_only_landing_pad_count": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "The pointer-only functions that start with a landing pad."
+        },
+        "code_has_landing_pads": {
+          "type": ["boolean", "null"],
+          "description": "Whether more than half of the pointer-only functions start with a landing pad."
+        }
+      },
+      "required": [
+        "status",
+        "function_count",
+        "landing_pad_function_count",
+        "pointer_only_function_count",
+        "pointer_only_landing_pad_count",
+        "code_has_landing_pads"
+      ],
       "additionalProperties": false
     },
     "branchProtectionInstructions": {

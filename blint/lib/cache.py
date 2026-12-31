@@ -130,6 +130,7 @@ from blint.logger import LOG
 # 22: with --disassemble, cfg.jump_tables and the edges, blocks and counts
 #     that follow from them: bounds proven on 8- and 16-bit registers carry
 #     through zero extensions, and jumps with a notrack prefix are read.
+#     On x86 ELF files, memory_safety.cet.instructions.
 CACHE_SCHEMA_VERSION = 22
 DEFAULT_MAX_CACHE_BYTES = 1024 * 1024 * 1024
 # Parse results without a recognized binary_type are not stored: an
