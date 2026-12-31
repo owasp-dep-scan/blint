@@ -719,6 +719,132 @@ def _high_proven_past(ptr, high: int, width: int, end: int, start: int = 0) -> b
     return _caller_controlled(ptr) or high - start < _WIDENED_HIGH
 
 
+def _reaching_writers(ctx, index: int, family: str) -> list[int | None]:
+    """The instructions whose result ``family`` can hold before ``index``, None for the function's entry."""
+    fx = ctx.analysis.fixed_point
+    found: list[int | None] = []
+    seen = set()
+    pending = [(fx.block_of(fx.instructions[index].address), index)]
+    while pending:
+        block, end = pending.pop()
+        if block is None or (block, end) in seen:
+            continue
+        seen.add((block, end))
+        ctx.budget.charge(1)
+        for at in range(end - 1, fx.blocks[block][0] - 1, -1):
+            if any(reg.family == family for reg in fx.instructions[at].regs_written):
+                found.append(at)
+                break
+        else:
+            before = fx.predecessors.get(block, ())
+            if not before:
+                found.append(None)
+            pending.extend((previous, fx.blocks[previous][1] + 1) for previous in before)
+    return found
+
+
+def _type_limit(ctx, index: int, family: str, depth: int = 8, wide: bool = False) -> tuple[int | None, bool] | None:
+    """The upper end that the types of a computation give ``family`` before ``index``.
+
+    A conversion to an 8-bit or 16-bit type gives one, and with ``wide`` so
+    does a 32-bit register. Returns that number (None when there is none)
+    and whether arithmetic made the value. The whole result is None when a
+    mask the program chose limits the value, or when the definitions differ.
+    """
+    limits = {
+        (None, False) if at is None else _defined_type_limit(ctx, at, depth, wide) if depth else None
+        for at in _reaching_writers(ctx, index, family)
+    }
+    return limits.pop() if len(limits) == 1 else None
+
+
+def _defined_type_limit(ctx, index: int, depth: int, wide: bool) -> tuple[int | None, bool] | None:
+    """``_type_limit`` of the result of one instruction."""
+    fx = ctx.analysis.fixed_point
+    ins = fx.instructions[index]
+    name = ins.mnemonic
+    word = (1 << 32) - 1
+    results = [reg.width for reg in ins.regs_written if not reg.implicit]
+    unknown = word if wide and results == [32] else None
+    if ins.memory:
+        return unknown, False
+    sources = [reg for reg in ins.regs_read if not reg.implicit]
+    numbers = [int(imm.value) for imm in ins.immediates]
+    product = name in ("mul", "umull", "imul")
+    quotient = name in ("shr", "lsr")
+    if product and len(sources) == 2:
+        # One factor may be a constant in a register.
+        state = state_before(fx, ins.address)
+        for reg, other in (sources, sources[::-1]):
+            held = state.registers.get(reg.family) if state is not None else None
+            factor = held.as_constant() if isinstance(held, Value) else None
+            if factor is not None:
+                numbers, sources = [factor], [other]
+                break
+    if len(sources) != 1:
+        return unknown, True
+    source = sources[0]
+    kept = None
+    if name == "movzx":
+        kept = source.width
+    elif name in ("uxtb", "uxth"):
+        kept = 8 if name == "uxtb" else 16
+    elif name == "ubfx" and len(numbers) == 2 and sum(numbers) in (8, 16):
+        # The upper bits of the narrow type, shifted down.
+        kept = numbers[1]
+    elif name in ("and", "ands") and numbers:
+        if numbers[-1] not in (0xFF, 0xFFFF):
+            return None
+        kept = numbers[-1].bit_length()
+    # How far a quotient reaches depends on the type of the dividend, which a
+    # division by a constant multiplies before it shifts.
+    below = _type_limit(ctx, index, source.family, depth - 1, quotient or wide and (product or name == "mov"))
+    if below is None:
+        return None
+    high, computed = below
+    if high is None and source.width == 32 and (quotient or wide):
+        high = word
+    if kept is not None:
+        full = (1 << kept) - 1
+        return full if high is None else min(high, full), computed
+    if name == "mov" and source.width >= 32:
+        return high, computed
+    if high is not None and len(numbers) == 1 and numbers[0] >= 0:
+        if quotient:
+            return high >> numbers[0], True
+        if product:
+            return high * numbers[0], True
+    return unknown, True
+
+
+def _only_a_type_limits(ctx, ins, ptr) -> bool:
+    """Whether the upper end of an access range is no more than what a narrow type can hold.
+
+    ``(uint16_t)(n - 100 * q)`` reads as 0 to 65535 when the engine cannot
+    relate ``q`` to ``n``. Neither a comparison nor a constant of the program
+    gave that end, so it does not show that the index gets there. An index
+    that the caller passes as a narrow number does reach every value of it.
+    """
+    fx = ctx.analysis.fixed_point
+    state = state_before(fx, ins.address)
+    if state is None:
+        return False
+    for mem in ins.memory:
+        reg = mem.index or mem.offset_register
+        if reg is None or reg.implicit or mem.base is None:
+            continue
+        base, held = state.registers.get(mem.base.family), state.register_reading(reg.family, reg.width)
+        if not isinstance(base, Pointer) or base.offset.as_constant() is None or not isinstance(held, Value):
+            continue
+        reading = held.unsigned_reading()
+        limit = _type_limit(ctx, fx.index_of[ins.address], reg.family)
+        if reading is None or limit is None or limit[0] is None:
+            continue
+        high, computed = limit
+        return reading[1] >= high and (computed or not _caller_controlled(ptr))
+    return False
+
+
 def _access_range(ptr):
     """(low, high) byte range of a pointer offset, signed reading preferred."""
     signed = ptr.offset.signed_reading()
@@ -881,12 +1007,15 @@ def _object_span(ctx, ptr, low, *, computed: bool = False, width: int | None = N
             # unsafe.Add or a pointer arithmetic offset folded into a
             # lea). A wide vector store is the compiler initialising an
             # unnamed stack temporary, not a scalar out-of-bounds access.
+            # The debug information does not list every local. Past the
+            # padding that aligns the next local to a pointer, the address
+            # is more likely in one of those than past the listed one.
             below = [
                 obj
                 for obj in ctx.frame.objects
                 if obj.extent is not None
                 and obj.name is not None
-                and obj.start + obj.extent <= offset
+                and 0 <= offset - (obj.start + obj.extent) < ctx.frame.pointer_bytes
             ]
             if below:
                 near = max(below, key=lambda obj: (obj.start + obj.extent, obj.start))
@@ -953,7 +1082,7 @@ def detect_idx_001(ctx: FunctionContext):
         past = _high_proven_past(ptr, high, width, start + total, start)
         end = start + total
         neighbours = _pair_of_locals(ctx, ins, ptr, end) or (is_write and _spans_two_locals(ctx, ptr, end, width))
-        if not before and (not past or neighbours):
+        if not before and (not past or neighbours or _only_a_type_limits(ctx, ins, ptr)):
             continue
         if ins.address in seen:
             continue
@@ -1079,7 +1208,7 @@ def detect_idx_002(ctx: FunctionContext):
         if obj is None:
             continue
         start, total, verified = obj
-        if not verified or low < start or high != start + total:
+        if not verified or low < start or high != start + total or _only_a_type_limits(ctx, ins, ptr):
             continue
         seen.add(ins.address)
         trace = common.make_trace(

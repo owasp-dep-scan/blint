@@ -13,6 +13,8 @@ The driver cases assemble a small function with the real assembler and
 run the analysis over the decoded instructions.
 """
 
+from types import SimpleNamespace
+
 import lief
 import pytest
 
@@ -22,7 +24,8 @@ from blint.lib.cfg import build_function_cfg
 from blint.lib.debuginfo.reader import read_debug_info
 from blint.lib.disassembler import Nyxstone
 from blint.lib.memsafe.cfa import CallFrameInfo, read_call_frame_info
-from blint.lib.memsafe.domain import ValueKind
+from blint.lib.memsafe.detectors import intidx_rules
+from blint.lib.memsafe.domain import ValueKind, constant
 from blint.lib.memsafe.driver import analyze_cfg
 from blint.lib.memsafe.engine import analyze_function, call_names_for_binary
 from blint.lib.memsafe.frames import (
@@ -35,7 +38,8 @@ from blint.lib.memsafe.frames import (
 )
 from blint.lib.memsafe.isa import decode_function_bytes
 from blint.lib.memsafe.isa.structured import decode_binary_function
-from blint.lib.memsafe.state import AbstractState
+from blint.lib.memsafe.runner import analyze_binary
+from blint.lib.memsafe.state import AbstractState, Pointer, Region, RegionKind
 from blint.lib.memsafe.transfer import TransferContext
 from tests.memsafe_frame_truth import DwarfFile, frame_locals, short_bounds
 
@@ -670,3 +674,64 @@ def test_an_inlined_local_reads_its_name_type_and_line_through_its_origin():
     # location list is kept, the first one is the frame location.
     (v,) = [v for v in info.variables if v.function == "outer" and v.name == "v" and v.decl_line == 11]
     assert len(v.locations) == 3 and v.frame == v.locations[0]
+
+
+def out_of_bounds(path):
+    """The functions IDX-001 reports in one file."""
+    report = analyze_binary(path, parse(path, True), rules="BLINT-MS-IDX-001", min_confidence="low")
+    return {finding.function.name for finding in report.findings}
+
+
+@pytest.mark.parametrize("build", BUILDS)
+def test_an_index_that_only_its_type_limits_is_not_out_of_bounds(build):
+    # two_digits and millions reach past the table only if the number they
+    # are given does, which nothing in them shows.
+    assert not out_of_bounds(f"{FIXTURE_DIR}/{build}/digits.so") & {"two_digits", "millions"}
+
+
+@pytest.mark.parametrize("build", BUILDS)
+def test_an_index_with_a_limit_past_the_table_is_out_of_bounds(build):
+    # A mask of 127 and a comparison with 300, for a table of 100.
+    assert {"masked", "compared"} <= out_of_bounds(f"{FIXTURE_DIR}/{build}/digits.so")
+
+
+@pytest.mark.parametrize("build", BUILDS[1:])
+def test_an_unchecked_narrow_parameter_is_out_of_bounds(build):
+    # Every value of a uint8_t can arrive. The x86-64 build at -O0 keeps the
+    # number in a byte slot, which carries no range.
+    assert "narrow_parameter" in out_of_bounds(f"{FIXTURE_DIR}/{build}/digits.so")
+
+
+@pytest.mark.parametrize(
+    ("offset", "found"),
+    [
+        # a[4] of int a[4] at -32, and the four bytes past it.
+        (-16, (-32, 16, True)),
+        (-12, (-32, 16, True)),
+        (-9, (-32, 16, True)),
+        # The next aligned slot belongs to a local the debug information
+        # does not list.
+        (-8, None),
+    ],
+)
+def test_an_address_past_a_local_stepped_out_of_it_only_next_to_it(offset, found):
+    local = SimpleNamespace(start=-32, extent=16, name="a")
+    frame = SimpleNamespace(
+        objects=[local],
+        dwarf_locals=[(-32, 16, "a", None)],
+        pointer_bytes=8,
+        verified_object_containing=lambda _offset: None,
+        object_at_offset=lambda _offset: None,
+        object_containing=lambda _offset: None,
+    )
+    ctx = SimpleNamespace(frame=frame)
+    ptr = Pointer(Region(RegionKind.FRAME), constant(offset % 2**64, 64))
+    assert intidx_rules._object_span(ctx, ptr, offset, computed=True, width=1) == found
+
+
+def test_an_unlisted_local_is_not_past_the_nearest_listed_one():
+    # fmt.(*pp).handleMethods reaches locals 324 to 532 bytes above the one
+    # listed below them. badUnsafeAdd writes arr[20] of a [16]byte.
+    reported = out_of_bounds("tests/data/memory-safety/bin/go/linux-amd64/noopt/gofixtures")
+    assert "main.badUnsafeAdd" in reported
+    assert "fmt.(*pp).handleMethods" not in reported

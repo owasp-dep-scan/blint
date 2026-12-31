@@ -297,7 +297,7 @@ all six modelled architectures.
 | `BLINT-MS-INT-001` | 190, 680 | medium | off | 64% (28 findings) |
 | `BLINT-MS-INT-002` | 195 | medium | off | 100% (10 findings) |
 | `BLINT-MS-INT-003` | 197 | medium | off | 100% (6 findings) |
-| `BLINT-MS-IDX-001` | 129, 787, 125 | medium | off | 66% (56 findings) |
+| `BLINT-MS-IDX-001` | 129, 787, 125 | medium | off | 86% (43 findings) |
 | `BLINT-MS-IDX-002` | 193 | low | off | no findings on the subset |
 | `BLINT-MS-STACK-001` | 789, 770 | medium | off | 67% (42 findings) |
 
@@ -733,8 +733,11 @@ or data object, a terminator written at the full count of a call that
 fills the object (`n = fread(b, 1, sizeof b, f); b[n] = 0`), and an index
 that is the unchecked length of a string the caller passed
 (`char b[16]; b[strlen(s)] = 0`); the length of the indexed string itself
-(`s[strlen(s)] = 0`) stays inside it; `IDX-002` (low confidence) reports a loop index whose range
-reaches exactly one past a verified object. `STACK-001` reports `alloca` or
+(`s[strlen(s)] = 0`) stays inside it. `IDX-002` (low confidence) reports a
+loop index whose range reaches exactly one past a verified object. Neither
+reports a computed index whose upper end is only what its type can hold, such
+as `(uint16_t)(n - 100 * q)`; a mask or comparison in the code still counts
+as a limit, and an unchecked parameter is still reported. `STACK-001` reports `alloca` or
 a variable-length array sized by a parameter or input with no dominating
 upper-bound compare. An index counts as bounded by any comparison that
 excludes its negative values on the path that reaches the access: a signed test against zero, an unsigned
