@@ -13,6 +13,7 @@ import re
 import warnings
 import zlib
 from collections import defaultdict
+from typing import Any
 
 import lief
 import orjson
@@ -802,6 +803,11 @@ def _default_confidence_for_kind(kind: str) -> str:
     return "high" if kind == "direct" else "medium" if kind == "tailcall" else "low"
 
 
+# The ``dotnet_dependencies_source`` of a deps.json read out of a single-file
+# bundle.
+DEPS_SOURCE_BUNDLE = "single_file_bundle"
+
+
 def parse_overlay(parsed_obj: lief.Binary) -> dict[str, dict]:
     """
     Parse the overlay section to extract dotnet dependencies
@@ -885,6 +891,13 @@ def read_sibling_deps_json(exe_file: str) -> dict:
     if isinstance(decoded, dict) and isinstance(decoded.get("libraries"), dict) and decoded.get("libraries"):
         return decoded
     return {}
+
+
+def attach_bundle_deps_json(metadata: dict, deps: dict) -> None:
+    """Store the deps.json a single-file bundle embeds, naming its source."""
+    if deps:
+        metadata["dotnet_dependencies"] = deps
+        metadata["dotnet_dependencies_source"] = DEPS_SOURCE_BUNDLE
 
 
 def attach_sibling_deps_json(metadata: dict, exe_file: str) -> None:
@@ -1050,6 +1063,68 @@ def parse_go_toolchain_version(build_info_bytes: bytes) -> str | None:
     return version
 
 
+# cmd/go/internal/modload writes ``(devel)`` where a module has no version: the
+# main module, a workspace module and a replacement by a local directory.
+GO_DEVEL_VERSION = "(devel)"
+# The path of a replacement that is a directory (modfile.IsDirectoryPath):
+# ``./x``, ``../x``, ``/x`` and their Windows spellings, drive letters included.
+GO_DIRECTORY_PATH_RE = re.compile(r"(?:\.{1,2}(?:[/\\]|$)|[/\\]|[A-Za-z]:)")
+
+
+def _go_module_entry(fields: list[str]) -> dict[str, Any]:
+    """The version and hash columns of a ``dep`` line."""
+    return {
+        "version": fields[1] if len(fields) > 1 else None,
+        "hash": fields[2] if len(fields) == 3 and fields[2].startswith("h1:") else None,
+    }
+
+
+def _go_replacement(fields: list[str]) -> dict[str, Any] | None:
+    """The module a ``=>`` line names, or None when the line names nothing.
+
+    A directory is not a published module, so it gets ``local`` set and
+    neither a version nor a hash. Its path is kept only when it is relative
+    to the main module: an absolute path names a directory of the build
+    machine and says nothing about the program.
+    """
+    path = fields[0]
+    if not path:
+        return None
+    module = _go_module_entry(fields)
+    if GO_DIRECTORY_PATH_RE.match(path) or module["version"] in (None, "", GO_DEVEL_VERSION):
+        return {
+            "path": path if path.startswith(".") else None,
+            "version": None,
+            "hash": None,
+            "local": True,
+        }
+    return {"path": path, **module, "local": False}
+
+
+def _apply_go_replacement(
+    replaced: str | None, fields: list[str], deps: dict, formulation: dict
+) -> None:
+    """Record a ``=>`` line for the module on the line before it.
+
+    ``replaced`` is the dependency's key in ``deps``, or None for the main
+    module. A dependency whose replacement cannot be read is dropped: the
+    line proves that the module it names was not compiled in.
+    """
+    replacement = _go_replacement(fields)
+    if replaced is None:
+        if replacement:
+            formulation["module_replacement"] = (
+                "local"
+                if replacement["local"]
+                else f"{replacement['path']}@{replacement['version']}"
+            )
+    elif replacement:
+        deps[replaced]["replace"] = replacement
+    else:
+        LOG.debug(f"Go module {replaced} has an unreadable replacement and is left out")
+        deps.pop(replaced, None)
+
+
 def _parse_go_modinfo(modinfo_text: str, deps: dict, formulation: dict) -> None:
     """Parse the framing-stripped modinfo text into deps and formulation.
 
@@ -1059,11 +1134,17 @@ def _parse_go_modinfo(modinfo_text: str, deps: dict, formulation: dict) -> None:
     ``mod``/``dep`` carry up to three tab-separated columns (name, version,
     hash) and only the *name* becomes ``module``/a deps key — the version
     and hash are real data, not part of the identity. ``build`` settings are
-    cut at the first ``=`` so values like ``a=b,c=d`` survive whole.
-    Unrecognised or empty lines (including ``=>`` replacement lines) are
-    ignored, as go's own printer-strictness is not blint's concern.
+    cut at the first ``=`` so values like ``a=b,c=d`` survive whole. A ``=>``
+    line names what was compiled in instead of the ``mod`` or ``dep`` module
+    on the line before it; it is kept beside that module as ``replace``, and
+    as ``module_replacement`` for the main module. Unrecognised or empty lines
+    are ignored, as go's own printer-strictness is not blint's concern.
     """
+    # The module a ``=>`` line on the next line would replace: (key in deps,
+    # or None for the main module), or nothing at all.
+    replaceable: tuple[str | None] | None = None
     for line in modinfo_text.split("\n"):
+        last, replaceable = replaceable, None
         if line.startswith("path\t"):
             value = line[len("path\t") :]
             if value:
@@ -1072,15 +1153,17 @@ def _parse_go_modinfo(modinfo_text: str, deps: dict, formulation: dict) -> None:
             fields = line[len("mod\t") :].split("\t")
             if fields[0]:
                 formulation["module"] = fields[0]
+                replaceable = (None,)
         elif line.startswith("dep\t"):
             fields = line[len("dep\t") :].split("\t")
             if fields[0]:
-                deps[fields[0]] = {
-                    "version": fields[1] if len(fields) > 1 else None,
-                    "hash": fields[2]
-                    if len(fields) == 3 and fields[2].startswith("h1:")
-                    else None,
-                }
+                deps[fields[0]] = _go_module_entry(fields)
+                replaceable = (fields[0],)
+        elif line.startswith("=>\t"):
+            if last:
+                _apply_go_replacement(
+                    last[0], line[len("=>\t") :].split("\t"), deps, formulation
+                )
         elif line.startswith("build\t"):
             key, sep, value = line[len("build\t") :].partition("=")
             if sep and key:
@@ -1097,18 +1180,36 @@ def _parse_go_buildinfo_text(build_info_str: str, deps: dict, formulation: dict)
     match. ``path`` and ``module`` are deliberately not recovered here — in
     flattened text their field boundaries are destroyed (the version glues
     onto the path, the version and hash glue onto the module name), so they
-    stay absent rather than arrive wrong.
+    stay absent rather than arrive wrong. A ``=>`` line is read as in
+    ``_parse_go_modinfo``, but only after a ``dep`` line, since the main
+    module it could also follow is not recovered.
+
+    The text can end anywhere, so its last line may be cut. A dependency on
+    that line is left out, and so is one whose ``=>`` line may be cut.
     """
-    for line in build_info_str.split("\n"):
+    replaceable: str | None = None
+    lines = build_info_str.split("\n")
+    for index, line in enumerate(lines):
+        last, replaceable = replaceable, None
+        if index == len(lines) - 1:
+            if last and (line.startswith("=>") or line in ("", "=")):
+                deps.pop(last, None)
+            if line.startswith(("dep ", "=>")):
+                break
         if line.startswith("dep "):
             fields = line.removeprefix("dep ").split(" ")
             if fields[0]:
-                deps[fields[0]] = {
-                    "version": fields[1] if len(fields) > 1 else None,
-                    "hash": fields[2]
-                    if len(fields) == 3 and fields[2].startswith("h1:")
-                    else None,
-                }
+                deps[fields[0]] = _go_module_entry(fields)
+                replaceable = fields[0]
+        elif line.startswith("=> "):
+            if last:
+                target = line.removeprefix("=> ").rstrip()
+                if GO_DIRECTORY_PATH_RE.match(target):
+                    # A directory can have spaces in its name.
+                    fields = [target.removesuffix(GO_DEVEL_VERSION).rstrip()]
+                else:
+                    fields = target.split(" ")
+                _apply_go_replacement(last, fields, deps, formulation)
         elif line.startswith("build "):
             key, sep, value = line.removeprefix("build ").partition("=")
             if sep and key:

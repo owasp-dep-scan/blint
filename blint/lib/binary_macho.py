@@ -30,6 +30,7 @@ from blint.lib.binary_common import (
     _parse_address,
     _primary_code_directory,
     _rwx_permissions_str,
+    attach_bundle_deps_json,
     guess_exe_type,
     integer_to_hex_str,
     parse_functions,
@@ -73,6 +74,7 @@ from blint.lib.codesign_macho import (
     parse_superblob,
     signature_summary,
 )
+from blint.lib.pe_dotnet_shape import read_native_bundle_deps
 from blint.lib.utils import (
     enum_to_str,
 )
@@ -671,6 +673,7 @@ def add_mach0_metadata(exe_file: str, metadata: dict, parsed_obj: lief.MachO.Bin
     metadata = add_mach0_commands(metadata, parsed_obj)
     metadata = add_mach0_functions(metadata, parsed_obj)
     metadata = add_mach0_signature(exe_file, metadata, parsed_obj)
+    attach_bundle_deps_json(metadata, read_native_bundle_deps(parsed_obj, exe_file) or {})
     metadata["go_dependencies"], metadata["go_formulation"] = parse_go_buildinfo(parsed_obj)
     metadata["rust_dependencies"] = parse_rust_buildinfo(parsed_obj)
     metadata["graalvm_sbom"] = parse_graalvm_sbom(parsed_obj)
