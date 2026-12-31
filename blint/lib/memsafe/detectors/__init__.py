@@ -245,10 +245,10 @@ def _intidx_rules() -> None:
             "An allocation size computed from a parameter with no overflow check",
             False,
             note
-            + " Claims x86_64 only: on AArch64 -O0 the checked-builtin twin does not separate.",
+            + " Claims x86_64 and AArch64.",
         ),
         intidx_rules.detect_int_001,
-        architectures=("x86_64",),
+        architectures=("x86_64", "aarch64"),
     )
     _register(
         RuleMetadata(
@@ -279,11 +279,10 @@ def _intidx_rules() -> None:
             "IDX",
             "An access whose proven index range leaves its object",
             False,
-            note
-            + " Claims x86_64 only: on AArch64 -O0 branch narrowing does not reach the reload, so checked twins read as unchecked.",
+            note + " Claims x86_64 and AArch64.",
         ),
         intidx_rules.detect_idx_001,
-        architectures=("x86_64",),
+        architectures=("x86_64", "aarch64"),
     )
     _register(
         RuleMetadata(
@@ -295,7 +294,7 @@ def _intidx_rules() -> None:
             note,
         ),
         intidx_rules.detect_idx_002,
-        architectures=("x86_64",),
+        architectures=("x86_64", "aarch64"),
     )
     _register(
         RuleMetadata(

@@ -10,6 +10,7 @@ script under ``tests/scripts`` are the only callers.
 
 from __future__ import annotations
 
+import contextlib
 import re
 from collections.abc import Mapping
 from typing import Any
@@ -36,6 +37,7 @@ from blint.lib.memsafe.frames import FRAME_ARCHITECTURES, recover_frame_layout
 from blint.lib.memsafe.isa.decode import normalize_arch
 from blint.lib.memsafe.isa.model import InstructionKind
 from blint.lib.memsafe.isa.structured import decode_binary_function
+from blint.lib.memsafe.probes import StackProbe, stack_probes
 from blint.lib.memsafe.registry import MODELLED_ARCHITECTURES
 from blint.lib.memsafe.transfer import TransferContext
 
@@ -415,6 +417,7 @@ def analyze_function(
             cfi=cfi,
             memory=memory,
             import_pops=_api_pops(parsed_obj, arch, import_names, import_libraries),
+            probes=_stack_probes(parsed_obj, instructions, arch, arch_target, call_names, import_names, summary_provider),
         )
     if params_from_input is None:
         params_from_input = address in exported_function_addresses(parsed_obj)
@@ -449,6 +452,52 @@ def analyze_function(
     analysis = analyze_cfg(instructions, cfg, ctx, call_names)
     analysis.frame = layout
     return analysis
+
+
+def _stack_probes(
+    parsed_obj,
+    instructions: list,
+    arch: str,
+    arch_target: str,
+    call_names: Mapping[int, str] | None,
+    import_names: Mapping[int, str],
+    provider: Any = None,
+) -> dict[int, StackProbe]:
+    """The calls of one function that reach a stack probe helper.
+
+    Only a PE image keeps the helper as an unnamed function of its own; an
+    unlinked object and a Mach-O image name it.
+    """
+
+    def name_of(ins) -> str | None:
+        return import_names.get(ins.address) or (call_names or {}).get(ins.target or -1)
+
+    # The provider is shared by every function of the binary, and the same
+    # few helpers are called from most of them.
+    bodies = getattr(provider, "_probe_bodies", None)
+    if bodies is None:
+        bodies = {}
+        with contextlib.suppress(Exception):
+            object.__setattr__(provider, "_probe_bodies", bodies)
+
+    def body_of(address: int, size: int) -> list:
+        if address not in bodies:
+            bodies[address] = decoded(address, size)
+        return bodies[address]
+
+    def decoded(address: int, size: int) -> list:
+        with contextlib.suppress(Exception):
+            return decode_binary_function(
+                parsed_obj, address=address, size=size, arch_target=arch_target, has_symbol=False
+            )
+        return []
+
+    return stack_probes(
+        instructions,
+        arch,
+        name_of=name_of,
+        body_of=body_of if format_of(parsed_obj) == "pe" else None,
+    )
 
 
 def _api_pops(

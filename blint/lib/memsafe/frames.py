@@ -56,6 +56,7 @@ from blint.lib.memsafe.isa.model import (
 if TYPE_CHECKING:
     from blint.lib.debuginfo.model import DebugInfo
     from blint.lib.memsafe.domain import Value
+    from blint.lib.memsafe.probes import StackProbe
 
 # DWARF register numbers of the operand-model families, as the psABI
 # supplements define them and as GCC and Clang write them on every
@@ -210,7 +211,8 @@ class AllocaSite:
     site itself, or the subtrahend of the ``sub rX, sp, rY`` that
     computed the new stack pointer before a ``mov sp, rX``. Both are
     None when no instruction names the size, and the extent then stays
-    unknown.
+    unknown. ``size_shift`` is how far left the instruction shifts that
+    register: Windows ARM64 code counts the size in units of 16 bytes.
     """
 
     address: int
@@ -218,6 +220,7 @@ class AllocaSite:
     direction: str = "sub"
     size_register: str | None = None
     size_address: int | None = None
+    size_shift: int = 0
 
 
 @dataclass(frozen=True)
@@ -320,10 +323,18 @@ class FrameLayout:
     # The frame offsets of the located locals whose size the debug
     # information does not give.
     dwarf_unsized: list[int] = field(default_factory=list)
+    # The register the debug information names as this function's frame
+    # base, when it is one. The compiler addresses its locals through it
+    # wherever in the frame it points: Windows Clang sets rbp in the
+    # middle of the locals, where it is no frame pointer in the sense of
+    # ``fp``, which points at the saved registers.
+    frame_base: str | None = None
     # What each i386 call is known to do to the stack pointer, by the
     # call's address: the callee's own ``ret N`` and the unwind row at
     # the return address. The engine's call effect reads it.
     call_effects: dict[int, CallEffect] = field(default_factory=dict)
+    # The calls that only touch the pages of a large frame, by address.
+    probes: dict[int, StackProbe] = field(default_factory=dict)
     cfa_delta: int | None = None  # canonical frame address in entry-relative bytes
     cfa_source: str = "none"
     cfa_agrees: bool | None = None
@@ -524,6 +535,10 @@ class _Machine:
     # What each call instruction, by address, is known to do to the
     # stack pointer: see :class:`CallEffect`.
     call_effects: dict[int, CallEffect] = field(default_factory=dict)
+    # The stack probe calls by address, and the byte count of each
+    # instruction that subtracts a probed constant from the stack pointer.
+    probes: Mapping[int, StackProbe] = field(default_factory=dict)
+    probed_amounts: Mapping[int, int] = field(default_factory=dict)
 
     @property
     def pointer_bits(self) -> int:
@@ -561,7 +576,10 @@ class CallEffect:
 
 
 def _machine(
-    arch: str, convention: CallingConvention, call_effects: dict[int, CallEffect] | None = None
+    arch: str,
+    convention: CallingConvention,
+    call_effects: dict[int, CallEffect] | None = None,
+    probes: Mapping[int, StackProbe] | None = None,
 ) -> _Machine:
     return _Machine(
         arch=arch,
@@ -570,6 +588,12 @@ def _machine(
         callee_saved=frozenset(convention.callee_saved),
         callee_pops=bool(convention.callee_pops_arguments),
         call_effects=dict(call_effects or {}),
+        probes=dict(probes or {}),
+        probed_amounts={
+            probe.adjustment: probe.amount
+            for probe in (probes or {}).values()
+            if probe.adjustment is not None and probe.amount is not None
+        },
     )
 
 
@@ -678,6 +702,9 @@ def _computed_value(ins: Instruction, point: StackPoint, machine: _Machine) -> i
         return _operand_offset(ins.address_operand, point, machine, allow_implicit=False)
     if ins.memory:
         return None
+    if ins.address in machine.probed_amounts:
+        base = point.value(machine.sp_family, machine.sp_family)
+        return None if base is None else base - machine.probed_amounts[ins.address]
     reads = [r for r in ins.regs_read if not r.implicit]
     if len(reads) != 1 or reads[0].width != machine.pointer_bits:
         return None
@@ -752,6 +779,15 @@ def _execute(ins: Instruction, point: StackPoint, machine: _Machine) -> StackPoi
         if _is_call_next(ins):
             after = _execute_plain(ins, point, machine, registers)
             return StackPoint(after.delta, after.registers, written, stored, True)
+        probe = machine.probes.get(ins.address)
+        if probe is not None:
+            # A stack probe changes only its scratch registers. It is part
+            # of the prologue, so it does not close the save phase either.
+            registers = {name: value for name, value in registers.items() if name not in probe.scratch}
+            delta = point.delta
+            if probe.adjusts:
+                delta = None if delta is None or probe.amount is None else delta - probe.amount
+            return StackPoint(delta, _frozen(registers), written, stored, point.called)
         # The callee keeps the callee-saved registers and may change
         # every other one.
         registers = {name: value for name, value in registers.items() if name in machine.callee_saved}
@@ -922,7 +958,7 @@ def _copies_sp(
 
 def _sp_minus_definition(
     instructions: list[Instruction], first: int, index: int, family: str, machine: _Machine
-) -> tuple[int, str] | None:
+) -> tuple[int, str, int] | None:
     """The size register of a ``sub rX, sp, rY`` that defined ``family``.
 
     The register a ``mov sp, rX`` copies is the new stack pointer; the
@@ -930,7 +966,7 @@ def _sp_minus_definition(
     the stack pointer, read where that definition runs. The definition
     must be the last write of ``rX`` in the same block, with no
     stack-pointer write between it and the move. Returns the
-    definition's address and the size register, or None.
+    definition's address, the size register and its left shift, or None.
     """
     for position in range(index - 1, first - 1, -1):
         ins = instructions[position]
@@ -950,8 +986,14 @@ def _sp_minus_definition(
             instructions, first, position, minuend.family, machine
         ):
             return None
-        return ins.address, size.family
+        return ins.address, size.family, _register_shift(ins)
     return None
+
+
+def _register_shift(ins: Instruction) -> int:
+    """How far left an add or subtract shifts its register operand."""
+    shift = ins.extras.operand_shift
+    return shift[1] if shift is not None and shift[0] in ("lsl", "uxtx") else 0
 
 
 def _alloca_site(
@@ -974,6 +1016,9 @@ def _alloca_site(
     """
     ins = instructions[index]
     sp = machine.sp_family
+    probe = machine.probes.get(ins.address)
+    if probe is not None and probe.adjusts and probe.amount is None:
+        return AllocaSite(address=ins.address, size_register=probe.size_family, size_address=ins.address)
     if not ins.parsed or ins.kind in _CALL_KINDS or ins.kind is InstructionKind.RETURN:
         return None
     if _conditionally_executed(ins):
@@ -999,6 +1044,7 @@ def _alloca_site(
             direction=op,
             size_register=others[0].family if op == "sub" else None,
             size_address=ins.address if op == "sub" else None,
+            size_shift=_register_shift(ins) if op == "sub" else 0,
         )
     if op is not None and ins.immediates and len(reads) == 1 and reads[0].family == sp:
         return None
@@ -1010,6 +1056,7 @@ def _alloca_site(
                 direction="sub",
                 size_register=definition[1],
                 size_address=definition[0],
+                size_shift=definition[2],
             )
     if before.delta is None:
         return None
@@ -1033,6 +1080,7 @@ def track_prologue(
     segment_starts: list[int] | None = None,
     call_effects: dict[int, CallEffect] | None = None,
     memory: Any = None,
+    probes: Mapping[int, StackProbe] | None = None,
 ) -> PrologueFacts:
     """The frame facts of one function, over its control-flow graph.
 
@@ -1053,7 +1101,8 @@ def track_prologue(
     into them; their calls do not count towards the body's offset and
     their stores are never saves. ``call_effects`` gives what the
     calls are known to do to the stack pointer where a callee may pop
-    bytes (see :class:`CallEffect`). ``memory``, the binary's memory
+    bytes (see :class:`CallEffect`), and ``probes`` the calls that only
+    touch the pages of a large frame. ``memory``, the binary's memory
     view, lets the block graph resolve jump tables.
 
     Saved slots are the stores of callee-saved registers and of the
@@ -1067,7 +1116,7 @@ def track_prologue(
     facts = PrologueFacts()
     if not instructions:
         return facts
-    machine = _machine(arch, convention, call_effects)
+    machine = _machine(arch, convention, call_effects, probes)
     sp = machine.sp_family
     hot_end = min(segment_starts) if segment_starts else len(instructions)
     points, block_first = _settled_points(instructions, machine, segment_starts, memory)
@@ -1086,7 +1135,7 @@ def track_prologue(
         if not ins.parsed:
             continue
         is_call = ins.kind in _CALL_KINDS
-        if hot and is_call and not _is_call_next(ins):
+        if hot and is_call and not _is_call_next(ins) and ins.address not in machine.probes:
             facts.call_deltas.append(before.delta)
             if machine.call_effects.get(ins.address, CallEffect()).callee_pop:
                 facts.popped_returns.add(ins.address + ins.size)
@@ -1739,6 +1788,15 @@ def _subprogram_at(debug_info: DebugInfo, entry: int) -> Any | None:
     return found[0] if len(bases) == 1 else None
 
 
+def _dwarf_frame_base_register(debug_info: DebugInfo | None, entry: int, arch: str) -> str | None:
+    """The register family DWARF names as the frame base of the function at ``entry``."""
+    sub = _subprogram_at(debug_info, entry) if debug_info is not None else None
+    base = sub.frame_base if sub is not None else None
+    if base is None or base.kind not in ("register", "breg") or base.register is None:
+        return None
+    return _REGNUM_TABLES.get(arch, {}).get(base.register)
+
+
 def _dwarf_variable_offsets(
     debug_info: DebugInfo | None,
     entry: int,
@@ -1987,6 +2045,7 @@ def recover_frame_layout(
     cfi=None,
     memory: Any = None,
     import_pops: Mapping[int, int] | None = None,
+    probes: Mapping[int, StackProbe] | None = None,
 ) -> FrameLayout:
     """Recover one function's frame layout and objects.
 
@@ -2000,7 +2059,8 @@ def recover_frame_layout(
     builds its own graph with. ``arch`` is the engine's name for the
     architecture (``x86_64``, ``aarch64``, ``arm32``, ``i386``).
     ``import_pops`` gives, by call address, the bytes the Windows API table
-    says an i386 PE import pops.
+    says an i386 PE import pops, and ``probes`` the function's calls to a
+    stack probe helper.
     """
     arch = normalize_arch(arch) or arch
     if arch not in _POINTER_BYTES:
@@ -2013,7 +2073,13 @@ def recover_frame_layout(
             if address in effects:
                 effects[address] = replace(effects[address], api_pop=popped)
     facts = track_prologue(
-        instructions, arch, convention, _segment_starts(instructions, ranges), effects, memory=memory
+        instructions,
+        arch,
+        convention,
+        _segment_starts(instructions, ranges),
+        effects,
+        memory=memory,
+        probes=probes,
     )
     cfa_delta, cfa_source, agrees, unwind_slots, notes = _unwind_facts_for_ranges(
         cfi, ranges, arch, facts, pointer_bytes
@@ -2060,6 +2126,7 @@ def recover_frame_layout(
         cfa_agrees=agrees,
         disagreements=notes,
         call_effects=dict(effects or {}),
+        probes=dict(probes or {}),
     )
     layout.unassessed.extend(facts.notes)
 
@@ -2088,6 +2155,7 @@ def recover_frame_layout(
     )
     layout.dwarf_locals = dwarf
     layout.dwarf_unsized = unsized
+    layout.frame_base = _dwarf_frame_base_register(debug_info, entry, arch)
     layout.bases = sorted(facts.address_bases)
     layout.objects = _assemble_objects(layout, dwarf=dwarf, unsized=unsized, alloca=bool(facts.alloca_sites))
     return layout

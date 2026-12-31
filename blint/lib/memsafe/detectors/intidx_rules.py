@@ -11,6 +11,7 @@ state proves: an unknown index says nothing either way.
 
 from __future__ import annotations
 
+import contextlib
 from bisect import bisect_left, bisect_right
 from itertools import accumulate
 
@@ -24,10 +25,16 @@ from blint.lib.memsafe.domain import Value
 from blint.lib.memsafe.frames import data_object_bound, data_object_extent
 from blint.lib.memsafe.isa.model import InstructionKind, MemoryDirection
 from blint.lib.memsafe.model import Confidence, Severity, TraceRole
+from blint.lib.memsafe.negative import reaches_while_negative
 from blint.lib.memsafe.registry import FunctionContext
 from blint.lib.memsafe.replay import state_before
 from blint.lib.memsafe.state import Pointer, RegionKind
-from blint.lib.memsafe.transfer import _resolve_address
+from blint.lib.memsafe.transfer import (
+    AARCH64_OPERAND_EXTENDS,
+    _index_value,
+    _read_content,
+    _resolve_address,
+)
 
 _STACK_LIMIT = 1 << 20
 
@@ -181,7 +188,142 @@ def _dominating_blocks(ctx, address: int):
     return dom.get(site_block, set())
 
 
-def _has_compare(ctx, before_address: int, *, minimum: int | None = None, maximum: int | None = None) -> bool:
+def _scaled_origin(ctx, address: int, family: str | None, depth: int = 6) -> tuple[object, int] | None:
+    """``(origin, factor)`` for a register that holds a multiple of one unknown number.
+
+    The origin is where the number was last defined other than by a
+    scale: a call or load address, or the register a parameter came in.
+    """
+    from blint.lib.memsafe.detectors.copy_rules import _backward_chain
+
+    fx = ctx.analysis.fixed_point
+    if family is None or depth < 0 or fx.block_of(address) is None:
+        return None
+
+    def scales(ins) -> bool:
+        return ins.mnemonic in _SCALING
+
+    # A path that sets the number to zero allocates nothing it could wrap.
+    chain = _backward_chain(
+        ctx,
+        address,
+        family,
+        find_arith=scales,
+        preserve=frozenset(fx.ctx.convention.callee_saved),
+        null_neutral=True,
+    )
+    if chain[0] != "arith":
+        return ((chain[0], chain[1]), 1) if chain[0] in ("call", "register", "slot") else None
+    ins = common.instruction_at(ctx, int(chain[1]))
+    if ins is None:
+        return None
+    operand = ins.address_operand
+    if ins.mnemonic == "lea":
+        if operand is None or operand.displacement:
+            return None
+        terms = [(reg, scale) for reg, scale in ((operand.base, 1), (operand.index, operand.scale)) if reg is not None]
+    else:
+        if ins.memory:
+            return None
+        reads = [reg for reg in ins.regs_read if not reg.implicit and reg.family != "flags"]
+        shift = ins.extras.operand_shift
+        if shift is not None and shift[0] not in ("lsl", "uxtw", "sxtw", "uxtx"):
+            return None
+        extra = 1 << shift[1] if shift is not None else 1
+        if ins.mnemonic in ("shl", "sal", "lsl"):
+            terms = [(reads[0], 1 << int(ins.immediates[-1].value))] if reads and ins.immediates else []
+        elif ins.mnemonic in ("add", "adds"):
+            terms = [] if ins.immediates or not reads else [(reads[0], 1), (reads[-1], extra)]
+        elif ins.immediates:
+            terms = [(reads[0], int(ins.immediates[-1].value))] if reads else []
+        else:
+            terms = []
+            if len(reads) == 2:
+                state = state_before(fx, ins.address)
+                factors = [state.register_reading(reg.family, reg.width).as_constant() for reg in reads] if state else []
+                terms = [
+                    (reg, factor)
+                    for reg, factor in zip(reads, reversed(factors), strict=False)
+                    if factor is not None
+                ]
+    parts = [(_scaled_origin(ctx, ins.address, reg.family, depth - 1), factor) for reg, factor in terms]
+    if not parts or any(part is None for part, _factor in parts) or len({part[0] for part, _factor in parts}) != 1:
+        return None
+    return parts[0][0][0], sum(part[1] * factor for part, factor in parts)
+
+
+# The instructions that leave a multiple of the number they read.
+_SCALING = frozenset({"shl", "sal", "lsl", "add", "adds", "lea", "imul", "mul"})
+
+
+def _factors(ctx, address: int, family: str | None) -> set | None:
+    """The two numbers whose product a register holds, as ``_scaled_origin`` names them."""
+    from blint.lib.memsafe.detectors.copy_rules import _backward_chain
+
+    if family is None:
+        return None
+    chain = _backward_chain(ctx, address, family, find_arith=lambda ins: ins.mnemonic == "mul", null_neutral=True)
+    ins = common.instruction_at(ctx, int(chain[1])) if chain[0] == "arith" else None
+    if ins is None:
+        return None
+    numbers = {_scaled_origin(ctx, ins.address, reg.family) for reg in ins.regs_read if not reg.implicit}
+    return numbers if None not in numbers else None
+
+
+def _is_high_half(ctx, ins, state, size) -> bool:
+    """Whether an instruction leaves the bits of a size that an overflow would set.
+
+    ``umulh`` and ``smulh`` count only as the other half of the product
+    the allocation takes: the same instruction with a reciprocal is a
+    division by a constant.
+    """
+    reads = [reg for reg in ins.regs_read if not reg.implicit]
+    derived = False
+    for reg in reads:
+        cell = state.read_register(reg.family)
+        if hasattr(cell, "from_param") and (cell.from_param or cell.from_input or cell.param_source is not None):
+            derived = True
+    if not derived:
+        return False
+    if ins.mnemonic.startswith(("shr", "lsr", "srl")):
+        return bool(ins.immediates) and int(ins.immediates[-1].value) >= 32
+    if ins.mnemonic not in ("umulh", "smulh") or size is None or len(reads) != 2:
+        return False
+    product = _scaled_origin(ctx, *size)
+    if product is None:
+        numbers = _factors(ctx, *size)
+        return numbers is not None and numbers == {_scaled_origin(ctx, ins.address, reg.family) for reg in reads}
+    for number, other in (reads, reversed(reads)):
+        factor = state.register_reading(other.family, other.width).as_constant()
+        held = _scaled_origin(ctx, ins.address, number.family)
+        if factor is not None and held is not None and (held[0], held[1] * factor) == product:
+            return True
+    return False
+
+
+def _tests_high_half(ins, high: set[str]) -> bool:
+    """Whether an instruction compares a high half with zero, or with the sign of the low one."""
+    reads = [reg for reg in ins.regs_read if not reg.implicit and reg.family != "flags"]
+    if not any(reg.family in high for reg in reads):
+        return False
+    if ins.mnemonic in ("cbz", "cbnz", "test", "tst"):
+        return True
+    if ins.mnemonic not in ("cmp", "subs"):
+        return False
+    if ins.immediates:
+        return int(ins.immediates[-1].value) == 0
+    shift = ins.extras.operand_shift
+    return any(reg.name in ("xzr", "wzr") for reg in reads) or (shift is not None and shift[0] == "asr")
+
+
+def _has_compare(
+    ctx,
+    before_address: int,
+    *,
+    minimum: int | None = None,
+    maximum: int | None = None,
+    size: tuple[int, str | None] | None = None,
+) -> bool:
     """A dominating compare of a parameter-derived value against a constant.
 
     Reads the compare's operands from the settled states: a value
@@ -190,7 +332,9 @@ def _has_compare(ctx, before_address: int, *, minimum: int | None = None, maximu
     ``minimum`` the constant must reach it unsigned (a limit check);
     with ``maximum`` it must lie within it signed or unsigned (a
     sane bound). An overflow-flag branch (``jo``) counts as a check
-    for the limit form.
+    for the limit form, and so does a branch on the high half of the
+    product in ``size``, the address and register an allocation's size
+    is read at.
     """
     from blint.lib.memsafe.replay import _step_replay
     from blint.lib.memsafe.transfer import _resolve_address
@@ -206,7 +350,10 @@ def _has_compare(ctx, before_address: int, *, minimum: int | None = None, maximu
         state = fx.entry_states[block].copy()
         first, last = fx.blocks[block]
         consts: dict[str, int] = {}
-        shifted_derived = False
+        # The registers that hold high bits of a size, and whether the
+        # flags came from testing one.
+        high: set[str] = set()
+        high_flags = False
         for index in range(first, last + 1):
             ins = fx.instructions[index]
             if ins.kind is InstructionKind.COND_BRANCH and ins.mnemonic in ("jo", "jno"):
@@ -214,8 +361,8 @@ def _has_compare(ctx, before_address: int, *, minimum: int | None = None, maximu
                     return True
             if (
                 minimum is not None
-                and shifted_derived
                 and ins.kind is InstructionKind.COND_BRANCH
+                and (_tests_high_half(ins, high) if ins.mnemonic in ("cbz", "cbnz") else high_flags)
             ):
                 return True
             if ins.kind is InstructionKind.COND_BRANCH and state.flags is not None:
@@ -241,16 +388,14 @@ def _has_compare(ctx, before_address: int, *, minimum: int | None = None, maximu
                             or -maximum <= amount - (1 << 64) <= maximum
                         ):
                             return True
-            if ins.mnemonic.startswith(("shr", "lsr", "srl")) and ins.immediates:
-                if int(ins.immediates[-1].value) >= 32:
-                    for reg in ins.regs_read:
-                        if reg.implicit:
-                            continue
-                        cell = state.read_register(reg.family)
-                        if hasattr(cell, "from_param") and (
-                            cell.from_param or cell.from_input or cell.param_source is not None
-                        ):
-                            shifted_derived = True
+            # A shift that leaves the high bits, or the high half of a
+            # product: a branch may ask whether they are zero.
+            leaves_high = minimum is not None and _is_high_half(ctx, ins, state, size)
+            if any(reg.implicit or reg.family in ("flags", "nzcv", "rflags", "eflags") for reg in ins.regs_written) or (
+                ins.mnemonic.startswith(("cmp", "test", "tst"))
+            ):
+                # An x86 shift sets the flags from its own result.
+                high_flags = _tests_high_half(ins, high) or (leaves_high and ins.mnemonic.startswith("shr"))
             if ins.mnemonic.startswith(("cmp", "test", "tst", "cmn", "subs", "adds")):
                 derived = False
                 constants: list[int] = []
@@ -299,6 +444,9 @@ def _has_compare(ctx, before_address: int, *, minimum: int | None = None, maximu
                         ):
                             return True
             written = [reg.family for reg in ins.regs_written if not reg.implicit]
+            high -= set(written)
+            if leaves_high:
+                high |= set(written)
             if ins.immediates and ins.mnemonic.startswith(("mov", "movabs")):
                 for family in written:
                     consts[family] = int(ins.immediates[-1].value)
@@ -309,8 +457,9 @@ def _has_compare(ctx, before_address: int, *, minimum: int | None = None, maximu
     return False
 
 
-def _has_limit_check(ctx, before_address: int, *, minimum: int) -> bool:
-    return _has_compare(ctx, before_address, minimum=minimum)
+def _has_limit_check(ctx, observation, position: int, *, minimum: int) -> bool:
+    size = (observation.address, common.argument_family(ctx, observation, position))
+    return _has_compare(ctx, observation.address, minimum=minimum, size=size)
 
 
 _ARITH_PREFIXES = (
@@ -319,18 +468,20 @@ _ARITH_PREFIXES = (
     "add",
     "sub",
     "shl",
-    "shr",
-    "sar",
     "lsl",
-    "lsr",
-    "asr",
     "madd",
     "msub",
+    "sbfiz",
+    "ubfiz",
 )
+_SHIFTS = ("shl", "lsl")
 
 
 def _chain_has_arith(ctx, observation, position) -> bool:
-    """Whether the size argument's definition multiplies, shifts or adds on every path."""
+    """Whether the size argument's definition multiplies, shifts left or adds on every path.
+
+    A right shift only makes a size smaller, so it does not count.
+    """
     from blint.lib.memsafe.detectors.copy_rules import _backward_chain
 
     family = common.argument_family(ctx, observation, position)
@@ -338,9 +489,13 @@ def _chain_has_arith(ctx, observation, position) -> bool:
         return False
 
     def arithmetic(ins) -> bool:
+        if ins.mnemonic.startswith(_SHIFTS) and ins.immediates and not int(ins.immediates[-1].value):
+            # The scale of a one-byte element is no arithmetic.
+            return False
         if ins.mnemonic.startswith(_ARITH_PREFIXES):
             return True
-        return ins.mnemonic == "lea" and any(mem.index is not None for mem in ins.memory)
+        address = ins.address_operand
+        return ins.mnemonic == "lea" and address is not None and address.index is not None
 
     chain = _backward_chain(ctx, observation.address, family, find_arith=arithmetic)
     return chain[0] == "arith"
@@ -377,9 +532,8 @@ def detect_int_001(ctx: FunctionContext):
             continue
         width = value.width
         unsigned = value.unsigned_reading()
-        overflow_possible = value.is_unknown or (
-            unsigned is not None and unsigned[1] >= (1 << width) - 1
-        )
+        # A range with negative numbers in it reads as huge sizes.
+        overflow_possible = value.is_unknown or unsigned is None or unsigned[1] >= (1 << width) - 1
         if not overflow_possible:
             continue
         if not _chain_has_arith(ctx, observation, position):
@@ -388,7 +542,7 @@ def detect_int_001(ctx: FunctionContext):
         if not copies:
             continue
         minimum = (1 << max(width - 4, 0)) - 1
-        if _has_limit_check(ctx, observation.address, minimum=minimum):
+        if _has_limit_check(ctx, observation, position, minimum=minimum):
             continue
         copy_obs = copies[0][0]
         origin = common.last_writer(
@@ -608,17 +762,44 @@ def _walk_accesses(ctx):
             _step_replay(state, ins, fx, block, fx.call_names)
 
 
+def _copies_stack_pointer(ctx, address: int, family: str, sp: str) -> bool:
+    """Whether a register is the second frame pointer of a function that moves its stack pointer."""
+    writer = common.last_writer(ctx, address, family)
+    ins = common.instruction_at(ctx, writer) if writer is not None else None
+    if ins is None or ins.mnemonic != "mov" or ins.memory:
+        return False
+    return [reg.family for reg in ins.regs_read if not reg.implicit] == [sp]
+
+
+def _pair_of_locals(ctx, ins, ptr, end: int) -> bool:
+    """Whether a pair instruction accesses two neighbouring locals, the second starting at ``end``."""
+    return (
+        ins.mnemonic in ("stp", "ldp")
+        and ptr.region.kind is RegionKind.FRAME
+        and ptr.offset.as_constant() is not None
+        and ctx.frame is not None
+        and ctx.frame.object_at_offset(end) is not None
+    )
+
+
 def _computed_frame_pointer(ins, ctx) -> bool:
     """Whether the instruction's access goes through a computed address.
 
     A direct ``[rsp + N]``/``[rbp - N]`` access names a stack slot the
-    compiler laid out; an access through another register addresses
-    whatever address the code computed in it.
+    compiler laid out, and so does one through the register the debug
+    information names as the frame base; an access through another
+    register addresses whatever address the code computed in it.
     """
     sp = ctx.analysis.fixed_point.ctx.convention.stack_pointer if ctx.analysis and ctx.analysis.fixed_point else ""
     fp = ctx.frame.fp[0] if ctx.frame and ctx.frame.fp else None
+    frame_base = ctx.frame.frame_base if ctx.frame else None
     for mem in ins.memory:
-        if mem.base is not None and not mem.base.implicit and mem.base.family not in (sp, fp):
+        if (
+            mem.base is not None
+            and not mem.base.implicit
+            and mem.base.family not in (sp, fp, frame_base)
+            and not _copies_stack_pointer(ctx, ins.address, mem.base.family, sp)
+        ):
             return True
         if mem.index is not None or mem.offset_register is not None:
             return True
@@ -638,6 +819,7 @@ def _object_span(ctx, ptr, low, *, computed: bool = False, width: int | None = N
             and offset < 0
             and width is not None
             and width <= ctx.frame.pointer_bytes
+            and not any(at <= offset < at + size for at, size, _name, _line in ctx.frame.dwarf_locals)
         ):
             # A scalar-width computed pointer into the local area that
             # lies outside every listed local: the nearest verified local
@@ -677,6 +859,11 @@ def _object_span(ctx, ptr, low, *, computed: bool = False, width: int | None = N
         # from, which is the region key: ranges compare against 0.
         if ctx.parsed_obj is None:
             return None
+        if ctx.analysis.arch == "aarch64" and not ptr.region.key % 4096 and ptr.offset.as_constant():
+            # ``adrp x19, page`` and ``strb w0, [x19, #112]`` form one
+            # address between them. The page is no object of its own, though
+            # something may start there.
+            return None
         extent, source = data_object_extent(ctx.parsed_obj, ptr.region.key)
         if extent is not None:
             return 0, extent, source == "symbol"
@@ -712,7 +899,7 @@ def detect_idx_001(ctx: FunctionContext):
             continue
         before = _low_proven_negative(ptr, low, start)
         past = _high_proven_past(ptr, high, width, start + total, start)
-        if not before and not past:
+        if not before and (not past or _pair_of_locals(ctx, ins, ptr, start + total)):
             continue
         if ins.address in seen:
             continue
@@ -743,7 +930,65 @@ def detect_idx_001(ctx: FunctionContext):
                 trace,
             )
         )
+    for ins, call, is_write in _string_length_accesses(ctx):
+        if ins.address in seen:
+            continue
+        seen.add(ins.address)
+        findings.append(
+            common.make_finding(
+                ctx,
+                "BLINT-MS-IDX-001",
+                787 if is_write else 125,
+                "An index as long as the caller's string leaves a fixed object",
+                Severity.MEDIUM,
+                Confidence.MEDIUM,
+                ins.address,
+                common.make_trace(
+                    ctx,
+                    ins.address,
+                    origin=call,
+                    extent=ins.address,
+                    length=call,
+                    events=((ins.address, TraceRole.INDEX),),
+                ),
+            )
+        )
     return findings
+
+
+def _string_length_accesses(ctx: FunctionContext):
+    """Accesses of a fixed object at the unchecked length of a string the caller passed.
+
+    ``strlen`` and ``strcspn`` return as much as their string holds. A
+    fixed object is no longer than its own size, whatever was copied into
+    it, so an index into it needs a check of that length.
+    """
+    from blint.lib.memsafe.detectors.return_rules import _accept_bound, _guarded
+
+    calls: dict[int, bool] = {}
+    for observation in ctx.analysis.observations:  # type: ignore[union-attr]
+        entry = common.api_entry(ctx, observation.address)
+        if entry is not None and entry.returns.object_count and entry.returns.at_most is None:
+            text = common.pointer_at(common.readings(ctx, observation), observation, 0)
+            calls[observation.address] = text is not None and text.region.kind is RegionKind.PARAM
+    if not any(calls.values()):
+        return
+    for ins, mem, ptr, state, _block in _rr_walk(ctx):
+        if ptr is None or ptr.region.kind not in (RegionKind.FRAME, RegionKind.DATA):
+            continue
+        high = _access_range(ptr)
+        if high is None or high[1] < 1 << (ctx.analysis.fixed_point.ctx.ptr_width - 2):
+            continue
+        for reg in (mem.index, mem.offset_register, mem.base):
+            if reg is None or reg.implicit or isinstance(state.registers.get(reg.family), Pointer) and reg is not mem.base:
+                continue
+            call = _derived_from_call(ctx, ins.address, reg.family)
+            if call is None or not calls.get(call) or _guarded(ctx, call, ins.address, _accept_bound):
+                continue
+            span = _object_span(ctx, ptr, high[0])
+            if span is not None and (span[2] or ptr.region.kind is RegionKind.FRAME):
+                yield ins, call, mem.direction is not MemoryDirection.READ
+            break
 
 
 def detect_idx_002(ctx: FunctionContext):
@@ -1177,8 +1422,33 @@ def _magic_constant(ctx: FunctionContext, address: int, family: str) -> bool:
     return seen_any and value >= 1 << 31 and value % 2 == 1
 
 
+_OPPOSITE = {"<": ">=", ">=": "<", ">": "<=", "<=": ">", "==": "!=", "!=": "=="}
+
+
+def _relation_towards(fx, block: int, target: int, relation: str) -> str | None:
+    """The relation that holds on every way from a block's branch to ``target``.
+
+    None when both edges lead there without passing the branch again.
+    """
+    leading = set()
+    for start, kind in fx.successors.get(block, ()):
+        seen = {block}
+        pending = [start]
+        while pending:
+            current = pending.pop()
+            if current == target:
+                leading.add(kind)
+                break
+            if current not in seen:
+                seen.add(current)
+                pending.extend(dst for dst, _kind in fx.successors.get(current, ()))
+    if leading == {"conditional"}:
+        return relation
+    return _OPPOSITE.get(relation) if leading == {"fallthrough"} else None
+
+
 def _has_unsigned_compare(ctx: FunctionContext, family: str, before_address: int) -> bool:
-    """A dominating unsigned branch comparing a value in ``family``.
+    """A dominating unsigned branch that leaves ``family`` below another value.
 
     The compared register and the index register need not be the
     same register: both may reload the same slot (the compare loads
@@ -1205,9 +1475,13 @@ def _has_unsigned_compare(ctx: FunctionContext, family: str, before_address: int
         condition = _condition_of_branch(ins, fx.ctx)
         if condition is None or condition[1]:
             continue
+        if condition[0] not in ("<", "<=", ">", ">="):
+            continue
         state = state_before(fx, ins.address)
         if state is None:
             continue
+        # The sides of the comparison that hold the index.
+        sides = set()
         if state.flags is None or (state.flags.left_loc is None and state.flags.right_loc is None):
             # A flag-setting subs/adds/cmp whose facts the engine
             # did not keep: its own register operands are compared.
@@ -1216,31 +1490,238 @@ def _has_unsigned_compare(ctx: FunctionContext, family: str, before_address: int
             for back in range(branch_index - 1, first - 1, -1):
                 wins = fx.instructions[back]
                 if wins.mnemonic.startswith(("cmp", "cmn", "subs", "adds", "tst")):
-                    for reg in wins.regs_read:
-                        if reg.implicit:
-                            continue
-                        if reg.family == family:
-                            return True
-                        if target_slot is not None and _definition_slot(ctx, wins.address, reg.family) == target_slot:
-                            return True
+                    compared = [reg for reg in wins.regs_read if not reg.implicit]
+                    for side, reg in enumerate(compared[:2]):
+                        if reg.family == family or (
+                            target_slot is not None and _definition_slot(ctx, wins.address, reg.family) == target_slot
+                        ):
+                            sides.add(side)
                     break
                 if wins.kind in (InstructionKind.CALL, InstructionKind.INDIRECT_CALL):
                     break
+        else:
+            for side, loc in enumerate((state.flags.left_loc, state.flags.right_loc)):
+                if loc is None:
+                    continue
+                if loc.kind == "frame":
+                    if target_slot is not None and loc.offset == target_slot:
+                        sides.add(side)
+                elif (
+                    loc.family == family
+                    or _same_value(ctx, before_address, family, ins.address, loc.family)
+                    or (target_slot is not None and _definition_slot(ctx, ins.address, loc.family) == target_slot)
+                ):
+                    sides.add(side)
+        if not sides:
             continue
-        for loc in (state.flags.left_loc, state.flags.right_loc):
-            if loc is None:
-                continue
-            if loc.kind == "frame":
-                if target_slot is not None and loc.offset == target_slot:
-                    return True
-                continue
-            if loc.family == family:
-                return True
-            if _same_value(ctx, before_address, family, ins.address, loc.family):
-                return True
-            if target_slot is not None and _definition_slot(ctx, ins.address, loc.family) == target_slot:
-                return True
+        # The index is the left side of "below" or the right side of "above".
+        relation = _relation_towards(fx, other, block, condition[0])
+        if (relation in ("<", "<=") and 0 in sides) or (relation in (">", ">=") and 1 in sides):
+            return True
     return False
+
+
+def _index_never_negative(ctx: FunctionContext, state, mem) -> bool:
+    """Whether every variable part of an address is proven zero or more.
+
+    The offset of a frame address counts from the entry stack pointer
+    and is negative for every local, so the index is read by itself.
+    """
+    transfer_ctx = ctx.analysis.fixed_point.ctx
+    parts = []
+    if mem.base is not None and not mem.base.implicit:
+        base = _read_content(state, mem.base, transfer_ctx)
+        if isinstance(base, Pointer):
+            if base.offset.as_constant() is None:
+                return False
+        else:
+            parts.append(base)
+    if mem.index is not None:
+        if isinstance(state.registers.get(mem.index.family), Pointer):
+            return False
+        extend = AARCH64_OPERAND_EXTENDS.get(mem.shift_op or "")
+        zero_extended = extend is not None and not extend[0] and mem.index.width < transfer_ctx.ptr_width
+        if not zero_extended:
+            # A zero-extended narrow index has no negative reading at all.
+            parts.append(_index_value(state, mem, transfer_ctx))
+        elif not parts:
+            return not mem.offset_subtract
+    if mem.offset_register is not None:
+        return False
+    if not parts or mem.offset_subtract:
+        return False
+    readings = [part.signed_reading() for part in parts]
+    return all(reading is not None and reading[0] >= 0 for reading in readings)
+
+
+_SIGN_EXTENSIONS = frozenset({"movsxd", "movslq", "cdqe", "sxtw", "ldrsw"})
+_NARROW_SIGN_EXTENSIONS = frozenset(
+    {"movsx", "cwde", "cbw", "sxtb", "sxth", "ldrsb", "ldursb", "ldrsh", "ldursh", "ldursw", "sbfiz", "sbfx"}
+)
+_FLAG_SETTERS = {
+    "x86_64": ("cmp", "test", "sub", "add", "inc", "dec", "and", "or", "xor", "neg"),
+    "aarch64": ("cmp", "cmn", "subs", "adds", "tst", "ands", "ccmp", "ccmn", "negs"),
+}
+_INDEX_ARITHMETIC = ("mov", "lea", "add", "sub", "inc", "dec", "ldr", "ldur", "ldp", "neg", "shl", "lsl")
+
+
+def _signed_or_parameter(ctx: FunctionContext, address: int, mem) -> bool:
+    """Whether an index comes straight from a parameter, or is treated as signed.
+
+    On a 64-bit target a 32-bit signed index is sign-extended before it
+    forms an address, and a signed check of any width branches on a signed
+    condition or on the sign bit. The definitions of the index are followed
+    backwards on every path, through copies, constant steps and the frame
+    slots it is kept in. A counter computed from a ``size_t`` shows
+    neither, and unknown is all the engine can say of it, not that it may
+    be negative.
+    """
+    from blint.lib.memsafe.driver import _condition_of_branch
+
+    fx = ctx.analysis.fixed_point
+    setters = _FLAG_SETTERS.get(ctx.analysis.arch)
+    if setters is None or (mem.shift_op or "").startswith("sxt"):
+        return True
+
+    def parameter(held) -> bool:
+        # A constant step from a parameter reads as an address in its object.
+        if isinstance(held, Pointer):
+            return held.region.kind is RegionKind.PARAM and held.offset.as_constant() is not None
+        return isinstance(held, Value) and held.param_source is not None
+
+    def slot_of(ins, state):
+        for operand in ins.memory:
+            with contextlib.suppress(Exception):
+                pointer = _resolve_address(state, operand, fx.ctx)
+                if pointer.region.kind is RegionKind.FRAME:
+                    return pointer.offset.signed_constant()
+        return None
+
+    def compared(index: int, key) -> bool:
+        # Whether a signed branch at ``index`` tests the followed value.
+        ins = fx.instructions[index]
+        if ins.kind is not InstructionKind.COND_BRANCH:
+            return False
+        if ins.mnemonic in ("tbz", "tbnz"):
+            return any(int(imm.value) in (31, 63) for imm in ins.immediates) and key in {
+                reg.family for reg in ins.regs_read
+            }
+        condition = _condition_of_branch(ins, fx.ctx)
+        if ins.mnemonic not in ("js", "jns") and (condition is None or not condition[1]):
+            return False
+        first = fx.blocks[fx.block_of(ins.address)][0]
+        for back in range(index - 1, first - 1, -1):
+            setter = fx.instructions[back]
+            if setter.mnemonic not in setters:
+                continue
+            address_of = {
+                reg.family for operand in setter.memory for reg in (operand.base, operand.index) if reg is not None
+            }
+            if key in {reg.family for reg in setter.regs_read if not reg.implicit} - address_of:
+                return True
+            if setter.memory and isinstance(key, int):
+                state = state_before(fx, setter.address)
+                if state is not None and slot_of(setter, state) == key:
+                    return True
+            # A conditional compare adds to the comparison before it.
+            if not setter.mnemonic.startswith("ccm"):
+                return False
+        return False
+
+    keys = [
+        reg.family for reg in (mem.index, mem.offset_register, mem.base) if reg is not None and not reg.implicit
+    ]
+    here = state_before(fx, address)
+    if here is not None and any(parameter(here.registers.get(key)) for key in keys):
+        return True
+    start = fx.block_of(address)
+    pending = [(start, fx.index_of[address], key) for key in keys if start is not None]
+    seen = set()
+    while pending:
+        block, end, key = pending.pop()
+        if (block, end, key) in seen:
+            continue
+        seen.add((block, end, key))
+        ctx.budget.charge(1)
+        first = fx.blocks[block][0]
+        for index in range(end - 1, first - 1, -1):
+            ins = fx.instructions[index]
+            if compared(index, key):
+                return True
+            if isinstance(key, int):
+                if not any(operand.direction is not MemoryDirection.READ for operand in ins.memory):
+                    continue
+                state = state_before(fx, ins.address)
+                if state is None or slot_of(ins, state) != key:
+                    continue
+                pending.extend((block, index, reg.family) for reg in ins.regs_read if not reg.implicit)
+                break
+            if not any(reg.family == key for reg in ins.regs_written):
+                continue
+            if ins.mnemonic in _SIGN_EXTENSIONS or ins.mnemonic in _NARROW_SIGN_EXTENSIONS:
+                return True
+            if (ins.extras.operand_shift or ("",))[0].startswith("sxt"):
+                return True
+            if not ins.mnemonic.startswith(_INDEX_ARITHMETIC):
+                break
+            if ins.memory and ins.mnemonic != "lea":
+                state = state_before(fx, ins.address)
+                slot = slot_of(ins, state) if state is not None else None
+                if slot is not None:
+                    pending.append((block, index, slot))
+                break
+            sources = {reg.family for reg in ins.regs_read if not reg.implicit}
+            if ins.address_operand is not None:
+                operand = ins.address_operand
+                sources |= {reg.family for reg in (operand.base, operand.index) if reg is not None}
+            state = state_before(fx, ins.address)
+            if state is not None and any(parameter(state.registers.get(source)) for source in sources):
+                return True
+            pending.extend((block, index, source) for source in sources)
+            break
+        else:
+            pending.extend((before, fx.blocks[before][1] + 1, key) for before in fx.predecessors.get(block, ()))
+    return False
+
+
+def _never_negative_here(ctx: FunctionContext, state, mem, address: int, family: str) -> bool:
+    """Whether a local helper rules out that the call result in ``family`` is negative."""
+    # return_rules builds on this package's chains, so it is imported here.
+    from blint.lib.memsafe.detectors.return_rules import (
+        _argument_positions,
+        _derive,
+    )
+    from blint.lib.memsafe.detectors.string_rules import defined_analysis
+
+    fx = ctx.analysis.fixed_point
+    found = _derive(ctx, address, family)
+    if found is None or found[1] != 0 or not isinstance(found[0], int):
+        return False
+    origin = found[0]
+
+    def helpers(call: int):
+        callee = defined_analysis(ctx, call) if call != origin else None
+        if callee is None:
+            return None, ()
+        return callee.fixed_point, _argument_positions(ctx, call, origin)
+
+    width = fx.ctx.ptr_width
+    held = state.registers.get(family)
+    reading = held.signed_reading() if isinstance(held, Value) else None
+    writer = common.last_writer(ctx, address, family)
+    extension = common.instruction_at(ctx, writer) if writer is not None else None
+    # An index extended from 32 bits is negative only as a 32-bit number.
+    narrow = width > 32 and (
+        (reading is not None and reading[0] >= -(1 << 31))
+        or (extension is not None and extension.mnemonic in _SIGN_EXTENSIONS)
+        or any(
+            reg is not None and reg.family == family and reg.width == 32 for reg in (mem.index, mem.offset_register)
+        )
+    )
+    return any(
+        not reaches_while_negative(fx, origin, address, helpers, bits)
+        for bits in ((width, 32) if narrow else (width,))
+    )
 
 
 def detect_idx_004(ctx: FunctionContext):
@@ -1272,10 +1753,11 @@ def detect_idx_004(ctx: FunctionContext):
         offset = ptr.offset
         signed = offset.signed_reading()
         negative_possible = (signed is not None and signed[0] < 0) or offset.is_unknown
-        if not negative_possible:
+        if not negative_possible or _index_never_negative(ctx, _state, mem):
             continue
         from_input = offset.from_input or offset.from_param
-        if not from_input:
+        from_param_only = offset.is_unknown and not offset.from_input
+        if from_param_only or not from_input:
             for reg in (mem.index, mem.offset_register):
                 if (
                     reg is not None
@@ -1283,8 +1765,15 @@ def detect_idx_004(ctx: FunctionContext):
                     and _derived_from_call(ctx, ins.address, reg.family) is not None
                 ):
                     from_input = True
+                    from_param_only = False
                     break
         if not from_input:
+            continue
+        # A value computed from parameters, such as the number of words in a
+        # byte length, is as
+        # likely a size as an index. The parameter itself, or a constant step
+        # from it, is an unchecked index whatever its type.
+        if from_param_only and not _signed_or_parameter(ctx, ins.address, mem):
             continue
         # An unsigned dominating compare bounds the index below by
         # zero on this path, whatever the source signedness was.
@@ -1292,6 +1781,10 @@ def detect_idx_004(ctx: FunctionContext):
             _has_unsigned_compare(ctx, family, ins.address)
             for family in guard_families
         ):
+            continue
+        # A local helper that was handed the index may have compared its
+        # sign, with this path taken on the helper's answer.
+        if any(_never_negative_here(ctx, _state, mem, ins.address, family) for family in guard_families):
             continue
         # An unsigned remainder cannot step below zero either.
         if any(
@@ -1353,15 +1846,19 @@ def detect_int_004(ctx: FunctionContext):
             continue
         if value is None or value.is_constant or not value.from_input:
             continue
-        # A pristine parameter (or arithmetic on one alone) is
-        # INT-001's ground; INT-004 is for sizes built from input
-        # bytes, which carry no single parameter source.
+        # A size that is the parameter itself, bounded or extended, is what
+        # the caller asked for; a computed size names no parameter.
         if value.param_source is not None:
+            continue
+        # A range below what a 32-bit integer can hold came from a
+        # check: extension alone leaves the whole reading.
+        reading = value.unsigned_reading()
+        if reading is not None and reading[1] < (1 << 31) - 1:
             continue
         # An upper-bound compare only: a check of the form
         # ``n < 16`` bounds the size from below and leaves the
         # allocation just as unbounded above.
-        if _has_compare(ctx, observation.address, minimum=4096):
+        if _has_limit_check(ctx, observation, position, minimum=4096):
             continue
         origin = common.last_writer(
             ctx, observation.address, common.argument_family(ctx, observation, position)
@@ -1753,11 +2250,39 @@ def _subtraction_operands(ctx: FunctionContext, arith_address: int):
         cell = state.registers.get(reg.family)
         if isinstance(cell, Pointer):
             pointers.append(cell)
-        elif isinstance(cell, Value) and cell.param_source is not None:
+        elif isinstance(cell, Value) and cell.param_source is not None and cell.is_unknown:
             # A pristine parameter value names that parameter's
-            # object when the subtraction reads it as a pointer.
+            # object when the subtraction reads it as a pointer. One
+            # that was compared with a number is a number itself.
             pointers.append(cell)
     return pointers
+
+
+def _measured_parameters(ctx: FunctionContext) -> set[int]:
+    """The parameters the function compares with a constant other than zero.
+
+    Such a parameter is a number: no program compares a pointer with one.
+    """
+    from blint.lib.memsafe.replay import _step_replay
+
+    cached = getattr(ctx, "_measured_parameters", None)
+    if cached is not None:
+        return cached
+    fx = ctx.analysis.fixed_point
+    found: set[int] = set()
+    for block in sorted(fx.entry_states):
+        state = fx.entry_states[block].copy()
+        first, last = fx.blocks[block]
+        for index in range(first, last + 1):
+            ins = fx.instructions[index]
+            if ins.mnemonic in ("cmp", "subs", "ccmp") and ins.immediates and int(ins.immediates[0].value):
+                for reg in ins.regs_read:
+                    cell = state.registers.get(reg.family)
+                    if not reg.implicit and isinstance(cell, Value) and cell.param_source is not None:
+                        found.add(cell.param_source)
+            _step_replay(state, ins, fx, block, fx.call_names)
+    object.__setattr__(ctx, "_measured_parameters", found)
+    return found
 
 
 def detect_ptr_002(ctx: FunctionContext):
@@ -1787,7 +2312,7 @@ def detect_ptr_002(ctx: FunctionContext):
             elif isinstance(operand, Value) and operand.param_source is not None:
                 ids.add(("param", operand.param_source))
         ids.discard(None)
-        if len(ids) < 2:
+        if len(ids) < 2 or any(("param", number) in ids for number in _measured_parameters(ctx)):
             return
         seen.add(sink)
         trace = common.make_trace(

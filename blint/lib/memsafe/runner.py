@@ -38,7 +38,7 @@ from __future__ import annotations
 
 import contextlib
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -50,6 +50,7 @@ from blint.lib.finding_ids import binary_identity_digest
 from blint.lib.memsafe import detectors as _detectors  # noqa: F401
 from blint.lib.memsafe import safe_language
 from blint.lib.memsafe.isa.decode import normalize_arch
+from blint.lib.memsafe.isa.model import InstructionKind
 from blint.lib.memsafe.model import (
     BinaryRef,
     BudgetUse,
@@ -996,6 +997,13 @@ def _mitigation_coverage_of(
     taken_names: set[str] = set()
     if parsed_obj is not None and isinstance(parsed_obj, lief.ELF.Binary):
         taken_names = _address_taken_functions(parsed_obj, metadata, disassembled)
+    guard_check = _guard_checker(analyses, disassembled, parsed_obj, ref.format, call_names)
+    probe_helpers = {
+        probe.target
+        for analysis in analyses.values()
+        if analysis.frame is not None
+        for probe in analysis.frame.probes.values()
+    }
     for start, analysis in sorted(analyses.items()):
         record = disassembled.get(start)
         if record is None or not analysis.converged:
@@ -1009,8 +1017,12 @@ def _mitigation_coverage_of(
             debug_variables=debug_variables,
             call_names=call_names,
             start=start,
+            guard_checked=lambda analysis=analysis: guard_check(analysis),
         )
         if fact is not None:
+            if start in probe_helpers:
+                # Unnamed in a linked image, but toolchain code all the same.
+                fact["crt_glue"] = True
             facts.append(fact)
     if not facts:
         return {
@@ -1029,6 +1041,81 @@ def _mitigation_coverage_of(
     )
     block["functions_covered"] = len(facts)
     return block
+
+
+def _guard_checker(
+    analyses: Mapping[int, Any],
+    disassembled: Mapping[int, Mapping[str, Any]],
+    parsed_obj: Any,
+    format: str,
+    call_names: Mapping[int, str],
+) -> Callable[[Any], bool]:
+    """The test for a stack guard check that no symbol names."""
+    from blint.lib.memsafe.guards import checks_stack_guard, is_cookie_check
+
+    cookie = 0
+    if format == "pe" and parsed_obj is not None:
+        with contextlib.suppress(Exception):
+            cookie = int(parsed_obj.load_configuration.security_cookie or 0)
+    cookie_checks = {
+        start
+        for start, analysis in analyses.items()
+        if cookie and analysis.fixed_point is not None
+        if is_cookie_check(analysis.fixed_point.instructions, cookie)
+    }
+
+    def never_returns(address: int) -> bool:
+        lines = str((disassembled.get(address) or {}).get("assembly") or "").split("\n")
+        return any(lines) and not any(_may_return(line) for line in lines)
+
+    guard_addresses = _guard_addresses(parsed_obj, call_names)
+    if cookie:
+        guard_addresses.add(cookie)
+
+    def checked(analysis: Any) -> bool:
+        fixed_point = analysis.fixed_point
+        if fixed_point is None:
+            return False
+        if any(ins.kind is InstructionKind.CALL and ins.target in cookie_checks for ins in fixed_point.instructions):
+            return True
+        return checks_stack_guard(
+            fixed_point.instructions,
+            caller_saved=fixed_point.ctx.convention.caller_saved,
+            never_returns=never_returns,
+            is_guard=guard_addresses.__contains__,
+            probe_calls=analysis.frame.probes if analysis.frame is not None else (),
+        )
+
+    return checked
+
+
+def _guard_addresses(parsed_obj: Any, call_names: Mapping[int, str]) -> set[int]:
+    """Where a binary's own tables place the stack guard, or a slot holding its address."""
+    import lief
+
+    from blint.lib.memsafe.coverage import names_stack_guard
+
+    found = {address for address, name in call_names.items() if names_stack_guard(name)}
+    if isinstance(parsed_obj, (lief.ELF.Binary, lief.MachO.Binary)):
+        with contextlib.suppress(Exception):
+            found.update(int(s.value) for s in parsed_obj.symbols if s.value and names_stack_guard(str(s.name)))
+    if isinstance(parsed_obj, lief.ELF.Binary):
+        with contextlib.suppress(Exception):
+            found.update(
+                int(r.address) for r in parsed_obj.relocations if r.has_symbol and names_stack_guard(str(r.symbol.name))
+            )
+    return found
+
+
+# The instructions a routine that ends the process does not contain. On
+# ARM32 a write of the program counter returns as well.
+_RETURNING_MNEMONICS = frozenset({"ret", "retq", "retl", "retf", "retaa", "retab", "jmp", "br", "b"})
+_PC_WRITE = re.compile(r"^(?:bxj?(?:[a-z]{2})?\s|(?:pop|ldm)\S*\s.*\bpc\b|\S+\s+pc\s*,)")
+
+
+def _may_return(line: str) -> bool:
+    """Whether one line of disassembly leaves its routine other than by a call."""
+    return line.split(" ", 1)[0] in _RETURNING_MNEMONICS or _PC_WRITE.match(line) is not None
 
 
 def _address_taken_functions(

@@ -20,7 +20,7 @@ from blint.lib.memsafe.detectors.string_rules import _defined_summary, _ptr_at
 from blint.lib.memsafe.isa.model import InstructionKind, MemoryDirection
 from blint.lib.memsafe.model import Confidence, Severity, TraceRole
 from blint.lib.memsafe.registry import FunctionContext
-from blint.lib.memsafe.replay import replay_paths
+from blint.lib.memsafe.replay import _step_replay, replay_paths
 from blint.lib.memsafe.state import Pointer, RegionKind
 from blint.lib.memsafe.transfer import _resolve_address
 
@@ -556,6 +556,61 @@ def _result_consumed(fx, block: int, start: int, ret_family, seen: set[int]) -> 
     return False
 
 
+def _kept_allocations(ctx: FunctionContext, analysis) -> tuple[frozenset, frozenset]:
+    """The regions a function stores a pointer to outside its frame, and those it returns.
+
+    One walk over the settled states answers for every caller.
+    """
+    fx = analysis.fixed_point
+    cached = getattr(fx, "_kept_allocations", None)
+    if cached is not None:
+        return cached
+    ctx.budget.charge(len(fx.instructions))
+    result = fx.ctx.convention.integer_return_registers[0]
+    kept: set = set()
+    returned: set = set()
+    for block in sorted(fx.entry_states):
+        state = fx.entry_states[block].copy()
+        first, last = fx.blocks[block]
+        for index in range(first, last + 1):
+            ins = fx.instructions[index]
+            if ins.kind is InstructionKind.RETURN:
+                held = state.registers.get(result)
+                returned.add(held.region if isinstance(held, Pointer) else None)
+            for mem in ins.memory:
+                if mem.direction is not MemoryDirection.WRITE:
+                    continue
+                address = _resolve_address(state, mem, fx.ctx)
+                if address is None or address.region.kind is RegionKind.FRAME:
+                    continue
+                bases = {reg.family for reg in (mem.base, mem.index) if reg is not None}
+                for reg in ins.regs_read:
+                    held = state.registers.get(reg.family)
+                    if not reg.implicit and reg.family not in bases and isinstance(held, Pointer):
+                        kept.add(held.region)
+            _step_replay(state, ins, fx, block, fx.call_names)
+    cached = (frozenset(kept), frozenset(returned))
+    object.__setattr__(fx, "_kept_allocations", cached)
+    return cached
+
+
+def _callee_keeps_allocation(ctx: FunctionContext, call_address: int) -> bool:
+    """Whether a local callee stores the allocation it returns outside its frame.
+
+    A constructor that fills a member from ``new`` still has the pointer
+    in the return register when it comes back. The object owns it, so a
+    caller that ignores the register discards nothing. Every allocation
+    the callee returns must be one it stored: storing another does not
+    keep it.
+    """
+    target = (ctx.bound_calls or {}).get(call_address)
+    analysis = (ctx.analyses or {}).get(target) if target is not None else None
+    if getattr(analysis, "fixed_point", None) is None:
+        return False
+    kept, returned = _kept_allocations(ctx, analysis)
+    return bool(returned) and returned <= kept
+
+
 def detect_heap_008(ctx: FunctionContext):
     """HEAP-008: a discarded allocation result, or a leaked allocation."""
     findings = []
@@ -600,6 +655,8 @@ def detect_heap_008(ctx: FunctionContext):
         stop = fx.index_of[observation.address]
         if _result_consumed(fx, block, stop + 1, ret_family, set()):
             continue
+        if _callee_keeps_allocation(ctx, observation.address):
+            continue
         trace = common.make_trace(
             ctx,
             observation.address,
@@ -633,7 +690,6 @@ def detect_heap_008(ctx: FunctionContext):
         return findings
     ctx.budget.charge(sum(len(p.steps) for p in enumeration.paths))
     return findings + _leak_findings(ctx, enumeration, discarded_sites)
-    return findings
 
 
 def _leak_findings(ctx: FunctionContext, enumeration, discarded_sites: set[int]):

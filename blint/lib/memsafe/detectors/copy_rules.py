@@ -27,6 +27,8 @@ COPY_002_NAMES = frozenset(
         "__snprintf_chk",
         "vsnprintf",
         "__vsnprintf_chk",
+        "_snprintf",
+        "_vsnprintf",
         "fgets",
         "__fgets_chk",
         "read",
@@ -224,7 +226,7 @@ def _summary_copy_findings(ctx, observation):
             len_pos = length.argument
             value = common.value_at(read, length.argument)
             low = common.min_length(value)
-            if low is not None:
+            if low is not None and length.admits(value):
                 overflow = low + length.plus + (length.offset or 0) > bound
         if not overflow:
             continue
@@ -279,7 +281,7 @@ def _summary_bounded_findings(ctx, observation):
             continue
         value = common.value_at(read, length.argument)
         low = common.min_length(value)
-        if low is None or low + length.plus + (length.offset or 0) <= bound:
+        if low is None or not length.admits(value) or low + length.plus + (length.offset or 0) <= bound:
             continue
         trace = _trace_for_copy(
             ctx, observation, position, length.argument, dest_ptr, callee=bound_callee
@@ -688,9 +690,12 @@ def _slot_survives_call(fx, replay, index: int, slot: int) -> bool:
     The fixed point forgets a slot a callee may write (its address
     escaped, or the call is conservative about the frame); only a
     slot holding the same content before and after the call keeps
-    its definition from before it.
+    its definition from before it. A slot the state holds nothing for,
+    such as one that joined NULL with a heap pointer, is asked about
+    with a cell of its own that the call either forgets or leaves.
     """
-    from blint.lib.memsafe.state import _canonical_offset
+    from blint.lib.memsafe.replay import _step_replay
+    from blint.lib.memsafe.state import _canonical_offset, unknown
 
     before = replay.before(index)
     after = replay.after(index)
@@ -699,7 +704,12 @@ def _slot_survives_call(fx, replay, index: int, slot: int) -> bool:
     key = _canonical_offset(slot, fx.ctx.ptr_width)
     held = {cell_key: cell for cell_key, cell in before.frame_slots.items() if cell_key[0] == key}
     if not held:
-        return False
+        ins = fx.instructions[index]
+        width = max(1, fx.ctx.ptr_width // 8)
+        probe = before.copy()
+        probe.write_frame_slot(slot, width, unknown(fx.ctx.ptr_width))
+        _step_replay(probe, ins, fx, fx.block_of(ins.address), fx.call_names)
+        return (key, width) in probe.frame_slots
     return all(after.frame_slots.get(cell_key) == cell for cell_key, cell in held.items())
 
 
@@ -860,15 +870,12 @@ def _chain_from(
                     for reg in ins.regs_read
                     if not reg.implicit and reg.family not in address_regs
                 ]
+                if null_neutral and _constant_written(fx, replay, index + 1, slot=slot) == 0:
+                    # ``mov qword ptr [rbp - 8], 0`` and ``str xzr, [sp, #8]``.
+                    return _NULL
                 if len(sources) != 1:
                     # A store of an immediate or of a computed value:
                     # the chain has no register to follow.
-                    if (
-                        null_neutral
-                        and not sources
-                        and _constant_written(fx, replay, index + 1, slot=slot) == 0
-                    ):
-                        return _NULL
                     return _UNKNOWN
                 current = sources[0]
                 slot = None
@@ -996,6 +1003,14 @@ def _pointer_at_chain_end(ctx, chain, at_address):
     return None
 
 
+def _whole_strlen(length) -> bool:
+    """Whether a length can still be anything a strlen returns: no check bounded it."""
+    if length.is_unknown:
+        return True
+    reading = length.unsigned_reading()
+    return reading is not None and reading[1] >= (1 << (length.width - 1)) - 1
+
+
 def _source_length_findings(ctx, observation):
     """COPY-004: a copy length measured from the source string itself."""
     entry = common.api_entry(ctx, observation.address)
@@ -1016,8 +1031,14 @@ def _source_length_findings(ctx, observation):
     if length_pos is None:
         return []
     length = common.value_at(read, length_pos)
-    if length is None or not length.is_unknown:
+    if length is None:
         return []
+    if not _whole_strlen(length):
+        # A check that still lets the length past the destination is none.
+        bound, _source = common.dest_bound(ctx, common.pointer_at(read, observation, 0))
+        reading = length.unsigned_reading()
+        if bound is None or reading is None or reading[1] <= bound:
+            return []
     src_pos = next((pos for pos, role in entry.roles.items() if role == "source"), 1)
     src_ptr = common.pointer_at(read, observation, src_pos)
     # The length's own chain: it must come from a strlen-family call.

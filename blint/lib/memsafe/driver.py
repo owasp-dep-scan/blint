@@ -25,22 +25,29 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from blint.lib.memsafe import domain
+from blint.lib.memsafe.domain import Comparison
 from blint.lib.memsafe.effects import CallSite, call_effect
 from blint.lib.memsafe.frames import FrameLayout
 from blint.lib.memsafe.isa.model import Instruction, InstructionKind, MemoryDirection
 from blint.lib.memsafe.state import (
     AbstractState,
+    ChainedCompare,
     CompareFacts,
+    Location,
     Pointer,
     Region,
     RegionKind,
 )
 from blint.lib.memsafe.transfer import (
+    ARM_CONDITION_RELATIONS,
     COMPARE_ADD,
     COMPARE_AND,
+    COMPARE_NOTHING,
+    COMPARE_SUBTRACT,
+    X86_CONDITION_RELATIONS,
     TransferContext,
     argument_layout,
     argument_reading,
@@ -181,6 +188,10 @@ class FunctionAnalysis:
         return found
 
 
+# The branches that read the sign flag alone.
+_SIGN_BRANCHES = {"js": "<", "jns": ">=", "mi": "<", "pl": ">="}
+
+
 def _condition_of_branch(ins: Instruction, ctx: TransferContext) -> tuple[str, bool] | None:
     """The comparison a conditional branch reads, and its sense.
 
@@ -197,39 +208,10 @@ def _condition_of_branch(ins: Instruction, ctx: TransferContext) -> tuple[str, b
         return _MIPS_BRANCH_CONDITIONS.get(mnemonic)
     if mnemonic.startswith("j") and len(mnemonic) > 1:
         cc = mnemonic[1:]
-        x86 = {
-            "e": ("==", False),
-            "z": ("==", False),
-            "ne": ("!=", False),
-            "nz": ("!=", False),
-            "l": ("<", True),
-            "le": ("<=", True),
-            "g": (">", True),
-            "ge": (">=", True),
-            "b": ("<", False),
-            "nae": ("<", False),
-            "be": ("<=", False),
-            "a": (">", False),
-            "nbe": (">", False),
-            "ae": (">=", False),
-            "nb": (">=", False),
-        }
-        return x86.get(cc)
+        return X86_CONDITION_RELATIONS.get(cc)
     condition = ins.extras.condition
     if condition is not None:
-        aarch64 = {
-            "eq": ("==", False),
-            "ne": ("!=", False),
-            "lt": ("<", True),
-            "le": ("<=", True),
-            "gt": (">", True),
-            "ge": (">=", True),
-            "lo": ("<", False),
-            "ls": ("<=", False),
-            "hi": (">", False),
-            "hs": (">=", False),
-        }
-        return aarch64.get(condition)
+        return ARM_CONDITION_RELATIONS.get(condition)
     if mnemonic in ("cbz", "cbnz"):
         return ("==" if mnemonic == "cbz" else "!=", False)
     return None
@@ -319,7 +301,7 @@ def _facts_usable(facts: CompareFacts | None, state: AbstractState) -> CompareFa
     ):
         if loc is None or loc.kind != "reg":
             continue
-        if not isinstance(state.registers.get(loc.family), domain.Value):
+        if isinstance(state.registers.get(loc.family), Pointer):
             return None
         if state.register_reading(loc.family, value.width) != value:
             return None
@@ -340,32 +322,163 @@ def _narrow_for_branch(
     """
     taken_state = state.copy()
     fall_state = state.copy()
+    for edge, facts, op, signed, holds in _edge_relations(state, ins, ctx):
+        (taken_state if edge else fall_state).narrow_on_branch(facts, op, signed, holds)
+    return taken_state, fall_state
+
+
+# One relation an edge of a branch proves: the edge (True where taken),
+# the compared operands, the operator, whether it reads them signed, and
+# whether it holds there or fails there.
+_EdgeRelation = tuple[bool, CompareFacts, Comparison, bool, bool]
+
+
+def _edge_relations(state: AbstractState, ins: Instruction, ctx: TransferContext) -> list[_EdgeRelation]:
+    """What each edge of a conditional branch proves of the operands compared."""
+    bit = _sign_bit_test(state, ins, ctx)
+    if bit is not None:
+        facts, op = bit
+        return [(edge, facts, op, True, edge) for edge in (True, False)]
     facts = _branch_compare_facts(state, ins, ctx)
     if facts is None:
-        return taken_state, fall_state
-    if facts.operation == COMPARE_AND and facts.kind == "cmp":
-        return taken_state, fall_state
+        return []
+    if facts.chained is not None:
+        return _chained_relations(state, facts.chained, ins, ctx)
+    relation = _relation_of(facts, ins, ctx)
+    if relation is None:
+        return []
+    facts, op, signed = relation
+    return [(edge, facts, op, signed, edge) for edge in (True, False)]
+
+
+def _relation_of(
+    facts: CompareFacts, ins: Instruction, ctx: TransferContext
+) -> tuple[CompareFacts, Comparison, bool] | None:
+    """The comparison a branch on plain flags states when it is taken."""
     condition = _condition_of_branch(ins, ctx)
     if condition is None:
-        return taken_state, fall_state
+        op = _SIGN_BRANCHES.get(ins.extras.condition or ins.mnemonic)
+        compares_zero = facts.operation == COMPARE_SUBTRACT and facts.right.as_constant() == 0
+        if op is None or not (facts.same_operands or compares_zero):
+            return None
+        condition = (op, True)
     op, signed = condition
-    if facts.kind == "test":
-        if not facts.same_operands or op not in ("==", "!="):
-            return taken_state, fall_state
-        # A test of a register against itself compares it with zero,
-        # and the branch's own condition says which edge holds the
-        # zero: je takes the zero edge, jne the one without it.
-        taken_state.narrow_on_branch(facts, "==", False, op == "==")
-        fall_state.narrow_on_branch(facts, "==", False, op != "==")
-        return taken_state, fall_state
-    if facts.operation == COMPARE_ADD:
+    if facts.same_operands:
+        # ``test r, r`` compares the register with zero. An unsigned
+        # order says nothing: the carry is clear whatever the value is.
+        # ARM32's tst keeps the older overflow flag, so its signed
+        # orders say nothing either.
+        if op not in ("==", "!=") and (not signed or (ctx.arch == "arm32" and ins.extras.condition not in _SIGN_BRANCHES)):
+            return None
+        return facts_against_zero(facts), op, signed
+    if facts.operation == COMPARE_AND:
+        return _mask_relation(facts, op)
+    if facts.operation != COMPARE_SUBTRACT:
         # An add's flags describe the sum, not a relation between the
         # operands: ``adds x0, x1, #5`` sets ge for x1 = -2, and its
         # carry for x1 near the top of the range. No condition narrows.
-        return taken_state, fall_state
-    taken_state.narrow_on_branch(facts, op, signed, True)
-    fall_state.narrow_on_branch(facts, op, signed, False)
-    return taken_state, fall_state
+        return None
+    return facts, op, signed
+
+
+def facts_against_zero(facts: CompareFacts) -> CompareFacts:
+    """A register tested against itself, as the comparison with zero it is."""
+    return CompareFacts(
+        kind="cmp",
+        left=facts.left,
+        right=domain.constant(0, facts.left.width),
+        left_loc=facts.left_loc,
+        operation=COMPARE_SUBTRACT,
+    )
+
+
+def _mask_relation(facts: CompareFacts, op: str) -> tuple[CompareFacts, Comparison, bool] | None:
+    """``x & mask`` against zero, where the mask holds every bit from one upwards.
+
+    None of those bits is set exactly when ``x`` lies below the lowest
+    of them, read unsigned. The mask of the sign bit alone is one such.
+    """
+    mask = facts.right.as_constant()
+    if mask is None or op not in ("==", "!="):
+        return None
+    limit = mask & -mask
+    if not mask or mask + limit != 1 << facts.left.width:
+        return None
+    bound = replace(facts, right=domain.constant(limit, facts.left.width), right_loc=None, operation=COMPARE_SUBTRACT)
+    return bound, "<" if op == "==" else ">=", False
+
+
+def _sign_bit_test(
+    state: AbstractState, ins: Instruction, ctx: TransferContext
+) -> tuple[CompareFacts, Comparison] | None:
+    """tbz and tbnz of the top bit of a register: whether it is negative."""
+    if ctx.arch != "aarch64" or ins.mnemonic not in ("tbz", "tbnz") or not ins.immediates:
+        return None
+    reg = next((r for r in ins.regs_read if not r.implicit and r.width), None)
+    if reg is None or int(ins.immediates[0].value) != reg.width - 1:
+        return None
+    facts = CompareFacts(
+        kind="cmp",
+        left=state.register_reading(reg.family, reg.width),
+        right=domain.constant(0, reg.width),
+        left_loc=Location.register(reg.family),
+        operation=COMPARE_SUBTRACT,
+    )
+    return facts, "<" if ins.mnemonic == "tbnz" else ">="
+
+
+def _tested_bit(state: AbstractState, ins: Instruction, ctx: TransferContext) -> bool | None:
+    """The bit tbz and tbnz test, where the register's value or its sign settles it."""
+    if ctx.arch != "aarch64" or ins.mnemonic not in ("tbz", "tbnz") or not ins.immediates:
+        return None
+    reg = next((r for r in ins.regs_read if not r.implicit and r.width), None)
+    if reg is None:
+        return None
+    value, bit = state.register_reading(reg.family, reg.width), int(ins.immediates[0].value)
+    held = value.as_constant()
+    if held is not None:
+        return bool(held >> bit & 1)
+    reading = value.signed_reading() if bit == value.width - 1 else None
+    if reading is None or reading[0] < 0 <= reading[1]:
+        return None
+    return reading[1] < 0
+
+
+def _condition_on(nzcv: int, op: str, signed: bool) -> bool:
+    """Whether a comparison's condition reads true on fixed AArch64 flags."""
+    n, z, c, v = (bool(nzcv & bit) for bit in (8, 4, 2, 1))
+    if op in ("==", "!="):
+        return z == (op == "==")
+    below, equal = (n != v, z) if signed else (not c, z)
+    if op == "<":
+        return below
+    if op == ">=":
+        return not below
+    return (below or equal) == (op == "<=")
+
+
+def _chained_relations(
+    state: AbstractState, chained: ChainedCompare, ins: Instruction, ctx: TransferContext
+) -> list[_EdgeRelation]:
+    """What a branch on the flags of a ccmp proves.
+
+    The edge the fixed flags would not take is reached only where the
+    first comparison held and the second one was made, so both hold
+    there. The other edge is reached either way and proves nothing.
+    """
+    condition = _condition_of_branch(ins, ctx)
+    if condition is None:
+        return []
+    op, signed = condition
+    edge = not _condition_on(chained.nzcv, op, signed)
+    relations: list[_EdgeRelation] = []
+    second = _facts_usable(chained.second, state)
+    if second is not None:
+        relations.append((edge, second, op, signed, edge))
+    first = _facts_usable(chained.first, state)
+    if first is not None and first.operation == COMPARE_SUBTRACT:
+        relations.append((edge, first, chained.op, chained.signed, True))
+    return relations
 
 
 def decide_branch(state: AbstractState, ins: Instruction, ctx: TransferContext) -> bool | None:
@@ -377,19 +490,26 @@ def decide_branch(state: AbstractState, ins: Instruction, ctx: TransferContext) 
     branch narrowing applies, the branch's own operator included, so a
     decided branch and its narrowed edges can never disagree.
     """
+    bit = _tested_bit(state, ins, ctx)
+    if bit is not None:
+        return bit == (ins.mnemonic == "tbnz")
     condition = _condition_of_branch(ins, ctx)
     if condition is None:
         return None
     op, signed = condition
     facts = _branch_compare_facts(state, ins, ctx)
+    if facts is not None and facts.operation == COMPARE_AND and op in ("==", "!="):
+        left, right = facts.left.as_constant(), facts.right.as_constant()
+        if left is not None and right is not None:
+            return (left & right == 0) == (op == "==")
     if facts is not None and facts.kind == "test" and not facts.same_operands:
         return None
     if facts is not None and (
-        facts.operation == COMPARE_ADD
+        facts.operation in (COMPARE_ADD, COMPARE_NOTHING)
         or (facts.operation == COMPARE_AND and facts.kind == "cmp")
     ):
         return None
-    if facts is None:
+    if facts is None or facts.chained is not None:
         return None
     if facts.kind == "test":
         # ``test r, r`` and ``tst r, r`` set the zero and sign flags for
@@ -1004,6 +1124,9 @@ def _settle_alloca_extents(frame, fx: FixedPoint) -> None:
             continue
         value = state.read_register(site.size_register)
         if value is not None and not value.is_unknown:
+            value = domain.shift_left(value, site.size_shift) if site.size_shift else value
+            if value.is_unknown:
+                continue
             site.extent = value
             frame.alloca_extents[site.address] = value
 

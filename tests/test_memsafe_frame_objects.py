@@ -256,9 +256,9 @@ def test_dynamic_allocations_name_their_size_register(build):
         sites[function] = [(s.size_register is not None) for s in result.frame.alloca_sites]
         assert result.converged
         # An allocation whose size changes on every turn of the loop has
-        # no settled extent.
+        # no settled extent: at most the range its rounding mask leaves.
         if function == "alloca_loop":
-            assert result.frame.alloca_extents == {}
+            assert all(v.as_constant() is None for v in result.frame.alloca_extents.values())
     assert sites["vla"] == [True]
     assert sites["alloca_loop"] == [True]
     # alloca(40) is a constant adjustment of the frame, not a dynamic site.
