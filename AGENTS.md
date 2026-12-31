@@ -4,7 +4,7 @@ This guide helps AI coding agents work effectively in the `blint` repository.
 
 ## Mission
 
-`OWASP blint` is a binary linter, disassembler, and SBOM generator for ELF, PE, Mach-O, WASM, and Android artifacts.
+`OWASP blint` is a binary linter, disassembler, and SBOM generator for ELF, PE, Mach-O, COFF object, WASM, and Android artifacts.
 
 Primary workflows:
 
@@ -25,6 +25,10 @@ Primary workflows:
 - `blint/lib/binary.py`: the `parse` entry point, callgraph assembly, and security properties. Every previously importable name is still re-exported from here, so existing imports keep working, but the definitions now live in the siblings below.
 - `blint/lib/binary_common.py`: helpers shared by every format reader (Go/Rust buildinfo, entropy, symbol demangling).
 - `blint/lib/binary_elf.py`, `binary_pe.py`, `binary_macho.py`, `binary_wasm.py`: per-format metadata extraction.
+- `blint/lib/binary_coff.py`: COFF object files (`.obj`, `.o`, `.lib` members) and Beacon Object File recognition. Symbol values are section offsets and are never exported as `address`.
+- `blint/lib/coff_image.py`: lays a COFF object out as an in-memory PE for `--disassemble`: synthetic addresses, relocations, import slots. Every address it produces exists in that layout only.
+- `blint/lib/coff_places.py`: turns those addresses into sections and offsets in the metadata, the review evidence and the callgraph exports. A new evidence field that holds an address has to be listed there.
+- `blint/lib/memsafe/objects.py`: gives the memory-safety engine that layout of an x86-64 or ARM64 object, and names sections and offsets instead of addresses in the report. `objects_arm64.py` beside it handles addresses that two ARM64 instructions build.
 - `blint/lib/disassembler.py`: nyxstone-backed function disassembly and metrics.
 - `blint/lib/sbom.py`: CycloneDX object construction and dependency modeling.
 - `blint/lib/android.py`: APK/AAB metadata extraction and component mapping.

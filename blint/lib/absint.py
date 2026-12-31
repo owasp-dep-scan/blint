@@ -81,7 +81,8 @@ from __future__ import annotations
 import contextlib
 import re
 from bisect import bisect_right
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
+from typing import Any, NamedTuple, Protocol
 
 from blint.config import get_int_from_env
 from blint.lib import win_api_stack
@@ -100,6 +101,7 @@ from blint.lib.abi import (
     AbiEvidence,
     convention_for_callee,
     decorated_argument_bytes,
+    format_family,
     resolve_convention,
     variadic_register_positions,
     x86_64_union_caller_saved,
@@ -348,6 +350,44 @@ class RegisterFile(dict):
         return RegisterFile(self, touched=self.touched)
 
 
+# The kinds of materialised pointer. In a COFF object the kind also names the
+# section or symbol that the relocation refers to (``ptr:[4]``, ``ptr:#17``),
+# because an address of the layout can be the end of one section and the start
+# of the next. ``ptr32`` is an address that a 32-bit field states, so a 32-bit
+# register holds all of it. Two more kinds are never reported: ``page:``, an
+# ``adrp`` whose ``add`` is still to come, and ``rva:``, an offset from the
+# start of the image.
+_POINTER = "ptr"
+_IMAGE_BASE_KINDS = frozenset({"ptr:image", "ptr32:image"})
+_NO_NUMBERS: tuple[None, dict[int, str]] = (None, {})
+
+
+def _is_pointer_kind(kind: str) -> bool:
+    return kind.startswith(_POINTER)
+
+
+class PointerSources(NamedTuple):
+    """What the numbers in a listing are, where the text does not say it.
+
+    ``lines`` has, by line, the kind of an address the instruction computes
+    from its own (None for the default) and the kind of each number that is an
+    address or part of one. ``computed`` is that default.
+    """
+
+    lines: dict[int, tuple[str | None, dict[int, str]]]
+    computed: str = _POINTER
+
+
+class ObjectPointers(Protocol):
+    """How a COFF object says what the numbers of its listings are."""
+
+    def sources(self, record: dict) -> PointerSources: ...
+
+    def locate(self, kind: str, address: int) -> tuple[dict[str, Any], bool]:
+        """The fields that say where a pointer points, and whether text can be read there."""
+        ...
+
+
 class FrameState:
     """Register values and frame-slot bytes for one point of one function.
 
@@ -391,6 +431,13 @@ class FrameState:
         # The bytes the call being stepped is known to pop, set just before
         # the step and consumed by it (i386 PE imports).
         self.call_pop: int | None = None
+        # What is known about the numbers in the instruction being stepped,
+        # set just before the step (:class:`PointerSources`): the kind of
+        # value each stated number makes, and the kind of an address that the
+        # instruction computes from its own. The text does not tell an address
+        # from a constant of the same value.
+        self.addresses: Mapping[int, str] = {}
+        self.computed_kind = _POINTER
 
     # -- join ---------------------------------------------------------------
 
@@ -505,6 +552,38 @@ class FrameState:
 
     def family_value(self, family: str):
         return self.registers.get(family)
+
+    def read_sources(self, sources: PointerSources | None, line: int) -> None:
+        """Load what is known about the numbers of the line stepped next."""
+        if sources is not None:
+            computed, self.addresses = sources.lines.get(line, _NO_NUMBERS)
+            self.computed_kind = sources.computed if computed is None else computed
+
+    def immediate(self, value: int) -> int | tuple[str, int] | None:
+        """What a number of the stepped instruction is: itself, or a pointer.
+
+        None stands for a number that a relocation wrote and that is no
+        address, such as an offset from the image base. It says nothing about
+        the program, because a linker writes another one.
+        """
+        if value not in self.addresses:
+            return value
+        kind = self.addresses[value]
+        return (kind, value) if _is_pointer_kind(kind) else None
+
+    def plus_address(self, value, address: int) -> tuple[str, int] | None:
+        """The sum of a register value and a relocated number, if it is a pointer.
+
+        That is an index added to an address, or an offset from the image
+        base added to the address of the image base.
+        """
+        kind = self.addresses[address]
+        if isinstance(value, int):
+            return (kind, value + address) if _is_pointer_kind(kind) else None
+        prefix, _, place = kind.partition(":")
+        if prefix == "rva" and value[0] in _IMAGE_BASE_KINDS:
+            return f"{_POINTER}:{place}", value[1] + address
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -687,7 +766,7 @@ for _index in range(8, 16):
 _X86_REG = r"[a-z][a-z0-9]*"
 _X86_SIZE_HINTS: dict[str, int] = {"byte": 1, "word": 2, "dword": 4, "qword": 8}
 
-_MOV_REG_IMM_RE = re.compile(rf"^\s*mov\s+({_X86_REG})\s*,\s*({_IMM})\s*$", re.IGNORECASE)
+_MOV_REG_IMM_RE = re.compile(rf"^\s*mov(?:abs)?\s+({_X86_REG})\s*,\s*({_IMM})\s*$", re.IGNORECASE)
 _MOV_REG_REG_RE = re.compile(
     rf"^\s*(?:mov|movzx|movsx|movsxd)\s+({_X86_REG})\s*,\s*({_X86_REG})\s*$", re.IGNORECASE
 )
@@ -701,6 +780,10 @@ _LEA_RE = re.compile(
     rf"^\s*lea\s+({_X86_REG})\s*,\s*\[\s*({_X86_REG})\s*(?:([+-])\s*({_IMM})\s*)?\]\s*$",
     re.IGNORECASE,
 )
+# `lea eax, [4202496]`: an absolute address.
+_X86_LEA_ABSOLUTE_RE = re.compile(
+    rf"^\s*lea\s+({_X86_REG})\s*,\s*(?:dword\s+ptr\s+)?\[\s*({_IMM})\s*\]\s*$", re.IGNORECASE
+)
 # A store into a frame slot, with the value either an immediate or a register.
 _STORE_RE = re.compile(
     rf"^\s*mov\s+(?:(byte|word|dword|qword)\s+ptr\s+)?"
@@ -709,7 +792,7 @@ _STORE_RE = re.compile(
 )
 # Any other instruction writing a register invalidates what is known about it.
 _DEST_REG_RE = re.compile(
-    rf"^\s*(?:{'mov|movzx|movsx|movsxd|lea|add|sub|or|and|xor|imul|mul|shl|shr|sar|rol|ror|not|neg|inc|dec|pop|cmov[a-z]+|set[a-z]+|bswap|div|idiv'})"
+    rf"^\s*(?:{'mov|movabs|movzx|movsx|movsxd|lea|add|sub|or|and|xor|imul|mul|shl|shr|sar|rol|ror|not|neg|inc|dec|pop|cmov[a-z]+|set[a-z]+|bswap|div|idiv'})"
     rf"\s+({_X86_REG})\s*(?:,|$)",
     re.IGNORECASE,
 )
@@ -728,7 +811,41 @@ _X86_CALL_CLOBBERED = tuple(
 _X86_FRAME_REGISTERS: frozenset[str] = frozenset({"rbp", "rsp"})
 
 
-class X86_64Model(ArchModel):
+def _addend(op: str, value):
+    """The value a register adds to an immediate, None when the result is no sum.
+
+    ``or`` and ``xor`` with zero are sums. They are how code loads a number
+    into a register that it has just cleared.
+    """
+    if op.lower() == "add" or (op.lower() in ("or", "xor") and value == 0):
+        return value
+    return None
+
+
+class _X86Model(ArchModel):
+    """What the two x86 models do alike with a number that a relocation wrote."""
+
+    address_mask = 0xFFFFFFFFFFFFFFFF
+
+    def apply_absolute_lea(self, state: FrameState, text: str) -> bool:
+        """`lea dest, [address]`, when the number is known to be an address."""
+        match = _X86_LEA_ABSOLUTE_RE.match(text)
+        number = _parse_immediate(match.group(2)) if match else None
+        if not match or number not in state.addresses:
+            return False
+        self.write_sum(state, match.group(1), 0, number)
+        return True
+
+    def write_sum(self, state: FrameState, dest: str, value, number: int) -> None:
+        """Write a known value plus a relocated number, or that it is unknown."""
+        total = None if value is None else state.plus_address(value, number)
+        if total is None:
+            state.invalidate(dest)
+        else:
+            state.write_operand(dest, (total[0], total[1] & self.address_mask))
+
+
+class X86_64Model(_X86Model):
     """The x86-64 register model and instruction semantics."""
 
     frame_bases = _X86_FRAME_REGISTERS
@@ -758,7 +875,7 @@ class X86_64Model(ArchModel):
         # so the register goes unknown instead of naming a pointer the
         # hardware never formed.
         if isinstance(value, tuple):
-            if width < 8:
+            if width < 8 and not (width == 4 and value[0].startswith("ptr32")):
                 state.registers.pop(family, None)
             else:
                 state.registers[family] = value
@@ -792,7 +909,8 @@ class X86_64Model(ArchModel):
             return
 
         if match := _MOV_REG_IMM_RE.match(text):
-            value = _parse_immediate(match.group(2))
+            token = _parse_immediate(match.group(2))
+            value = None if token is None else state.immediate(token)
             if value is None:
                 state.invalidate(match.group(1))
             else:
@@ -823,6 +941,9 @@ class X86_64Model(ArchModel):
 
         if match := _LEA_RE.match(text):
             self._apply_lea(state, match, address_span)
+            return
+
+        if self.apply_absolute_lea(state, text):
             return
 
         if match := _ARITH_REG_IMM_RE.match(text):
@@ -860,6 +981,9 @@ class X86_64Model(ArchModel):
             if width is None:
                 # Without a size hint the store width is unknowable, and guessing it
                 # would shift every following byte of the reconstruction.
+                return
+            if immediate in state.addresses:
+                state.drop(base_info[0], offset, width)
                 return
             state.store(base_info[0], offset, immediate & ((1 << (width * 8)) - 1), width)
             return
@@ -905,7 +1029,11 @@ class X86_64Model(ArchModel):
                 return
             if sign == "-":
                 delta = -delta
-            state.write_operand(dest, ("ptr", (address_span[1] + delta) & 0xFFFFFFFFFFFFFFFF))
+            if not state.computed_kind:
+                state.invalidate(dest)
+                return
+            address = (address_span[1] + delta) & 0xFFFFFFFFFFFFFFFF
+            state.write_operand(dest, (state.computed_kind, address))
             return
         source = state.get_register(source_reg)
         if source is None:
@@ -914,6 +1042,9 @@ class X86_64Model(ArchModel):
         delta = _parse_immediate(offset_token) if offset_token else 0
         if delta is None:
             state.invalidate(dest)
+            return
+        if delta in state.addresses:
+            self.write_sum(state, dest, source[0] if sign != "-" else None, delta)
             return
         if sign == "-":
             delta = -delta
@@ -934,6 +1065,9 @@ class X86_64Model(ArchModel):
             state.invalidate(register)
             return
         value, _ = current
+        if immediate in state.addresses:
+            self.write_sum(state, register, _addend(op, value), immediate)
+            return
         if isinstance(value, tuple):
             # Arithmetic on a materialised pointer: add/sub complete or move
             # it (the same semantics ARM64's adrp completions use); a bitwise
@@ -1067,7 +1201,7 @@ _I386_CALL_ZERO_RE = re.compile(r"^\s*call\s+0\s*$", re.IGNORECASE)
 _I386_ESP_UNARY_RE = re.compile(r"^\s*(?:inc|dec)\s+esp\s*$", re.IGNORECASE)
 
 
-class I386Model(ArchModel):
+class I386Model(_X86Model):
     """The 32-bit x86 (i386) register model and instruction semantics.
 
     Text-based over nyxstone instruction text, like the other models. The
@@ -1111,6 +1245,7 @@ class I386Model(ArchModel):
     decomposition (string recovery); dword stores may carry pointer words.
     """
 
+    address_mask = 0xFFFFFFFF
     frame_bases = _I386_FRAME_REGISTERS
     call_clobbered = _I386_CALL_CLOBBERED
     instruction_stride = None  # x86 instruction lengths vary
@@ -1283,7 +1418,13 @@ class I386Model(ArchModel):
             self.clobber_call_registers(state)
             if state.sp_adjustment is not None:
                 state.sp_adjustment -= 4
-                state.store("esp", state.sp_adjustment, address_span[1] & 0xFFFFFFFF, 4)
+                address = address_span[1] & 0xFFFFFFFF
+                if state.computed_kind == _POINTER:
+                    state.store("esp", state.sp_adjustment, address, 4)
+                else:
+                    state.store_pointer_word(
+                        "esp", state.sp_adjustment, (state.computed_kind, address)
+                    )
             return
         if self.apply_branch(state, text, leaves_function):
             return
@@ -1323,7 +1464,8 @@ class I386Model(ArchModel):
             )
             return
         if match := _MOV_REG_IMM_RE.match(text):
-            value = _parse_immediate(match.group(2))
+            token = _parse_immediate(match.group(2))
+            value = None if token is None else state.immediate(token)
             if value is None:
                 state.invalidate(match.group(1))
             else:
@@ -1339,6 +1481,8 @@ class I386Model(ArchModel):
             return
         if match := _LEA_RE.match(text):
             self._apply_lea(state, match)
+            return
+        if self.apply_absolute_lea(state, text):
             return
         if match := _ARITH_REG_IMM_RE.match(text):
             self._apply_arith(state, match)
@@ -1401,7 +1545,9 @@ class I386Model(ArchModel):
                 state.drop("esp", state.sp_adjustment, 4)
             return
         immediate = _parse_immediate(token)
-        if immediate is not None:
+        if immediate in state.addresses:
+            self.store_relocated(state, "esp", state.sp_adjustment, immediate)
+        elif immediate is not None:
             state.store("esp", state.sp_adjustment, immediate, 4)
         else:
             state.drop("esp", state.sp_adjustment, 4)
@@ -1525,7 +1671,9 @@ class I386Model(ArchModel):
         # An i386 immediate store is a dword unless its size hint says
         # otherwise (the byte form prints `byte ptr`).
         width = hint or 4
-        if width == 4:
+        if width == 4 and immediate in state.addresses:
+            self.store_relocated(state, resolved[0], offset, immediate)
+        elif width == 4:
             state.store(resolved[0], offset, immediate, 4)
         else:
             state.store(resolved[0], offset, immediate, width)
@@ -1610,6 +1758,9 @@ class I386Model(ArchModel):
         if delta is None:
             state.invalidate(dest)
             return
+        if delta in state.addresses:
+            self.write_sum(state, dest, source[0] if sign != "-" else None, delta)
+            return
         if sign == "-":
             delta = -delta
         if isinstance(source[0], tuple):
@@ -1646,6 +1797,9 @@ class I386Model(ArchModel):
             state.invalidate(register)
             return
         value = current[0]
+        if immediate in state.addresses:
+            self.write_sum(state, register, _addend(op, value), immediate)
+            return
         if isinstance(value, tuple):
             base_kind, base_offset = value
             if op.lower() == "add":
@@ -1666,6 +1820,15 @@ class I386Model(ArchModel):
         else:
             result = value ^ immediate
         state.write_operand(register, result & 0xFFFFFFFF)
+
+    @staticmethod
+    def store_relocated(state: FrameState, base: str, offset: int, number: int) -> None:
+        """Store a dword that a relocation wrote: a pointer, or an unknown value."""
+        value = state.immediate(number)
+        if isinstance(value, tuple):
+            state.store_pointer_word(base, offset, value)
+        else:
+            state.drop(base, offset, 4)
 
 
 # -- ARM64 --------------------------------------------------------------------
@@ -1776,7 +1939,7 @@ class Arm64Model(ArchModel):
         # that address. Drop it rather than report a pointer the hardware
         # never formed.
         if isinstance(value, tuple):
-            if value[0] == "ptr":
+            if value[0].startswith((_POINTER, "page:")):
                 state.registers.pop(family, None)
             else:
                 state.registers[family] = value
@@ -1898,7 +2061,12 @@ class Arm64Model(ArchModel):
                 state.write_family(info[0], ("adrp", 0), 8)
                 return
             page = ((address_span[0] & ~0xFFF) + delta) & 0xFFFFFFFFFFFFFFFF
-            state.write_family(info[0], ("ptr", page), 8)
+            kind = state.computed_kind
+            if kind != _POINTER and not kind.startswith("page:"):
+                # Without its relocation, a page of the layout means nothing.
+                state.invalidate(match.group(1))
+                return
+            state.write_family(info[0], (kind, page), 8)
             return
 
         # Anything else writing its first-operand register invalidates it.
@@ -1985,6 +2153,11 @@ class Arm64Model(ArchModel):
             source = (("sp", state.sp_adjustment), 8)
         if source is not None and isinstance(source[0], tuple):
             base_kind, base_offset = source[0]
+            if base_kind.startswith("page:"):
+                # The relocation of the add has to name the same place.
+                base_kind = base_kind.replace("page", _POINTER, 1)
+                if base_kind != state.computed_kind:
+                    immediate = None
             if immediate is None:
                 state.invalidate(dest)
                 return
@@ -4539,6 +4712,7 @@ def _step_line(
     leaves_function: bool,
     address_spans: list[tuple[int, int]] | None,
     call_pops: dict[int, int] | None = None,
+    sources: PointerSources | None = None,
 ) -> int:
     """Step one instruction, applying a delay slot first; returns lines used.
 
@@ -4568,6 +4742,7 @@ def _step_line(
             return 2
     if call_pops:
         state.call_pop = call_pops.get(position)
+    state.read_sources(sources, position)
     model.step(
         state,
         text,
@@ -4584,6 +4759,7 @@ def _converge_over_cfg(
     edges: list[dict],
     address_spans: list[tuple[int, int]] | None = None,
     call_pops: dict[int, int] | None = None,
+    sources: PointerSources | None = None,
 ) -> (
     tuple[list[tuple[int, int]], list[list[int]], list[list[int]], list[FrameState | None]] | None
 ):
@@ -4642,6 +4818,7 @@ def _converge_over_cfg(
                 block_leaves_function if position == terminator_position else True,
                 address_spans,
                 call_pops,
+                sources,
             )
         previous = out_states[index]
         if (
@@ -4811,7 +4988,11 @@ def _thunk_tail_callee(func_data: dict, last_index: int) -> str | None:
     return None
 
 
-def pure_thunk_map(disassembled_functions: dict | None, arch_target: str) -> dict[int, dict]:
+def pure_thunk_map(
+    disassembled_functions: dict | None,
+    arch_target: str,
+    pointers: ObjectPointers | None = None,
+) -> dict[int, dict]:
     """``{thunk start address: facts}`` for the local pure thunks.
 
     A pure thunk is at most :data:`THUNK_MAX_PREP` register-move or
@@ -4819,7 +5000,8 @@ def pure_thunk_map(disassembled_functions: dict | None, arch_target: str) -> dic
     branch to a callee the disassembler named. It has a single path, so a
     call into it can be resolved through it. Facts carry the thunk's
     ``name``, its final ``callee``, the ``prep`` lines and their
-    ``prep_spans`` (virtual address ranges, for pc-relative folds). A
+    ``prep_spans`` (virtual address ranges, for pc-relative folds), and for a
+    COFF object the ``sources`` of the numbers in them. A
     conditional tail, a branch or a memory operand among the prep, or an
     unnamed callee keeps a function out of the map.
     """
@@ -4863,6 +5045,7 @@ def pure_thunk_map(disassembled_functions: dict | None, arch_target: str) -> dic
             "callee": callee,
             "prep": lines[:-1],
             "prep_spans": prep_spans,
+            "sources": pointers.sources(func_data) if pointers else None,
         }
     return thunks
 
@@ -4875,7 +5058,8 @@ def _state_after_thunk(model: ArchModel, state: FrameState, thunk: dict) -> Fram
     stepped.written = set(state.written)
     stepped.xmm_pairs = dict(state.xmm_pairs)
     stepped.sp_adjustment = state.sp_adjustment
-    for text, span in zip(thunk["prep"], thunk["prep_spans"]):
+    for line, (text, span) in enumerate(zip(thunk["prep"], thunk["prep_spans"])):
+        stepped.read_sources(thunk["sources"], line)
         model.step(stepped, text, address_span=span)
     return stepped
 
@@ -5042,6 +5226,15 @@ def _i386_register_holds_one_slot(
     return writes[register]
 
 
+def _stated_by_target(direct_call_targets: list[dict] | None, field: str) -> dict:
+    """What the call targets themselves state in a field, by line index."""
+    return {
+        entry["site_index"]: entry[field]
+        for entry in direct_call_targets or []
+        if isinstance(entry, dict) and field in entry and "site_index" in entry
+    }
+
+
 def _i386_call_pops(
     lines: list[str],
     model: ArchModel,
@@ -5053,9 +5246,11 @@ def _i386_call_pops(
     Only calls the disassembler resolved at that line to an import the API
     table lists are included: a direct call (to an import thunk), a call
     through an absolute slot, or a register call whose register provably
-    holds one slot's value.
+    holds one slot's value. The decorated symbol of a COFF object states the
+    count itself, which the target entry then carries as ``callee_pop_bytes``.
     """
     call_sites = _callee_resolvers(direct_call_targets)[0]
+    stated = _stated_by_target(direct_call_targets, "callee_pop_bytes")
     pops: dict[int, int] = {}
     writes: dict[str, bool] = {}
     starts: list[int] = []
@@ -5065,9 +5260,12 @@ def _i386_call_pops(
         parts = lines[position].strip().lower().split(None, 1)
         if len(parts) != 2 or parts[0] != "call":
             continue
-        api = win_api_stack.lookup_qualified(next(iter(names)))
-        if api is None:
-            continue
+        pop_bytes = stated.get(position)
+        if pop_bytes is None:
+            api = win_api_stack.lookup_qualified(next(iter(names)))
+            if api is None:
+                continue
+            pop_bytes = api.pop_bytes
         operand = parts[1].strip()
         if not (_parse_immediate(operand) is not None or _I386_IAT_OPERAND_RE.match(operand)):
             info = model.register(operand)
@@ -5079,13 +5277,13 @@ def _i386_call_pops(
                 lines, model, position, block_start, info[0], writes
             ):
                 continue
-        pops[position] = api.pop_bytes
+        pops[position] = pop_bytes
     return pops
 
 
 def _is_materialised(value) -> bool:
     """True for a ("ptr", address) value the model folded from a pc-relative form."""
-    return isinstance(value, tuple) and value[0] == "ptr" and isinstance(value[1], int)
+    return isinstance(value, tuple) and _is_pointer_kind(value[0]) and isinstance(value[1], int)
 
 
 def _call_site_records(
@@ -5101,6 +5299,7 @@ def _call_site_records(
     thunks: dict[int, dict] | None = None,
     binary_format: str = "",
     call_pops: dict[int, int] | None = None,
+    sources: PointerSources | None = None,
 ) -> list[dict]:
     """Snapshot the argument registers at every call instruction.
 
@@ -5133,7 +5332,10 @@ def _call_site_records(
     i386 PE callee (``_name@N``, ``@name@N``, whose own convention the
     record then reads) bounds it at the ``N`` bytes its decoration states,
     and an i386 PE import the Windows API table lists with a fixed
-    parameter list bounds it at the bytes of those parameters.
+    parameter list bounds it at the bytes of those parameters. A target
+    entry that carries the decoration itself (``decorated_name``, for the
+    undecorated import name of a COFF object) is read the same way. The
+    table has no vectorcall convention, so such a site has no arguments.
     Positions count argument slots, not C parameters: a 64-bit value
     occupies two on a 32-bit target. x86-64 and AArch64 records stay
     register-only: their conventions exhaust the first arguments in
@@ -5152,6 +5354,7 @@ def _call_site_records(
     call_sites, tail_sites, call_operands, tail_operands, site_addrs = _callee_resolvers(
         direct_call_targets
     )
+    decorated_names = _stated_by_target(direct_call_targets, "decorated_name")
     last_line = len(lines) - 1
     records: list[dict] = []
     for block_index, (start, end) in enumerate(spans):
@@ -5211,14 +5414,19 @@ def _call_site_records(
                     callee = thunk["callee"]
                     via_thunk = thunk["name"]
                     snapshot = _state_after_thunk(model, state, thunk)
+                decorated_name = decorated_names.get(start + offset)
+                is_vectorcall = bool(decorated_name) and "@@" in decorated_name
                 site_convention = (
-                    convention_for_callee(convention, callee)
-                    if "pe" in binary_format.lower()
+                    convention_for_callee(convention, decorated_name or callee)
+                    if "pe" in format_family(binary_format)
                     else convention
                 )
-                arg_families = site_convention.integer_argument_registers
+                arg_families = (
+                    () if is_vectorcall else site_convention.integer_argument_registers
+                )
                 arguments = []
                 pointer_positions = []
+                pointer_kinds: dict[int, str] = {}
                 materialised = 0
                 materialised_page = 0
                 for family in arg_families:
@@ -5226,11 +5434,8 @@ def _call_site_records(
                     if isinstance(value, int):
                         arguments.append(value)
                         continue
-                    if (
-                        isinstance(value, tuple)
-                        and value[0] == "ptr"
-                        and isinstance(value[1], int)
-                    ):
+                    if _is_materialised(value):
+                        pointer_kinds[len(arguments)] = value[0]
                         pointer_positions.append(len(arguments))
                         arguments.append(value[1])
                         materialised += 1
@@ -5255,12 +5460,14 @@ def _call_site_records(
                             if arguments[index] % 4096 == 0:
                                 materialised_page -= 1
                         arguments[index] = None
-                if model.reads_stack_arguments and all(
+                if model.reads_stack_arguments and not is_vectorcall and all(
                     family in snapshot.registers.touched for family in arg_families
                 ):
                     stack = site_convention.stack
                     limit = MAX_STACK_ARGUMENT_SLOTS
-                    decorated = decorated_argument_bytes(callee) if site_convention is not convention else None
+                    decorated = None
+                    if site_convention is not convention:
+                        decorated = decorated_argument_bytes(decorated_name or callee)
                     if decorated is None and model is I386_PE_MODEL:
                         api = win_api_stack.lookup_qualified(callee)
                         decorated = api.argument_bytes if api is not None else None
@@ -5285,6 +5492,7 @@ def _call_site_records(
                         if isinstance(value, int):
                             arguments.append(value)
                         elif _is_materialised(value):
+                            pointer_kinds[len(arguments)] = value[0]
                             pointer_positions.append(len(arguments))
                             arguments.append(value[1])
                             materialised += 1
@@ -5301,6 +5509,7 @@ def _call_site_records(
                         "registers": tuple(arg_families),
                         "arguments": arguments,
                         "pointer_positions": tuple(pointer_positions),
+                        "pointer_kinds": pointer_kinds,
                         "materialised": materialised,
                         "materialised_page": materialised_page,
                     }
@@ -5325,8 +5534,29 @@ def _call_site_records(
                     block_leaves_function if position == terminator_position else True,
                     address_spans,
                     call_pops,
+                    sources,
                 )
     return records
+
+
+def _linked_i386_sources(
+    lines: list[str],
+    address_spans: list[tuple[int, int]],
+    is_address: Callable[[int, int], bool],
+) -> PointerSources:
+    """The absolute ``lea`` operands of a linked i386 file that are addresses.
+
+    ``lea reg, [number]`` computes an address, and its text has nothing else
+    to show that the number is one. ``is_address`` decides, given the number
+    and the address of the four bytes that hold it.
+    """
+    found: dict[int, tuple[str | None, dict[int, str]]] = {}
+    for index, line in enumerate(lines):
+        if match := _X86_LEA_ABSOLUTE_RE.match(line):
+            value = _parse_immediate(match.group(2))
+            if value is not None and is_address(value, address_spans[index][1] - 4):
+                found[index] = (None, {value: _POINTER})
+    return PointerSources(found)
 
 
 def recover_call_site_arguments_with_method(
@@ -5335,6 +5565,8 @@ def recover_call_site_arguments_with_method(
     binary_format: str = "",
     thunks: dict[int, dict] | None = None,
     evidence: AbiEvidence | None = None,
+    is_address: Callable[[int, int], bool] | None = None,
+    pointers: ObjectPointers | None = None,
 ) -> tuple[list[dict], str]:
     """Recover one function's call-site constant arguments via the CFG dataflow.
 
@@ -5345,7 +5577,10 @@ def recover_call_site_arguments_with_method(
     that point (None where the model does not know one). A constant the
     model materialised from a pc-relative form (ARM64 ``adrp`` [+ ``add``],
     x86 rip-relative ``lea``) is reported as the address it names, counted
-    in the record's ``materialised`` field. ``callee_via_thunk`` names the
+    in the record's ``materialised`` field. So is an address that the
+    instruction holds as a plain number, where ``is_address`` (a linked i386
+    file) or ``pointers`` (a COFF object) says that it is one.
+    ``pointer_kinds`` has the kind of each. ``callee_via_thunk`` names the
     local pure thunk (from :func:`pure_thunk_map`, passed as ``thunks``) a
     call goes through; the record then names the thunk's final callee and
     its arguments as they stand after the thunk. ``method`` names how the
@@ -5392,8 +5627,19 @@ def recover_call_site_arguments_with_method(
         if model is I386_PE_MODEL
         else None
     )
+    sources = None
+    if pointers is not None:
+        sources = pointers.sources(func_data)
+    elif is_address is not None and address_spans is not None and isinstance(model, I386Model):
+        sources = _linked_i386_sources(lines, address_spans, is_address)
     converged = _converge_over_cfg(
-        lines, model, blocks, edges, address_spans=address_spans, call_pops=call_pops
+        lines,
+        model,
+        blocks,
+        edges,
+        address_spans=address_spans,
+        call_pops=call_pops,
+        sources=sources,
     )
     if converged is None:
         return [], "cap_hit"
@@ -5411,6 +5657,7 @@ def recover_call_site_arguments_with_method(
         thunks=thunks,
         binary_format=binary_format,
         call_pops=call_pops,
+        sources=sources,
     )
     return records, "dataflow"
 
@@ -5535,6 +5782,8 @@ def analyze_call_site_arguments(
     resolve_string: Callable[[int], str | None] | None = None,
     max_entries: int | None = None,
     evidence: AbiEvidence | None = None,
+    is_address: Callable[[int, int], bool] | None = None,
+    pointers: ObjectPointers | None = None,
 ) -> tuple[list[dict], dict]:
     """Aggregate call-site constant arguments into the exported metadata block.
 
@@ -5554,6 +5803,13 @@ def analyze_call_site_arguments(
     ``BLINT_MAX_CALLSITE_ARGUMENTS`` environment value or
     :data:`MAX_CALLSITE_ARGUMENT_ENTRIES`; ``0`` disables the block, and a
     tripped bound is reported in the coverage counters.
+
+    ``is_address`` answers for a linked i386 image whether the operand of an
+    absolute ``lea`` is an address (:func:`_linked_i386_sources`).
+    ``pointers`` is given for a COFF object, where nothing has an address: it
+    says which numbers the relocations wrote and where a pointer points in the
+    file. Such an entry has ``value`` None, and a number that no relocation
+    wrote is never read as a pointer, whatever its value.
 
     Returns ``(entries, coverage)``. Every way this can fail to recover a
     constant is a named coverage counter — no silent gaps.
@@ -5589,17 +5845,23 @@ def analyze_call_site_arguments(
         coverage["functions_total"] = len(disassembled_functions or {})
         return [], coverage
 
-    aggregated: dict[tuple[str, int, int], dict] = {}
+    aggregated: dict[tuple[str, int, int, str], dict] = {}
     truncated_by_function: list[str] = []
     truncated = False
     model = model_for_target(arch_target, binary_format)
-    thunks = pure_thunk_map(disassembled_functions, arch_target)
+    thunks = pure_thunk_map(disassembled_functions, arch_target, pointers)
     for func_key, func_data in disassembled_functions.items():
         if not isinstance(func_data, dict):
             continue
         coverage["functions_total"] += 1
         records, method = recover_call_site_arguments_with_method(
-            func_data, arch_target, binary_format, thunks=thunks, evidence=evidence
+            func_data,
+            arch_target,
+            binary_format,
+            thunks=thunks,
+            evidence=evidence,
+            is_address=is_address,
+            pointers=pointers,
         )
         if method == "dataflow":
             coverage["functions_dataflow"] += 1
@@ -5617,6 +5879,10 @@ def analyze_call_site_arguments(
             record.get("materialised_page") or 0 for record in records
         )
         function_name = str(func_data.get("name") or func_key)
+        named_lines = {
+            entry["line"]: entry["instruction"]
+            for entry in func_data.get("relocated_operands") or []
+        }
         contributed = 0
         function_capped = False
         for record in records:
@@ -5630,7 +5896,10 @@ def analyze_call_site_arguments(
             for argument, value in enumerate(record.get("arguments") or []):
                 if value is None:
                     continue
-                key = (callee, argument, value)
+                kind = ""
+                if pointers is not None:
+                    kind = record["pointer_kinds"].get(argument, "").replace("ptr32", "ptr")
+                key = (callee, argument, value, kind)
                 if key in aggregated:
                     aggregated[key]["site_count"] += 1
                     if argument in pointer_positions:
@@ -5660,9 +5929,12 @@ def analyze_call_site_arguments(
                     "example": {
                         "function": function_name,
                         "line": record.get("line"),
-                        "instruction": record.get("instruction"),
+                        "instruction": named_lines.get(
+                            record.get("line"), record.get("instruction")
+                        ),
                     },
                     "pointer": argument in pointer_positions,
+                    "kind": kind,
                     "callee_via_thunk": record.get("callee_via_thunk"),
                 }
                 if len(aggregated) >= max_entries:
@@ -5674,12 +5946,19 @@ def analyze_call_site_arguments(
 
     resolved: dict[int, str | None] = {}
     entries: list[dict] = []
-    for key in sorted(aggregated, key=lambda k: (k[0].lower(), k[1], k[2])):
+    for key in sorted(aggregated, key=lambda k: (k[0].lower(), *k[1:])):
         item = aggregated[key]
+        may_be_text = item["pointer"] or item["value"] >= MIN_PLAIN_POINTER_VALUE
+        place = {}
+        if pointers is not None:
+            may_be_text = False
+            if item["pointer"]:
+                place, may_be_text = pointers.locate(item["kind"], item["value"])
         entry = {
             "callee": item["callee"],
             "argument": item["argument"],
             "value": item["value"],
+            **place,
             "site_count": item["site_count"],
             "functions": list(item["functions"]),
             "example": item["example"],
@@ -5688,9 +5967,7 @@ def analyze_call_site_arguments(
             # The first citation's thunk, like its example; later sites into
             # the same callee fold in and are counted by site_count.
             entry["callee_via_thunk"] = item["callee_via_thunk"]
-        if resolve_string is not None and (
-            item["pointer"] or item["value"] >= MIN_PLAIN_POINTER_VALUE
-        ):
+        if resolve_string is not None and may_be_text:
             if item["value"] not in resolved:
                 resolved[item["value"]] = resolve_string(item["value"])
             if string := resolved[item["value"]]:
@@ -5776,9 +6053,9 @@ def model_for_target(arch_target: str, binary_format: str = "") -> ArchModel | N
     if arch.startswith(("arm", "thumb")):
         return ARM32_MODEL
     if any(marker in lowered for marker in ("x86_64", "x86-64", "amd64", "x64")):
-        return X86_64_WIN_MODEL if "pe" in (binary_format or "").lower() else X86_64_MODEL
+        return X86_64_WIN_MODEL if "pe" in format_family(binary_format) else X86_64_MODEL
     if any(marker in lowered for marker in _I386_TARGET_MARKERS):
-        return I386_PE_MODEL if "pe" in (binary_format or "").lower() else I386_MODEL
+        return I386_PE_MODEL if "pe" in format_family(binary_format) else I386_MODEL
     if arch.startswith("riscv64"):
         return RISCV64_MODEL
     if arch.startswith("mips"):

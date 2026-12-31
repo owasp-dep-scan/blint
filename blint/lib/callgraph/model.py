@@ -50,6 +50,8 @@ class GraphNode:
         local: ``True`` when the function belongs to the analyzed workspace
             rather than an external dependency or the runtime.
         features: Disassembly-derived numeric/boolean features keyed by name.
+        section_location: The place of a function of a COFF object, whose
+            ``address`` exists in blint's layout only.
     """
 
     id: str
@@ -57,6 +59,7 @@ class GraphNode:
     address: str | None = None
     local: bool = True
     features: dict[str, Any] = field(default_factory=dict)
+    section_location: dict[str, Any] | None = None
 
 
 class CallGraph:
@@ -239,6 +242,7 @@ def load_binary_callgraph(metadata: str | Path | dict[str, Any]) -> CallGraph:
                 address=raw.get("address"),
                 local=True,
                 features=features,
+                section_location=raw.get("section_location"),
             )
         )
 

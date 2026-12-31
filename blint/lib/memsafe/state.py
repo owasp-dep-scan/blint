@@ -50,10 +50,13 @@ from blint.lib.memsafe.domain import (
     Comparison,
     Value,
     ValueKind,
+    add,
     constant,
     input_flags,
+    meet,
     narrow_by_condition,
     sign_bit_pattern,
+    truncate,
     unknown,
     with_input_flags,
     without_input_flags,
@@ -67,6 +70,7 @@ from blint.lib.memsafe.domain import (
 
 if TYPE_CHECKING:
     from blint.lib.memsafe.frames import FrameLayout
+    from blint.lib.memsafe.isa.model import LayoutPage
 
 # The pointer width of the 64-bit architectures, and the default everywhere
 # a width is not named. A state carries the width of the architecture it
@@ -108,11 +112,12 @@ class Region:
     pointer was formed from (its slots key on the absolute address, the
     key plus the offset), the address of a read-only object, the
     call-site address of a heap object, and the zero-based index of a
-    parameter.
+    parameter. The page of an address that an unlinked object's layout made up
+    has a ``LayoutPage`` as its key and an unknown offset.
     """
 
     kind: RegionKind
-    key: str | int = ""
+    key: str | int | LayoutPage = ""
 
     def desc(self) -> str:
         if self.kind in (RegionKind.FRAME, RegionKind.UNKNOWN):
@@ -173,6 +178,30 @@ class CompareFacts:
     signed: bool | None = None
     same_operands: bool = False
     operation: str = "sub"
+    # A conditional compare (AArch64 ``ccmp``): the flags stand for one
+    # of two comparisons, so the operands above are left unknown.
+    chained: ChainedCompare | None = None
+
+    @property
+    def locations(self) -> tuple[Location, ...]:
+        """Every register and slot the facts compared."""
+        parts = (self,) if self.chained is None else (self.chained.first, self.chained.second)
+        return tuple(loc for part in parts for loc in (part.left_loc, part.right_loc) if loc is not None)
+
+
+@dataclass(frozen=True)
+class ChainedCompare:
+    """What ``ccmp`` leaves in the flags.
+
+    Where the relation ``op`` of ``first`` holds the flags are those of
+    ``second``, and elsewhere they are the immediate ``nzcv``.
+    """
+
+    first: CompareFacts
+    op: Comparison
+    signed: bool
+    second: CompareFacts
+    nzcv: int
 
 
 def _shape_eq(left: object, right: object) -> bool:
@@ -187,7 +216,7 @@ def _shape_eq(left: object, right: object) -> bool:
         return left.region == right.region and _shape_eq(left.offset, right.offset)
     if isinstance(left, dict):
         return left.keys() == right.keys() and all(_shape_eq(left[key], right[key]) for key in left)
-    if isinstance(left, CompareFacts):
+    if isinstance(left, (CompareFacts, ChainedCompare)):
         return all(_shape_eq(getattr(left, f.name), getattr(right, f.name)) for f in fields(left))
     return False
 
@@ -284,8 +313,10 @@ class AbstractState:
         "low_views",
         "ptr_width",
         "registers",
+        "slot_links",
         "sp_frame_offset",
         "spill_slots",
+        "sum_links",
         "summary_sites",
     )
 
@@ -304,6 +335,17 @@ class AbstractState:
         # ``rdx`` stays unknown. Any write to the family drops it.
         self.low_views: dict[str, Value] = {}
         self.frame_slots: dict[tuple[int, int], StateValue] = {}
+        # The ``(offset, width)`` frame slot a register was loaded from,
+        # while its low ``width`` bytes and the slot still hold the same
+        # bits: a comparison of the register bounds the slot as well,
+        # which unoptimised code loads again after the branch. A write
+        # to either ends the link, and so does a call.
+        self.slot_links: dict[str, tuple[int, int]] = {}
+        # The register a register was computed from by a copy or by
+        # adding a constant, as ``(source, delta, bits)``: the low
+        # ``bits`` of the two differ by ``delta``. A range check on
+        # ``x - 6`` bounds ``x``. A write to either ends the link.
+        self.sum_links: dict[str, tuple[str, int, int]] = {}
         # Keyed by absolute address and width.
         self.data_slots: dict[tuple[int, int], StateValue] = {}
         self.heap_slots: dict[tuple[int, int, int], StateValue] = {}
@@ -350,6 +392,8 @@ class AbstractState:
         clone.ptr_width = self.ptr_width
         clone.registers = dict(self.registers)
         clone.low_views = dict(self.low_views)
+        clone.slot_links = dict(self.slot_links)
+        clone.sum_links = dict(self.sum_links)
         clone.frame_slots = dict(self.frame_slots)
         clone.data_slots = dict(self.data_slots)
         clone.heap_slots = dict(self.heap_slots)
@@ -368,6 +412,8 @@ class AbstractState:
         self.ptr_width = other.ptr_width
         self.registers = dict(other.registers)
         self.low_views = dict(other.low_views)
+        self.slot_links = dict(other.slot_links)
+        self.sum_links = dict(other.sum_links)
         self.frame_slots = dict(other.frame_slots)
         self.data_slots = dict(other.data_slots)
         self.heap_slots = dict(other.heap_slots)
@@ -388,6 +434,8 @@ class AbstractState:
             self.ptr_width == other.ptr_width
             and self.registers == other.registers
             and self.low_views == other.low_views
+            and self.slot_links == other.slot_links
+            and self.sum_links == other.sum_links
             and self.frame_slots == other.frame_slots
             and self.data_slots == other.data_slots
             and self.heap_slots == other.heap_slots
@@ -414,6 +462,8 @@ class AbstractState:
             self.ptr_width == other.ptr_width
             and _shape_eq(self.registers, other.registers)
             and _shape_eq(self.low_views, other.low_views)
+            and self.slot_links == other.slot_links
+            and self.sum_links == other.sum_links
             and _shape_eq(self.frame_slots, other.frame_slots)
             and _shape_eq(self.data_slots, other.data_slots)
             and _shape_eq(self.heap_slots, other.heap_slots)
@@ -479,6 +529,8 @@ class AbstractState:
             left, right = self.low_views[family], other.low_views[family]
             if left.width == right.width:
                 out.low_views[family] = domain_join(left, right)
+        out.slot_links = _common_links(self.slot_links, other.slot_links)
+        out.sum_links = _common_links(self.sum_links, other.sum_links)
         out.frame_slots = _join_slot_maps(self.frame_slots, other.frame_slots, self.ptr_width)
         out.data_slots = _join_slot_maps(self.data_slots, other.data_slots, self.ptr_width)
         out.heap_slots = _join_slot_maps(self.heap_slots, other.heap_slots, self.ptr_width)
@@ -507,6 +559,8 @@ class AbstractState:
             if widened is not None:
                 out.registers[family] = widened
         out.input_registers = self._joined_input_registers(other, out)
+        out.slot_links = _common_links(self.slot_links, other.slot_links)
+        out.sum_links = _common_links(self.sum_links, other.sum_links)
         out.frame_slots = _widen_slot_maps(self.frame_slots, other.frame_slots, self.ptr_width)
         out.data_slots = _widen_slot_maps(self.data_slots, other.data_slots, self.ptr_width)
         out.heap_slots = _widen_slot_maps(self.heap_slots, other.heap_slots, self.ptr_width)
@@ -527,7 +581,7 @@ class AbstractState:
 
         A reading at the cell's own width is the cell. A narrower one
         is the low-bits view a comparison left when there is one, the
-        bits of a constant, or an unknown that keeps the cell's
+        bits of a constant, a range that fits the width, or an unknown that keeps the cell's
         parameter and input flags. A pointer reads as an unknown that
         remembers whether it points into a parameter's object.
         """
@@ -544,6 +598,13 @@ class AbstractState:
         if content.is_constant:
             piece = (content.as_constant() >> (8 if high_byte else 0)) & ((1 << width) - 1)
             return constant(piece, width, from_param=content.from_param)
+        if not high_byte and not content.is_unknown and width < content.width:
+            piece = truncate(content, width)
+            reading = piece.unsigned_reading()
+            if not piece.is_unknown and (reading is None or reading[:2] != (0, (1 << width) - 1)):
+                # A range that fits the low bits survives the narrower
+                # reading; the whole range of the width bounds nothing.
+                return piece
         return unknown(
             width,
             from_param=content.from_param,
@@ -619,8 +680,16 @@ class AbstractState:
         """A full-family write."""
         self.registers[family] = content
         self.low_views.pop(family, None)
+        self.end_links(family)
         if self.input_registers:
             self._drop_absent_input(family)
+
+    def end_links(self, family: str) -> None:
+        """A register changes: what it held no longer equals anything recorded."""
+        self.slot_links.pop(family, None)
+        self.sum_links.pop(family, None)
+        if self.sum_links:
+            self.sum_links = {reg: link for reg, link in self.sum_links.items() if link[0] != family}
 
     def _drop_absent_input(self, family: str) -> None:
         self.input_registers = frozenset(entry for entry in self.input_registers if entry[0] != family)
@@ -641,6 +710,7 @@ class AbstractState:
         destroys the pointer.
         """
         self.low_views.pop(family, None)
+        self.end_links(family)
         old = self.registers.get(family)
         if old is None or isinstance(old, Pointer):
             flags = input_flags(piece)
@@ -677,7 +747,22 @@ class AbstractState:
 
     def write_frame_slot(self, offset: int, width: int, content: StateValue) -> None:
         """A frame slot write: overlapping slots drop, never misread."""
-        _write_slot(self.frame_slots, (), _canonical_offset(offset, self.ptr_width), width, content)
+        offset = _canonical_offset(offset, self.ptr_width)
+        self._unlink(offset, width)
+        _write_slot(self.frame_slots, (), offset, width, content)
+
+    def link_slot(self, family: str, offset: int, width: int) -> None:
+        """Record that a register now holds what a frame slot holds."""
+        self.slot_links[family] = (_canonical_offset(offset, self.ptr_width), width)
+
+    def link_sum(self, family: str, source: str, delta: int, bits: int) -> None:
+        """Record that a register now holds a source register plus a constant."""
+        self.sum_links[family] = (source, delta, bits)
+
+    def _unlink(self, offset: int, width: int) -> None:
+        for family, slot in list(self.slot_links.items()):
+            if _overlaps(offset, width, slot[0], slot[1]):
+                del self.slot_links[family]
 
     def read_data_slot(self, address: int, width: int) -> StateValue:
         return _read_slot(self.data_slots, (), _data_address(address, self.ptr_width), width)
@@ -987,6 +1072,7 @@ class AbstractState:
         """
         self.heap_slots.clear()
         self.data_slots.clear()
+        self.slot_links.clear()
         if self._escaped_below_sp():
             self.frame_slots.clear()
             return
@@ -1017,6 +1103,7 @@ class AbstractState:
 
     def forget_frame(self) -> None:
         """Every frame slot goes, the spill slots and saved registers included."""
+        self.slot_links.clear()
         self.frame_slots.clear()
 
     def _drop_frame_below(self, limit: int) -> None:
@@ -1028,6 +1115,7 @@ class AbstractState:
     def _drop_region_slots(self, region: Region) -> None:
         if region.kind is RegionKind.FRAME:
             self.frame_slots.clear()
+            self.slot_links.clear()
             return
         if region.kind is RegionKind.DATA:
             self.data_slots.clear()
@@ -1205,6 +1293,7 @@ class AbstractState:
         writes_elsewhere: bool = True,
         bounded_arguments: frozenset[int] = frozenset(),
         stack_argument_pointers: Mapping[int, Pointer | None] | None = None,
+        outgoing_bytes: int = OUTGOING_ARGUMENT_BYTES,
     ) -> None:
         """A call: caller-saved registers go unknown, memory it may reach too.
 
@@ -1242,9 +1331,12 @@ class AbstractState:
         for a slot that holds no pointer the state can name, which a
         written position treats the way it treats such a register; the
         register positions are read here from the registers themselves.
+        ``outgoing_bytes`` is how far above the stack pointer the
+        arguments may reach; a known prototype says it exactly.
         """
         if width is None:
             width = self.ptr_width
+        self.slot_links.clear()
         clear_reachable = written_arguments is None or writes_elsewhere
         # A frame address the callee may keep but does not write through
         # at this call escapes after this call's forgetting, so the object
@@ -1298,7 +1390,7 @@ class AbstractState:
         for (offset, slot_width), cell in self.frame_slots.items():
             if not isinstance(cell, Pointer) or cell.region.kind is not RegionKind.FRAME:
                 continue
-            if sp is None or _overlaps(offset, slot_width, sp[0], sp[1] - sp[0] + OUTGOING_ARGUMENT_BYTES):
+            if sp is None or _overlaps(offset, slot_width, sp[0], sp[1] - sp[0] + outgoing_bytes):
                 self._escape_frame(cell)
         for family in caller_saved:
             if family in self.registers:
@@ -1385,7 +1477,7 @@ class AbstractState:
                 return
             cell = self.register_reading(loc.family, bound.width)
         else:
-            cell = self.frame_slots.get((loc.offset, loc.width))
+            cell = self._slot_cell(loc.offset, loc.width)
         if not isinstance(cell, Value) or cell.is_constant:
             # A constant is already exact.
             return
@@ -1393,15 +1485,77 @@ class AbstractState:
         if not isinstance(narrowed, Value):
             return
         if loc.kind != "reg":
-            self.frame_slots[(loc.offset, loc.width)] = narrowed
+            if narrowed != cell:
+                self.frame_slots[(loc.offset, loc.width)] = narrowed
             return
-        full = self.registers.get(loc.family)
+        self._bound_register(loc.family, narrowed)
+        link = self.sum_links.get(loc.family)
+        if link is not None and link[2] == narrowed.width:
+            source, delta, bits = link
+            before = self.register_reading(source, bits)
+            if isinstance(self.registers.get(source), Pointer) or before.is_constant:
+                return
+            bounded = meet(before, add(narrowed, constant(-delta, bits)))
+            if not bounded.is_unknown:
+                flags = input_flags(before)
+                self._bound_register(
+                    source, replace(bounded, from_param=before.from_param, param_source=before.param_source, **flags)
+                )
+
+    def _bound_register(self, family: str, narrowed: Value) -> None:
+        """Give a register the range a comparison left it.
+
+        The register still holds the same bits, so its links stay.
+        """
+        self._narrow_linked_slot(family, narrowed)
+        full = self.registers.get(family)
+        if full is None:
+            # A register nothing recorded, such as an unknown callee's
+            # result, needs a cell for its bound to be read back from.
+            full = unknown(self.ptr_width, **self.absent_input_flags(family))
+            self.registers[family] = full
+            self._drop_absent_input(family)
         if isinstance(full, Value) and full.width == narrowed.width:
-            self.write_register(loc.family, narrowed)
+            self.registers[family] = narrowed
+            self.low_views.pop(family, None)
         else:
             # The comparison read the low bits of a wider cell: the
             # bound holds for those bits only.
-            self.low_views[loc.family] = narrowed
+            self.low_views[family] = narrowed
+
+    def _slot_cell(self, offset: int, width: int) -> StateValue | None:
+        """The cell of one frame slot, unknown where no slot covers its bytes."""
+        cell = self.frame_slots.get((offset, width))
+        if cell is not None:
+            return cell
+        if any(_overlaps(offset, width, key[0], key[1]) for key in self.frame_slots):
+            return None
+        return self.load_through(Pointer(Region(RegionKind.FRAME), constant(offset, self.ptr_width)), width)
+
+    def _narrow_linked_slot(self, family: str, narrowed: Value) -> None:
+        """Bound the slot a compared register was loaded from.
+
+        The register's low bits are the slot's, however the load
+        extended them, so the slot holds one of the narrowed value's
+        low parts.
+        """
+        link = self.slot_links.get(family)
+        if link is None or link[1] * 8 > narrowed.width:
+            return
+        cell = self._slot_cell(*link)
+        if not isinstance(cell, Value) or cell.is_constant or cell.width != link[1] * 8:
+            return
+        low = truncate(narrowed, cell.width) if narrowed.width > cell.width else narrowed
+        bounded = meet(cell, low)
+        if not bounded.is_unknown and bounded != cell:
+            self.frame_slots[link] = replace(
+                bounded, from_param=cell.from_param, param_source=cell.param_source, **input_flags(cell)
+            )
+
+
+def _common_links(left: dict, right: dict) -> dict:
+    """The register links two states agree on."""
+    return {family: link for family, link in left.items() if right.get(family) == link}
 
 
 def _flip(op: Comparison) -> Comparison:

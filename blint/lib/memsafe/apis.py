@@ -42,6 +42,7 @@ from typing import Any
 
 import yaml
 
+from blint.lib.import_attribution import UNATTRIBUTED_LIBRARY
 from blint.lib.memsafe.effects import CallSite, CallSummary, FormatPass, ReturnSpec, WriteLength
 
 # The platform families an entry may name. The C families come from the
@@ -195,6 +196,19 @@ class ReturnFacts:
     # True when the returned value is the address of a cell holding
     # input (``__p___argc`` returns the address of the argument count).
     input_object: bool = False
+    # True when the returned value is a ``size_t`` count of the bytes or
+    # characters some object holds (``strlen``). No object is larger
+    # than PTRDIFF_MAX, so the count is from zero up read either way.
+    object_count: bool = False
+    # The position of the argument the returned number never exceeds
+    # (``read`` returns at most the count it was asked for).
+    at_most: int | None = None
+    # True when that number is an ``int``, which leaves the upper half
+    # of a 64-bit return register open.
+    int_result: bool = False
+    # The position of the string the call converts to the number it
+    # returns (``atoi``), which is input whenever that string is.
+    converts: int | None = None
 
 
 @dataclass(frozen=True)
@@ -250,6 +264,10 @@ class ApiEntry:
     # conventions that pass a 64-bit value in a register pair. Word
     # where not named; an entry that names none is all word.
     argument_widths: tuple[int, ...] = ()
+    # The prototype's parameter count where the entry's positions do not
+    # name them all: a number, or 0 where the entry's names differ in it.
+    # None where the positions give the count.
+    parameters: int | None = None
     effect: str = "narrow"
     citation: str = ""
     library: str = ""
@@ -450,6 +468,7 @@ _FIELDS = (
     "fortify",
     "deallocation",
     "argument_widths",
+    "parameters",
     "effect",
     "citation",
     "library",
@@ -552,6 +571,7 @@ def _validate_entry(raw: Any, path: str, label: str) -> ApiEntry:
         fortify=_validate_fortify(raw.get("fortify"), where),
         deallocation=_validate_deallocation(raw.get("deallocation"), where),
         argument_widths=_validate_argument_widths(raw.get("argument_widths"), where),
+        parameters=_validate_parameters(raw.get("parameters"), where),
         effect=effect,
         citation=citation,
         library=str(raw.get("library", "")),
@@ -768,6 +788,10 @@ def _validate_returns(raw: Any, where: str) -> ReturnFacts:
             "truncates",
             "input",
             "input_object",
+            "object_count",
+            "at_most",
+            "int",
+            "converts",
         }
     )
     if unknown_keys:
@@ -795,6 +819,14 @@ def _validate_returns(raw: Any, where: str) -> ReturnFacts:
         truncates=bool(raw.get("truncates", False)),
         input=bool(raw.get("input", False)),
         input_object=bool(raw.get("input_object", False)),
+        object_count=bool(raw.get("object_count", False)),
+        at_most=_validate_positions([raw["at_most"]], "returns: at_most", where)[0]
+        if "at_most" in raw
+        else None,
+        int_result=bool(raw.get("int", False)),
+        converts=_validate_positions([raw["converts"]], "returns: converts", where)[0]
+        if "converts" in raw
+        else None,
     )
 
 
@@ -831,6 +863,17 @@ def _validate_argument_widths(raw: Any, where: str) -> tuple[int, ...]:
     if not isinstance(raw, list) or any(isinstance(word, bool) or not isinstance(word, int) or word <= 0 for word in raw):
         _fail(where, "'argument_widths' is a list of positive byte widths")
     return tuple(raw)
+
+
+def _validate_parameters(raw: Any, where: str) -> int | None:
+    """The explicit parameter count, or -1 for 'unknown'."""
+    if raw is None:
+        return None
+    if raw == "unknown":
+        return -1
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0:
+        _fail(where, "'parameters' is a count or 'unknown'")
+    return raw
 
 
 def _validate_fortify(raw: Any, where: str) -> FortifySpec | None:
@@ -957,7 +1000,10 @@ def platform_families(parsed_obj: Any) -> tuple[str, ...]:
     Mach-O is darwin, with libc++ as its C++ runtime. PE reads the
     imported DLLs: ``ucrtbase.dll`` and the ``api-ms-win-crt-*`` sets
     are the UCRT, ``msvcrt.dll`` is msvcrt, and the mingw-w64 startup
-    imports name a mingw build.
+    imports name a mingw build. An import that names no library, as an
+    undefined symbol of an unlinked object does, can come from any of the
+    Windows C and C++ runtimes. No entry gives two of them different
+    contracts, and an entry one of them lacks names only the others.
     """
     import lief
 
@@ -1005,6 +1051,8 @@ def platform_families(parsed_obj: Any) -> tuple[str, ...]:
             families.append("mingw")
         if any(dll.startswith("msvcp") for dll in dlls):
             families.append("msvccxx")
+        if f"{UNATTRIBUTED_LIBRARY}.dll" in dlls:
+            families = ["ucrt", "msvcrt", "mingw", "msvccxx", "libstdcxx", "libcxx"]
         return tuple(families)
     return ()
 
@@ -1067,8 +1115,11 @@ class MemoryReader:
     form instruction operands carry.
     """
 
-    def __init__(self, parsed_obj: Any) -> None:
+    def __init__(self, parsed_obj: Any, memory: Any | None = None) -> None:
         self.parsed_obj = parsed_obj
+        # Answers whether a range holds a byte that only a linker knows. The
+        # memory view of a linked binary does not have the question.
+        self._holds_unknown = getattr(memory, "holds_unknown", None)
         self._readable_ranges: list[tuple[int, int, bool]] | None = None
 
     def __deepcopy__(self, memo: dict[int, Any]) -> MemoryReader:
@@ -1089,6 +1140,8 @@ class MemoryReader:
             raw = bytes(self.parsed_obj.get_content_from_virtual_address(address, cap))
             end = raw.find(b"\x00")
             if end >= 0:
+                if self._holds_unknown is not None and self._holds_unknown(address, end + 1):
+                    return None
                 return raw[:end]
         return None
 
@@ -1187,6 +1240,21 @@ def _imported_and_defined_names(parsed_obj: Any) -> tuple[set[str], set[str]]:
         # the provider then makes no writes-only promise.
         return set(), {"\0unreadable"}
     return imported, defined
+
+
+def prototype_count(entry: ApiEntry) -> tuple[int | None, bool]:
+    """The parameter count one entry gives, and whether arguments may follow."""
+    variadic = [position for position, role in entry.roles.items() if role == "variadic"]
+    if entry.format is not None and entry.format.variadic_from is not None:
+        variadic.append(entry.format.variadic_from)
+    if entry.input_variadic and not variadic:
+        return None, True
+    if variadic:
+        return min(variadic), True
+    if entry.parameters is not None:
+        return (None, True) if entry.parameters < 0 else (entry.parameters, False)
+    named = _widest_named_position(entry) + 1
+    return (named, False) if named else (None, True)
 
 
 def _widest_named_position(entry: ApiEntry) -> int:
@@ -1303,7 +1371,9 @@ class ApiSummaryProvider:
         return self
 
     @classmethod
-    def for_binary(cls, parsed_obj: Any, table: ApiTable | None = None) -> ApiSummaryProvider:
+    def for_binary(
+        cls, parsed_obj: Any, table: ApiTable | None = None, memory: Any | None = None
+    ) -> ApiSummaryProvider:
         """The provider for one binary, built from its own tables."""
         table = table if table is not None else load()
         imported, defined = _imported_and_defined_names(parsed_obj)
@@ -1325,7 +1395,7 @@ class ApiSummaryProvider:
         return cls(
             table,
             families,
-            MemoryReader(parsed_obj),
+            MemoryReader(parsed_obj, memory),
             hooked=bool(imported & table.hook_names) or bool(defined & table.heap_names) or "\0unreadable" in defined,
             defined_names=frozenset(defined),
             selector_strings=selector_strings,
@@ -1458,6 +1528,17 @@ class ApiSummaryProvider:
             returns = replace(returns, from_input=True)
         if entry.returns.input_object:
             returns = replace(returns, points_to_input=True)
+        if entry.returns.object_count:
+            returns = replace(returns, object_count=True)
+        if entry.returns.at_most is not None:
+            returns = replace(
+                returns,
+                at_most=entry.returns.at_most,
+                may_be_negative=entry.returns.failure == "negative",
+                int_result=entry.returns.int_result,
+            )
+        if entry.returns.converts is not None:
+            returns = replace(returns, converts=entry.returns.converts)
         return CallSummary(
             writes=writes,
             frees=frozenset(entry.frees),
@@ -1497,8 +1578,22 @@ class ApiSummaryProvider:
             return None
         if entry.argument_widths:
             return entry.argument_widths
-        named = _widest_named_position(entry) + 1
+        named = entry.parameters
+        if named is None or named < 0:
+            named = _widest_named_position(entry) + 1
         return tuple(4 for _position in range(named))
+
+    def argument_count(self, import_name: str, library: str = "") -> tuple[int | None, bool]:
+        """The parameters of one import's prototype, and whether it is variadic.
+
+        ``(None, True)`` where the count is not known: a name the binary
+        itself defines, one the table does not list, or an entry that
+        names no position or marks its count as unknown.
+        """
+        if import_name in self._defined_names:
+            return None, True
+        entry = self._table.lookup(import_name, self._families, library)
+        return prototype_count(entry) if entry is not None else (None, True)
 
     def _format_is_constant(self, entry: ApiEntry, call: CallSite) -> bool:
         """Whether this call's format argument is a constant string that writes nothing.
@@ -1533,5 +1628,6 @@ __all__ = [
     "format_writes_memory",
     "load",
     "platform_families",
+    "prototype_count",
     "table",
 ]

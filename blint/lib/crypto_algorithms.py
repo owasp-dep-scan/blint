@@ -613,14 +613,27 @@ def _relocatable_kind(parsed_obj: Any) -> str | None:
 def _coff_symbol_metadata(parsed_obj: Any, metadata: dict) -> dict:
     """The metadata the symbol rules read, with a COFF object's symbols.
 
-    The format parser keeps no symbol table for a COFF ``.obj`` (a static
-    ``.lib`` member), so the defined symbols join a copy of the metadata
-    as its symbol table and the undefined ones as its imports. The
-    exported metadata is left as the parser wrote it.
+    The rules read the raw names of the external symbols, while the COFF
+    reader lists demangled and normalised names, static symbols included. A
+    copy of the metadata therefore carries the raw defined symbols as its
+    symbol table and the undefined ones as its imports, in place of the
+    lists the reader built, so no symbol is seen twice. The copy names no
+    architecture, because version functions are not decoded in a COFF
+    object. The exported metadata is left as the parser wrote it.
     """
     defined: list[dict] = []
     undefined: list[dict] = []
-    for symbol in getattr(parsed_obj, "symbols", None) or []:
+    # The COFF reader bounds the names it lists. LIEF does not.
+    listed = metadata.get("binary_type") == "COFF"
+    for entry in (metadata.get("symtab_symbols") or []) if listed else []:
+        name = entry.get("raw_name") or entry["name"]
+        if entry["storage_class"] != "EXTERNAL" or name.startswith((".", "@", "$")):
+            continue
+        if entry["is_imported"]:
+            undefined.append({"name": name})
+        elif entry["id"] not in ("UNDEFINED", "ABSOLUTE", "DEBUG"):
+            defined.append({"name": name, "value": entry["value"]})
+    for symbol in [] if listed else getattr(parsed_obj, "symbols", None) or []:
         with contextlib.suppress(AttributeError, TypeError, ValueError):
             name = symbol.name
             if not name or name.startswith((".", "@", "$")) or symbol.is_file_record:
@@ -631,12 +644,12 @@ def _coff_symbol_metadata(parsed_obj: Any, metadata: dict) -> dict:
                 defined.append({"name": name, "value": int(symbol.value)})
             elif symbol.is_undefined:
                 undefined.append({"name": name})
-    if not defined and not undefined:
-        return metadata
     return {
         **metadata,
-        "symtab_symbols": [*(metadata.get("symtab_symbols") or []), *defined],
-        "imports": [*(metadata.get("imports") or []), *undefined],
+        "symtab_symbols": defined,
+        "imports": undefined,
+        "functions": [],
+        "llvm_target_tuple": "",
     }
 
 
@@ -939,6 +952,31 @@ def _read_at(path: str | None, offset: int | None, size: int, thumb: bool) -> tu
         return None
 
 
+def _place_coff_records(records: list[dict[str, Any]], functions: list[dict]) -> None:
+    """Replace the ``address`` of every record of a COFF object by its place.
+
+    The symbol table of an object states an offset into a section where that of
+    an image states an address. Nothing in the object has an address, so the
+    field is None, and a function the object defines gets the
+    ``section_location`` that other evidence about an object has.
+    """
+    places = {
+        normalized_symbol(str(entry.get("raw_name") or entry["name"]), False): entry
+        for entry in functions
+    }
+    for record in records:
+        if record.get("address") is None:
+            continue
+        record["address"] = None
+        if entry := places.get(record.get("name")):
+            record["section_location"] = {
+                "section": entry["section"],
+                "section_index": entry["section_index"],
+                "section_offset": entry["section_offset"],
+                "synthetic_address": None,
+            }
+
+
 def build_crypto_block(parsed_obj: Any, metadata: dict) -> dict[str, Any]:
     """The ``crypto`` metadata block: libraries, algorithms, uses and Go.
 
@@ -958,6 +996,7 @@ def build_crypto_block(parsed_obj: Any, metadata: dict) -> dict[str, Any]:
         version_strings,
     )
 
+    functions = metadata.get("functions") or []
     if parsed_obj is not None and _relocatable_kind(parsed_obj) == "coff":
         metadata = _coff_symbol_metadata(parsed_obj, metadata)
     go_functions = _go_functions(parsed_obj, metadata)
@@ -1015,6 +1054,8 @@ def build_crypto_block(parsed_obj: Any, metadata: dict) -> dict[str, Any]:
     # the CBOM sees a stripped Go binary's stack. The go block keeps the
     # same records as the package view beside the FIPS state.
     algorithms.extend(go_paths)
+    if address_map.relocatable and metadata.get("binary_type") == "COFF":
+        _place_coff_records([*algorithms, *uses], functions)
     for record in [*algorithms, *uses]:
         # The function records print 0x-prefixed addresses, the symbol
         # tables keep decimal integers; both name a virtual address. An

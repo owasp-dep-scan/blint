@@ -113,7 +113,20 @@ from blint.logger import LOG
 #     dotnet_dependencies of an ELF or Mach-O single-file program with
 #     dotnet_dependencies_source on every single-file program, and the
 #     deps.json location of a version 1 bundle.
-CACHE_SCHEMA_VERSION = 18
+#
+# 19: COFF objects: identity, sections, symbols, functions, imports, bof and
+#     coff_table_status. They were stored with a digest and little else.
+#
+# 20: with --disassemble, the code of COFF objects: coff_layout, the function
+#     records with section and section_offset, and what follows from them.
+#
+# 21: COFF objects: section_location and synthetic_addresses beside or in
+#     place of the layout's addresses, relocated_operands, import_slots, and
+#     jump tables that are relative to __ImageBase. On linked i386 ELF and PE
+#     files, call_site_arguments with the operand of an absolute lea. On x86-64,
+#     call_site_arguments with the operand of a movabs. On every format,
+#     decode_limit_reached for functions that are too long.
+CACHE_SCHEMA_VERSION = 21
 DEFAULT_MAX_CACHE_BYTES = 1024 * 1024 * 1024
 # Parse results without a recognized binary_type are not stored: an
 # unrecognized file parses to near-nothing in microseconds, and caching that

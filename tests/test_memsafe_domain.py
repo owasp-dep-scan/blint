@@ -309,9 +309,13 @@ def test_add_interval_by_constant() -> None:
 
 
 def test_add_interval_wrap_widens_to_unknown() -> None:
-    """Shifting an interval past the width's top widens to unknown."""
+    """A shift that carries only part of an interval past the top is unknown.
+
+    One that carries every value over gives consecutive values again.
+    """
     high = d.interval(d.unsigned_max(64) - 4, d.unsigned_max(64) - 1, 64)
-    assert d.add(high, d.constant(8, 64)).is_unknown
+    assert d.add(high, d.constant(3, 64)).is_unknown
+    assert d.add(high, d.constant(8, 64)).unsigned_reading()[:2] == (3, 6)
 
 
 def test_add_two_intervals_shares_a_reading() -> None:
@@ -321,7 +325,8 @@ def test_add_two_intervals_shares_a_reading() -> None:
     summed = d.add(left, right)
     assert (summed.low, summed.high) == (1, 12)
     negative = d.interval(-10, -5, 64, signed=True)
-    assert d.add(left, negative).is_unknown
+    mixed = d.add(left, negative)
+    assert (mixed.low, mixed.high, mixed.signed_bounds) == (-10, 5, True)
 
 
 def test_add_keeps_a_single_parameter_source() -> None:
@@ -436,13 +441,18 @@ def test_shift_by_width_or_more_is_unknown() -> None:
 
 
 def test_bitwise_and_masks() -> None:
-    """Sets AND exactly; an interval meets only the zero and full masks."""
+    """Sets AND exactly; a mask bounds anything else from zero to the mask."""
     exact = d.bitwise_and(d.constant(0xFF, 32), d.constant(0x0F, 32))
     assert exact.elements == (15,)
     assert d.bitwise_and(d.unknown(32), d.constant(0, 32)).elements == (0,)
     kept = d.bitwise_and(d.interval(4, 8, 64), d.constant(d.unsigned_max(64), 64))
     assert (kept.low, kept.high) == (4, 8)
-    assert d.bitwise_and(d.interval(4, 8, 64), d.constant(0xF, 64)).is_unknown
+    masked = d.bitwise_and(d.interval(4, 8, 64), d.constant(0xF, 64))
+    assert (masked.low, masked.high, masked.stride) == (0, 8, 1)
+    aligned = d.bitwise_and(d.unknown(64), d.constant(0x1F0, 64))
+    assert (aligned.low, aligned.high, aligned.stride) == (0, 0x1F0, 16)
+    # A mask with the sign bit bounds nothing below the whole reading.
+    assert d.bitwise_and(d.unknown(64), d.constant(d.unsigned_max(64) - 15, 64)).as_constant() is None
 
 
 def test_bitwise_or_masks() -> None:
@@ -464,10 +474,22 @@ def test_zero_extend_keeps_bit_patterns() -> None:
     assert (interval_wide.low, interval_wide.high) == (0, 100)
 
 
-def test_zero_extend_of_negative_interval_is_unknown() -> None:
-    """A negative range zero-extended no longer reads as one range."""
+def test_zero_extend_of_a_negative_interval_keeps_its_bit_patterns() -> None:
+    """-4 to -1 at 32 bits are the patterns 0xfffffffc to 0xffffffff."""
     negative = d.interval(-4, -1, 32, signed=True)
-    assert d.zero_extend(negative, 64).is_unknown
+    widened = d.zero_extend(negative, 64)
+    assert (widened.low, widened.high, widened.signed_bounds) == (0xFFFFFFFC, 0xFFFFFFFF, False)
+    # A range on both sides of zero has patterns at both ends.
+    assert d.zero_extend(d.interval(-4, 1, 32, signed=True), 64).is_unknown
+
+
+def test_shift_and_complement_of_a_negative_interval() -> None:
+    """The top bit of every negative number is one, and its complement is not negative."""
+    negative = d.interval(-(2**31), -1, 32, signed=True)
+    assert d.shift_right(negative, 31, signed=False).elements == (1,)
+    turned = d.complement(negative)
+    assert (turned.low, turned.high) == (0, 2**31 - 1)
+    assert d.complement(d.interval(3, 9, 8)).unsigned_reading()[:2] == (246, 252)
 
 
 def test_sign_extend_keeps_signed_bounds() -> None:

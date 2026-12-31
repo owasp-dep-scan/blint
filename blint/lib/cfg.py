@@ -1598,6 +1598,11 @@ def build_function_cfg(
     inside the function, and the last instruction of a segment never
     falls through into the first of the next.
     """
+    # A jump table is read with the numbers of the listing, which the memory
+    # view of an unlinked object may have taken out of the records.
+    as_listed = getattr(memory, "as_listed", None)
+    if as_listed is not None:
+        instructions = as_listed(instructions)
     count = len(instructions)
     if not count:
         return {}

@@ -210,6 +210,66 @@ def _validate_cwe(value: Any) -> int:
 
 
 @dataclass(frozen=True)
+class SectionPlace:
+    """A place in an unlinked object: a section and an offset into it.
+
+    Nothing in an object has an address, so a record about one carries this
+    place, and its ``address`` is the one blint's in-memory layout gave the
+    instruction. The output shows that address only under the name
+    ``synthetic_address``, which is how the ``coff_layout`` block and the
+    disassembly records of the metadata refer to the same instruction.
+    """
+
+    section: str
+    section_index: int
+    section_offset: int
+
+    @property
+    def key(self) -> int:
+        """The place as one number: the section number above 32 bits of offset."""
+        return self.section_index << 32 | self.section_offset
+
+    def __str__(self) -> str:
+        """The name, the number and the offset, because names repeat."""
+        return f"{self.section}[{self.section_index}]+{self.section_offset:#x}"
+
+    def to_dict(self, address: int | None) -> dict[str, Any]:
+        return {
+            "section": self.section,
+            "section_index": self.section_index,
+            "section_offset": self.section_offset,
+            "synthetic_address": _hex(address),
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any] | None) -> SectionPlace | None:
+        if not data:
+            return None
+        return cls(
+            section=str(data["section"]),
+            section_index=int(data["section_index"]),
+            section_offset=int(data["section_offset"]),
+        )
+
+
+def _located(
+    key: str, address: int | None, place: SectionPlace | None, place_key: str = "section_location"
+) -> dict[str, Any]:
+    """The output fields for an address: null beside the place when there is one."""
+    if place is None:
+        return {key: _hex(address)}
+    return {key: None, place_key: place.to_dict(address)}
+
+
+def _read_address(
+    data: Mapping[str, Any], key: str, place_key: str = "section_location"
+) -> Any:
+    """The address ``_located`` wrote, wherever it put it."""
+    place = data.get(place_key)
+    return place["synthetic_address"] if place else data.get(key)
+
+
+@dataclass(frozen=True)
 class SliceRef:
     """One architecture slice of a universal Mach-O."""
 
@@ -283,7 +343,9 @@ def is_identity_name(name: str | None) -> bool:
     return bool(name) and not _SYNTHETIC_NAME_RE.match(str(name))
 
 
-def function_identity(start: int, name: str | None, shape: str | None) -> str:
+def function_identity(
+    start: int, name: str | None, shape: str | None, place: SectionPlace | None = None
+) -> str:
     """The identity of a function for fingerprints.
 
     A name from the symbol table or from debug information is an identity: it
@@ -292,13 +354,14 @@ def function_identity(start: int, name: str | None, shape: str | None) -> str:
     no usable name the identity is the function's shape: the digest of its
     mnemonic sequence, which does not change when the function moves but does
     change when its code changes. With neither, the identity is the start
-    address, which names the function in this build only.
+    address, or the place in an unlinked object, which names the function in
+    this build only.
     """
     if is_identity_name(name):
         return f"sym:{name}"
     if shape:
         return f"shape:{shape}"
-    return f"addr:{start:#x}"
+    return f"addr:{start:#x}" if place is None else f"section:{place}"
 
 
 @dataclass(frozen=True)
@@ -308,6 +371,8 @@ class FunctionRef:
     start: int
     name: str | None = None
     shape: str | None = None
+    # Set for a COFF object only, whose addresses are synthetic.
+    place: SectionPlace | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "start", _parse_address(self.start, "function start"))
@@ -316,19 +381,24 @@ class FunctionRef:
 
     @property
     def identity(self) -> str:
-        return function_identity(self.start, self.name, self.shape)
+        return function_identity(self.start, self.name, self.shape, self.place)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
-            "start": _hex(self.start),
+            **_located("start", self.start, self.place),
             "shape": self.shape,
             "identity": self.identity,
         }
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> FunctionRef:
-        return cls(start=data["start"], name=data.get("name"), shape=data.get("shape"))
+        return cls(
+            start=_read_address(data, "start"),
+            name=data.get("name"),
+            shape=data.get("shape"),
+            place=SectionPlace.from_dict(data.get("section_location")),
+        )
 
 
 @dataclass(frozen=True)
@@ -375,6 +445,9 @@ class TraceStep:
     # call: the safe-language caller and the C or C++ callee.
     caller: str | None = None
     callee: str | None = None
+    # Set for a COFF object only, whose addresses are synthetic.
+    place: SectionPlace | None = None
+    function_place: SectionPlace | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "address", _parse_address(self.address, "trace address"))
@@ -401,8 +474,13 @@ class TraceStep:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "address": _hex(self.address),
-            "function_start": _hex(self.function_start),
+            **_located("address", self.address, self.place),
+            **_located(
+                "function_start",
+                self.function_start,
+                self.function_place,
+                "function_section_location",
+            ),
             "function_name": self.function_name,
             "function_shape": self.function_shape,
             "role": self.role.value,
@@ -414,14 +492,16 @@ class TraceStep:
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> TraceStep:
         return cls(
-            address=data["address"],
-            function_start=data["function_start"],
+            address=_read_address(data, "address"),
+            function_start=_read_address(data, "function_start", "function_section_location"),
             role=data["role"],
             instruction=data.get("instruction", ""),
             function_name=data.get("function_name"),
             function_shape=data.get("function_shape"),
             caller=data.get("caller"),
             callee=data.get("callee"),
+            place=SectionPlace.from_dict(data.get("section_location")),
+            function_place=SectionPlace.from_dict(data.get("function_section_location")),
         )
 
 
@@ -442,6 +522,8 @@ class Finding:
     address: int
     trace: tuple[TraceStep, ...]
     source: SourcePosition | None = None
+    # Set for a COFF object only, whose addresses are synthetic.
+    place: SectionPlace | None = None
     finding_id: str = field(init=False, default="")
     fingerprint: str = field(init=False, default="")
 
@@ -487,8 +569,10 @@ class Finding:
             compute_memsafe_finding_id(
                 self.rule_id,
                 self.binary.identity,
-                [(s.address, s.role.value) for s in trace],
-                address=self.address,
+                # The place in the file, not the layout, identifies an
+                # instruction of an unlinked object.
+                [(s.place.key if s.place else s.address, s.role.value) for s in trace],
+                address=self.place.key if self.place else self.address,
                 cwe=self.cwe,
             ),
         )
@@ -510,7 +594,9 @@ class Finding:
         """
         if step.function_start == self.function.start:
             return self.function.identity
-        return function_identity(step.function_start, step.function_name, step.function_shape)
+        return function_identity(
+            step.function_start, step.function_name, step.function_shape, step.function_place
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -523,7 +609,7 @@ class Finding:
             "fingerprint": self.fingerprint,
             "binary": self.binary.to_dict(),
             "function": self.function.to_dict(),
-            "address": _hex(self.address),
+            **_located("address", self.address, self.place),
             "source": self.source.to_dict() if self.source else None,
             "trace": [step.to_dict() for step in self.trace],
         }
@@ -540,9 +626,10 @@ class Finding:
             confidence=data["confidence"],
             binary=BinaryRef.from_dict(data["binary"]),
             function=FunctionRef.from_dict(data["function"]),
-            address=data["address"],
+            address=_read_address(data, "address"),
             trace=tuple(TraceStep.from_dict(step) for step in data.get("trace") or ()),
             source=SourcePosition.from_dict(source) if source else None,
+            place=SectionPlace.from_dict(data.get("section_location")),
         )
 
 
@@ -550,7 +637,8 @@ class Finding:
 class NotAssessed:
     """Something the analysis did not look at, and why.
 
-    ``scope`` is ``"function"`` for one function (``address`` is its start),
+    ``scope`` is ``"function"`` for one function (``address`` is its start, or
+    ``None`` for one of an unlinked object that got no address),
     ``"binary"`` for a binary or slice that was not analysed as a whole, or
     ``"rule"`` for a selected rule that ran on none of the binary's
     functions (``name`` is its rule id), such as a default-on rule on a
@@ -562,6 +650,8 @@ class NotAssessed:
     address: int | None = None
     name: str | None = None
     detail: str | None = None
+    # Set for a COFF object only, whose addresses are synthetic.
+    place: SectionPlace | None = None
 
     def __post_init__(self) -> None:
         if self.scope not in ("function", "binary", "rule"):
@@ -572,11 +662,14 @@ class NotAssessed:
             self, "reason", _coerce_enum(NotAssessedReason, self.reason, "not-assessed reason")
         )
         if self.scope == "function":
-            if self.address is None:
+            if self.address is None and self.place is None:
                 raise InvalidRecordError(
                     "a function that was not assessed needs its start address"
                 )
-            object.__setattr__(self, "address", _parse_address(self.address, "function start"))
+            if self.address is not None:
+                object.__setattr__(
+                    self, "address", _parse_address(self.address, "function start")
+                )
         elif self.address is not None:
             raise InvalidRecordError(f"a {self.scope}-level entry has no address")
         if self.scope == "rule":
@@ -586,7 +679,7 @@ class NotAssessed:
         return {
             "scope": self.scope,
             "reason": self.reason.value,
-            "address": _hex(self.address),
+            **_located("address", self.address, self.place),
             "name": self.name,
             "detail": self.detail,
         }
@@ -596,9 +689,10 @@ class NotAssessed:
         return cls(
             scope=data["scope"],
             reason=data["reason"],
-            address=data.get("address"),
+            address=_read_address(data, "address"),
             name=data.get("name"),
             detail=data.get("detail"),
+            place=SectionPlace.from_dict(data.get("section_location")),
         )
 
 
@@ -618,6 +712,8 @@ class SuppressedFinding:
     function_name: str
     language: str
     reason: str
+    # Set for a COFF object only, whose addresses are synthetic.
+    place: SectionPlace | None = None
 
     def __post_init__(self) -> None:
         validate_rule_id(self.rule_id)
@@ -631,7 +727,7 @@ class SuppressedFinding:
         return {
             "rule_id": self.rule_id,
             "cwe": self.cwe,
-            "address": _hex(self.address),
+            **_located("address", self.address, self.place),
             "function": self.function_name,
             "language": self.language,
             "reason": self.reason,
@@ -642,10 +738,11 @@ class SuppressedFinding:
         return cls(
             rule_id=data["rule_id"],
             cwe=int(data["cwe"]),
-            address=data["address"],
+            address=_read_address(data, "address"),
             function_name=data["function"],
             language=data["language"],
             reason=data["reason"],
+            place=SectionPlace.from_dict(data.get("section_location")),
         )
 
 
@@ -715,7 +812,11 @@ class CoverageRecord:
                 )
         if not all(isinstance(item, NotAssessed) for item in self.not_assessed):
             raise InvalidRecordError("every not-assessed entry must be a NotAssessed")
-        starts = [item.address for item in self.not_assessed if item.scope == "function"]
+        starts = [
+            item.address if item.place is None else item.place
+            for item in self.not_assessed
+            if item.scope == "function"
+        ]
         if len(starts) != len(set(starts)):
             raise InvalidRecordError("a function is listed as not assessed more than once")
         function_entries = len(starts)

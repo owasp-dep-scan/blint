@@ -24,7 +24,7 @@ from blint.lib.memsafe.apis import ApiEntry
 from blint.lib.memsafe.apis import table as api_table
 from blint.lib.memsafe.effects import CallSite, bare_name
 from blint.lib.memsafe.frames import data_object_bound, data_object_extent
-from blint.lib.memsafe.isa.model import InstructionKind
+from blint.lib.memsafe.isa.model import LayoutAddress
 from blint.lib.memsafe.model import (
     Confidence,
     Finding,
@@ -131,19 +131,19 @@ def bare(call_name: str | None) -> str | None:
 
 
 def _layout(ctx: FunctionContext, observation: Any) -> tuple[Any, list]:
-    """The argument layout and transfer context for one observation."""
-    from blint.lib.memsafe.transfer import argument_layout
+    """The places that hold one observed call's arguments, and the transfer context."""
+    from blint.lib.memsafe.outgoing import call_places
 
-    fx = ctx.analysis.fixed_point  # type: ignore[union-attr]
-    transfer_ctx = fx.ctx
-    instruction = fx.instructions[fx.index_of[observation.address]]
-    tail = instruction.kind not in (InstructionKind.CALL, InstructionKind.INDIRECT_CALL)
-    widths = None
-    lookup = getattr(ctx.summary_provider, "argument_widths", None)
-    name, library = import_of(ctx, observation.address)
-    if lookup is not None and name:
-        widths = lookup(name, library)
-    return transfer_ctx, argument_layout(transfer_ctx, widths, tail=tail, callee_name=name)
+    cache = getattr(ctx, "_call_places", None)
+    if cache is None:
+        cache = {}
+        object.__setattr__(ctx, "_call_places", cache)
+    # A path replay asks about one call with many stack pointers.
+    key = (observation.address, observation.state.sp_frame_offset.signed_constant())
+    if key not in cache:
+        name, library = import_of(ctx, observation.address)
+        cache[key] = call_places(ctx, ctx.analysis, observation, name, library, ctx.summaries)
+    return ctx.analysis.fixed_point.ctx, cache[key]  # type: ignore[union-attr]
 
 
 def readings(
@@ -152,9 +152,9 @@ def readings(
     """Each argument position's pointer and plain value, read from one state.
 
     ``state`` defaults to the observation's settled state; a path
-    replay passes its own per-path state. A position the layout
-    cannot place reads ``(None, None)``: an i386 call whose stack
-    pointer the engine lost has no argument readings at all, and no
+    replay passes its own per-path state. A position without evidence
+    that the call passes an argument there is left out, and an i386 call whose stack
+    pointer the engine lost has no argument readings at all: no
     detector may guess one.
     """
     from blint.lib.memsafe.transfer import argument_reading
@@ -194,7 +194,10 @@ def value_at(
     ptr = _ptr
     if ptr is not None and ptr.region.kind is RegionKind.DATA:
         # A constant the driver promoted to a data pointer at offset
-        # zero: the region key is the constant itself.
+        # zero: the region key is the constant itself. The address of
+        # something in an unlinked object is no constant.
+        if isinstance(ptr.region.key, LayoutAddress):
+            return None
         if isinstance(ptr.region.key, int) and ptr.offset.as_constant() == 0:
             return domain.constant(ptr.region.key, ptr.offset.width)
     return None
@@ -632,8 +635,10 @@ def observations_by_address(ctx: FunctionContext) -> dict[int, Any]:
 ALLOC_PREFIXES = (
     ("_Znam", "new_array"),
     ("_Znaj", "new_array"),
+    ("_Znay", "new_array"),
     ("_Znwm", "new"),
     ("_Znwj", "new"),
+    ("_Znwy", "new"),
     ("??_U@YAP", "new_array"),
     ("??2@YAP", "new"),
 )

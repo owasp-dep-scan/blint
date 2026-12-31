@@ -10,7 +10,7 @@ for target in x86_64-linux-gnu aarch64-linux-gnu; do
     for opt in O0 O2; do
         out="bin/$target-$opt"
         mkdir -p "$out"
-        for name in escape halfread libcall dataalias alloca inline endptr escsaved tls; do
+        for name in escape halfread libcall dataalias alloca inline endptr escsaved tls digits; do
             zig cc -target "$target" "-$opt" $FLAGS -o "$out/$name.so" "src/$name.c"
         done
         zig cc -target "$target" "-$opt" $FLAGS -o "$out/samename.so" src/samename1.c src/samename2.c

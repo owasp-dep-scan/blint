@@ -16,9 +16,15 @@ A custom rules file is a YAML document with the following top-level keys:
   - `IMPORT_REVIEWS`: Reviews imported library names or function names (e.g., from PE imports, ELF NEEDED entries).
   - `ENTRIES_REVIEWS`: Reviews dynamic entries (e.g., ELF NEEDED entries).
   - `FUNCTION_REVIEWS`: Reviews the `disassembled_functions` metadata generated when using `--disassemble`.
-- `exe_type`: A list of executable types this group applies to. Common types include `PE32`, `PE64`, `ELF`, `MachO`, `dotnetbinary`, `genericbinary`. You can use a single string if it applies to only one type.
+- `exe_type`: A list of executable types this group applies to. Common types include `PE32`, `PE64`, `ELF`, `MachO`, `dotnetbinary`, `genericbinary`, and `coffobject` for an unlinked COFF object. You can use a single string if it applies to only one type.
 - `binary_type` (Optional): An additional filter based on the binary format (e.g., `MachO`, `ELF`, `PE`).
 - `rules`: A list of individual rule definitions.
+
+A COFF object imports the same Windows APIs a PE does, so the `METHOD_REVIEWS`,
+`EXE_REVIEWS`, `SYMBOL_REVIEWS` and `IMPORT_REVIEWS` groups registered for
+`PE64` also run on `coffobject` files. `BINARY_REVIEWS` and `FUNCTION_REVIEWS`
+run only when they list `coffobject`, and hardening checks never do, because
+the properties they read are decided when the object is linked.
 
 ## Rule Definition Structure
 

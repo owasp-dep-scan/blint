@@ -1,6 +1,6 @@
 ---
 group: FUNCTION_REVIEWS
-exe_type: [PE32, PE64, genericbinary, ELF, MachO]
+exe_type: [PE32, PE64, genericbinary, ELF, MachO, coffobject]
 rules:
   - id: CONTROL_FLOW_FLATTENING
     title: Function with Flattened Control Flow

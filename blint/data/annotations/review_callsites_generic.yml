@@ -1,7 +1,7 @@
 ---
 text: Review for the constants an image passes to security-relevant APIs
 group: BINARY_REVIEWS
-exe_type: [PE32, PE64, genericbinary, ELF, MachO]
+exe_type: [PE32, PE64, genericbinary, ELF, MachO, coffobject]
 rules:
   - id: CALL_SITE_CONSTANT_ARGUMENTS
     title: Names what it passes to security-relevant APIs

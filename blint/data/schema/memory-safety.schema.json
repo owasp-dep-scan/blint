@@ -140,7 +140,7 @@
         },
         "format": {
           "type": "string",
-          "description": "elf, pe, macho or wasm."
+          "description": "elf, pe, macho, wasm, or coff for an unlinked COFF object."
         },
         "architecture": {"type": "string"},
         "slice": {
@@ -154,6 +154,25 @@
       "required": ["path", "sha256", "format", "architecture", "slice"],
       "additionalProperties": false
     },
+    "hexAddressOrNull": {
+      "description": "An address, or null beside a section_location: nothing in an unlinked COFF object has an address.",
+      "oneOf": [{"type": "null"}, {"$ref": "#/$defs/hexAddress"}]
+    },
+    "sectionLocation": {
+      "type": "object",
+      "description": "A place in an unlinked COFF object. Present for objects only, where it stands in for the address.",
+      "properties": {
+        "section": {"type": "string", "description": "The section's name. Several sections can share one."},
+        "section_index": {"type": "integer", "minimum": 1, "description": "The section's number in the section table, from 1."},
+        "section_offset": {"type": "integer", "minimum": 0, "description": "The offset in the section."},
+        "synthetic_address": {
+          "$ref": "#/$defs/hexAddressOrNull",
+          "description": "The address the place has in the layout that coff_layout and disassembled_functions describe. It exists in that layout only."
+        }
+      },
+      "required": ["section", "section_index", "section_offset", "synthetic_address"],
+      "additionalProperties": false
+    },
     "functionRef": {
       "type": "object",
       "properties": {
@@ -161,18 +180,26 @@
           "type": ["string", "null"],
           "description": "Symbol-table or debug-information name when known."
         },
-        "start": {"$ref": "#/$defs/hexAddress"},
+        "start": {"$ref": "#/$defs/hexAddressOrNull"},
+        "section_location": {"$ref": "#/$defs/sectionLocation"},
         "shape": {
           "type": ["string", "null"],
           "description": "Digest of the function's mnemonic sequence, when its name is synthetic or missing."
         },
         "identity": {
           "type": "string",
-          "pattern": "^(sym:.+|shape:.+|addr:0x[0-9a-f]+)$",
-          "description": "What a fingerprint hashes for this function: sym:<name>, shape:<digest> or addr:<start>."
+          "pattern": "^(sym:.+|shape:.+|addr:0x[0-9a-f]+|section:.+)$",
+          "description": "What a fingerprint hashes for this function: sym:<name>, shape:<digest>, addr:<start>, or section:<name>[<number>]+<offset> in an unlinked object."
         }
       },
       "required": ["name", "start", "shape", "identity"],
+      "allOf": [
+        {
+          "if": {"required": ["section_location"]},
+          "then": {"properties": {"start": {"type": "null"}}},
+          "else": {"properties": {"start": {"$ref": "#/$defs/hexAddress"}}}
+        }
+      ],
       "additionalProperties": false
     },
     "sourcePosition": {
@@ -188,8 +215,10 @@
     "traceStep": {
       "type": "object",
       "properties": {
-        "address": {"$ref": "#/$defs/hexAddress"},
-        "function_start": {"$ref": "#/$defs/hexAddress"},
+        "address": {"$ref": "#/$defs/hexAddressOrNull"},
+        "section_location": {"$ref": "#/$defs/sectionLocation"},
+        "function_start": {"$ref": "#/$defs/hexAddressOrNull"},
+        "function_section_location": {"$ref": "#/$defs/sectionLocation"},
         "function_name": {
           "type": ["string", "null"],
           "description": "Filled for a step in a function other than the finding's own."
@@ -216,6 +245,18 @@
         "caller",
         "callee"
       ],
+      "allOf": [
+        {
+          "if": {"required": ["section_location"]},
+          "then": {"properties": {"address": {"type": "null"}}},
+          "else": {"properties": {"address": {"$ref": "#/$defs/hexAddress"}}}
+        },
+        {
+          "if": {"required": ["function_section_location"]},
+          "then": {"properties": {"function_start": {"type": "null"}}},
+          "else": {"properties": {"function_start": {"$ref": "#/$defs/hexAddress"}}}
+        }
+      ],
       "additionalProperties": false
     },
     "finding": {
@@ -228,7 +269,7 @@
         "confidence": {"$ref": "#/$defs/confidence"},
         "finding_id": {
           "$ref": "#/$defs/findingToken",
-          "description": "Names the finding in one build: it hashes the file digest, the rule, the CWE, the reported address and the trace's address-role pairs."
+          "description": "Names the finding in one build: it hashes the file digest, the rule, the CWE, the reported address and the trace's address-role pairs. In an unlinked object the section number and offset stand in for each address."
         },
         "fingerprint": {
           "$ref": "#/$defs/findingToken",
@@ -236,7 +277,8 @@
         },
         "binary": {"$ref": "#/$defs/binaryRef"},
         "function": {"$ref": "#/$defs/functionRef"},
-        "address": {"$ref": "#/$defs/hexAddress"},
+        "address": {"$ref": "#/$defs/hexAddressOrNull"},
+        "section_location": {"$ref": "#/$defs/sectionLocation"},
         "source": {
           "oneOf": [
             {"type": "null"},
@@ -265,6 +307,13 @@
         "source",
         "trace"
       ],
+      "allOf": [
+        {
+          "if": {"required": ["section_location"]},
+          "then": {"properties": {"address": {"type": "null"}}},
+          "else": {"properties": {"address": {"$ref": "#/$defs/hexAddress"}}}
+        }
+      ],
       "additionalProperties": false
     },
     "suppressedFinding": {
@@ -272,7 +321,8 @@
       "properties": {
         "rule_id": {"$ref": "#/$defs/ruleId"},
         "cwe": {"type": "integer", "minimum": 1},
-        "address": {"$ref": "#/$defs/hexAddress"},
+        "address": {"$ref": "#/$defs/hexAddressOrNull"},
+        "section_location": {"$ref": "#/$defs/sectionLocation"},
         "function": {"type": "string", "minLength": 1},
         "language": {
           "type": "string",
@@ -286,6 +336,13 @@
         }
       },
       "required": ["rule_id", "cwe", "address", "function", "language", "reason"],
+      "allOf": [
+        {
+          "if": {"required": ["section_location"]},
+          "then": {"properties": {"address": {"type": "null"}}},
+          "else": {"properties": {"address": {"$ref": "#/$defs/hexAddress"}}}
+        }
+      ],
       "additionalProperties": false
     },
     "notAssessedReason": {
@@ -317,8 +374,9 @@
         "reason": {"$ref": "#/$defs/notAssessedReason"},
         "address": {
           "oneOf": [{"type": "null"}, {"$ref": "#/$defs/hexAddress"}],
-          "description": "Start address of an unassessed function; null for a binary- or rule-scope entry."
+          "description": "Start address of an unassessed function; null for a binary- or rule-scope entry, and for a function of an unlinked object, which has a section_location."
         },
+        "section_location": {"$ref": "#/$defs/sectionLocation"},
         "name": {
           "type": ["string", "null"],
           "description": "Function name, or the rule id of a rule-scope entry."
@@ -329,7 +387,11 @@
       "allOf": [
         {
           "if": {"properties": {"scope": {"const": "function"}}},
-          "then": {"properties": {"address": {"$ref": "#/$defs/hexAddress"}}}
+          "then": {
+            "if": {"required": ["section_location"]},
+            "then": {"properties": {"address": {"type": "null"}}},
+            "else": {"properties": {"address": {"$ref": "#/$defs/hexAddress"}}}
+          }
         },
         {
           "if": {"properties": {"scope": {"enum": ["binary", "rule"]}}},

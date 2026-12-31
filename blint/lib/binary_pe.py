@@ -1275,6 +1275,51 @@ def _pointer_string_resolver(parsed_obj) -> Callable[[int], str | None]:
     return resolve
 
 
+def i386_address_test(parsed_obj) -> Callable[[int, int], bool] | None:
+    """What decides whether an i386 instruction operand is an address.
+
+    Returns None for any other architecture or format, and otherwise a
+    function of the number and of the address of the four bytes that hold it.
+    The number has to lie in a section of a PE or in a loaded segment of an
+    ELF file. An ELF file that can be loaded anywhere also needs a dynamic
+    relocation at those bytes that adds the load address (R_386_RELATIVE).
+    Its addresses start at zero, where any small number would qualify. With
+    any other type the number is what the loader adds to a symbol's address.
+    """
+    ranges: list[tuple[int, int]] = []
+    relocated: set[int] | None = None
+    if isinstance(parsed_obj, lief.PE.Binary):
+        if parsed_obj.header.machine != lief.PE.Header.MACHINE_TYPES.I386:
+            return None
+        base = parsed_obj.optional_header.imagebase
+        for section in parsed_obj.sections:
+            start = base + section.virtual_address
+            ranges.append((start, start + max(section.virtual_size, section.size)))
+    elif isinstance(parsed_obj, lief.ELF.Binary):
+        if parsed_obj.header.machine_type != lief.ELF.ARCH.I386:
+            return None
+        ranges += [
+            (segment.virtual_address, segment.virtual_address + segment.virtual_size)
+            for segment in parsed_obj.segments
+            if segment.type == lief.ELF.Segment.TYPE.LOAD
+        ]
+        if parsed_obj.header.file_type != lief.ELF.Header.FILE_TYPE.EXEC:
+            relocated = {
+                entry.address
+                for entry in parsed_obj.dynamic_relocations
+                if entry.type == lief.ELF.Relocation.TYPE.X86_RELATIVE
+            }
+    else:
+        return None
+
+    def is_address(value: int, site: int) -> bool:
+        if relocated is not None and site not in relocated:
+            return False
+        return any(start <= value < end for start, end in ranges)
+
+    return is_address
+
+
 def _read_table(unreadable: set[str], stage: str, reader: Callable[[], Any], empty: Any) -> Any:
     """Run one independent table reader so that its failure stays its own.
 

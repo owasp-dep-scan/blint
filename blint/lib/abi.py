@@ -877,6 +877,15 @@ def _is_i386(arch_target: str) -> bool:
     return _arch_token(arch_target).startswith(("i386", "i486", "i586", "i686"))
 
 
+def format_family(binary_format: str | None) -> str:
+    """The lowercase format name whose conventions a binary follows.
+
+    A COFF object holds the code a PE is linked from, so it answers as one.
+    """
+    lowered = (binary_format or "").lower()
+    return "pe" if lowered == "coff" else lowered
+
+
 def resolve_convention(
     binary_format: str,
     arch_target: str,
@@ -890,7 +899,7 @@ def resolve_convention(
     (ARM32 float ABI, MIPS o32 against n64, RISC-V float ABI, PowerPC
     ELFv1 against ELFv2).
     """
-    lowered_format = (binary_format or "").lower()
+    lowered_format = format_family(binary_format)
     lowered_target = (arch_target or "").lower()
     arch = _arch_token(arch_target)
     flags = evidence.elf_flags if evidence else None

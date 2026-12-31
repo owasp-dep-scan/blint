@@ -401,12 +401,19 @@ def _arithmetic_flags(*values: Value) -> dict[str, bool | int | None]:
 
     Constants carry no parameter source, so the plain merge would drop
     the source of the one unknown operand in ``param + 4``. The source
-    survives when every unknown operand names the same parameter, which
-    is exactly the single-parameter arithmetic the transfer functions
-    later read as a pointer into that parameter's object.
+    survives when every unknown operand and every bounded parameter
+    names the same one, which is exactly the single-parameter arithmetic
+    the transfer functions later read as a pointer into that parameter's
+    object. A bounded parameter is a number, so only a constant leaves
+    its source in place.
     """
     flags = _flags_merge(*values)
-    sources = {value.param_source for value in values if value.is_unknown}
+    bounded = not any(value.is_unknown for value in values)
+    sources = {
+        value.param_source
+        for value in values
+        if value.is_unknown or value.param_source is not None or (bounded and not value.is_constant)
+    }
     if len(sources) == 1:
         flags["param_source"] = sources.pop()
     return flags
@@ -551,6 +558,16 @@ def meet(a: Value, b: Value) -> Value:
         inside = [value for value in b.elements if a.contains(value)]
         return set_of(inside, a.width, **flags) or unknown(a.width, **flags)
     if a.signed_bounds != b.signed_bounds:
+        # Two readings of the same bits agree on the values one of them
+        # can state both bounds in: a value known not negative meets an
+        # unsigned bound.
+        for signed in (False, True):
+            pair = [value.signed_reading() if signed else value.unsigned_reading() for value in (a, b)]
+            if pair[0] is not None and pair[1] is not None:
+                left, right = (
+                    interval(low, high, a.width, stride=stride, signed=signed) for low, high, stride in pair
+                )
+                return replace(meet(left, right), **flags)
         return unknown(a.width, **flags)
     low = max(a.low, b.low)
     high = min(a.high, b.high)
@@ -713,10 +730,13 @@ def _refine_or_keep(value: Value, refined: Value) -> Value:
 
     A meet that came back unknown either found nothing left (an
     infeasible edge, where the incoming value is vacuously sound) or
-    found no representable answer; both keep the value.
+    found no representable answer; both keep the value. A bounded
+    parameter is still that parameter, so its source stays.
     """
     if refined.is_unknown and not value.is_unknown:
         return value
+    if value.param_source is not None and not refined.is_constant:
+        return replace(refined, param_source=value.param_source)
     return refined
 
 
@@ -783,16 +803,17 @@ def add(a: Value, b: Value) -> Value:
         if all(0 <= value <= unsigned_max(width) for value in sums):
             return _unsigned_hull(sums, width, flags)
         return unknown(width, **flags)
-    if a.signed_bounds != b.signed_bounds:
-        return unknown(width, **flags)
-    reading = a.signed_reading if a.signed_bounds else a.unsigned_reading
-    other = b.signed_reading if b.signed_bounds else b.unsigned_reading
-    range_a, range_b = reading(), other()
-    if range_a is None or range_b is None:
+    # Two readings of the same bits add in the one both can state.
+    orders = (bool(a.signed_bounds),) if a.signed_bounds == b.signed_bounds else (True, False)
+    for signed in orders:
+        range_a, range_b = (value.signed_reading() if signed else value.unsigned_reading() for value in (a, b))
+        if range_a is not None and range_b is not None:
+            break
+    else:
         return unknown(width, **flags)
     low, high = range_a[0] + range_b[0], range_a[1] + range_b[1]
     stride = gcd(range_a[2], range_b[2])
-    return _interval_or_unknown(low, high, stride, width, bool(a.signed_bounds), flags)
+    return _interval_or_unknown(low, high, stride, width, signed, flags)
 
 
 def sub(a: Value, b: Value) -> Value:
@@ -917,13 +938,30 @@ def shift_left(a: Value, bits: int) -> Value:
         if all(0 <= value <= unsigned_max(width) for value in shifted):
             return _unsigned_hull(shifted, width, _flags_keep(a))
         return unknown(width, **_flags_keep(a))
+    # A range with negative numbers in it shifts in its signed reading,
+    # as the scaled signed index it is.
     reading = a.unsigned_reading()
+    signed = reading is None
+    if signed:
+        reading = a.signed_reading()
     if reading is None:
         return unknown(width, **_flags_keep(a))
     low, high, stride = reading
     return _interval_or_unknown(
-        low << bits, high << bits, stride << bits, width, False, _flags_keep(a)
+        low << bits, high << bits, stride << bits, width, signed, _flags_keep(a)
     )
+
+
+def complement(a: Value) -> Value:
+    """Every bit of a value turned over: -1 less the value, which never wraps."""
+    flags = {**_flags_keep(a), "param_source": None}
+    if a.is_unknown:
+        return unknown(a.width, **flags)
+    top = unsigned_max(a.width)
+    if a.kind is ValueKind.SET:
+        return set_of([top - element for element in a.elements], a.width, **flags)
+    start = -1 if a.signed_bounds else top
+    return interval(start - a.high, start - a.low, a.width, stride=a.stride, signed=a.signed_bounds, **flags)
 
 
 def shift_right(a: Value, bits: int, *, signed: bool) -> Value:
@@ -953,6 +991,8 @@ def shift_right(a: Value, bits: int, *, signed: bool) -> Value:
         if reading is None or reading[0] < 0:
             return unknown(width, **_flags_keep(a))
         low, high, stride = reading
+        if low >> bits == high >> bits:
+            return constant(low >> bits, width, **_flags_keep(a))
         return interval(
             low >> bits,
             high >> bits,
@@ -961,10 +1001,12 @@ def shift_right(a: Value, bits: int, *, signed: bool) -> Value:
             signed=True,
             **_flags_keep(a),
         )
-    reading = a.unsigned_reading()
+    reading = _bit_patterns(a)
     if reading is None:
         return unknown(width, **_flags_keep(a))
     low, high, stride = reading
+    if low >> bits == high >> bits:
+        return constant(low >> bits, width, **_flags_keep(a))
     return interval(
         low >> bits,
         high >> bits,
@@ -987,7 +1029,7 @@ def _shifted_stride(stride: int, bits: int) -> int:
 
 
 def bitwise_and(a: Value, b: Value) -> Value:
-    """Bitwise AND: exact on sets, else only for the zero and full masks."""
+    """Bitwise AND: exact on sets, else bounded by a mask that is not negative."""
     return _bitwise(a, b, is_and=True)
 
 
@@ -1019,7 +1061,21 @@ def _bitwise(a: Value, b: Value, *, is_and: bool) -> Value:
             return replace(other, **flags)
         if mask == unsigned_max(width) and is_and:
             return replace(other, **flags)
+        if mask is not None and is_and and mask <= signed_max(width):
+            # The result has no bit the mask lacks and never exceeds
+            # the other side; it moves in steps of the lowest mask bit.
+            reading = other.unsigned_reading()
+            high = mask if reading is None else min(mask, reading[1])
+            stride = mask & -mask
+            return interval(0, high - high % stride, width, stride=stride, **flags)
     return unknown(width, **flags)
+
+
+def _bit_patterns(a: Value) -> tuple[int, int, int] | None:
+    """A value's unsigned reading, which numbers that are all negative have as well."""
+    if a.kind is ValueKind.INTERVAL and a.signed_bounds and a.high < 0:
+        return a.low + (1 << a.width), a.high + (1 << a.width), a.stride
+    return a.unsigned_reading()
 
 
 def zero_extend(a: Value, to_width: int) -> Value:
@@ -1030,7 +1086,7 @@ def zero_extend(a: Value, to_width: int) -> Value:
         return unknown(to_width, **_flags_keep(a))
     if a.kind is ValueKind.SET:
         return Value(ValueKind.SET, to_width, elements=a.elements, **_flags_keep(a))
-    reading = a.unsigned_reading()
+    reading = _bit_patterns(a)
     if reading is None:
         return unknown(to_width, **_flags_keep(a))
     return interval(
@@ -1105,7 +1161,7 @@ def _shift_value(value: Value, delta: int, flags: dict) -> Value:
     """A value shifted by a signed constant, wrap-checked.
 
     The shift runs in the value's unsigned reading while the results
-    stay non-negative, and in its signed reading when they do not.
+    stay in it, and in its signed reading when they do not.
     """
     if value.kind is ValueKind.SET:
         shifted = [element + delta for element in value.elements]
@@ -1120,12 +1176,20 @@ def _shift_value(value: Value, delta: int, flags: dict) -> Value:
             flags,
         )
     reading = value.unsigned_reading()
+    if reading is not None and reading[0] + delta >= 0 and reading[1] + delta > unsigned_max(value.width):
+        # The delta is the bit pattern of a negative number, a frame
+        # offset below the entry stack pointer: the sum is that much less.
+        delta = sign_bit_pattern(delta & unsigned_max(value.width), value.width)
+    if reading is not None and reading[0] + delta > unsigned_max(value.width):
+        # Every value wraps, so the results are consecutive again.
+        delta -= 1 << value.width
     if reading is not None and reading[0] + delta >= 0:
         return _interval_or_unknown(
             reading[0] + delta, reading[1] + delta, reading[2], value.width, False, flags
         )
     signed_reading = value.signed_reading()
     if signed_reading is not None:
+        delta = sign_bit_pattern(delta, value.width)
         return _interval_or_unknown(
             signed_reading[0] + delta,
             signed_reading[1] + delta,

@@ -70,7 +70,7 @@ state's frame offset.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from blint.lib.abi import CallingConvention, VariadicRule, variadic_named_parameters
@@ -80,6 +80,8 @@ from blint.lib.memsafe.isa.arm32_tables import split_arm32_mnemonic
 from blint.lib.memsafe.isa.model import (
     Instruction,
     InstructionKind,
+    LayoutAddress,
+    LayoutPage,
     MemoryAccess,
     MemoryDirection,
     RegisterUse,
@@ -88,6 +90,7 @@ from blint.lib.memsafe.isa.model import (
 from blint.lib.memsafe.state import (
     PTR_WIDTH,
     AbstractState,
+    ChainedCompare,
     CompareFacts,
     Location,
     Pointer,
@@ -160,6 +163,9 @@ AARCH64_OPERAND_EXTENDS = {
 COMPARE_SUBTRACT = "sub"
 COMPARE_ADD = "add"
 COMPARE_AND = "and"
+# The flags of an or, an exclusive or, or another result that says
+# nothing about how the operands compare.
+COMPARE_NOTHING = "none"
 
 WRITES = (MemoryDirection.WRITE, MemoryDirection.READ_WRITE)
 READS = (MemoryDirection.READ, MemoryDirection.READ_WRITE)
@@ -703,8 +709,14 @@ def step(state: AbstractState, ins: Instruction, ctx: TransferContext) -> StepOu
     # starts from: a push or a pre-indexed store moves its base after
     # the access.
     frame_writes = _frame_writes(state, ins, ctx)
+    shared_slot = _shared_slot(state, ins, ctx)
+    sum_link = _sum_link(state, ins, ctx)
     if handler is not None and handler(state, ins, ctx, outcome):
         _refresh_flags(state, ins, flags_before, frame_writes)
+        if shared_slot is not None:
+            state.link_slot(*shared_slot)
+        elif sum_link is not None:
+            state.link_sum(*sum_link)
     else:
         _fallback(state, ins, ctx)
         outcome.unmodelled = ins.mnemonic
@@ -718,6 +730,106 @@ def step(state: AbstractState, ins: Instruction, ctx: TransferContext) -> StepOu
 
 
 # -- operands ----------------------------------------------------------------
+
+
+# The single-register loads: the destination holds the slot's bits, zero-
+# or sign-extended.
+_PLAIN_LOADS = frozenset(
+    {
+        "mov", "movzx", "movsx", "movsxd",
+        "ldr", "ldur", "ldrb", "ldurb", "ldrh", "ldurh", "ldrsb", "ldursb", "ldrsh", "ldursh", "ldrsw", "ldursw",
+        "lw", "lwu", "ld", "lb", "lbu", "lh", "lhu",
+    }
+)
+
+
+# The single-register stores: the slot holds the register's low bits.
+_PLAIN_STORES = frozenset({"mov", "str", "stur", "strb", "sturb", "strh", "sturh", "sw", "sd", "sb", "sh"})
+
+
+def _shared_slot(state: AbstractState, ins: Instruction, ctx: TransferContext) -> tuple[str, int, int] | None:
+    """The register and the frame slot a plain load or store leaves holding the same bits."""
+    if len(ins.memory) != 1 or ins.immediates:
+        return None
+    mem = ins.memory[0]
+    # Asked at every step, so the address is worked out only as far as a
+    # frame slot needs.
+    if mem.base is None or mem.segment is not None:
+        return None
+    if _is_sp(mem.base.family, ctx):
+        base = state.sp_frame_offset.as_constant()
+    else:
+        held = state.registers.get(mem.base.family)
+        if not isinstance(held, Pointer) or held.region.kind is not RegionKind.FRAME:
+            return None
+        base = held.offset.as_constant()
+    if base is None:
+        return None
+    stores = mem.direction is MemoryDirection.WRITE and ins.mnemonic in _PLAIN_STORES
+    if not stores and (mem.direction is not MemoryDirection.READ or ins.mnemonic not in _PLAIN_LOADS):
+        return None
+    if mem.width is None or mem.partial_word is not None:
+        return None
+    if mem.writeback is not WritebackMode.NONE or mem.index is not None or mem.offset_register is not None:
+        return None
+    registers = [reg for reg in (ins.regs_read if stores else ins.regs_written) if not reg.implicit and reg.width]
+    if stores:
+        registers = [reg for reg in registers if reg.family != mem.base.family]
+    if len(registers) != 1 or registers[0].high_byte or registers[0].width > ctx.ptr_width:
+        return None
+    if registers[0].width < mem.width * 8:
+        return None
+    return registers[0].family, (base + mem.displacement) % (1 << ctx.ptr_width), mem.width
+
+
+# The copies and constant sums whose result is linked to their source.
+_SUM_SIGNS = {"mov": 0, "lea": 1, "add": 1, "adds": 1, "sub": -1, "subs": -1, "inc": 1, "dec": -1}
+
+
+def _sum_link(state: AbstractState, ins: Instruction, ctx: TransferContext) -> tuple[str, str, int, int] | None:
+    """The register a copy or constant sum writes, its source, the constant and the width.
+
+    An instruction that overwrites its own source extends the link the
+    source had, so ``mov ecx, eax`` and ``sub ecx, 6`` leave ``ecx``
+    linked to ``eax``.
+    """
+    sign = _SUM_SIGNS.get(ins.mnemonic)
+    if sign is None or ins.memory or ins.extras.operand_shift is not None or ctx.arch in ("riscv64", "mips64"):
+        return None
+    written = [reg for reg in ins.regs_written if not reg.implicit and reg.width]
+    if len(written) != 1 or written[0].width < 32:
+        return None
+    delta = 0
+    if ins.mnemonic == "lea":
+        address = ins.address_operand
+        if address is None or address.base is None or address.index is not None:
+            return None
+        source, delta = address.base, int(address.displacement or 0)
+    else:
+        reads = [reg for reg in ins.regs_read if not reg.implicit and reg.width]
+        if len(reads) != 1 or reads[0].width != written[0].width:
+            return None
+        source = reads[0]
+        if ins.mnemonic in ("inc", "dec"):
+            delta = sign
+        elif ins.mnemonic == "mov":
+            if ins.immediates:
+                return None
+        elif len(ins.immediates) != 1:
+            return None
+        else:
+            delta = sign * int(ins.immediates[0].value)
+    dest, bits = written[0], written[0].width
+    if any(_is_sp(reg.family, ctx) or reg.family in (AARCH64_ZERO, "rip") for reg in (dest, source)):
+        return None
+    if isinstance(state.registers.get(source.family), Pointer):
+        return None
+    if source.family != dest.family:
+        return dest.family, source.family, delta, bits
+    link = state.sum_links.get(dest.family)
+    if link is None or link[2] != bits:
+        return None
+    return dest.family, link[0], link[1] + delta, bits
 
 
 def _is_flags(reg: RegisterUse) -> bool:
@@ -995,7 +1107,13 @@ def _names_mapped_memory(address: int, ctx: TransferContext) -> bool:
     stays out of the data region: a data object at an unmapped address
     would let a store narrow to one slot instead of forgetting what
     the write may reach.
+
+    In an unlinked object a constant names nothing: what looks like an address
+    of the layout is only a number that happens to be equal to one.
     """
+    in_layout = getattr(ctx.memory, "in_layout", None)
+    if in_layout is not None and in_layout(address):
+        return False
     if ctx.ptr_width != 32 or ctx.memory is None:
         return True
     return ctx.memory.maps(address)
@@ -1030,7 +1148,7 @@ def _index_value(state: AbstractState, mem: MemoryAccess, ctx: TransferContext) 
             return domain.unknown(ctx.ptr_width)
         index = _extend_from(index, min(extend[1], index.width), extend[0], ctx.ptr_width)
     if mem.scale != 1:
-        index = domain.mul(index, domain.constant(mem.scale, ctx.ptr_width))
+        index = _strip_source(domain.mul(index, domain.constant(mem.scale, ctx.ptr_width)))
     return index
 
 
@@ -1045,6 +1163,8 @@ def _address(state: AbstractState, mem: MemoryAccess, ctx: TransferContext, *, a
     """
     if mem.pc_relative_address is not None:
         return Pointer(Region(RegionKind.DATA, mem.pc_relative_address), domain.constant(0, ctx.ptr_width))
+    if mem.layout_part is not None:
+        return _layout_address(state, mem, ctx)
     if mem.address_unknown or mem.segment in ("fs", "gs"):
         # A thread-local access addresses the segment's base, which the
         # engine does not know.
@@ -1066,11 +1186,11 @@ def _address(state: AbstractState, mem: MemoryAccess, ctx: TransferContext, *, a
     index = _index_value(state, mem, ctx) if mem.index is not None else None
     if isinstance(base, Pointer):
         pointer = base
-    elif as_integer and not (mem.base is not None and _is_pristine_parameter(base, ctx)):
+    elif as_integer and (_scales_one_register(mem) or not (mem.base is not None and _is_pristine_parameter(base, ctx))):
         total = base if base is not None else domain.constant(0, ctx.ptr_width)
         if index is not None:
-            total = domain.add(total, index)
-        return domain.add(total, displacement)
+            total = _strip_source(domain.add(total, index))
+        return _strip_source(domain.add(total, displacement)) if mem.displacement else total
     elif mem.base is not None:
         if mem.base.width != ctx.ptr_width:
             return _unknown_pointer(ctx)
@@ -1083,6 +1203,38 @@ def _address(state: AbstractState, mem: MemoryAccess, ctx: TransferContext, *, a
     if index is not None:
         offset = domain.sub(offset, index) if mem.offset_subtract else domain.add(offset, index)
     return Pointer(pointer.region, domain.add(offset, displacement))
+
+
+def _layout_address(state: AbstractState, mem: MemoryAccess, ctx: TransferContext) -> Pointer:
+    """The page of a symbol of an unlinked object, or the symbol's address.
+
+    The low 12 bits of an address say something only together with the page of
+    the same symbol, so they are never added to anything else.
+    """
+    part = mem.layout_part
+    if isinstance(part, LayoutPage):
+        return Pointer(Region(RegionKind.DATA, part), domain.unknown(ctx.ptr_width))
+    if part is not None and mem.base is not None:
+        base = state.registers.get(mem.base.family)
+        if isinstance(base, Pointer) and isinstance(base.region.key, LayoutPage):
+            address = base.region.key.address_with(part)
+            if address is not None:
+                region = Region(RegionKind.DATA, LayoutAddress(address))
+                return Pointer(region, domain.constant(0, ctx.ptr_width))
+    return _unknown_pointer(ctx)
+
+
+def _scales_one_register(mem: MemoryAccess) -> bool:
+    """``[rdi + rdi*2]``: three times a number, whatever the register holds."""
+    return mem.base is not None and mem.index is not None and mem.base.family == mem.index.family
+
+
+def _repeated_operand(ins: Instruction, reads: list[RegisterUse]) -> bool:
+    """Whether an ALU form names one register twice (``add x8, x0, x0, lsl #1``).
+
+    The model lists a register once however often an instruction reads it.
+    """
+    return len(reads) == 1 and not ins.immediates and not ins.memory
 
 
 def _is_pristine_parameter(value: StateValue | None, ctx: TransferContext) -> bool:
@@ -1429,9 +1581,7 @@ def _refresh_flags(
     if state.flags is None:
         return
     written = {r.family for r in ins.regs_written if not _is_flags(r)}
-    for loc in (state.flags.left_loc, state.flags.right_loc):
-        if loc is None:
-            continue
+    for loc in state.flags.locations:
         if loc.kind == "reg" and loc.family in written:
             state.flags = None
             return
@@ -1456,8 +1606,11 @@ def _operand_shifted(value: domain.Value, shift: tuple[str, int] | None, width: 
     if kind in AARCH64_OPERAND_EXTENDS:
         signed, bits = AARCH64_OPERAND_EXTENDS[kind]
         extended = _extend_from(value, min(bits, value.width), signed, width)
-        return domain.shift_left(extended, amount) if amount else extended
+        return _shift("shl", extended, amount) if amount else extended
     value = _at_width(value, width)
+    if not amount:
+        return value
+    value = _strip_source(value)
     if kind == "lsl":
         return domain.shift_left(value, amount)
     if kind == "lsr":
@@ -1522,10 +1675,12 @@ def _facts_from(
     register against itself marks the equality shape.
     """
     operands = _compare_operand_values(state, ins, ctx)
+    # ``tst w0, w0, lsr #4`` names one register but tests two values.
     same_operands = (
         operation == COMPARE_AND
         and not ins.memory
         and not ins.immediates
+        and ins.extras.operand_shift is None
         and len(_data_reads(ins)) == 1
     )
     if len(operands) < 2:
@@ -1609,9 +1764,9 @@ def _combine(left: StateValue, right: StateValue, subtract: bool, width: int = P
             return Pointer(region, domain.unknown(width, **domain.input_flags(right)))
         return Pointer(region, domain.constant(-delta if subtract else delta, width))
     total = domain.sub(left, right) if subtract else domain.add(left, right)
-    if total.is_unknown and (left.param_source is not None or right.param_source is not None):
-        total = _strip_source(total)
-    return total
+    if right.as_constant() == 0 or (left.as_constant() == 0 and not subtract):
+        return total
+    return _strip_source(total)
 
 
 def _arithmetic(
@@ -1674,6 +1829,25 @@ def _bitwise(
     return _strip_source(total)
 
 
+def _masked_operand(state: AbstractState, family: str, value: StateValue, mask: object) -> StateValue:
+    """A register an ``and`` masks, read through its bounded low bits.
+
+    A mask that keeps only bits a narrower comparison bounded leaves
+    the bound standing: ``cmp w0, #9`` and then ``and x8, x0, #0xf``.
+    """
+    view = state.low_views.get(family)
+    if (
+        view is None
+        or not isinstance(value, domain.Value)
+        or not isinstance(mask, domain.Value)
+        or view.width >= value.width
+        or not mask.is_constant
+        or mask.as_constant() >> view.width
+    ):
+        return value
+    return _extended(view, value.width, signed=False)
+
+
 def _merge_true(first: dict[str, bool], second: dict[str, bool]) -> dict[str, bool]:
     """The union of two flag dictionaries."""
     return {name: first.get(name, False) or second.get(name, False) for name in set(first) | set(second)}
@@ -1723,7 +1897,24 @@ def _x86_mov(state: AbstractState, ins: Instruction, ctx: TransferContext, outco
     if ins.immediates:
         _write_family(state, dest, domain.constant(ins.immediates[-1].value, dest.width), ctx)
         return True
-    return False
+    return _write_layout_operand(state, ins, ctx, outcome)
+
+
+def _write_layout_operand(
+    state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome
+) -> bool:
+    """An instruction that computes the address of something in an unlinked object.
+
+    Only the memory view of such an object turns the immediate of a move, an
+    ``adrp`` or an ``add`` into an address operand, so the instructions of a
+    linked binary are not handled here.
+    """
+    destinations = _destinations(ins)
+    if ins.memory or ins.address_operand is None or not destinations:
+        return False
+    address = _address(state, ins.address_operand, ctx, as_integer=False)
+    _write_family(state, destinations[0], address, ctx)
+    return True
 
 
 def _source_from_address(state: AbstractState, mem: MemoryAccess, ctx: TransferContext) -> StateValue:
@@ -1841,6 +2032,8 @@ def _x86_logic(state: AbstractState, ins: Instruction, ctx: TransferContext, out
         if source is None:
             return False
         right = _data_value(state, source, ctx)
+    if ins.mnemonic == "and":
+        left = _masked_operand(state, dest.family, left, right)
     _write_family(state, dest, _bitwise(state, ins.mnemonic, left, right, dest.width), ctx)
     return True
 
@@ -1913,16 +2106,14 @@ def _x86_multiply(state: AbstractState, ins: Instruction, ctx: TransferContext, 
 
 
 def _x86_neg(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
-    """neg on a register; the bitwise not stays unknown."""
+    """neg and not on a register."""
     destinations = _destinations(ins)
     if not destinations or ins.memory:
         return False
     dest = destinations[0]
-    if ins.mnemonic == "neg":
-        total = domain.sub(domain.constant(0, dest.width), _data_value(state, dest, ctx))
-        _write_family(state, dest, _strip_source(total), ctx)
-        return True
-    _write_family(state, dest, domain.unknown(dest.width), ctx)
+    value = _data_value(state, dest, ctx)
+    total = domain.complement(value) if ins.mnemonic == "not" else domain.sub(domain.constant(0, dest.width), value)
+    _write_family(state, dest, _strip_source(total), ctx)
     return True
 
 
@@ -2033,8 +2224,114 @@ def _merged_flags(values: list) -> dict:
     return flags
 
 
+# The AArch64 and ARM32 conditions that state a comparison, as the
+# operator and whether it reads its operands signed.
+ARM_CONDITION_RELATIONS = {
+    "eq": ("==", False),
+    "ne": ("!=", False),
+    "lt": ("<", True),
+    "le": ("<=", True),
+    "gt": (">", True),
+    "ge": (">=", True),
+    "lo": ("<", False),
+    "ls": ("<=", False),
+    "hi": (">", False),
+    "hs": (">=", False),
+}
+# The same for the x86 condition codes.
+X86_CONDITION_RELATIONS = {
+    "e": ("==", False),
+    "z": ("==", False),
+    "ne": ("!=", False),
+    "nz": ("!=", False),
+    "l": ("<", True),
+    "le": ("<=", True),
+    "g": (">", True),
+    "ge": (">=", True),
+    "b": ("<", False),
+    "nae": ("<", False),
+    "be": ("<=", False),
+    "a": (">", False),
+    "nbe": (">", False),
+    "ae": (">=", False),
+    "nb": (">=", False),
+}
+
+
+def _selected_value(
+    state: AbstractState,
+    relation: tuple[domain.Comparison, bool] | None,
+    picks: list[RegisterUse],
+    ctx: TransferContext,
+) -> domain.Value | None:
+    """The result of picking one of two registers on a compare, or None.
+
+    The first register is picked where the relation holds. Each one is
+    read as the compare leaves it on its own side, so a clamp written
+    as a select keeps its limit.
+    """
+    facts = state.flags
+    if len(picks) != 2 or relation is None or facts is None:
+        return None
+    if facts.chained is not None or facts.operation != COMPARE_SUBTRACT or facts.same_operands:
+        return None
+    op, signed = relation
+    sides = []
+    for reg, holds in zip(picks, (True, False), strict=True):
+        value = _data_value(state, reg, ctx)
+        here = Location.register(reg.family)
+        if value.width == facts.left.width == facts.right.width:
+            if here == facts.left_loc:
+                value = domain.narrow_by_condition(value, op, facts.right, signed=signed, taken=holds)
+            elif here == facts.right_loc and op not in ("==", "!="):
+                value = domain.narrow_by_condition(
+                    value, _SWAPPED_ORDERS[op], facts.left, signed=signed, taken=holds
+                )
+        sides.append(value)
+    if sides[0].width != sides[1].width:
+        return None
+    return domain.join(sides[0], sides[1])
+
+
+# The conditions that read the sign flag alone.
+_SIGN_CONDITIONS: dict[str, domain.Comparison] = {"s": "<", "ns": ">=", "mi": "<", "pl": ">="}
+
+
+def _condition_value(
+    state: AbstractState,
+    relation: tuple[domain.Comparison, bool] | None,
+    condition: str,
+    destinations: list[RegisterUse],
+) -> domain.Value | None:
+    """The 1 or 0 a condition stores, where the values compared decide it."""
+    facts = state.flags
+    if facts is None or facts.chained is not None or len(destinations) != 1:
+        return None
+    left, right = facts.left, facts.right
+    if facts.same_operands:
+        # A register tested against itself is compared with zero, whose
+        # unsigned orders the flags do not state.
+        right = domain.constant(0, left.width)
+        if relation is not None and relation[0] not in ("==", "!=") and not relation[1]:
+            return None
+    elif facts.operation != COMPARE_SUBTRACT:
+        return None
+    if condition in _SIGN_CONDITIONS:
+        if right.as_constant() != 0:
+            return None
+        relation = (_SIGN_CONDITIONS[condition], True)
+    if relation is None or left.width != right.width:
+        return None
+    answer = domain.compare(left, relation[0], right, signed=relation[1])
+    return None if answer is None else domain.constant(int(answer), destinations[0].width)
+
+
+# An order read with its operands exchanged.
+_SWAPPED_ORDERS: dict[domain.Comparison, domain.Comparison] = {"<": ">", "<=": ">=", ">": "<", ">=": "<="}
+
+
 def _x86_conditional_result(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
-    """setcc and cmovcc: the condition picks, so the destination is unknown."""
+    """setcc and cmovcc: the condition picks one of two values, or 0 and 1."""
     destinations = _destinations(ins)
     if not destinations or _memory_writes(ins):
         return False
@@ -2044,9 +2341,30 @@ def _x86_conditional_result(state: AbstractState, ins: Instruction, ctx: Transfe
     if state.flags is not None:
         picked.extend(v for v in (state.flags.left, state.flags.right) if v is not None)
     flags = _merged_flags(picked)
-    for reg in destinations:
-        _write_family(state, reg, domain.unknown(reg.width, **flags), ctx)
+    chosen = None
+    if ins.mnemonic.startswith("cmov") and not ins.memory:
+        sources = [reg for reg in _data_reads(ins) if reg.family != destinations[0].family]
+        relation = X86_CONDITION_RELATIONS.get(ins.mnemonic[4:])
+        chosen = _selected_value(state, relation, [*sources, destinations[0]], ctx)
+    elif ins.mnemonic.startswith("set"):
+        chosen = _condition_value(state, X86_CONDITION_RELATIONS.get(ins.mnemonic[3:]), ins.mnemonic[3:], destinations)
+    _write_choice(state, destinations, chosen, flags, ctx)
     return True
+
+
+def _write_choice(
+    state: AbstractState,
+    destinations: list[RegisterUse],
+    chosen: domain.Value | None,
+    flags: dict,
+    ctx: TransferContext,
+) -> None:
+    """A conditional result: the joined choice where it is known, with the flags of all it read."""
+    for reg in destinations:
+        value = domain.unknown(reg.width, **flags)
+        if chosen is not None and chosen.width == reg.width and not chosen.is_unknown:
+            value = replace(chosen, param_source=None, **flags)
+        _write_family(state, reg, value, ctx)
 
 
 def _no_state_change(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
@@ -2071,6 +2389,7 @@ _X86_CONDITIONS = ("e", "ne", "s", "ns", "g", "ge", "l", "le", "a", "ae", "b", "
 
 _X86_HANDLERS: dict[str, Handler] = {
     "mov": _x86_mov,
+    "movabs": _write_layout_operand,
     "movzx": _x86_movx,
     "movsx": _x86_movx,
     "movsxd": _x86_movx,
@@ -2171,6 +2490,10 @@ _AARCH64_ALU = {
 }
 
 
+# What the flags of an ALU form state about its operands.
+_FLAG_OPERATIONS = {"add": COMPARE_ADD, "sub": COMPARE_SUBTRACT, "and": COMPARE_AND}
+
+
 def _aarch64_second_operand(
     state: AbstractState, ins: Instruction, ctx: TransferContext, width: int
 ) -> tuple[domain.Value, Location | None] | None:
@@ -2183,22 +2506,33 @@ def _aarch64_second_operand(
     if ins.immediates:
         value = domain.constant(ins.immediates[-1].value, width)
         return _operand_shifted(value, shift, width), None
-    if len(reads) < 2:
+    if not reads:
         return None
-    second = reads[1]
+    second = reads[-1]
     value = _read_value(state, second, ctx)
     loc = None if shift is not None or _is_sp(second.family, ctx) else Location.register(second.family)
     return _operand_shifted(value, shift, width), loc
 
 
+def _linked_slot(state: AbstractState, reg: RegisterUse | None) -> Location | None:
+    """The frame slot whose bits one register operand reads whole, if it was loaded from one."""
+    link = state.slot_links.get(reg.family) if reg is not None else None
+    if link is None or link[1] * 8 != reg.width:
+        return None
+    return Location.frame_slot(link[0], link[1], state.ptr_width)
+
+
 def _aarch64_alu(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
     """add, sub, and, orr, eor and their flag-setting forms."""
+    if _write_layout_operand(state, ins, ctx, outcome):
+        return True
     destinations = _destinations(ins)
     reads = _non_flag_reads(ins)
     if not reads:
         return False
     operation = _AARCH64_ALU[ins.mnemonic]
     first = reads[0]
+    repeated = _repeated_operand(ins, reads)
     width = destinations[0].width if destinations else first.width
     second = _aarch64_second_operand(state, ins, ctx, width)
     if second is None:
@@ -2206,31 +2540,54 @@ def _aarch64_alu(state: AbstractState, ins: Instruction, ctx: TransferContext, o
     right, right_loc = second
     right_content: StateValue = right
     if not ins.immediates:
-        source = reads[1]
-        if width == ctx.ptr_width and ins.extras.operand_shift is None:
+        source = reads[-1]
+        if repeated:
+            _escape_frame_pointer(state, state.registers.get(source.family))
+        elif width == ctx.ptr_width and ins.extras.operand_shift is None:
             # A pointer in the second operand combines as a pointer.
             right_content = _read_content(state, source, ctx)
         elif not _is_sp(source.family, ctx):
             _escape_frame_pointer(state, state.registers.get(source.family))
-    left = _read_content(state, first, ctx) if width == ctx.ptr_width else _data_value(state, first, ctx)
+    if repeated:
+        # A register combined with itself is a number.
+        left, right_content = _strip_source(_data_value(state, first, ctx)), _strip_source(right)
+    elif width == ctx.ptr_width:
+        left = _read_content(state, first, ctx)
+    else:
+        left = _data_value(state, first, ctx)
     if operation in ("add", "sub"):
         result = _arithmetic(state, left, right_content, operation == "sub", width, ctx.ptr_width)
     else:
+        if operation == "and":
+            left = _masked_operand(state, first.family, left, right_content)
+        if isinstance(left, Pointer) and left.region.kind is RegionKind.PARAM:
+            # A parameter with a constant added reads as an address in its
+            # object. Rounded up to an alignment it is still that parameter's number.
+            left = _data_value(state, first, ctx)
         result = _bitwise(state, operation, left, right_content, width)
     left_value = _read_value(state, first, ctx)
     left_loc = None if _is_sp(first.family, ctx) else Location.register(first.family)
+    slots = [_linked_slot(state, reg) for reg in (first, reads[1] if len(reads) > 1 else None)]
+    link = state.slot_links.get(first.family)
+    # ``subs x8, x8, #0`` is how unoptimised code compares with zero: the
+    # register keeps its value.
+    identity = _writes_flags(ins) and operation in ("add", "sub") and right.as_constant() == 0
+    if identity and [dest.family for dest in destinations] == [first.family]:
+        result = left
     for dest in destinations:
         _write_family(state, dest, result, ctx)
     if _writes_flags(ins):
         # A destination that is also an operand no longer holds the
         # value the flags compared, unless the operation added or
         # subtracted zero.
-        identity = operation in ("add", "sub") and right.as_constant() == 0
         written = set() if identity else {dest.family for dest in destinations}
+        if identity and link is not None and first.family in {dest.family for dest in destinations}:
+            # ``subs x8, x8, #0`` leaves x8 equal to the slot it was loaded from.
+            state.link_slot(first.family, *link)
         if left_loc is not None and left_loc.family in written:
-            left_loc = None
+            left_loc = slots[0]
         if right_loc is not None and right_loc.family in written:
-            right_loc = None
+            right_loc = slots[1]
         state.flags = CompareFacts(
             kind="cmp",
             left=left_value,
@@ -2238,7 +2595,7 @@ def _aarch64_alu(state: AbstractState, ins: Instruction, ctx: TransferContext, o
             left_loc=left_loc,
             right_loc=right_loc,
             signed=None,
-            operation={"add": COMPARE_ADD, "sub": COMPARE_SUBTRACT}.get(operation, COMPARE_AND),
+            operation=_FLAG_OPERATIONS.get(operation, COMPARE_NOTHING),
         )
     return True
 
@@ -2252,8 +2609,73 @@ def _aarch64_compare(state: AbstractState, ins: Instruction, ctx: TransferContex
     return True
 
 
+def _aarch64_compare_negative(
+    state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome
+) -> bool:
+    """cmn with a constant: the comparison with that constant negated.
+
+    Adding a constant sets every flag the way subtracting its negative
+    does, apart from zero, whose carry differs. A register operand keeps
+    no facts.
+    """
+    state.flags = None
+    operands = [reg for reg in _non_flag_reads(ins) if not _is_flags(reg)]
+    if len(operands) != 1 or len(ins.immediates) != 1 or ins.memory:
+        return True
+    shift = ins.extras.operand_shift
+    amount = ins.immediates[0].value << (shift[1] if shift is not None and shift[0] == "lsl" else 0)
+    if amount <= 0:
+        return True
+    left = operands[0]
+    state.flags = CompareFacts(
+        kind="cmp",
+        left=_read_value(state, left, ctx),
+        right=domain.constant(-amount, left.width),
+        left_loc=Location.register(left.family),
+        operation=COMPARE_SUBTRACT,
+    )
+    return True
+
+
+def _aarch64_conditional_compare(
+    state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome
+) -> bool:
+    """ccmp: a second comparison where the flags met a condition, else fixed flags."""
+    first = state.flags
+    relation = ARM_CONDITION_RELATIONS.get(ins.extras.condition or "")
+    operands = [reg for reg in _non_flag_reads(ins) if not _is_flags(reg)]
+    if first is None or first.chained is not None or relation is None or not operands or not ins.immediates:
+        state.flags = None
+        return True
+    left = operands[0]
+    if len(ins.immediates) > 1:
+        right, right_loc = domain.constant(ins.immediates[0].value, left.width), None
+    elif len(operands) > 1:
+        right, right_loc = _read_value(state, operands[1], ctx), Location.register(operands[1].family)
+    else:
+        state.flags = None
+        return True
+    second = CompareFacts(
+        kind="cmp",
+        left=_read_value(state, left, ctx),
+        right=right,
+        left_loc=Location.register(left.family),
+        right_loc=right_loc,
+        operation=COMPARE_SUBTRACT,
+    )
+    state.flags = CompareFacts(
+        kind="cmp",
+        left=domain.unknown(left.width),
+        right=domain.unknown(left.width),
+        chained=ChainedCompare(first, relation[0], relation[1], second, int(ins.immediates[-1].value)),
+    )
+    return True
+
+
 def _aarch64_adrp(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
     """adrp and adr: a page or address the model resolved."""
+    if _write_layout_operand(state, ins, ctx, outcome):
+        return True
     destinations = _destinations(ins)
     resolved = next(
         (imm.resolved_address for imm in reversed(ins.immediates) if imm.resolved_address is not None),
@@ -2373,7 +2795,7 @@ def _stored_contents(
 
 
 def _aarch64_unknown_result(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
-    """csel, cset and kin: the condition picks, so the result is unknown."""
+    """csel, cset and kin: the condition picks between the values read."""
     destinations = _destinations(ins)
     if not destinations or ins.memory:
         return False
@@ -2381,8 +2803,14 @@ def _aarch64_unknown_result(state: AbstractState, ins: Instruction, ctx: Transfe
     if state.flags is not None:
         picked.extend(v for v in (state.flags.left, state.flags.right) if v is not None)
     flags = _merged_flags(picked)
-    for reg in destinations:
-        _write_family(state, reg, domain.unknown(reg.width, **flags), ctx)
+    chosen = None
+    if ins.mnemonic == "csel":
+        relation = ARM_CONDITION_RELATIONS.get(ins.extras.condition or "")
+        chosen = _selected_value(state, relation, [r for r in _data_reads(ins) if not _is_flags(r)], ctx)
+    elif ins.mnemonic == "cset":
+        condition = ins.extras.condition or ""
+        chosen = _condition_value(state, ARM_CONDITION_RELATIONS.get(condition), condition, destinations)
+    _write_choice(state, destinations, chosen, flags, ctx)
     return True
 
 
@@ -2437,6 +2865,34 @@ def _aarch64_extend(state: AbstractState, ins: Instruction, ctx: TransferContext
     return True
 
 
+def _aarch64_bitfield(state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome) -> bool:
+    """ubfiz and sbfiz place an extended low field higher up; ubfx and sbfx extract one.
+
+    ``sbfiz x0, x1, #2, #32`` is the sign-extended 32-bit index times four.
+    """
+    destinations = _destinations(ins)
+    operands = _non_flag_reads(ins)
+    if not destinations or len(operands) != 1 or len(ins.immediates) != 2:
+        return False
+    dest = destinations[0]
+    low_bit, bits = (int(immediate.value) for immediate in ins.immediates)
+    if low_bit < 0 or bits < 1 or low_bit + bits > dest.width:
+        return False
+    signed = ins.mnemonic.startswith("s")
+    if ins.mnemonic.endswith("x"):
+        value = _at_width(_data_value(state, operands[0], ctx), dest.width)
+        value = _extend_from(domain.shift_right(value, low_bit, signed=False), bits, signed, dest.width)
+    else:
+        # The field at its own width keeps the bound a compare of it left.
+        narrow = operands[0].width != bits and bits == 32
+        value = (
+            state.register_reading(operands[0].family, 32) if narrow else _data_value(state, operands[0], ctx)
+        )
+        value = domain.shift_left(_extend_from(value, bits, signed, dest.width), low_bit)
+    _write_family(state, dest, _strip_source(value), ctx)
+    return True
+
+
 def zero_test_facts(state: AbstractState, ins: Instruction, ctx: TransferContext) -> CompareFacts | None:
     """What cbz and cbnz compare: their register against zero.
 
@@ -2456,7 +2912,22 @@ def zero_test_facts(state: AbstractState, ins: Instruction, ctx: TransferContext
     )
 
 
+def _aarch64_complement(
+    state: AbstractState, ins: Instruction, ctx: TransferContext, outcome: StepOutcome
+) -> bool:
+    """mvn of a register, shifted or not."""
+    destinations = _destinations(ins)
+    operands = _non_flag_reads(ins)
+    if not destinations or len(operands) != 1:
+        return False
+    width = destinations[0].width
+    value = _operand_shifted(_data_value(state, operands[0], ctx), ins.extras.operand_shift, width)
+    _write_family(state, destinations[0], domain.complement(value), ctx)
+    return True
+
+
 _AARCH64_HANDLERS: dict[str, Handler] = {
+    "mvn": _aarch64_complement,
     "mov": _aarch64_mov,
     "movz": _aarch64_movz,
     "movn": _aarch64_movz,
@@ -2464,6 +2935,7 @@ _AARCH64_HANDLERS: dict[str, Handler] = {
     **dict.fromkeys(_AARCH64_ALU, _aarch64_alu),
     "cmp": _aarch64_compare,
     "tst": _aarch64_compare,
+    "ccmp": _aarch64_conditional_compare,
     "adrp": _aarch64_adrp,
     "adr": _aarch64_adrp,
     **dict.fromkeys(
@@ -2473,6 +2945,10 @@ _AARCH64_HANDLERS: dict[str, Handler] = {
     "mul": _aarch64_mul,
     "mneg": _aarch64_mul,
     "lsl": _aarch64_shift,
+    "ubfiz": _aarch64_bitfield,
+    "sbfiz": _aarch64_bitfield,
+    "ubfx": _aarch64_bitfield,
+    "sbfx": _aarch64_bitfield,
     "lsr": _aarch64_shift,
     "asr": _aarch64_shift,
     **dict.fromkeys(AARCH64_EXTENDS, _aarch64_extend),
@@ -2483,8 +2959,8 @@ _AARCH64_HANDLERS: dict[str, Handler] = {
         ),
         _aarch64_load_store,
     ),
-    # cmn writes only the flags, and keeps no facts.
-    **dict.fromkeys(("cmn", "cbz", "cbnz", "b", "br", "ret"), _no_state_change),
+    "cmn": _aarch64_compare_negative,
+    **dict.fromkeys(("cbz", "cbnz", "b", "br", "ret"), _no_state_change),
     "bl": _aarch64_unknown_result,
     "blr": _aarch64_unknown_result,
 }
@@ -2663,10 +3139,16 @@ def _arm32_alu(state: AbstractState, ins: Instruction, ctx: TransferContext, out
         # independent code builds its GOT base with this form, and its
         # arithmetic runs from the unrounded read the decoder gives.
         left = domain.constant(ins.extras.pc_value, first.width)
+    elif _repeated_operand(ins, reads):
+        # A register combined with itself is a number.
+        left = _strip_source(_data_value(state, first, ctx))
     else:
         left = _read_content(state, first, ctx) if width == ctx.ptr_width else _data_value(state, first, ctx)
     right: StateValue = right_value
-    if not ins.immediates and not shifted and width == ctx.ptr_width:
+    if _repeated_operand(ins, reads):
+        _escape_frame_pointer(state, state.registers.get(first.family))
+        right = _strip_source(right_value)
+    elif not ins.immediates and not shifted and width == ctx.ptr_width:
         source = reads[1]
         # The program counter's resolved address already sits in the
         # second operand; reading it again as a register loses it.
@@ -2684,21 +3166,36 @@ def _arm32_alu(state: AbstractState, ins: Instruction, ctx: TransferContext, out
     else:
         result = _bitwise(state, operation, left, right, width)
     left_value = _pc_or_value(state, ins, ctx, first)
+    slots = [_linked_slot(state, reg) for reg in (first, reads[1] if len(reads) > 1 else None)]
+    link = state.slot_links.get(first.family)
+    # ``subs x8, x8, #0`` is how unoptimised code compares with zero: the
+    # register keeps its value.
+    adds = operation in ("add", "sub") and not reverse
+    identity = _writes_flags(ins) and adds and right_value.as_constant() == 0
+    if identity and [dest.family for dest in destinations] == [first.family]:
+        result = left
     for dest in destinations:
         _write_family(state, dest, result, ctx)
     if _writes_flags(ins):
         left_loc = None if _is_sp(first.family, ctx) else Location.register(first.family)
-        identity = operation in ("add", "sub") and right_value.as_constant() == 0
         written = set() if identity else {dest.family for dest in destinations}
+        if identity and link is not None and first.family in {dest.family for dest in destinations}:
+            # ``subs x8, x8, #0`` leaves x8 equal to the slot it was loaded from.
+            state.link_slot(first.family, *link)
         if left_loc is not None and left_loc.family in written:
-            left_loc = None
+            left_loc = slots[0]
         if right_loc is not None and right_loc.family in written:
-            right_loc = None
+            right_loc = slots[1]
         if reverse:
             # rsbs sets the flags from the second operand minus the
             # first, so the facts compare them in that order.
             left_value, right_value = right_value, left_value
             left_loc, right_loc = right_loc, left_loc
+        kept = right_value.as_constant() if operation == "bic" else None
+        if kept is not None:
+            # A bit clear is an AND with the operand's complement.
+            operation = "and"
+            right_value, right_loc = domain.constant(~kept, width), None
         state.flags = CompareFacts(
             kind="cmp",
             left=left_value,
@@ -2706,7 +3203,7 @@ def _arm32_alu(state: AbstractState, ins: Instruction, ctx: TransferContext, out
             left_loc=left_loc,
             right_loc=right_loc,
             signed=None,
-            operation={"add": COMPARE_ADD, "sub": COMPARE_SUBTRACT}.get(operation, COMPARE_AND),
+            operation=_FLAG_OPERATIONS.get(operation, COMPARE_NOTHING),
         )
     return True
 
@@ -2745,9 +3242,9 @@ def _arm32_second_operand(
     if ins.immediates:
         value = domain.constant(ins.immediates[-1].value, width)
         return value, None, shift is not None
-    if len(reads) < 2:
+    if not reads:
         return None, None, False
-    second = reads[1]
+    second = reads[-1]
     value = _pc_or_value(state, ins, ctx, second)
     value = _arm32_shifted_value(state, ins, ctx, value, second)
     loc = (

@@ -91,6 +91,55 @@ class RegisterUse:
         }
 
 
+class LayoutAddress(int):
+    """An address that an in-memory layout of an unlinked object made up.
+
+    It says where something is in that layout and works as a pointer. It is
+    not the number the program sees, so it is no length, size or index.
+    """
+
+
+@dataclass(frozen=True)
+class LayoutPage:
+    """What an AArch64 ``adrp`` of an unlinked object computes.
+
+    That is the 4 KiB page of ``target``, an address of the layout. Which part
+    of the page the symbol is in follows from the layout, so the value is no
+    address until a ``LayoutPageOffset`` is added to it. ``symbol`` is the index
+    of the relocation's symbol, None when the instruction has no relocation.
+    """
+
+    target: int
+    symbol: int | None = None
+
+    def address_with(self, part: LayoutPageOffset) -> int | None:
+        """The address that the page and the low 12 bits make up, if any.
+
+        Both must come from the same symbol. The two may differ in what they
+        add to it, because one page serves accesses to several parts of a
+        variable. These lie behind the place that the page was computed for: a
+        sum in front of it means that the offset belongs to the next page.
+        """
+        address = (self.target & ~0xFFF) + part.offset
+        is_pair = self.symbol is not None and self.symbol == part.symbol
+        if is_pair and self.target <= address <= part.last:
+            return address
+        return None
+
+
+@dataclass(frozen=True)
+class LayoutPageOffset:
+    """The low 12 bits of an address of the layout, as an operand holds them.
+
+    ``symbol`` is the index of the relocation's symbol, and ``last`` is the last
+    address in what it names. See ``LayoutPage.address_with``.
+    """
+
+    offset: int
+    last: int
+    symbol: int
+
+
 @dataclass(frozen=True)
 class MemoryAccess:
     """One memory access (or effective-address expression) on an instruction.
@@ -163,6 +212,9 @@ class MemoryAccess:
     base_is_vector: bool = False
     index_is_vector: bool = False
     element_container_bytes: int = 0
+    # The half of an address that the operand of an unlinked AArch64 object
+    # holds. ``displacement`` is zero then.
+    layout_part: LayoutPage | LayoutPageOffset | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {

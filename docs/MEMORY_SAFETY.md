@@ -80,14 +80,16 @@ A finding is a defect the machine code proves. It has:
   `severity` (`critical`, `high`, `medium`, `low`, `info`) and `confidence`
   (`high`, `medium`, `low`).
 - `binary`: `path` as blint was given it, `sha256` of the file, `format`
-  (`elf`, `pe`, `macho`, `wasm`), `architecture` (`x86_64`, `aarch64`, `i386`,
+  (`elf`, `pe`, `macho`, `coff`, `wasm`), `architecture` (`x86_64`, `aarch64`, `i386`,
   `arm32`, `wasm32`, and so on) and `slice`, which is `null` for a
   single-architecture file and `{"index", "architecture"}` for one slice of a
   universal Mach-O.
 - `function`: `name` (null when the binary has none), `start` address, `shape`
   and `identity` (see below).
 - `address`: the instruction the finding is about. Addresses are `0x` strings,
-  and are virtual addresses for ELF, Mach-O and PE.
+  and are virtual addresses for ELF, Mach-O and PE. In an unlinked COFF object
+  the address is null and a `section_location` names the place (see
+  [COFF objects](#coff-objects)).
 - `source`: `{"file", "line", "column"}` when debug information gives a
   position, otherwise null. The position is the line-table answer for the
   finding's address, read with the reader described in the
@@ -130,6 +132,8 @@ of `blint.lib.finding_ids` over the rule id, the sha256 of the file (plus the
 slice index for a universal Mach-O), the CWE, the address the finding reports
 and the trace's `(address, role)` pairs in order. The reported address is
 always one of the trace's addresses; a finding built otherwise is rejected.
+In an unlinked object the section number and offset are hashed in place of each
+address, so the id does not depend on how blint lays the object out.
 Rendered prose, the path, severity, confidence, the source position and the
 instruction text are not hashed.
 
@@ -157,8 +161,9 @@ A function's identity is:
    one binary do, each gets its position among them in address order as a
    suffix (`shape:<digest>#0`, `shape:<digest>#1`). A rebuild that keeps their
    order keeps the suffixes.
-3. `addr:<start>` when neither exists. This names the function in this build
-   only, and the fingerprint does not survive a rebuild.
+3. `addr:<start>` when neither exists, or `section:<name>[<number>]+<offset>`
+   in an unlinked object. This names the function in this build only, and the
+   fingerprint does not survive a rebuild.
 
 Two consequences. The same code has different fingerprints in a build with
 symbols and in its stripped twin, because the identity kind differs. And a
@@ -180,7 +185,7 @@ parts of the binary the rules were run over and which they could not be.
 | `complete` | True when `not_assessed` is empty. |
 | `rules_run` | The ids of the rules run on this binary. Empty when no rule was selected or the binary was not assessed. |
 | `budget` | The two limits and the instructions the binary used. |
-| `mitigation_coverage` | The per-binary mitigation coverage ratios the engine pass recovered. When the binary has disassembly but no engine analyses the block reads `{"ratios": null, "not_determined": "...", "functions_disassembled": N}`; when there is neither, the key is `null`. A measured block also carries `functions_covered`. Each ratio has `state` (`measured`, `no_candidates` for an empty denominator, or `not_applicable`), `protected`, `out_of`, the first 64 `unprotected` risky functions by name, `unprotected_count` and `not_recovered` (denominator functions without a name). A `not_applicable` ratio (`return_protection` outside AArch64 and PowerPC, `landing_pads` on architectures with no landing-pad instruction, `cfg` outside PE) has `null` counts and a `not_determined` reason instead of `0/N`. C runtime and compiler glue (`_start`, `_init`, `_fini`, `__libc_csu_init`, `frame_dummy`, the TM-clone helpers and the like, matched by exact name, so stripped binaries keep theirs) is outside every denominator and counted in `crt_glue_excluded`. `canary` counts functions that call the stack-check failure routine (`__stack_chk_fail`, `__stack_chk_fail_local`, `__security_check_cookie`; the failure-call name pattern also matches the `__GSHandlerCheck` routines), whether or not the guard load was recognised (segment slot, GOT or binding slot named `__stack_chk_guard`, the AArch64 thread-pointer slot, or `__security_cookie`), out of the functions whose frame holds an array (from the debug information) or whose frame address escapes, which is the compiler's own `-fstack-protector-strong` rule; without debug information the ratio carries `lower_bound: true` because only escaped frames could be counted. `fortify` is per function: the denominator is the functions that directly call a fortifiable libc function or its `__*_chk` form (each distinct callee once, indirect-call hints never), and a function is protected when at least one such callee is a `__*_chk` form; `landing_pads` counts functions that start with `endbr64`, `endbr32`, `bti` or `lpad` and, on AArch64, a `paciasp`/`pacibsp` first instruction or a landing-pad `hint`, out of the exported and address-taken functions (the note names what the denominator holds); `return_protection` counts non-leaf functions with a PAC sign and authenticate pair, an `x18` shadow-call-stack slot, or PowerPC `hashst`/`hashchk`, out of the non-leaf functions; `cfg` counts indirect calls through the guard dispatch pointer, out of all indirect calls in PE images; `stack_clash` counts large-frame functions with probes, out of the functions whose frame exceeds the probe interval. |
+| `mitigation_coverage` | The per-binary mitigation coverage ratios the engine pass recovered. When the binary has disassembly but no engine analyses the block reads `{"ratios": null, "not_determined": "...", "functions_disassembled": N}`; when there is neither, the key is `null`. A measured block also carries `functions_covered`. Each ratio has `state` (`measured`, `no_candidates` for an empty denominator, or `not_applicable`), `protected`, `out_of`, the first 64 `unprotected` risky functions by name, `unprotected_count` and `not_recovered` (denominator functions without a name). A `not_applicable` ratio (`return_protection` outside AArch64 and PowerPC, `landing_pads` on architectures with no landing-pad instruction and in COFF objects, `cfg` outside PE) has `null` counts and a `not_determined` reason instead of `0/N`. C runtime and compiler glue (`_start`, `_init`, `_fini`, `__libc_csu_init`, `frame_dummy`, the TM-clone helpers and the like, matched by exact name, so stripped binaries keep theirs) is outside every denominator and counted in `crt_glue_excluded`. `canary` counts functions that call the stack-check failure routine (`__stack_chk_fail`, `__stack_chk_fail_local`, `__security_check_cookie`; the failure-call name pattern also matches the `__GSHandlerCheck` routines), whether or not the guard load was recognised (segment slot, GOT or binding slot named `__stack_chk_guard`, the AArch64 thread-pointer slot, or `__security_cookie`), and functions that store the guard in the prologue, compare it with a new load of the guard and end in a trap or a routine that never returns, whose name the binary may not give, or that call the routine comparing the load configuration's cookie. The compared value counts as the guard only when it is loaded from a place known to hold it (a symbol, relocation or import named `__stack_chk_guard` or `__security_cookie`, the load configuration's cookie, or the thread slot `fs:0x28`, `gs:0x14` or `tpidr_el0 + 0x28`) or was combined with the frame address before it was stored; a program that saves a global of its own and stops when it changed is not counted. The count is taken out of the functions whose frame holds an array (from the debug information) or whose frame address escapes, which is the compiler's own `-fstack-protector-strong` rule; without debug information the ratio carries `lower_bound: true` because only escaped frames could be counted. `fortify` is per function: the denominator is the functions that directly call a fortifiable libc function or its `__*_chk` form (each distinct callee once, indirect-call hints never), and a function is protected when at least one such callee is a `__*_chk` form; `landing_pads` counts functions that start with `endbr64`, `endbr32`, `bti` or `lpad` and, on AArch64, a `paciasp`/`pacibsp` first instruction or a landing-pad `hint`, out of the exported and address-taken functions (the note names what the denominator holds); `return_protection` counts non-leaf functions with a PAC sign and authenticate pair, an `x18` shadow-call-stack slot, or PowerPC `hashst`/`hashchk`, out of the non-leaf functions; `cfg` counts indirect calls through the guard dispatch pointer, out of all indirect calls in PE images; `stack_clash` counts large-frame functions with probes, out of the functions whose frame exceeds the probe interval. A call to a stack probe helper such as `__chkstk` is a probe; in Windows code a run-time allocation that may be a page or larger puts its function in the denominator as well. |
 
 Reasons:
 
@@ -190,7 +195,7 @@ Reasons:
 | `not-disassembled` | A function that was found but not disassembled, or, as one binary-level entry, a binary with no disassembly (nyxstone missing, or a universal Mach-O slice that was not disassembled: an unparseable slice, or a file parsed without `--disassemble`). A single encrypted Mach-O slice records every known function with `encrypted-text` instead. |
 | `encrypted-text` | A Mach-O slice whose `LC_ENCRYPTION_INFO` or `LC_ENCRYPTION_INFO_64` has `cryptid` not zero (App Store FairPlay encryption). Its text is never decoded; every function the metadata knows is listed with this reason and a detail naming the `cryptid`. |
 | `abi-not-modelled` | The function's language has its own calling convention and this architecture's convention is not in `blint.lib.abi`. A Go function on an architecture without a Go ABI record, or a Swift function on one without the Swift convention, is recorded here rather than read under the C convention. |
-| `platform-not-claimed` | No selected rule claims the binary's format or platform. The rule registry records per-format and per-platform claims beside the per-architecture ones; a format or platform a rule does not claim is not assessed for that rule, never silently clean. Each selected rule that does not claim the platform also gets one `rule` entry with this reason. |
+| `platform-not-claimed` | No selected rule claims the binary's format or platform. The rule registry records per-format and per-platform claims beside the per-architecture ones; a format or platform a rule does not claim is not assessed for that rule, never silently clean. An unlinked COFF object has this reason unless the rules were [selected explicitly](#coff-objects). Each selected rule that does not claim the platform also gets one `rule` entry with this reason. |
 | `no-cfg` | The function has no control-flow graph. |
 | `budget-exhausted` | A work limit was reached. |
 | `decoder-disagreement` | The engine could not decode the function's or a cold fragment's bytes with nyxstone (its `decode failure` reason). A cross-check between two decoders would be a second producer. |
@@ -246,22 +251,19 @@ reason and no detector runs on it.
 Each rule claims specific architectures. An unclaimed architecture is
 recorded as not assessed for that rule. The default-on rules claim x86-64,
 AArch64 and ARM32; the rules that ship disabled keep the x86-64
-and AArch64 pair their gate measured first, except `BLINT-MS-INT-001`,
-`BLINT-MS-IDX-001` and `BLINT-MS-IDX-002`, which claim x86-64 only because
-on AArch64 at `-O0` the engine's branch narrowing does not reach a reloaded
-slot, so checked twins read as unchecked there. i386 and MIPS64 stay
+and AArch64 pair their gate measured first. i386 and MIPS64 stay
 unclaimed: i386 failed the gate in its measurement, and RISC-V 64 and
-MIPS64 have no hand-read precision sample. The engine pass itself runs on all six modelled
-architectures.
+MIPS64 have no hand-read precision sample. The engine pass itself runs on
+all six modelled architectures.
 
 | Rule | CWE | Confidence | Default | Precision (subset gate) |
 | ---- | --- | ---------- | ------- | ----------------------- |
-| `BLINT-MS-COPY-001` | 121, 122, 787 | high | off | 100% (72 findings) |
+| `BLINT-MS-COPY-001` | 121, 122, 787 | high | off | 100% (76 findings) |
 | `BLINT-MS-COPY-002` | 121, 787 | high | on | 100% (42 findings) |
-| `BLINT-MS-COPY-003` | 120 | medium | off | 79% (86 findings) |
+| `BLINT-MS-COPY-003` | 120 | medium | off | 78% (98 findings) |
 | `BLINT-MS-COPY-004` | 805 | medium | off | 50% (32 findings) |
 | `BLINT-MS-STR-001` | 131 | high | on | 100% (50 findings) |
-| `BLINT-MS-STR-002` | 170 | medium | off | 83% (24 findings) |
+| `BLINT-MS-STR-002` | 170 | medium | off | 100% (20 findings) |
 | `BLINT-MS-SIZE-001` | 467 | medium | off | 100% (1 findings) |
 | `BLINT-MS-COPY-005` | 475 | high | off | 100% (44 findings) |
 | `BLINT-MS-RET-001` | 787 | high | off | 100% (36 findings) |
@@ -269,38 +271,38 @@ architectures.
 | `BLINT-MS-UNINIT-002` | 457 | medium | on | 100% (10 findings) |
 | `BLINT-MS-NULL-002` | 690 | medium | off | 100% (52 findings) |
 | `BLINT-MS-NULL-003` | 253 | high | on | 100% (10 findings) |
-| `BLINT-MS-FMT-002` | 685 | low | off | 62% (16 findings) |
-| `BLINT-MS-STACK-002` | 562, 825 | high | off | 62% (96 findings) |
+| `BLINT-MS-FMT-002` | 685 | low | off | 63% (16 findings) |
+| `BLINT-MS-STACK-002` | 562, 825 | high | off | 48% (124 findings) |
 | `BLINT-MS-STACK-003` | 770 | high | off | 95% (44 findings) |
-| `BLINT-MS-UNINIT-001` | 457, 908 | low | off | 7% (148 findings) |
+| `BLINT-MS-UNINIT-001` | 457, 908 | low | off | 2% (507 findings) |
 | `BLINT-MS-FD-001` | 416, 415 | high | off | 56% (36 findings) |
 | `BLINT-MS-FD-002` | 672, 1341 | medium | off | 91% (22 findings) |
-| `BLINT-MS-HEAP-007` | 416, 415 | medium | off | 33% (30 findings) |
-| `BLINT-MS-HEAP-008` | 401 | high/low | off | 11% (38 findings) |
+| `BLINT-MS-HEAP-007` | 416, 415 | medium | off | 56% (18 findings) |
+| `BLINT-MS-HEAP-008` | 401 | high/low | off | 13% (32 findings) |
 | `BLINT-MS-IDX-003` | 122, 787, 125 | high | on | 100% (10 findings) |
-| `BLINT-MS-IDX-004` | 129, 839 | medium | off | 3% (984 findings) |
-| `BLINT-MS-INT-004` | 789 | medium | off | 29% (84 findings) |
-| `BLINT-MS-PTR-001` | 822 | low | off | 38% (26 findings) |
-| `BLINT-MS-PTR-002` | 469 | medium | off | 60% (20 findings) |
+| `BLINT-MS-IDX-004` | 129, 839 | medium | off | 8% (364 findings) |
+| `BLINT-MS-INT-004` | 789 | medium | off | 30% (80 findings) |
+| `BLINT-MS-PTR-001` | 822 | low | off | 10% (98 findings) |
+| `BLINT-MS-PTR-002` | 469 | medium | off | 50% (24 findings) |
 | `BLINT-MS-API-001` | 242 | low (info) | on (review) | counted apart |
 | `BLINT-MS-API-002` | 676 | low (info) | on (review) | counted apart |
 | `BLINT-MS-HEAP-001` | 416 | high | off | 71% (62 findings) |
 | `BLINT-MS-HEAP-002` | 415 | high | off | 100% (8 findings) |
-| `BLINT-MS-HEAP-003` | 590 | high | off | 72% (86 findings) |
+| `BLINT-MS-HEAP-003` | 590 | high | off | 73% (88 findings) |
 | `BLINT-MS-HEAP-004` | 761 | high | on | 100% (10 findings) |
-| `BLINT-MS-HEAP-005` | 762 | high | on | 100% (42 findings) |
+| `BLINT-MS-HEAP-005` | 762 | high | on | 100% (46 findings) |
 | `BLINT-MS-HEAP-006` | 401 | medium | off | 75% (16 findings) |
-| `BLINT-MS-NULL-001` | 690 | medium | off | 21% (58 findings) |
+| `BLINT-MS-NULL-001` | 690 | medium | off | 19% (62 findings) |
 | `BLINT-MS-FMT-001` | 134 | medium | off | 100% (132 findings) |
-| `BLINT-MS-INT-001` | 190, 680 | medium | off | 75% (8 findings, x86_64 only) |
-| `BLINT-MS-INT-002` | 195 | medium | off | 100% (8 findings) |
+| `BLINT-MS-INT-001` | 190, 680 | medium | off | 64% (28 findings) |
+| `BLINT-MS-INT-002` | 195 | medium | off | 100% (10 findings) |
 | `BLINT-MS-INT-003` | 197 | medium | off | 100% (6 findings) |
-| `BLINT-MS-IDX-001` | 129, 787, 125 | medium | off | 100% (13 findings, x86_64 only) |
-| `BLINT-MS-IDX-002` | 193 | low | off | no findings on the subset (x86_64 only) |
-| `BLINT-MS-STACK-001` | 789, 770 | medium | off | 67% (24 findings) |
+| `BLINT-MS-IDX-001` | 129, 787, 125 | medium | off | 86% (43 findings) |
+| `BLINT-MS-IDX-002` | 193 | low | off | no findings on the subset |
+| `BLINT-MS-STACK-001` | 789, 770 | medium | off | 67% (42 findings) |
 
 Rules also claim binary formats beside architectures (`formats` on the
-registry entry: `elf`, `pe`, `macho`, `wasm`, `dex`). Every production rule
+registry entry: `elf`, `pe`, `macho`, `coff`, `wasm`, `dex`). Every production rule
 registers `elf`, `pe` and `macho`, the formats its tier-1 corpus and platform
 tables measured; WebAssembly and Dalvik binaries have no native instruction
 model and are recorded with `unknown-architecture` before a rule runs. A
@@ -310,7 +312,8 @@ architecture records `unknown-architecture`.
 
 The format alone does not say which platform's contracts a binary was built
 for, so the registry also keys claims by platform (`platforms` on the
-registry entry): `elf-linux`, `elf-android`, `pe-windows` and `macho-apple`.
+registry entry): `elf-linux`, `elf-android`, `pe-windows`, `macho-apple` and
+`coff-windows`.
 An ELF file is `elf-android` when blint reads Android targeting from it
 (`.note.android.ident` or bionic's `/system/bin/linker` interpreter) and
 `elf-linux` otherwise. A default-on rule claims only the platforms it has a
@@ -319,7 +322,70 @@ has no precision arm, so on an Android ELF every default-on rule is recorded
 as a `rule` entry with `platform-not-claimed` and the detail `no measured
 precision on elf-android`, and a function no selected rule claims there is
 recorded with the same reason. Rules off by default claim every platform,
-since they are only run when asked for.
+since they are only run when asked for. An unlinked COFF object is stricter:
+no rule claims `coff-windows` until a user names it.
+
+#### COFF objects
+
+An object file is recorded as not assessed by default, because no rule has a
+measured precision on objects. `--memory-safety-rules` is the way to run the
+rules on one anyway: a rule that the option names, by its id or through `all`,
+runs on x86-64 and ARM64 objects. `default` does not, and in
+`default,BLINT-MS-INT-001` only the rule with an id runs; each of the others gets
+a `rule` entry with `platform-not-claimed`. An object for another machine, i386,
+ARM64EC and ARM64X among them, stays not assessed whatever is selected, and the
+entry's detail names the machine.
+
+```bash
+blint -i payload.x64.o -o reports --memory-safety --memory-safety-rules all
+```
+
+The analysis reads the object in the same in-memory layout as the
+[disassembly](./DISASSEMBLE.md#coff-object-files), with its relocations applied.
+Nothing in an object has an address, so the output names places instead:
+
+- `address`, `start` and `function_start` are null, and a `section_location` (or
+  `function_section_location`) object has the `section`, its `section_index`,
+  the `section_offset`, and the `synthetic_address` under which the metadata's
+  `disassembled_functions` lists the same instruction.
+- An instruction in a trace has the import's name or `.text[1]+0x24` (the
+  section, its number and the offset) in place of each operand that a relocation
+  fills in. `imagerel(...)` is an address relative to the image base,
+  `secrel(...)` an offset into the linked section and `section(...)` its number.
+  ARM64 code builds an address from two instructions, so `page(...)` is the 4 KiB
+  page of the place and `pageoffset(...)` its low 12 bits; `secrel_low(...)` and
+  `secrel_high(...)` are the halves of an offset into the linked section. A
+  branch names its target instead of the distance to it. Any other number is
+  printed as the object has it.
+- `source` comes from the object's own DWARF sections, once their relocations
+  are applied. CodeView records in an object are not read.
+
+What the object does not know stays unknown. The value of an undefined symbol
+and the contents of a common block are never read as data. The address of a
+symbol works as a pointer, but it is not a known number: a copy whose length is
+such an address, which is how code reads a value that the linker sets, has an
+unknown length. On ARM64 the same holds for the page and for the low 12 bits, and
+the two form an address only when both belong to the same symbol. An absolute
+symbol is a number and stays one, and so is a constant that `mov` and `movk`
+build. Another object may
+replace the default definition of a weak external symbol, so neither its
+contents nor what the function does is used for the code that refers to it. The
+default function itself is analysed like any other. Code that reads a
+variable defined elsewhere is not taken for a call to a function of that name. A
+function with a relocation that blint does not apply is not assessed, with the
+reason `unsupported-instruction`. A function symbol at the end of its section
+names no code and is listed as `not-disassembled`.
+
+An ordinary undefined symbol such as `memcpy` names no library. It is matched to
+the summaries of the Windows C and C++ runtimes. `MODULE$Function`, the Beacon
+Object File convention, and `__imp_` names are resolved to the library and the
+function first, so `MSVCRT$memcpy` is `memcpy` from `msvcrt.dll`.
+
+An object exports nothing (blint does not read `/EXPORT` options in `.drectve`
+as exports), so the parameters of its functions are not the outside input that
+those of an exported DLL function are, and a rule that needs such an input
+reports less on the object than on the DLL. For the same reason the ratio
+`landing_pads` of an object is `not_applicable`.
 
 ### Memory-safe languages and platform contracts
 
@@ -663,12 +729,25 @@ where the same allocation reaches a copy. `calloc` and a checked
 length narrowed only from above reaching a size argument. `INT-003` reports
 a length truncated for an allocation and used whole for the copy.
 `IDX-001` reports a load or store whose proven index range leaves a frame
-or data object; `IDX-002` (low confidence) reports a loop index whose range
-reaches exactly one past a verified object. `STACK-001` reports `alloca` or
+or data object, a terminator written at the full count of a call that
+fills the object (`n = fread(b, 1, sizeof b, f); b[n] = 0`), and an index
+that is the unchecked length of a string the caller passed
+(`char b[16]; b[strlen(s)] = 0`); the length of the indexed string itself
+(`s[strlen(s)] = 0`) stays inside it. `IDX-002` (low confidence) reports a
+loop index whose range reaches exactly one past a verified object. Neither
+reports a computed index whose upper end is only what its type can hold, such
+as `(uint16_t)(n - 100 * q)`; a mask or comparison in the code still counts
+as a limit, and an unchecked parameter is still reported. `STACK-001` reports `alloca` or
 a variable-length array sized by a parameter or input with no dominating
-upper-bound compare. Disassembler fragment functions that start inside
-another function are skipped by these rules: their entry state proves
-nothing.
+upper-bound compare. An index counts as bounded by any comparison that
+excludes its negative values on the path that reaches the access: a signed test against zero, an unsigned
+comparison (`cmp w0, #9` with `b.hi`), a sign-bit test, a mask test, a
+conditional compare chain, or the same test made in a local helper the
+index was handed to. A bound on a register also holds for the frame slot
+it was loaded from or stored to, and for the register it was copied or
+offset from, until either changes. Disassembler fragment functions that
+start inside another function are skipped by these rules: their entry
+state proves nothing.
 
 ### Defects through helpers
 
@@ -694,7 +773,9 @@ is the measured string, or a `memcpy`, `memmove`, `strncpy` or
 `stpncpy` whose length is proven at least `strlen + 1`. A
 length-prefixed `malloc(len); memcpy(p, s, len)` writes no terminator
 and stays silent. `STR-002` walks the enumerated paths of a function: a
-buffer filled by `strncpy` at the whole of its proven extent, or by
+buffer filled by `strncpy` at the whole of its proven extent, by
+`_snprintf` or `_vsnprintf` (which write no terminator when the text does
+not fit) without a look at their result, or by
 `read`, `recv`, `recvfrom`, `pread` or `readlink`, then read as a
 string on that path (by `strlen` and its kin, or by a callee whose
 summary reads a string) with no terminating store of zero, no
@@ -824,14 +905,18 @@ so an exported helper called internally does not taint its local
 callers. `IDX-003` fires where an
 access's constant offset falls at or past the constant size of the
 heap allocation it walks from (`calloc` counts both arguments).
-`IDX-004` fires where an index from input can step below its object:
+`IDX-004` fires where an index from input can step below its object. An
+index computed from a parameter, such as a counter over the words of a
+byte length, counts only when the code treats it as signed (a sign
+extension or a signed branch); the parameter itself, scaled or moved by
+a constant, always counts. It stays silent after
 an unsigned dominating compare on the same value (matched across
 register moves, slot reloads and entry-register copies, including a
 flag-setting `subs` whose facts the engine did not keep), an unsigned
 remainder (an x86 `div` remainder register, the AArch64
 `udiv`/`mul`/`subs` reconstruction, or the magic-multiply
-`imul`/`shr` sequence), or a mask provably inside the object each
-suppress it. `INT-004` fires where a heap allocation size is built
+`imul`/`shr` sequence), or a mask provably inside the object.
+`INT-004` fires where a heap allocation size is built
 from input bytes with no dominating upper-bound compare; a pristine
 parameter size stays `INT-001`'s ground. `PTR-001` fires where a
 pointer value read from input bytes (a pointer-width load from
@@ -844,9 +929,9 @@ the flag, and a base that reaches a function-entry argument register
 is a parameter pointer, never a finding. `PTR-002` fires where a
 subtraction between pointers into different objects is used as a
 length or index. IDX-004, INT-004, PTR-001 and PTR-002 keep the
-x86-64 and AArch64 pair; INT-001, IDX-001 and IDX-002 claim x86-64
-only. `IDX-003` ships enabled and claims x86-64, AArch64 and ARM32; the
-others ship disabled on their measured precision.
+x86-64 and AArch64 pair, as do INT-001, IDX-001 and IDX-002. `IDX-003`
+ships enabled and claims x86-64, AArch64 and ARM32; the others ship
+disabled on their measured precision.
 
 ## The corpus gate
 
@@ -868,7 +953,14 @@ rule is enabled only once it has none. `--write-baseline`
 refreshes the baseline; update it only in a change that explains the
 movement. `--broken-memcpy` registers a test-only rule that fires on every
 memcpy and requires the gate to fail on the negative controls, as a proof
-the gate bites. The gate does not run in CI; corpus tests stay behind
+the gate bites. `--cells` also prints the counts by rule, format,
+architecture, optimisation level and stripped state. The corpus's
+`tools/build_coff.py` writes COFF objects and the DLLs linked from them to
+`out-coff` (`--arch aarch64` writes ARM64 ones to `out-coff-arm64`), either of
+which `--corpus` accepts as a root of its own; the committed
+baseline has no entries for objects, so pass `--baseline none` with it. The exit
+code is then 1 for any hit on a negative control, because no baseline accepts
+one. The gate does not run in CI; corpus tests stay behind
 `BLINT_MEMSAFE_CORPUS_TESTS=1` and the `memsafe_corpus` marker.
 
 ## The operand model
@@ -1170,8 +1262,19 @@ the arguments: a 64-bit argument takes an even-odd register pair (AAPCS32
 skips a register to align a pair) or two stack words, an AAPCS32
 doubleword on the stack is 8-aligned, a `char` or `short` argument is
 widened into a word, and whatever misses the registers reaches the stack,
-so argument position and register number are not the same thing. A
-function summarised from its own code names its positions by where they
+so argument position and register number are not the same thing.
+
+A convention says where a stack argument would sit, not whether a call has
+one: on Win64 the slot above the 32-byte home area is the fifth argument of
+one call and a local of the caller at the next. A stack slot is read as an
+argument when the callee's prototype has that parameter, when a local
+callee's summary uses the position, or, for a callee nothing describes,
+when a store through the stack pointer fills it for this call, the
+positions below it are filled as well, and the slot lies below every local
+of the function. A position past the last parameter of a function that is
+not variadic is never an argument.
+
+A function summarised from its own code names its positions by where they
 sit at its entry, a register and then one stack word after another, and
 the call site reads the same places, so the two sides agree whatever the
 prototype is. At an i386 tail jump the return address already sits at the
@@ -1189,8 +1292,13 @@ round trip gives back, stays. A register the prologue saves in the frame
 also stays, even when a write through an escaped frame address made the
 engine forget its save slot: losing that slot takes an overflow, which
 the checks report, and the engine gives every callee without a summary
-the same trust. The engine takes the ABI at its word that
-a callee changes its own incoming argument slots only for itself: a
+the same trust. A call to a stack probe (`__chkstk`, `___chkstk_ms`,
+`_alloca_probe`, `___chkstk_darwin`) changes only the registers its own
+contract names. In a PE image without symbols the helper is recognised
+from its code: a loop that walks one register down a page at a time and
+touches every page. The frame it probes, constant or computed, then counts
+with its full size, on ARM64 in units of 16 bytes. The engine takes the
+ABI at its word that a callee changes its own incoming argument slots only for itself: a
 caller does not read an outgoing argument slot back after the call
 without storing it again.
 
@@ -1291,7 +1399,8 @@ only the checks and reviews.
   binary, with the level from the severity (`critical` and `high` are `error`,
   `medium` is `warning`, `low` and `info` are `note`). **Reviews** are results of
   kind `review` and, as SARIF requires for any kind other than `fail`, level
-  `none`, with their evidence in `properties`. A check's or review's
+  `none`, with their evidence in `properties`. Evidence about a COFF object
+  names a `section_location` and has no address. A check's or review's
   `partialFingerprints["blintPairingKey/v1"]` is the pairing key of
   `blint.lib.finding_ids`: the rule and, for a check, its evidence, without the
   file digest, so a rebuilt binary keeps its alerts. The finding id or review
@@ -1304,7 +1413,10 @@ only the checks and reviews.
   is an address of kind `function`. Without a source position that location is
   `locations[0]`. With one, `locations[0]` is the source file with a `region`,
   which is what viewers show, and the instruction is `relatedLocations[0]`: a
-  physical location names one artifact, so the two cannot share one.
+  physical location names one artifact, so the two cannot share one. An
+  instruction of an unlinked COFF object has no `absoluteAddress`: its
+  `fullyQualifiedName` is the section, number and offset, and its function is an
+  offset into an address of kind `section`.
   `properties.instructionAddress` holds the address either way. The trace is a `codeFlows` thread flow in order, each step with its
   address, instruction text, `properties.role` and, for `alloc`, `free`, `call`,
   `return` and `check`, SARIF's `kinds`. The fingerprint is under

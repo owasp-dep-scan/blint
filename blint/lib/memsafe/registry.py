@@ -14,7 +14,7 @@ when it cannot judge the function; it never decides from the function's name.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -43,11 +43,15 @@ MODELLED_ARCHITECTURES = frozenset({"x86_64", "aarch64", "i386", "arm32", "riscv
 # FORTIFY layout differ from glibc and musl while the format is the same;
 # an ELF without Android evidence is ``elf-linux`` (the BSDs share its
 # System V ABI and get no libc family from the platform tables).
-PLATFORMS = frozenset({"elf-linux", "elf-android", "pe-windows", "macho-apple"})
+# An unlinked COFF object is a platform of its own, because what was measured
+# on linked PE images says nothing about code without a linker's work.
+COFF_PLATFORM = "coff-windows"
+PLATFORMS = frozenset({"elf-linux", "elf-android", "pe-windows", "macho-apple", COFF_PLATFORM})
 # The platforms with a measured precision: the subset gate and the corpus
 # tiers build for Linux, Windows and macOS. Android has no precision arm,
 # so a default-on rule does not claim it; the runner records each such
 # rule as not assessed there instead of applying the Linux measurement.
+# COFF objects have no precision arm either.
 MEASURED_PLATFORMS = frozenset({"elf-linux", "pe-windows", "macho-apple"})
 
 
@@ -57,7 +61,8 @@ def platform_of(format: str | None, metadata: Mapping[str, Any]) -> str | None:
     An ELF is ``elf-android`` when it carries ``.note.android.ident``
     (``is_targeting_android``) or names the Android linker as its
     interpreter, the evidence the API tables read for bionic; any other
-    ELF is ``elf-linux``. PE is ``pe-windows`` and Mach-O ``macho-apple``.
+    ELF is ``elf-linux``. PE is ``pe-windows``, Mach-O ``macho-apple`` and
+    an unlinked COFF object ``coff-windows``.
     Other formats have no platform.
     """
     if format == "elf":
@@ -65,7 +70,7 @@ def platform_of(format: str | None, metadata: Mapping[str, Any]) -> str | None:
         if metadata.get("is_targeting_android") or "/system/bin/linker" in interpreter:
             return "elf-android"
         return "elf-linux"
-    return {"pe": "pe-windows", "macho": "macho-apple"}.get(format or "")
+    return {"pe": "pe-windows", "macho": "macho-apple", "coff": COFF_PLATFORM}.get(format or "")
 
 
 class UnknownRuleError(ValueError):
@@ -209,7 +214,7 @@ class RegisteredRule:
     not converge on. ``architectures`` is the set of architecture
     names (the runner's spelling) the rule claims; ``None`` claims
     every modelled architecture. ``formats`` is the set of binary
-    formats (``elf``, ``pe``, ``macho``, ``wasm``, ``dex``) the rule
+    formats (``elf``, ``pe``, ``macho``, ``coff``, ``wasm``, ``dex``) the rule
     claims; ``None`` claims every format. ``platforms`` is the set of
     platforms (see ``PLATFORMS``) the rule claims; ``None`` claims every
     platform. A rule whose gate has not passed on an architecture or
@@ -281,6 +286,38 @@ def registered_rules() -> dict[str, RegisteredRule]:
     return dict(sorted(_RULES.items()))
 
 
+def _spec_tokens(spec: str | Iterable[str] | None) -> list[str]:
+    """The names listed in a rule selection."""
+    if spec is None:
+        return ["default"]
+    parts = spec.split(",") if isinstance(spec, str) else spec
+    return [token for part in parts if (token := str(part).strip())]
+
+
+def rules_for_objects(spec: str | Iterable[str] | None) -> list[RegisteredRule]:
+    """The selected rules, with the claims they have on an unlinked COFF object.
+
+    No rule has a measured precision on objects, so none claims them by
+    itself. A rule that the selection names, by its id or through ``all``,
+    runs on them, as a rule that ships disabled runs wherever a user selects
+    it. A rule that is selected only through ``default`` claims the format but
+    not the platform, which records it as not assessed.
+
+    The list is empty when the selection names no rule beyond ``default``.
+    """
+    named = {token.upper() for token in _spec_tokens(spec)} - {"DEFAULT"}
+    if not named:
+        return []
+    chosen = []
+    for rule in select_rules(spec):
+        explicit = "ALL" in named or rule.metadata.rule_id in named
+        platforms = rule.platforms if rule.platforms is not None else PLATFORMS
+        platforms = platforms | {COFF_PLATFORM} if explicit else platforms - {COFF_PLATFORM}
+        formats = rule.formats | {"coff"} if rule.formats is not None else None
+        chosen.append(replace(rule, formats=formats, platforms=platforms))
+    return chosen
+
+
 def select_rules(spec: str | Iterable[str] | None) -> list[RegisteredRule]:
     """Resolve a ``--memory-safety-rules`` value to registered rules.
 
@@ -289,13 +326,7 @@ def select_rules(spec: str | Iterable[str] | None) -> list[RegisteredRule]:
     with ids to add them. Ids are matched case-insensitively. An id that is
     not registered raises ``UnknownRuleError`` naming every such id.
     """
-    if spec is None:
-        tokens = ["default"]
-    elif isinstance(spec, str):
-        tokens = [part.strip() for part in spec.split(",")]
-    else:
-        tokens = [str(part).strip() for part in spec]
-    tokens = [token for token in tokens if token]
+    tokens = _spec_tokens(spec)
     if not tokens:
         raise ValueError("no memory-safety rules were selected; use default, all or rule ids")
     chosen: dict[str, RegisteredRule] = {}

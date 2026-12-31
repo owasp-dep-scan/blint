@@ -21,8 +21,14 @@ filtered out before scoring and never enter detector precision.
     memsafe_gate.py --build zig/linux-x86_64-gnu/plain-O2
     memsafe_gate.py path/to/one.so           # one build
     memsafe_gate.py --corpus ~/blint-memsafe-corpus
+    memsafe_gate.py --corpus ~/blint-memsafe-corpus/out-coff --baseline none --cells
     memsafe_gate.py --write-baseline         # refresh the baseline file
     memsafe_gate.py --broken-memcpy          # proof: must fail
+
+The corpus's tools/build_coff.py writes unlinked COFF objects and the DLLs
+linked from them to out-coff, which is a corpus root of its own. Its objects
+are the ``coff`` cells of the report. The committed baseline describes the
+subset only and has none of them.
 
 The gate does not run in CI. It runs on a maintainer's machine when
 a memory-safety change needs measuring.
@@ -152,7 +158,9 @@ def _run_pass(paths: list[str], debug_dirs: list[str] | None):
             findings.append(
                 {
                     "binary": path,
-                    "address": f"{finding.address:#x}",
+                    # The truth files of COFF objects number a place by its
+                    # section and offset, because an object has no addresses.
+                    "address": f"{finding.place.key if finding.place else finding.address:#x}",
                     "function": finding.function.name,
                     "cwe": f"CWE-{finding.cwe}",
                     "rule": finding.rule_id,
@@ -386,7 +394,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--subset", action="store_true", help="the subset under tests/data/memory-safety (default)")
     parser.add_argument("--corpus", type=Path, help="a local full-corpus checkout")
     parser.add_argument("--build", action="append", default=[], help="only this build key (repeatable)")
-    parser.add_argument("--baseline", type=Path, default=DEFAULT_BASELINE)
+    parser.add_argument("--baseline", type=Path, default=DEFAULT_BASELINE, help="the baseline to compare with; a file that does not exist compares with none")
+    parser.add_argument("--cells", action="store_true", help="also print the counts of every rule by format, arch, opt and stripped")
     parser.add_argument("--write-baseline", action="store_true", help="write the baseline from this run")
     parser.add_argument("--broken-memcpy", action="store_true", help="register the test-only memcpy rule and require the gate to fail on it")
     args = parser.parse_args(argv)
@@ -428,6 +437,15 @@ def main(argv: list[str] | None = None) -> int:
             strict_baseline=strict,
         )
     print("\n".join(lines))
+    if args.cells:
+        print("rule / format / arch / opt / stripped: labels found, missed, findings, negative hits, not assessed")
+        for _key, cell in sorted(current.items()):
+            if cell["labels_found"] or cell["findings"]:
+                name = f"{cell['rule']} / {cell['format']} / {cell['arch']} / {cell['opt']} / {'stripped' if cell['stripped'] else 'plain'}"
+                print(
+                    f"  {name:60s} {cell['labels_found']:5d} {cell['labels_missed']:5d} "
+                    f"{cell['findings']:5d} {cell['negative_hits']:4d} {cell['not_assessed']:5d}"
+                )
     if args.write_baseline:
         args.baseline.write_text(
             json.dumps(_baseline_document(list(current.values())), indent=1) + "\n",

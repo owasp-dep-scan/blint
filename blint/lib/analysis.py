@@ -97,6 +97,7 @@ from blint.lib.checks_android_app import (
     check_android_pin_set,  # noqa: F401
     check_android_user_ca_trusted,  # noqa: F401
 )
+from blint.lib.coff_places import node_place
 from blint.lib.utils import (
     create_findings_table,
     export_metadata,
@@ -751,7 +752,7 @@ def _build_mermaid_callgraph_text(callgraph: dict) -> str:
         if node_id is None:
             continue
         node_name = node.get("name") or "unknown"
-        node_addr = node.get("address") or ""
+        node_addr = node_place(node)
         label = _safe_mermaid_label(f"{node_name} ({node_addr})" if node_addr else node_name)
         lines.append(f'    N{node_id}["{label}"]')
     for edge in edges:
@@ -883,7 +884,7 @@ def _build_graphml_tree(callgraph: dict) -> ET.Element:
             continue
         n = ET.SubElement(graph, "node", id=f"n{node_id}")
         label = _safe_mermaid_label(
-            f"{node.get('name') or 'unknown'} ({node.get('address') or ''})"
+            f"{node.get('name') or 'unknown'} ({node_place(node)})"
         )
         ET.SubElement(n, "data", key="node_label").text = label
         ET.SubElement(n, "data", key="node_kind").text = "internal"
@@ -956,7 +957,7 @@ def _build_gexf_tree(callgraph: dict) -> ET.Element:
         if node_id is None:
             continue
         label = _safe_mermaid_label(
-            f"{node.get('name') or 'unknown'} ({node.get('address') or ''})"
+            f"{node.get('name') or 'unknown'} ({node_place(node)})"
         )
         ET.SubElement(nodes, "node", id=f"n{node_id}", label=label)
 
