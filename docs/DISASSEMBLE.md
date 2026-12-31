@@ -95,6 +95,10 @@ Anything short of that stays an indirect jump. When the jump reads a value that 
 | `unresolved_indirect_jumps_truncated` | Integer | Entries left out of that list. Absent when none were. |
 | `jump_tables`                | List of Object | Resolved tables, sorted by address: `at` (the indirect jump), `address` (the table), `entries`, `width`.                          |
 | `annulling_slot_branches`    | Integer        | MIPS branch-likely forms, whose slot runs only when the branch is taken.                                                          |
+| `landing_pads`, `landing_pad_count` | List of Object, Integer | The C++ landing pads in the listing (see below). Absent when there are none, like the next three. |
+| `exception_edges`            | List of Object | `{src, dst, kind: "exception"}` from each block with a call that can throw into a pad to the block the pad starts. Not part of `edges`. |
+| `exception_only_block_count` | Integer        | Blocks that are reached from the entry block only over exception edges. They are part of `unreachable_block_count`. |
+| `unplaced_landing_pad_count` | Integer        | Pads the exception table names for this code that are not in the listing, such as those in the other part of a split function. |
 
 The reasons mean:
 
@@ -128,6 +132,26 @@ The `kind` is `tail_call_slot` for a jump to the pointer held in one constant me
 | `target_reenters_check` | An entry leads back into the code that proves the bound. |
 | `no_memory_view` | The bytes of the image were not available. |
 | `architecture_not_read` | No table shapes are read for the architecture. |
+
+### Landing pads
+
+In x86-64, i386 and AArch64 ELF files, catch handlers and the cleanup code that runs destructors are entered by the exception unwinder and by no branch. blint reads the table that names them (`.gcc_except_table`, found through `.eh_frame`) and adds what it says to the graph of each function. Each entry of `landing_pads` has:
+
+| Key | Meaning |
+| :-- | :-- |
+| `address`, `block` | Where the pad is, and the block that holds it. |
+| `kind` | `catch`, `filter` (an exception specification) or `cleanup`. |
+| `calls` | The addresses of the calls in the listing that can throw into the pad. |
+| `unlisted_entry` | Present, and true, when something else may enter the pad as well: a call in another part of a split function, or an instruction that is not a call (code built with `-fnon-call-exceptions`). |
+| `starts_block` | Present, and false, when the pad is inside a block. This happens behind a call that never returns but is not known as such. Such a pad has no exception edge. |
+
+`exception_edges` is a list of its own because an exception does not leave a block at its end. It leaves at the call, and only the callee-saved registers and the stack pointer keep their values. The other parts of blint treat the edges as follows:
+
+- `stack_strings` and `call_site_arguments` follow them on x86-64 and AArch64, with the register and frame state at the throwing call. A pad with an `unlisted_entry` also takes in a state in which nothing is known. On i386 these edges are not followed, because the unwinder also removes pushed arguments from the stack by an amount that is not read.
+- `cfg_hash`, `cyclomatic_complexity`, `loop_count`, `unreachable_block_count`, `edge_count` and `has_loop` do not include them, so hashes and comparisons with earlier results stay valid.
+- The jump-table proofs, `control_flow_evidence`, `decoded_strings`, the loop facts and the memory-safety engine use the ordinary edges only. They do not analyse code that only an exception reaches.
+
+The tables of ARM32 (`.ARM.extab`), other ELF architectures, relocatable objects, PE and Mach-O files are not read. A binary without section headers has no landing pads in its graphs either.
 
 ### Control-flow evidence
 

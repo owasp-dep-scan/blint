@@ -58,6 +58,7 @@ from blint.lib.indicators import (
     SECURITY_INDICATORS,
     SYSCALL_INDICATORS,
 )
+from blint.lib.landing_pads import add_landing_pads, read_landing_pads
 from blint.lib.record_facts import record_facts
 from blint.lib.utils import demangle_symbolic_name
 from blint.logger import LOG
@@ -5015,6 +5016,9 @@ def disassemble_functions(
 
         import_name_lookup = call_name_lookup(parsed_obj, metadata)
     cfg_memory = _CfgMemoryView(parsed_obj)
+    landing_pads = read_landing_pads(parsed_obj) if isinstance(parsed_obj, lief.ELF.Binary) else None
+    if landing_pads is not None:
+        metadata["exception_tables"] = landing_pads.summary()
     record_templates: dict = {}
     # An architecture the operand model does not cover gets no block
     # graph; the function record states cfg_not_modelled instead of
@@ -5843,6 +5847,8 @@ def disassemble_functions(
                     function_cfg = build_function_cfg(
                         model_records, func_addr_va, memory=function_memory
                     )
+                    with contextlib.suppress(Exception):
+                        add_landing_pads(function_cfg, model_records, landing_pads)
                 if function_cfg:
                     function_result["cfg"] = function_cfg
                     function_result["has_loop"] = _graph_has_loop(function_cfg, has_loop)

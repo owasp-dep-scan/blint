@@ -27,7 +27,8 @@ a fact.
 from __future__ import annotations
 
 import bisect
-from collections.abc import Iterator
+import contextlib
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -136,6 +137,20 @@ class CfaRow:
 
 
 @dataclass(frozen=True)
+class EncodedPointer:
+    """A DW_EH_PE pointer as its record stores it.
+
+    ``raw`` is the number in the field, ``encoding`` says how to read it and
+    ``field_address`` is where the field sits, which a pc-relative one counts
+    from. :func:`resolve_eh_pointer` turns it into an address.
+    """
+
+    raw: int
+    encoding: int
+    field_address: int
+
+
+@dataclass(frozen=True)
 class Fde:
     """One frame description entry and the program it carries.
 
@@ -159,6 +174,9 @@ class Fde:
     # run and these rows are the FDE's facts.
     rows: tuple[CfaRow, ...] = ()
     rows_end: int | None = None
+    # The language-specific data area the entry names, unresolved. None when
+    # it names none.
+    lsda: EncodedPointer | None = None
 
 
 @dataclass(frozen=True)
@@ -351,6 +369,55 @@ def _decode_eh_pointer(
     return value & _address_mask(address_size)
 
 
+def resolve_eh_pointer(
+    pointer: EncodedPointer,
+    address_size: int | None,
+    read_word: Callable[[int], int | None],
+    bases: Mapping[int, int] | None = None,
+) -> int | None:
+    """The address an encoded pointer names, None for a null pointer.
+
+    A stored zero is null under every application, as the unwinder reads it.
+    ``bases`` maps the text-, data- and function-relative applications to
+    their base addresses, and ``read_word`` gives the address-wide word an
+    indirect pointer goes through. A base or word that is not there raises
+    ``CfiError``.
+    """
+    value = pointer.raw
+    if not value:
+        return None
+    application = pointer.encoding & 0x70
+    if application == DW_EH_PE_pcrel:
+        value += pointer.field_address
+    elif application not in (DW_EH_PE_absptr, DW_EH_PE_aligned):
+        base = (bases or {}).get(application)
+        if base is None:
+            raise CfiError(f"encoding {pointer.encoding:#x} needs a base address")
+        value += base
+    value &= _address_mask(address_size)
+    if pointer.encoding & DW_EH_PE_indirect:
+        word = read_word(value)
+        if word is None:
+            raise CfiError("indirect pointer cannot be read")
+        return word or None
+    return value
+
+
+def read_encoded_pointer(
+    cursor: _Cursor, encoding: int, section_base: int, address_size: int | None
+) -> EncodedPointer:
+    """Read one pointer without computing the address it names."""
+    if encoding & 0x7F == DW_EH_PE_aligned:
+        if not address_size:
+            raise CfiError("address width unknown")
+        cursor.take((-(section_base + cursor.pos)) % address_size)
+        return EncodedPointer(cursor.uint(address_size), encoding, section_base + cursor.pos)
+    field_address = section_base + cursor.pos
+    return EncodedPointer(
+        _read_format(cursor, encoding & 0x0F, address_size), encoding, field_address
+    )
+
+
 @dataclass(frozen=True)
 class _Cie:
     version: int
@@ -361,6 +428,7 @@ class _Cie:
     address_size: int | None
     augmented: bool
     initial_instructions: bytes
+    lsda_encoding: int = DW_EH_PE_omit
 
 
 def _parse_cie(
@@ -402,6 +470,7 @@ def _parse_cie(
     # Version 1 stores the return address column as one unsigned byte.
     ra_column = cursor.uint(1) if version == 1 else cursor.uleb()
     fde_encoding = DW_EH_PE_absptr
+    lsda_encoding = DW_EH_PE_omit
     augmented = augmentation.startswith("z")
     if augmented:
         aug_length = cursor.uleb()
@@ -411,7 +480,7 @@ def _parse_cie(
         data_cursor = _Cursor(data, cursor.pos, aug_end, byteorder)
         for index, letter in enumerate(augmentation[1:], start=1):
             if letter == "L":
-                data_cursor.take(1)
+                lsda_encoding = data_cursor.uint(1)
             elif letter == "P":
                 encoding = data_cursor.uint(1)
                 _decode_eh_pointer(data_cursor, encoding, 0, address_size, consume_only=True)
@@ -435,6 +504,7 @@ def _parse_cie(
         address_size=address_size,
         augmented=augmented,
         initial_instructions=data[cursor.pos : end],
+        lsda_encoding=lsda_encoding,
     )
 
 
@@ -466,8 +536,19 @@ def _parse_fde(
         pc_range = _read_format(cursor, cie.fde_encoding & 0x0F, cie.address_size)
         if pc_range < 0:
             raise CfiError("negative FDE range")
+    lsda = None
     if cie.augmented:
-        cursor.take(cursor.uleb())
+        length = cursor.uleb()
+        fields = _Cursor(data, cursor.pos, min(cursor.pos + length, end), byteorder)
+        cursor.take(length)
+        if length and cie.lsda_encoding != DW_EH_PE_omit:
+            # A pointer that cannot be read costs the entry its exception
+            # table and none of its frame facts.
+            with contextlib.suppress(CfiError):
+                found = read_encoded_pointer(
+                    fields, cie.lsda_encoding, section_base, cie.address_size
+                )
+                lsda = found if found.raw else None
     return Fde(
         start=pc_begin,
         end=pc_begin + pc_range,
@@ -480,6 +561,7 @@ def _parse_fde(
         initial_instructions=cie.initial_instructions,
         instructions=data[cursor.pos : end],
         machine=machine,
+        lsda=lsda,
     )
 
 
