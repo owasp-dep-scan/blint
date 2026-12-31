@@ -27,7 +27,14 @@ an out-of-range branch that dominate the jump, the table is a constant
 address in read-only memory, and every entry lands on an instruction
 start inside the function. The proof follows values, not register names:
 each register write makes a new value, a bound applies to the value the
-compare read, and a call forgets everything. On AArch64 a ``csel`` that
+compare read, and a call forgets everything. A bound on an 8- or 16-bit
+register covers the low bits only, and reaches the index through a zero
+extension of the same bits (x86 ``movzx``, the ARM ``uxtb``, ``uxth`` and
+``ubfx``, an ``and`` with a mask of low bits) or because the bits above
+were zero already. A sign extension, a high-byte register such as ``ah``
+and a write to any part of the register in between end it. How wide a value
+is bounds nothing: an opcode byte that no compare tested stays unbounded.
+On AArch64 a ``csel`` that
 replaces an out-of-range value with zero (``csel x16, x16, xzr, ls``)
 bounds its result without a branch. On i386, x86_64 and AArch64 a table
 base loaded in one block that dominates the jump, such as before a loop,
@@ -222,6 +229,10 @@ _TABLE_READERS = frozenset({"x86_64", "i386", "aarch64", "arm32"})
 _INDEX_SHIFTS = frozenset({None, "lsl", "uxtw", "sxtw", "uxtx", "sxtx"})
 # Instructions that enter the kernel, which may change any register or memory.
 _SYSTEM_CALLS = frozenset({"syscall", "sysenter", "int", "svc", "swi", "ecall", "sc"})
+# How many low bits an ARM zero extension keeps.
+_EXTENDED_BITS = {"uxtb": 8, "uxth": 16, "uxtw": 32}
+# The segments whose base x86-64 takes as zero.
+_FLAT_SEGMENTS = frozenset({"cs", "ds", "es", "ss"})
 _SHIFT_LEFT = frozenset({"shl", "sal", "lsl", "slli", "sll", "dsll", "sldi", "slwi"})
 
 
@@ -336,10 +347,14 @@ class _Values:
         self._next = 0
         self.reg: dict[str, int] = {}
         self.const: dict[int, int] = {}
-        self.zext32: dict[int, int] = {}  # value -> value whose low 32 bits it holds
-        # Values a zero-extending 32-bit write produced: their upper bits
-        # are zero, so a 32-bit bound covers the whole register.
-        self.narrow32: set[int] = set()
+        # (source, lowest bit, bits) -> the value that holds that field of the
+        # source with zeros above it. Two copies of one field are one value.
+        self.fields: dict[tuple[int, int, int], int] = {}
+        # value -> (source, bits) for the fields that start at bit 0.
+        self.zext: dict[int, tuple[int, int]] = {}
+        # value -> bits: every bit from ``bits`` up is zero, so a bound on
+        # the low ``bits`` bits covers the whole register.
+        self.fits: dict[int, int] = {}
         self.scaled: dict[int, tuple[int, int, int]] = {}  # value -> (index, bits, scale)
         self.entry: dict[int, _Entry] = {}
         self.dispatch: dict[int, _Dispatch] = {}
@@ -378,18 +393,43 @@ class _Values:
         return value
 
     def value_bits(self, value: int) -> int:
-        return 32 if value in self.zext32 or value in self.narrow32 else self.native_bits
+        """How many low bits of ``value`` can be other than zero."""
+        return self.fits.get(value, self.native_bits)
+
+    def zero_extended(self, source: int, bits: int, lowest: int = 0) -> int:
+        """The value that holds ``bits`` bits of ``source`` from ``lowest``, zeros above.
+
+        A source with no bit set above its low ``bits`` already is its own
+        zero extension.
+        """
+        if not lowest and self.value_bits(source) <= bits:
+            return source
+        value = self.fields.get((source, lowest, bits))
+        if value is None:
+            value = self.fields[source, lowest, bits] = self.fresh()
+            self.fits[value] = bits
+            if not lowest:
+                self.zext[value] = (source, bits)
+        return value
 
     def bound_of(self, value: int, bits: int) -> int | None:
-        """The smallest number of cases a bound proves for ``value`` used at ``bits``."""
+        """The smallest number of cases a bound proves for ``value`` used at ``bits``.
+
+        A bound proven for more bits than ``need`` holds for the low ones
+        too, because dropping high bits never makes a number larger. It is
+        left out when it allows more cases than ``need`` bits can count:
+        it then says nothing about them.
+        """
         need = min(bits, self.value_bits(value))
         counts = [count for count, width in self.bounds.get(value, ()) if width >= need]
-        source = self.zext32.get(value)
-        if source is not None:
-            inner = self.bound_of(source, 32)
+        extended = self.zext.get(value)
+        if extended is not None:
+            source, source_bits = extended
+            inner = self.bound_of(source, min(bits, source_bits))
             if inner is not None:
                 counts.append(inner)
-        return min(counts) if counts else None
+        count = min(counts, default=None)
+        return None if count is None or count > 1 << need else count
 
 
 def _mnemonic(record: Instruction) -> str:
@@ -465,14 +505,56 @@ def _assign(values: _Values, write, source_value: int, source_bits: int) -> None
         if values.native_bits == 32:
             values.reg[write.family] = source_value
         else:
-            new = values.fresh()
-            values.zext32[new] = source_value
-            values.reg[write.family] = new
+            values.reg[write.family] = values.zero_extended(source_value, 32)
     else:
         new = values.fresh()
         if bits == 32 and write.zero_extends and values.native_bits == 64:
-            values.narrow32.add(new)
+            values.fits[new] = 32
         values.reg[write.family] = new
+
+
+def _clears_upper_bits(values: _Values, write) -> bool:
+    """True when a write leaves no old bits in its register."""
+    return write.width == values.native_bits or (
+        write.width < values.native_bits and write.zero_extends
+    )
+
+
+def _zero_extension(
+    values: _Values, record: Instruction, mnemonic: str
+) -> tuple[int, int, int] | None:
+    """The value a zero extension reads, how many bits it keeps, and from which one.
+
+    This covers x86 ``movzx``, the ARM ``uxtb``, ``uxth``, ``uxtw`` and
+    ``ubfx``, and ``and`` with a mask of low bits. A high-byte register such
+    as ``ah`` holds bits 15:8 of the numbered value. A rotated ``uxtb`` is
+    not read.
+    """
+    reads = _general_reads(record)
+    writes = _general_writes(record)
+    if record.memory or len(reads) != 1 or len(writes) != 1:
+        return None
+    if record.extras.condition or not _clears_upper_bits(values, writes[0]):
+        return None
+    lowest = 8 if reads[0].high_byte else 0
+    if mnemonic in ("and", "ands"):
+        mask = _immediate(record)
+        if mask is None or mask <= 0 or mask & (mask + 1):
+            return None
+        bits = mask.bit_length()
+    elif mnemonic == "ubfx" and len(record.immediates) == 2:
+        lowest, bits = (immediate.value for immediate in record.immediates)
+    elif record.immediates or record.extras.operand_shift:
+        return None
+    elif mnemonic == "movzx":
+        bits = reads[0].width
+    elif mnemonic in _EXTENDED_BITS:
+        bits = _EXTENDED_BITS[mnemonic]
+    else:
+        return None
+    if bits > reads[0].width:
+        return None
+    return values.get(reads[0].family), bits, lowest
 
 
 def _slot_key(values: _Values, access: MemoryAccess) -> tuple[int, int, int] | None:
@@ -502,6 +584,9 @@ def _memory_writes(values: _Values, record: Instruction) -> None:
             and len(sources) == 1
             and len(record.memory) == 1
             and sources[0].width >= key[2]
+            # Neither stores the low bytes of its register in order.
+            and not sources[0].high_byte
+            and record.mnemonic.lower() != "movbe"
         )
         if key is None:
             values.slots.clear()
@@ -517,10 +602,21 @@ def _memory_writes(values: _Values, record: Instruction) -> None:
         if plain_store:
             stored = values.get(sources[0].family)
             if sources[0].width < values.native_bits and bits == 32:
-                stored_value = values.fresh()
-                values.zext32[stored_value] = stored
-                stored = stored_value
+                stored = values.zero_extended(stored, 32)
             values.slots[key] = stored
+
+
+def _moves_base(values: _Values, access: MemoryAccess) -> bool:
+    """True when a segment override may add a base to the address.
+
+    The byte that encodes a ``ds`` override is also the ``notrack`` prefix
+    of an indirect jump in code built for control-flow enforcement. 64-bit
+    mode takes the base of ``cs``, ``ds``, ``es`` and ``ss`` as zero, and
+    ``ds`` is the segment an i386 table read uses with no override.
+    """
+    if not access.segment:
+        return False
+    return access.segment not in (_FLAT_SEGMENTS if values.native_bits == 64 else ("ds",))
 
 
 def _entry_load(values: _Values, record: Instruction, access: MemoryAccess) -> _Entry | None:
@@ -530,7 +626,7 @@ def _entry_load(values: _Values, record: Instruction, access: MemoryAccess) -> _
     # ARM32 ``[rN, -rM]`` subtracts the index and ``asr``/``ror`` change
     # it; neither is ``table + index * width``. The AArch64 extends keep
     # the index value for the small non-negative indices a bound allows.
-    if access.offset_subtract or access.segment or access.address_unknown:
+    if access.offset_subtract or _moves_base(values, access) or access.address_unknown:
         return None
     if access.shift_op not in _INDEX_SHIFTS:
         return None
@@ -575,7 +671,7 @@ def _constant_slot(values: _Values, access: MemoryAccess) -> int | None:
         access.direction != MemoryDirection.READ
         or access.index is not None
         or access.width != values.native_bits // 8
-        or access.segment
+        or _moves_base(values, access)
         or access.address_unknown
         or access.offset_subtract
         or access.offset_register is not None
@@ -789,7 +885,10 @@ def _step(values: _Values, record: Instruction, arch: str, memory) -> None:
                 compare = (slot_value, key[2], immediate)
         elif not record.memory and reads and (mnemonic == "cmp" or len(reads) == 1):
             operand = reads[0] if mnemonic == "cmp" else reads[-1]
-            compare = (values.get(operand.family), operand.width, immediate)
+            # Bits 15:8, which ``ah`` names, are not the low bits that a
+            # bound describes.
+            if not operand.high_byte:
+                compare = (values.get(operand.family), operand.width, immediate)
     clamped = _select_clamp(values, record) if arch == "aarch64" else None
 
     # Only a flag write replaces the compare the next branch tests: AArch64
@@ -800,7 +899,8 @@ def _step(values: _Values, record: Instruction, arch: str, memory) -> None:
     _memory_writes(values, record)
 
     # Computations whose result the dispatch can name, read before the write.
-    result = None  # ("const", address) | ("scaled", tuple) | ("entry", _Entry) | ("dispatch", _Dispatch) | ("value", value, bits)
+    extension = _zero_extension(values, record, mnemonic)
+    result = None  # ("const", address) | ("scaled", tuple) | ("entry", _Entry) | ("dispatch", _Dispatch) | ("value", value, bits) | ("extended", value, bits, lowest bit)
     loads = [a for a in record.memory if a.direction == MemoryDirection.READ]
     if len(writes) == 1 and loads and len(record.memory) == 1:
         access = loads[0]
@@ -812,6 +912,13 @@ def _step(values: _Values, record: Instruction, arch: str, memory) -> None:
                 key = _slot_key(values, access)
                 if key is not None and key in values.slots:
                     result = ("value", values.slots[key], key[2])
+                    if (
+                        key[2] < 32
+                        and not access.signed
+                        and not record.extras.condition
+                        and _clears_upper_bits(values, writes[0])
+                    ):
+                        result = ("extended", values.slots[key], key[2], 0)
         elif (added := _added_entry(values, record)) is not None:
             base = values.const.get(values.reg.get(writes[0].family, -1))
             if base is not None:
@@ -839,7 +946,7 @@ def _step(values: _Values, record: Instruction, arch: str, memory) -> None:
                 result = ("const", record.pc_relative_target)
         elif mnemonic in ("and", "ands") and record.immediates and len(reads) == 1:
             mask = _immediate(record)
-            if mask is not None and mask >= 0:
+            if mask is not None and mask >= 0 and not writes[0].high_byte:
                 result = ("masked", mask + 1)
         elif (
             mnemonic in _SHIFT_LEFT
@@ -866,8 +973,10 @@ def _step(values: _Values, record: Instruction, arch: str, memory) -> None:
             entry = values.entry.get(values.get(reads[0].family))
             if entry is not None and entry.width == 4 and reads[0].width == 32:
                 result = ("entry", _Entry(entry.table, entry.width, True, entry.index, entry.index_bits))
-        elif mnemonic in ("mov", "movz", "uxtw") and len(reads) == 1 and not record.immediates:
+        elif mnemonic in ("mov", "movz") and len(reads) == 1 and not record.immediates:
             result = ("value", values.get(reads[0].family), reads[0].width)
+        elif extension is not None:
+            result = ("extended", *extension)
 
     slot = None
     if loads and len(record.memory) == 1 and _is_plain_load(record, mnemonic):
@@ -894,11 +1003,28 @@ def _step(values: _Values, record: Instruction, arch: str, memory) -> None:
         and values.reg.get(access.base.family) in values.indexed
         for access in record.memory
     )
-    why = _derived_reason(values, record, reads) if derived_from_index and result is None else None
+    why = None
+    if derived_from_index and (result is None or result[0] == "extended"):
+        why = _derived_reason(values, record, reads)
+    # The low bits that can be other than zero in the one register the
+    # instruction writes. A conditional ARM32 form may leave the old value.
+    written_bits = values.native_bits
+    if len(writes) == 1 and _clears_upper_bits(values, writes[0]):
+        written_bits = writes[0].width
+        if arch == "arm32" and record.extras.condition:
+            pass
+        elif loads and len(record.memory) == 1 and _is_plain_load(record, mnemonic):
+            if loads[0].width and not loads[0].signed:
+                written_bits = min(written_bits, loads[0].width * 8)
+        elif extension is not None:
+            written_bits = min(written_bits, extension[1])
     for write in writes:
-        values.reg[write.family] = values.fresh()
-        if write.width == 32 and write.zero_extends and values.native_bits == 64:
-            values.narrow32.add(values.reg[write.family])
+        new = values.fresh()
+        values.reg[write.family] = new
+        if len(writes) == 1:
+            values.fits[new] = written_bits
+        elif write.width == 32 and write.zero_extends and values.native_bits == 64:
+            values.fits[new] = 32
         if why is not None:
             values.indexed[values.reg[write.family]] = why
     if clamped is not None and len(writes) == 1:
@@ -916,12 +1042,27 @@ def _step(values: _Values, record: Instruction, arch: str, memory) -> None:
     if kind == "value":
         _assign(values, write, result[1], result[2])
         return
-    new = values.fresh()
+    if kind == "extended":
+        new = values.zero_extended(*result[1:])
+        values.reg[write.family] = new
+        if why is not None and new != result[1]:
+            values.indexed[new] = why
+        return
+    if write.width < 32 and kind != "masked":
+        # An x86 write that keeps the old upper bits makes no address, no
+        # scaled index and no entry out of the whole register.
+        if kind in ("entry", "scaled"):
+            values.indexed[values.reg[write.family]] = REASON_TABLE_FORM_NOT_READ
+        return
+    if kind == "masked" and extension is not None:
+        # A mask of low bits also keeps what is known of the source.
+        new = values.zero_extended(*extension)
+    else:
+        new = values.fresh()
+        values.fits[new] = written_bits
     values.reg[write.family] = new
     if slot is not None:
         values.from_slot[new] = slot
-    if write.width == 32 and write.zero_extends and values.native_bits == 64:
-        values.narrow32.add(new)
     if kind == "masked":
         # The result is at most the mask; a write that keeps the upper bits
         # (an 8- or 16-bit x86 register) bounds only its own width.
