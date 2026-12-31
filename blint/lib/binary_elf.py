@@ -1585,11 +1585,11 @@ def parse_x86_cet_instructions(metadata: dict, parsed_obj: lief.ELF.Binary | Non
 
     ``landing_pad_function_count`` counts the functions that start with
     ``endbr64`` or ``endbr32``, and ``function_count`` all of them. The PLT is
-    in neither, because it follows a linker option. One of them says little about the build: the C
-    runtime start files and the static part of glibc carry landing pads in a
-    program built with ``-fcf-protection=none`` as well. A compiler that emits
-    landing pads leaves them out of functions whose address is never taken,
-    so their share of all functions says little either.
+    in neither, because it follows a linker option. A single landing pad says
+    little about the build: the C runtime start files and the static part of
+    glibc carry them in a program built with ``-fcf-protection=none`` as well.
+    A compiler that emits landing pads leaves them out of functions whose
+    address is never taken, so their share of all functions says little either.
 
     ``code_has_landing_pads`` therefore looks at the functions that no direct
     call or jump reaches, without those of the start files. Such a function is

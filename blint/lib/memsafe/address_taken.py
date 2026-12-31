@@ -28,9 +28,9 @@ call jumps through holds function starts only.
 In a position-fixed executable a plain number can equal the start of a
 function. Numbers are therefore accepted only in the operands and widths that
 compilers use for pointers, never in arithmetic. A constant that passes both
-tests is counted, although the program means a number. This is the
-one known source of a wrong entry, and it needs a number that hits one of the
-function starts exactly.
+tests is counted, although the program means a number. This is the one known
+source of a wrong entry, and it needs a number that hits a function start
+exactly.
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ import lief
 from blint.lib.binary_elf import toolchain_functions
 from blint.lib.memsafe.engine import fragment_base_name
 from blint.lib.memsafe.isa.decode import parse_instructions
-from blint.lib.memsafe.isa.model import Instruction, InstructionKind, MemoryAccess
+from blint.lib.memsafe.isa.model import Instruction, InstructionKind
 
 # The relocations that store an address, by LIEF's name. The others hold
 # offsets into thread-local storage, sizes, or symbols to copy.
@@ -337,13 +337,9 @@ def _x86_addresses(ins: Instruction, arch: str, *, fixed: bool, got: int | None)
 def _operand_width(ins: Instruction) -> int:
     """The width in bits of the operand an immediate is moved to or compared with."""
     if ins.memory:
-        return 8 * _bytes_of(ins.memory[0])
+        return 8 * (ins.memory[0].width or 0)
     explicit = [reg for reg in (*ins.regs_written, *ins.regs_read) if not reg.implicit]
     return explicit[0].width if explicit else 0
-
-
-def _bytes_of(access: MemoryAccess) -> int:
-    return access.width or 0
 
 
 def _paired_addresses(
