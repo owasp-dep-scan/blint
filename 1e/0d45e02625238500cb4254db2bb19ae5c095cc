@@ -1,0 +1,65 @@
+AGENTS.md
+  s_69ed22fbfa7b93::t_89a3d9d8f37ddc 31
+blint/data/rules.yml
+  s_69ed22fbfa7b93::t_e655d75b585962 236,238-260
+blint/data/schema/memory-safety.schema.json
+  s_69ed22fbfa7b93::t_af839a43dcaf95 434,466-478,871,875-909,911-918
+blint/lib/binary.py
+  s_69ed22fbfa7b93::t_afacb5f2303d3f 1650,1654
+blint/lib/binary_elf.py
+  s_69ed22fbfa7b93::t_2680912f7edc00 14,748-758,933,968-971,1441-1646,1666-1668,1676-1677,1687-1688
+blint/lib/cache.py
+  s_69ed22fbfa7b93::t_7b213a4cb2b603 129-131
+blint/lib/checks.py
+  s_69ed22fbfa7b93::t_350dbbadcc7d42 1820-1835,1852-1871
+blint/lib/memsafe/address_taken.py
+  s_69ed22fbfa7b93::t_570aca3128aa44 1-383
+blint/lib/memsafe/coverage.py
+  s_69ed22fbfa7b93::t_c9b15aa2ddbe3f 25,52,452,468,488-489,496-501,533-534,538-540,542-543,581-584
+blint/lib/memsafe/runner.py
+  s_69ed22fbfa7b93::t_2ad0daf0c6f12c 933-938,978-989,1025-1026
+docs/API.md
+  s_69ed22fbfa7b93::t_9da3371b322f17 273
+docs/MEMORY_SAFETY.md
+  s_69ed22fbfa7b93::t_6866e55df5abc2 188,215-242
+docs/METADATA.md
+  s_69ed22fbfa7b93::t_bce0912ed68c3f 131,1609
+docs/RULES.md
+  s_69ed22fbfa7b93::t_32ee6be984cf53 118-138
+tests/data/elf-address-taken/README.md
+  s_69ed22fbfa7b93::t_99e3bc10c2945b 1-49
+tests/data/elf-address-taken/build.sh
+  s_69ed22fbfa7b93::t_a03157727279f3 1-41
+tests/data/elf-address-taken/constant.c
+  s_69ed22fbfa7b93::t_159f89e7f440ae 1-24
+tests/data/elf-address-taken/taken.c
+  s_69ed22fbfa7b93::t_e0849a2f82f3f2 1-73
+tests/data/elf-address-taken/unmarked.S
+  s_69ed22fbfa7b93::t_2b62a7be7dcf0f 1-15
+tests/data/elf-address-taken/use_asm.c
+  s_69ed22fbfa7b93::t_9928fc55846c53 1-2
+tests/test_branch_protection.py
+  s_69ed22fbfa7b93::t_a10e232994bc66 104-105
+tests/test_elf_memory_safety.py
+  s_69ed22fbfa7b93::t_a8b3e7ebca8f07 171-235
+tests/test_memsafe_coverage.py
+  s_69ed22fbfa7b93::t_3fcf3d2effdae6 20,27,163,173,178,181,186,188,192-325,375-376
+tests/test_memsafe_facts_probes.py
+  s_69ed22fbfa7b93::t_4f0235cd06fd47 295-296,298-299,301
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1e0d45e02625238500cb4254db2bb19ae5c095cc",
+  "prompts": {},
+  "sessions": {
+    "s_69ed22fbfa7b93": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a695b614-37c6-4f68-8bb4-fb8b6f2cabf8",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
