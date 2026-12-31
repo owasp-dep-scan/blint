@@ -11,3 +11,4 @@
 *.dylib binary
 *.apk binary
 *.ko binary
+tests/data/cfg-jump-tables/bin/* binary

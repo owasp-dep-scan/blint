@@ -930,7 +930,12 @@ def _mitigation_coverage_of(
     variables name the frame's arrays for the canary denominator.
     """
     from blint.lib.debuginfo.reader import read_debug_info
-    from blint.lib.memsafe.coverage import coverage_for_function, summarize_coverage
+    from blint.lib.memsafe.address_taken import AddressTaken, address_taken_functions
+    from blint.lib.memsafe.coverage import (
+        LANDING_PAD_ARCHS,
+        coverage_for_function,
+        summarize_coverage,
+    )
     from blint.lib.memsafe.engine import exported_function_addresses
 
     analyses: dict[int, Any] = {}
@@ -964,39 +969,24 @@ def _mitigation_coverage_of(
                 v for v in (getattr(info, "variables", None) or [])
                 if getattr(v, "kind", "") == "variable"
             ]
-    exported_names: dict[int, str] = {}
     parsed_obj = None
     for engine in engines.values():
         if engine.parsed_obj is not None:
             parsed_obj = engine.parsed_obj
             break
-    if parsed_obj is not None:
-        import lief
-
-        with contextlib.suppress(Exception):
-            exported = exported_function_addresses(parsed_obj)
-            name_by_address: dict[int, str] = {}
-            if isinstance(parsed_obj, lief.ELF.Binary):
-                for symbol in parsed_obj.dynamic_symbols:
-                    if symbol.type == lief.ELF.Symbol.TYPE.FUNC and symbol.value and symbol.name:
-                        name_by_address[int(symbol.value) & ~1] = symbol.name
-            elif isinstance(parsed_obj, lief.MachO.Binary):
-                for symbol in parsed_obj.exported_symbols:
-                    if symbol.value and symbol.name:
-                        name_by_address[int(symbol.value)] = symbol.name
-            elif isinstance(parsed_obj, lief.PE.Binary) and parsed_obj.has_exports:
-                base = int(parsed_obj.optional_header.imagebase)
-                for entry in parsed_obj.get_export().entries:
-                    name_by_address[base + int(entry.address)] = entry.name
-            for address in exported:
-                name = name_by_address.get(address)
-                if name:
-                    exported_names[int(address)] = name
-    facts: list[dict[str, Any]] = []
     arch = ref.architecture
-    taken_names: set[str] = set()
-    if parsed_obj is not None and isinstance(parsed_obj, lief.ELF.Binary):
-        taken_names = _address_taken_functions(parsed_obj, metadata, disassembled)
+    exported: frozenset[int] = frozenset()
+    taken = AddressTaken()
+    if parsed_obj is not None and arch in LANDING_PAD_ARCHS:
+        exported = exported_function_addresses(parsed_obj)
+        try:
+            taken = address_taken_functions(parsed_obj, arch, disassembled, analyses)
+        except Exception as error:
+            LOG.warning(
+                f"The address-taken functions of {ref.path} could not be read: "
+                f"{type(error).__name__}: {error}"
+            )
+    facts: list[dict[str, Any]] = []
     guard_check = _guard_checker(analyses, disassembled, parsed_obj, ref.format, call_names)
     probe_helpers = {
         probe.target
@@ -1030,11 +1020,10 @@ def _mitigation_coverage_of(
             "not_determined": "no assessed function had disassembly to read",
             "functions_disassembled": len(disassembled),
         }
-    denominator_names = set(exported_names.values()) | taken_names
     block = summarize_coverage(
         facts,
-        exported_names=denominator_names,
-        address_taken=len(taken_names),
+        indirect_targets=exported | taken.addresses,
+        address_taken=taken.counts() if ref.format == "elf" else None,
         arch=arch,
         format=ref.format,
         array_facts_recovered=bool(debug_variables),
@@ -1116,95 +1105,6 @@ _PC_WRITE = re.compile(r"^(?:bxj?(?:[a-z]{2})?\s|(?:pop|ldm)\S*\s.*\bpc\b|\S+\s+
 def _may_return(line: str) -> bool:
     """Whether one line of disassembly leaves its routine other than by a call."""
     return line.split(" ", 1)[0] in _RETURNING_MNEMONICS or _PC_WRITE.match(line) is not None
-
-
-def _address_taken_functions(
-    parsed_obj: Any,
-    metadata: Mapping[str, Any],
-    disassembled: Mapping[int, Mapping[str, Any]],
-) -> set[str]:
-    """The functions whose addresses the binary's data references.
-
-    An absolute relocation whose addend, or whose symbol's value, lands
-    inside a known function's range takes that function's address: the
-    callback tables, the vtables and the initializer arrays. The
-    ranges come from the function list the parse recorded (byte sizes
-    included); a function without a size is bounded by the next known
-    start. Only ELF relocations are read; a binary whose relocation
-    sections are stripped gives an empty set, and the ratio's
-    denominator note says so.
-    """
-    ranges = []
-    entries = _function_entries(metadata)
-    if entries:
-        ordered = sorted(entries)
-        for index, (address, function) in enumerate(ordered):
-            size = int(function.get("size") or 0)
-            if not size:
-                size = (
-                    (ordered[index + 1][0] - address)
-                    if index + 1 < len(ordered)
-                    else 0
-                )
-            if size > 0:
-                ranges.append((address, address + size, str(function.get("name") or "")))
-    else:
-        ordered = sorted(start for start in disassembled if start)
-        for index, start in enumerate(ordered):
-            size = (ordered[index + 1] - start) if index + 1 < len(ordered) else 0
-            if size > 0:
-                name = str((disassembled.get(start) or {}).get("name") or "")
-                if name:
-                    ranges.append((start, start + size, name))
-    if not ranges:
-        return set()
-    taken: set[str] = set()
-    with contextlib.suppress(Exception):
-        candidates: list[int] = []
-        for reloc in parsed_obj.relocations:
-            addend = getattr(reloc, "addend", None)
-            if isinstance(addend, int) and addend:
-                candidates.append(addend)
-            symbol = getattr(reloc, "symbol", None)
-            value = int(getattr(symbol, "value", 0) or 0)
-            if value:
-                candidates.append(value)
-        for candidate in candidates:
-            for low, high, name in ranges:
-                if low <= candidate < high and name:
-                    taken.add(name)
-                    break
-    if not taken and not parsed_obj.is_pie:
-        # A position-fixed executable bakes the function addresses into
-        # its data bytes with no relocation to name them; the data
-        # sections are scanned for the 8-byte words the ranges start.
-        import struct
-
-        starts = {low: name for low, high, name in ranges}
-        with contextlib.suppress(Exception):
-            for section in parsed_obj.sections:
-                name = str(section.name or "")
-                if not name.startswith((".data", ".rodata", ".got")):
-                    continue
-                data = section.content.tobytes()
-                for index in range(0, len(data) - 7, 8):
-                    word = struct.unpack_from("<Q", data, index)[0]
-                    hit = starts.get(word)
-                    if hit:
-                        taken.add(hit)
-    return taken
-
-
-def _function_entries(metadata: Mapping[str, Any]) -> list[tuple[int, Mapping[str, Any]]]:
-    """(start, record) for every function the parse recorded."""
-    entries: list[tuple[int, Mapping[str, Any]]] = []
-    for entry in metadata.get("functions") or []:
-        address = entry.get("address")
-        if not address:
-            continue
-        with contextlib.suppress(ValueError):
-            entries.append((int(str(address), 16), entry))
-    return entries
 
 
 def _run_rules(selected: list[RegisteredRule], context: FunctionContext) -> list[Finding]:

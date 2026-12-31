@@ -168,6 +168,71 @@ def test_x86_cet_check_marks_the_gap_not_the_marked() -> None:
     assert "CHECK_X86_CET" not in _finding_ids(arm, "gcc-plain")
 
 
+ADDRESS_TAKEN = Path(__file__).parent / "data" / "elf-address-taken" / "x86_64"
+
+# Functions, functions with a landing pad, functions no direct branch reaches,
+# those of them with a landing pad, and the verdict. The landing pads of files
+# with symbols were counted with llvm-objdump and leave out the PLT.
+CET_CODE = [
+    ("gcc-pie-full", (True, True), (20, 13, 7, 6, True)),
+    # One unmarked object: the marking is gone and the landing pads are not.
+    ("gcc-mixed-full", (False, False), (21, 13, 8, 6, True)),
+    ("gcc-m32-pie-full", (False, False), (23, 10, 7, 6, True)),
+    # Built without landing pads. The start files carry five, and glibc 2.31
+    # adds __libc_csu_init and __libc_csu_fini, unnamed in a stripped file.
+    ("gcc-mixed-none", (False, False), (21, 5, 8, 0, False)),
+    ("glibc231-none-stripped", (False, False), (9, 7, 1, 0, False)),
+]
+
+
+@pytest.mark.needs_disassembler
+@pytest.mark.parametrize("name,marking,code", CET_CODE, ids=[row[0] for row in CET_CODE])
+def test_cet_marking_and_landing_pads_are_separate_facts(name, marking, code) -> None:
+    metadata = parse(str(ADDRESS_TAKEN / name), disassemble=True)
+    cet = metadata["memory_safety"]["cet"]
+    assert (cet["ibt"], cet["shstk"]) == marking
+    assert cet["instructions"] == {
+        "status": "measured",
+        "function_count": code[0],
+        "landing_pad_function_count": code[1],
+        "pointer_only_function_count": code[2],
+        "pointer_only_landing_pad_count": code[3],
+        "code_has_landing_pads": code[4],
+    }
+    # The property the diff reads stays the marking.
+    assert metadata["security_properties"]["cet_ibt"] is marking[0]
+
+
+def test_cet_instructions_are_not_determined_without_disassembly() -> None:
+    cet = parse(str(ADDRESS_TAKEN / "gcc-mixed-full"))["memory_safety"]["cet"]
+    assert cet["instructions"]["status"] == "not determined"
+    assert {v for k, v in cet["instructions"].items() if k != "status"} == {None}
+
+
+def _cet_title(path: str, disassemble: bool) -> str | None:
+    metadata = parse(path, disassemble=disassemble)
+    findings = run_checks(Path(path).name, metadata)
+    return next((f["title"] for f in findings if f["id"] == "CHECK_X86_CET"), None)
+
+
+@pytest.mark.needs_disassembler
+def test_cet_finding_tells_a_lost_marking_from_missing_landing_pads() -> None:
+    assert _cet_title(str(ADDRESS_TAKEN / "gcc-pie-full"), True) is None
+    lost = _cet_title(str(ADDRESS_TAKEN / "gcc-mixed-full"), True)
+    assert "13 of 21 functions start with a landing pad" in lost
+    assert "-Wl,-z,cet-report=error" in lost and "-fcf-protection" not in lost
+    missing = _cet_title(str(ADDRESS_TAKEN / "gcc-mixed-none"), True)
+    assert "5 of 21 functions start with a landing pad" in missing
+    assert "rebuild with -fcf-protection=full" in missing and "cet-report" not in missing
+    # Without disassembly nothing is said about the code.
+    unknown = _cet_title(str(ADDRESS_TAKEN / "gcc-mixed-full"), False)
+    assert "landing pad" not in unknown and "-fcf-protection=full" in unknown
+    # The kernel and glibc support neither feature for 32-bit code.
+    i386 = _cet_title(str(ADDRESS_TAKEN / "gcc-m32-pie-full"), False)
+    assert "neither feature for 32-bit x86 code" in i386
+    assert "32-bit" not in unknown
+
+
 def test_fortify_check_fires_only_when_unfortified() -> None:
     for name in ("gcc-fortify2", "gcc-fortify3", "gcc-static-fortify3", "gcc-fortify2-sized"):
         metadata = parse(fixture_path("x86_64", name))

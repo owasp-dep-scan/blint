@@ -101,7 +101,8 @@ def test_riscv_cfi_note_bits() -> None:
 def test_cet_fact_unchanged_for_x86() -> None:
     """The x86 reading is untouched by the new decoders."""
     metadata = parse(fixture("x86_64-kcfi"))
-    assert metadata["memory_safety"]["cet"] == {"ibt": False, "shstk": False}
+    cet = metadata["memory_safety"]["cet"]
+    assert (cet["ibt"], cet["shstk"]) == (False, False)
 
 
 # --- instruction evidence is not determined without --disassemble ---------

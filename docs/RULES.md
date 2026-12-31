@@ -115,6 +115,27 @@ or low when only an old platform default or some domains are the reason), and
 `exe_type` `dexbinary`, and only rules that list it in `exe_types` run there: a
 rule without `exe_types` reads native binary properties and is skipped.
 
+`CHECK_X86_CET` (low) reads `memory_safety.cet` and fires on x86 ELF files
+whose `.note.gnu.property` lacks the IBT or the SHSTK bit. The bits state that
+the code is compatible with a feature. They do not enable it, and the two
+features differ in what follows from them. Shadow stacks (SHSTK) are supported
+for 64-bit programs since Linux 6.6
+([shstk.rst](https://docs.kernel.org/arch/x86/shstk.html)), and glibc uses them
+for marked programs when its
+[`glibc.cpu.hwcaps=SHSTK` tunable](https://sourceware.org/glibc/manual/latest/html_node/Hardware-Capability-Tunables.html)
+is set, which it is not by default. Indirect branch tracking (IBT) protects
+only the kernel's own code: neither the mainline kernel nor glibc enables it
+for user-space programs, so its bit and the landing pads only prepare a program
+for a system that does. 32-bit x86 programs get neither feature.
+
+With `--disassemble` the finding also says whether the code carries landing
+pads. If it does and the IBT bit is missing, the compiler option is already in
+use and one input object lost the marking, because the linker keeps a bit only
+when every object carries it. `-Wl,-z,cet-report=error` makes
+[GNU ld](https://sourceware.org/binutils/docs/ld/Options.html) and lld name
+each such object. If it does not, the advice is to rebuild with
+`-fcf-protection=full`.
+
 Two related facts are properties, not rules. Mach-O reports typed allocation
 (`security_properties.typed_allocation`, from imports of Apple libmalloc's
 `_malloc_type_*` entry points, documented in Apple open source

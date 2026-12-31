@@ -7,10 +7,13 @@ comment beside each part.
 
 from __future__ import annotations
 
+import json
 import struct
+from pathlib import Path
 
 import pytest
 
+from blint.lib.binary import parse
 from blint.lib.cfg import build_function_cfg, not_modelled_cfg
 from blint.lib.memsafe.isa.model import Immediate, InstructionKind
 from blint.lib.memsafe.isa.structured import decode_function_bytes
@@ -369,3 +372,264 @@ class TestEntryAddedToARegister:
         cfg = build_function_cfg(records, 0x1000, memory=_words(0x1010, 0x1011))
         assert cfg["jump_tables"] == []
         assert [e["reason"] for e in cfg["unresolved_indirect_jumps"]] == ["index_not_bounded"]
+
+
+def _x86_absolute_switch(
+    before: str, after: str = "", *, jump: str = "ff24c500300000", flags: str = ""
+) -> tuple[list, _FakeMemory]:
+    """``before; flags; ja done; after; jmp [8*rax+0x3000]; ret; ret; ret; done: ret``.
+
+    The table has an entry for each of the three ``ret`` cases and nothing
+    behind them, so any other number of cases reads no table.
+    """
+    tail = bytes.fromhex(after + jump)
+    head = bytes.fromhex(before + flags) + bytes([0x77, len(tail) + 3])
+    cases = 0x1000 + len(head) + len(tail)
+    records = decode_function_bytes(
+        head + tail + b"\xc3" * 4, address=0x1000, arch_target="x86_64-unknown-linux-gnu"
+    )
+    return records, _FakeMemory({_TABLE: struct.pack("<3Q", cases, cases + 1, cases + 2)})
+
+
+_CMP_AL, _CMP_AH, _CMP_AX = "3c02", "80fc02", "6683f802"  # cmp al/ah/ax, 2
+_ZEXT_AL, _ZEXT_AH, _ZEXT_AX = "0fb6c0", "0fb6c4", "0fb7c0"  # movzx eax, al/ah/ax
+
+
+def _assert_three_cases(records, memory, table: str = "0x3000") -> None:
+    cfg = build_function_cfg(records, 0x1000, memory=memory)
+    assert [(t["address"], t["entries"]) for t in cfg["jump_tables"]] == [(table, 3)]
+    assert len([edge for edge in cfg["edges"] if edge["kind"] == "jump_table"]) == 3
+    assert cfg["unresolved_indirect_jumps"] == []
+
+
+def _assert_unresolved(records, memory, reason: str = "index_not_bounded") -> None:
+    cfg = build_function_cfg(records, 0x1000, memory=memory)
+    assert cfg["jump_tables"] == []
+    assert not [edge for edge in cfg["edges"] if edge["kind"] == "jump_table"]
+    assert [entry["reason"] for entry in cfg["unresolved_indirect_jumps"]] == [reason]
+    assert cfg["complete"] is False
+
+
+@needs_disassembler
+class TestNarrowBounds:
+    """A bound on an 8- or 16-bit register and the zero extension that follows it."""
+
+    @pytest.mark.parametrize(
+        "variant",
+        [
+            {"before": _CMP_AL, "after": _ZEXT_AL},
+            {"before": _CMP_AX, "after": _ZEXT_AX},
+            # The flags survive the extension, which comes before the branch.
+            {"before": _CMP_AL, "flags": _ZEXT_AL},
+            # movzx ecx, al; jmp [8*rcx+0x3000]
+            {"before": _CMP_AL, "after": "0fb6c8", "jump": "ff24cd00300000"},
+            # movzx ecx, al; mov eax, ecx
+            {"before": _CMP_AL, "after": "0fb6c8" "89c8"},
+            # A value of at most 2 in ax has the same value in al.
+            {"before": _CMP_AX, "after": _ZEXT_AL},
+            # movzx eax, byte [rdi]; cmp al, 2: the upper bits are zero already.
+            {"before": "0fb607" + _CMP_AL},
+            # cmp byte [rdi], 2; ja; movzx eax, byte [rdi]
+            {"before": "803f02", "after": "0fb607"},
+            # and al, 2; movzx eax, al
+            {"before": "2402" + _ZEXT_AL},
+            # movzx eax, al; mov rax, [8*rax+0x3000]; jmp rax
+            {"before": _CMP_AL, "after": _ZEXT_AL, "jump": "488b04c500300000" "ffe0"},
+        ],
+    )
+    def test_bound_carries_through_a_zero_extension(self, variant):
+        _assert_three_cases(*_x86_absolute_switch(**variant))
+
+    @pytest.mark.parametrize(
+        "variant",
+        [
+            {"before": _CMP_AL},  # rax keeps unknown bits above al
+            {"before": _CMP_AL, "after": _ZEXT_AH},
+            {"before": _CMP_AH, "after": _ZEXT_AL},
+            {"before": "80e402" + _ZEXT_AL},  # and ah, 2
+            {"before": _CMP_AL, "after": "88c8" + _ZEXT_AL},  # mov al, cl
+            {"before": _CMP_AX, "after": "88cc" + _ZEXT_AX},  # mov ah, cl
+            {"before": _CMP_AL, "after": "89c8" + _ZEXT_AL},  # mov eax, ecx
+            {"before": _CMP_AL, "after": _ZEXT_AL + "89c8"},
+            {"before": _CMP_AL, "after": "0fb6c3"},  # movzx eax, bl
+            {"before": _CMP_AL, "after": "0fbec0"},  # movsx eax, al
+            {"before": _CMP_AL, "after": _ZEXT_AX},  # the bound is too narrow
+            {"before": _CMP_AL, "after": "660fb6c0"},  # movzx ax, al
+            {"before": "663d2b01", "after": _ZEXT_AL},  # cmp ax, 299 allows any al
+            {"before": _CMP_AL, "after": "0fb607"},  # movzx eax, byte [rdi]
+            # cmp byte [rdi], 2; ja; mov [rsi], cl; movzx eax, byte [rdi]
+            {"before": "803f02", "after": "880e" "0fb607"},
+            {"before": "803f02", "after": "0fbe07"},  # movsx eax, byte [rdi]
+            # mov [rsp-8], ah; cmp byte [rsp-8], 2; ja; movzx eax, al
+            {"before": "886424f8" "807c24f802", "after": _ZEXT_AL},
+            # movbe [rsp-8], ax; cmp word [rsp-8], 2; ja; movzx eax, ax
+            {"before": "660f38f14424f8" "66837c24f802", "after": _ZEXT_AX},
+            {"before": "", "after": "0fb607"},  # an opcode fetch with no compare
+        ],
+    )
+    def test_look_alikes_bound_nothing(self, variant):
+        _assert_unresolved(*_x86_absolute_switch(**variant))
+
+    def test_shift_of_a_byte_register_scales_no_whole_register(self):
+        # lea rdx, [rip+0x1ff9]; cmp al, 2; ja; shl al, 3; mov rax, [rdx+rax]; jmp rax
+        records, memory = _x86_absolute_switch(
+            "488d15f91f0000" + _CMP_AL, "c0e003", jump="488b0402" "ffe0"
+        )
+        _assert_unresolved(records, memory, "table_form_not_read")
+
+    def test_path_that_skips_the_compare(self):
+        # test edi, edi; je extend; cmp al, 2; ja done; extend: movzx eax, al
+        _assert_unresolved(*_x86_absolute_switch("85ff" "7404" + _CMP_AL, _ZEXT_AL))
+
+
+@needs_disassembler
+class TestAbsoluteTables:
+    """``jmp [8*index + table]`` with the address of the table in the displacement."""
+
+    _CMP_EAX = "83f802"
+
+    @pytest.mark.parametrize("prefix", ["", "3e", "2e"])  # none, ds or notrack, cs
+    def test_segments_without_a_base(self, prefix):
+        records, memory = _x86_absolute_switch(
+            self._CMP_EAX, "89c0", jump=prefix + "ff24c500300000"
+        )
+        _assert_three_cases(records, memory)
+
+    @pytest.mark.parametrize("prefix", ["64", "65"])  # fs, gs
+    def test_segments_with_a_base(self, prefix):
+        records, memory = _x86_absolute_switch(
+            self._CMP_EAX, "89c0", jump=prefix + "ff24c500300000"
+        )
+        _assert_unresolved(records, memory, "table_form_not_read")
+
+    def test_notrack_interpreter_dispatch_stays_unresolved(self):
+        # movzx eax, byte [rdi]; notrack jmp [8*rax+0x3000]
+        records = decode_function_bytes(
+            bytes.fromhex("0fb607" "3eff24c500300000" "c3c3"),
+            address=0x1000,
+            arch_target="x86_64-unknown-linux-gnu",
+        )
+        _assert_unresolved(records, _FakeMemory({_TABLE: struct.pack("<2Q", 0x100B, 0x100C)}))
+
+    @pytest.mark.parametrize("prefix,resolved", [("3e", True), ("65", False)])
+    def test_i386_segments(self, prefix, resolved):
+        # cmp eax, 1; ja done; jmp [4*eax+0x3000]; ret; ret; done: ret
+        records = _i386_records("83f801" "770a" + prefix + "ff248500300000" "c3c3c3")
+        cfg = build_function_cfg(records, 0x1000, memory=_words(0x100D, 0x100E))
+        assert len(cfg["jump_tables"]) == resolved
+
+
+def _a64_switch(first: str, second: str) -> tuple[list, _FakeMemory]:
+    """``first; cmp w8, #2; b.hi done; second; adrp x9, 0x3000; ldr; br x8; ret...``."""
+    code = bytes.fromhex(
+        first + "1f090071" "28010054" + second + "090000d0" "297968f8" "20011fd6" + "c0035fd6" * 4
+    )
+    records = decode_function_bytes(code, address=0x1000, arch_target="aarch64-linux-gnu")
+    return records, _FakeMemory({_TABLE: struct.pack("<3Q", 0x101C, 0x1020, 0x1024)})
+
+
+def _arm_switch(second: str) -> tuple[list, _FakeMemory]:
+    """``uxtb r3, r0; cmp r3, #2; bhi done; second; ldr pc, [pc, r0, lsl #2]; bx lr...``."""
+    code = bytes.fromhex(
+        "7030efe6" "020053e3" "0400008a" + second + "00f19fe7" + "1eff2fe1" * 4
+    )
+    records = decode_function_bytes(
+        code, address=0x1000, arch_target="armv7-unknown-linux-gnueabihf", mode="arm"
+    )
+    return records, _FakeMemory({0x1018: struct.pack("<3I", 0x1014, 0x1018, 0x101C)})
+
+
+@needs_disassembler
+class TestArmExtensions:
+    @pytest.mark.parametrize(
+        "first,second",
+        [
+            ("081c0012", "081c4092"),  # and w8, w0, #0xff; and x8, x0, #0xff
+            ("081c0053", "081c0053"),  # uxtb w8, w0, twice
+            ("083c0053", "083c0053"),  # uxth w8, w0, twice
+            ("083c0853", "083c48d3"),  # ubfx w8, w0, #8, #8; ubfx x8, x0, #8, #8
+        ],
+    )
+    def test_aarch64_second_copy_of_the_compared_field(self, first, second):
+        _assert_three_cases(*_a64_switch(first, second))
+
+    @pytest.mark.parametrize(
+        "second",
+        [
+            "083c0053",  # uxth w8, w0 keeps more bits than were compared
+            "083c48d3",  # ubfx x8, x0, #8, #8 is another byte
+            "081c4093",  # sxtb x8, w0
+        ],
+    )
+    def test_aarch64_other_fields(self, second):
+        _assert_unresolved(*_a64_switch("081c0053", second))
+
+    def test_aarch64_field_of_an_overwritten_register(self):
+        # uxtb w8, w0; cmp; b.hi; mov w0, w1; uxtb w8, w0. The branch
+        # skips one instruction more.
+        records, _memory = _a64_switch("081c0053", "e003012a" "081c0053")
+        memory = _FakeMemory({_TABLE: struct.pack("<3Q", 0x1020, 0x1024, 0x1028)})
+        _assert_unresolved(records, memory)
+
+    def test_arm32_second_copy_of_the_compared_byte(self):
+        _assert_three_cases(*_arm_switch("7000efe6"), table="0x1018")  # uxtb r0, r0
+
+    @pytest.mark.parametrize(
+        "second",
+        [
+            "7004efe6",  # uxtb r0, r0, ror #8
+            "7000ffe6",  # uxth r0, r0
+            "7000afe6",  # sxtb r0, r0
+            "7000ef16",  # uxtbne r0, r0
+        ],
+    )
+    def test_arm32_other_fields(self, second):
+        _assert_unresolved(*_arm_switch(second))
+
+
+_TABLE_FIXTURES = Path(__file__).parent / "data" / "cfg-jump-tables"
+_TABLE_TRUTH = json.loads((_TABLE_FIXTURES / "truth.json").read_text(encoding="utf-8"))
+# The switch of ``sw_loop`` loads its table ahead of the loop. GCC keeps the
+# address in r9, which the call in the loop may change under the ABI, and the
+# byte table that Clang addresses through x22 has an index without a scale,
+# which starts no search for the base.
+_BASE_NOT_PROVEN = {"x86_64-gcc-Os-pie": {"0xe55"}, "aarch64-clang-Os-pie": {"0x12e0"}}
+
+
+@needs_disassembler
+class TestCompiledSwitches:
+    """The tables of whole programs against the compiler's own assembly output.
+
+    ``truth.json`` is derived from the assembly and the linker's symbols
+    (see the README beside it), never from blint.
+    """
+
+    @pytest.mark.parametrize("name", sorted(_TABLE_TRUTH))
+    def test_every_bounded_switch_and_nothing_else(self, name):
+        metadata = parse(str(_TABLE_FIXTURES / "bin" / name), disassemble=True)
+        found, unresolved = {}, {}
+        for function in metadata["disassembled_functions"].values():
+            cfg = function["cfg"]
+            unresolved |= {e["at"]: e["reason"] for e in cfg["unresolved_indirect_jumps"]}
+            for table in cfg["jump_tables"]:
+                at = int(table["at"], 16)
+                source = next(
+                    number
+                    for number, block in enumerate(cfg["blocks"])
+                    if int(block["start"], 16) <= at < int(block["end"], 16)
+                )
+                targets = {
+                    cfg["blocks"][edge["dst"]]["start"]
+                    for edge in cfg["edges"]
+                    if edge["src"] == source and edge["kind"] == "jump_table"
+                }
+                found[table["at"]] = (table["address"], table["entries"], table["width"], targets)
+        expected = {
+            jump["at"]: (jump["address"], jump["entries"], jump["width"], set(jump["targets"]))
+            for jump in _TABLE_TRUTH[name]
+            if jump["bounded"] and jump["at"] not in _BASE_NOT_PROVEN.get(name, ())
+        }
+        assert found == expected
+        assert set(unresolved) == {
+            jump["at"] for jump in _TABLE_TRUTH[name] if jump["at"] not in expected
+        }

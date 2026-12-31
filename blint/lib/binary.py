@@ -1647,11 +1647,11 @@ def parse(
                 # only defines locally is evidence the call naming now
                 # provides.
                 refresh_elf_fortify_with_calls(metadata, parsed_obj)
-                # The instruction half of the branch-protection, RISC-V CFI
+                # The instruction half of the CET, branch-protection, RISC-V CFI
                 # and kCFI facts: measured counts replace the "not
                 # determined" placeholder once disassembly produced the
                 # functions (see attach_cfi_instruction_evidence).
-                attach_cfi_instruction_evidence(metadata)
+                attach_cfi_instruction_evidence(metadata, parsed_obj)
             if isinstance(parsed_obj, lief.PE.Binary) and metadata.get("pre_main_execution"):
                 # W1.4: with disassembly available, the pre-main summary
                 # refreshes so the anti-debug reachability fact can read the
