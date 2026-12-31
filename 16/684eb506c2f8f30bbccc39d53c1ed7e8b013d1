@@ -1,0 +1,44 @@
+blint/lib/binary_common.py
+  s_e9399d418be8b3::t_bff2191c0f0db4 16,806-810,896-902,1066-1127,1137-1141,1143-1145,1147,1156,1160-1166,1183-1188,1190-1198,1202-1212
+docs/METADATA.md
+  s_e9399d418be8b3::t_bff2191c0f0db4 1072,1074-1075,1079-1099,1106
+docs/CUSTOM_PROPERTIES.md
+  s_e9399d418be8b3::t_bff2191c0f0db4 117-139
+tests/test_go_replace.py
+  s_e9399d418be8b3::t_bff2191c0f0db4 1-245
+tests/test_dotnet_bundle.py
+  s_e9399d418be8b3::t_bff2191c0f0db4 1-302
+blint/lib/pe_dotnet_shape.py
+  s_e9399d418be8b3::t_bff2191c0f0db4 60,63,66-69,125-135,137-142,144-145,160,170,177,208-209,228-232,238,243-244,251-320,439-444,504-510,514,517,520-577
+blint/lib/binary_macho.py
+  s_e9399d418be8b3::t_bff2191c0f0db4 33,77,676
+blint/lib/binary_elf.py
+  s_e9399d418be8b3::t_bff2191c0f0db4 27,108,1733-1738
+blint/lib/binary_pe.py
+  s_e9399d418be8b3::t_bff2191c0f0db4 26,57,1706-1718
+tests/native_image_fixtures.py
+  s_e9399d418be8b3::t_bff2191c0f0db4 1-244
+tests/test_binary.py
+  s_e9399d418be8b3::t_bff2191c0f0db4 9,45,3132-3145,3186-3203,3310-3354,3387,3447-3475,3498-3503,3626-3632,3680,3693-3697
+blint/lib/sbom.py
+  s_e9399d418be8b3::t_bff2191c0f0db4 54,57-61,2016-2020,3536-3550,3582,3597-3600,3603-3604,3631-3777,3782-3788,3795-3834,3837-3850
+blint/lib/cache.py
+  s_e9399d418be8b3::t_bff2191c0f0db4 112-117,120,123
+  s_e9399d418be8b3::t_e25815487713b1 129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "16684eb506c2f8f30bbccc39d53c1ed7e8b013d1",
+  "prompts": {},
+  "sessions": {
+    "s_e9399d418be8b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b93c261f-e57e-4291-b7a9-40f9a61003f5",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
