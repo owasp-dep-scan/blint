@@ -22,7 +22,7 @@ count and the unprotected risky functions by name:
   per function, and indirect-call hints never count.
 - ``landing_pads``: functions that start with ``endbr64``, ``endbr32``,
   ``bti`` or RISC-V ``lpad``, out of the exported and address-taken
-  functions.
+  functions (see ``address_taken.py``).
 - ``return_protection``: non-leaf functions with a PAC sign and
   authenticate pair, an ``x18`` shadow-call-stack slot, or PowerPC
   ``hashst``/``hashchk``, out of the non-leaf functions.
@@ -49,7 +49,7 @@ denominator.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from contextlib import suppress
 from typing import Any
 
@@ -449,6 +449,7 @@ def coverage_for_function(
 
     return {
         "name": name,
+        "address": start,
         "crt_glue": is_crt_glue(name, format),
         "canary_protected": canary_protected,
         "canary_risky": canary_risky,
@@ -464,7 +465,7 @@ def coverage_for_function(
     }
 
 
-_LANDING_PAD_ARCHS = frozenset({"x86_64", "i386", "aarch64", "riscv64", "riscv32"})
+LANDING_PAD_ARCHS = frozenset({"x86_64", "i386", "aarch64", "riscv64", "riscv32"})
 _RETURN_PROTECTION_ARCHS = frozenset({"aarch64", "ppc64le", "ppc64", "ppc"})
 
 
@@ -484,18 +485,20 @@ def _not_applicable(reason: str) -> dict[str, Any]:
 def summarize_coverage(
     functions: list[dict[str, Any]],
     *,
-    exported_names: set[str],
-    address_taken: int,
+    indirect_targets: Collection[int],
+    address_taken: Mapping[str, int] | None = None,
     arch: str = "",
     format: str = "",
     array_facts_recovered: bool = True,
 ) -> dict[str, Any]:
     """The six per-binary ratios from the per-function facts.
 
-    ``exported_names`` are the exported function names;
-    ``address_taken`` is the count of functions whose address the data
-    sections reference, when the binary's relocations gave them. A
-    function neither list names is outside the landing-pad denominator.
+    ``indirect_targets`` are the starts of the exported and the
+    address-taken functions. A function that is neither is outside the
+    landing-pad denominator, because compilers leave the landing pad out
+    of a function that is only called directly. ``address_taken`` holds
+    the number of address-taken functions and where their addresses were
+    found (``AddressTaken.counts``).
     C runtime glue functions are left out of every count. A ratio the
     architecture or format cannot have is ``not_applicable`` with
     ``None`` counts, and one with nothing to count is ``no_candidates``.
@@ -527,13 +530,17 @@ def summarize_coverage(
         ratios["landing_pads"] = _not_applicable(
             "an unlinked object exports no functions; the linked image does"
         )
-    elif arch in _LANDING_PAD_ARCHS:
-        pad_denominator = [f for f in functions if f["name"] in exported_names]
+    elif arch in LANDING_PAD_ARCHS:
+        pad_denominator = [f for f in functions if f["address"] in indirect_targets]
         pad_protected = [f for f in pad_denominator if f["landing_pad"]]
         ratios["landing_pads"] = _ratio(pad_protected, pad_denominator)
         ratios["landing_pads"]["denominator_note"] = (
-            "exported and address-taken functions" if address_taken else "exported functions"
+            "exported and address-taken functions"
+            if address_taken and address_taken["functions"]
+            else "exported functions"
         )
+        if address_taken is not None:
+            ratios["landing_pads"]["address_taken"] = dict(address_taken)
     else:
         ratios["landing_pads"] = _not_applicable(
             f"{arch or 'this architecture'} has no landing-pad instruction"
@@ -571,12 +578,10 @@ def summarize_coverage(
 
 def _ratio(protected: list[dict[str, Any]], denominator: list[dict[str, Any]]) -> dict[str, Any]:
     """One ratio: the counts and the unprotected risky functions."""
-    protected_names = {f["name"] for f in protected}
-    unprotected = [
-        str(f["name"])
-        for f in denominator
-        if f["name"] and f["name"] not in protected_names
-    ]
+    # Two static functions of different source files can share a name, so the
+    # facts are told apart by identity.
+    covered = {id(f) for f in protected}
+    unprotected = [str(f["name"]) for f in denominator if f["name"] and id(f) not in covered]
     return {
         "state": "measured" if denominator else "no_candidates",
         "protected": len(protected),

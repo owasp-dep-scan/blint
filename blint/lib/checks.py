@@ -1817,13 +1817,22 @@ def check_pnp_privileged_component(
 def check_x86_cet(f: str, metadata: dict[str, Any], rule_obj: dict[str, Any]) -> bool | str:
     """x86 ELF without CET marking.
 
-    IBT and SHSTK are opt-in per binary: the loader enables them only when
-    .note.gnu.property carries GNU_PROPERTY_X86_FEATURE_1_AND, so a missing
-    note or missing bits is the binary's own choice, not a parser gap.
-    Relocatable objects are not loaded as they are, and Android's bionic
-    loader has no CET support, so neither is in scope. Severity is low
-    because the flag is off by default in most toolchains: this is a
-    posture fact like BTI/PAC, not a defect.
+    The bits of GNU_PROPERTY_X86_FEATURE_1_AND in .note.gnu.property say
+    that every object in the binary is compatible with a feature. The two
+    features have a different standing on Linux. Shadow stacks (SHSTK) work
+    for 64-bit programs since Linux 6.6, and glibc turns them on for a marked
+    program when its glibc.cpu.hwcaps=SHSTK tunable asks for it. IBT is
+    enabled for user-space code by neither the mainline kernel nor glibc,
+    and 32-bit x86 code gets neither feature.
+
+    The linker keeps a bit only when every input object carries it. When the
+    disassembly shows landing pads in a binary without the IBT bit, the
+    compiler flag is already in use and one object lost the marking, so the
+    advice is to find that object rather than to add the flag.
+
+    Relocatable objects are not loaded as they are, and Android's bionic has
+    no CET support, so neither is in scope. Severity is low because a missing
+    bit is a compatibility statement the binary does not make, not a defect.
     """
     memory_safety = metadata.get("memory_safety")
     if not isinstance(memory_safety, dict) or not isinstance(memory_safety.get("cet"), dict):
@@ -1840,7 +1849,26 @@ def check_x86_cet(f: str, metadata: dict[str, Any], rule_obj: dict[str, Any]) ->
     ]
     if not missing:
         return True
-    return f"{', '.join(missing)} not marked in .note.gnu.property; rebuild with -fcf-protection=full"
+    result = f"{', '.join(missing)} not marked in .note.gnu.property"
+    code = cet.get("instructions") or {}
+    counts = (
+        f"{code.get('landing_pad_function_count')} of {code.get('function_count')} "
+        "functions start with a landing pad"
+    )
+    if "IBT" in missing and code.get("code_has_landing_pads"):
+        result += (
+            f", although {counts}; the linker drops the marking when one input object "
+            "lacks it, and -Wl,-z,cet-report=error names each such object"
+        )
+    elif "IBT" in missing and code.get("status") == "measured":
+        result += (
+            f", and {counts}, too few for code built with them; rebuild with -fcf-protection=full"
+        )
+    else:
+        result += "; rebuild with -fcf-protection=full"
+    if str(metadata.get("machine_type") or "").upper() == "I386":
+        result += "; Linux and glibc enable neither feature for 32-bit x86 code"
+    return result
 
 
 def check_stack_clash(f: str, metadata: dict[str, Any], rule_obj: dict[str, Any]) -> bool | str:

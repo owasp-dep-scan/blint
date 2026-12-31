@@ -11,6 +11,7 @@ import os
 import re
 import struct
 import warnings
+from collections.abc import Iterable, Mapping
 
 import lief
 
@@ -744,9 +745,17 @@ def _decode_x86_cet(parsed_obj: lief.ELF.Binary) -> dict:
 
     ``-fcf-protection=full`` makes the linker record
     GNU_PROPERTY_X86_FEATURE_1_AND with both bits; ``=none`` leaves the
-    note without them or drops it entirely, and either way the loader
-    enables nothing, so "note absent" and "bits absent" both report false
-    rather than unknown.
+    note without them or drops it entirely. Both leave the binary unmarked,
+    so "note absent" and "bits absent" both report false rather than
+    unknown.
+
+    A bit is a statement of compatibility and enables nothing by itself.
+    Linux supports user-space shadow stacks for 64-bit programs only (6.6
+    and later, Documentation/arch/x86/shstk.rst), and the C library has to
+    ask for them: glibc does so for a marked program when the
+    ``glibc.cpu.hwcaps=SHSTK`` tunable is set. Neither the mainline kernel
+    nor glibc enables IBT for user-space code, and neither enables anything
+    for i386 code.
     """
     ibt = False
     shstk = False
@@ -921,7 +930,7 @@ def parse_memory_safety(parsed_obj: lief.ELF.Binary, metadata: dict) -> dict:
     their absence of evidence. The stack-clash fact joins this block only
     under ``--disassemble`` (see ``parse_stack_clash_protection``).
 
-    The branch-protection, RISC-V CFI and kCFI facts report their note
+    The CET, branch-protection, RISC-V CFI and kCFI facts report their note
     and their instruction evidence separately, because one can exist
     without the other: an executable whose C library start files carry no
     property note still runs guarded instructions, and a forced note says
@@ -956,7 +965,10 @@ def parse_memory_safety(parsed_obj: lief.ELF.Binary, metadata: dict) -> dict:
     }
     machine = str(metadata.get("machine_type") or "").upper()
     if machine in _X86_MACHINE_TYPES:
-        facts["cet"] = _decode_x86_cet(parsed_obj)
+        facts["cet"] = {
+            **_decode_x86_cet(parsed_obj),
+            "instructions": _undetermined_x86_cet_instructions(),
+        }
     # GNU property entries are padded to the ELF class's word size.
     note_align = 4 if metadata.get("class") == "ELF32" else 8
     # Branch-protection note facts for every ELF of the architecture that
@@ -1426,6 +1438,212 @@ def parse_kcfi_checks(metadata: dict) -> dict:
     }
 
 
+_X86_LANDING_PAD_MNEMONICS = frozenset({"endbr64", "endbr32"})
+# What stands before the jump in crtbegin.o's frame_dummy: a landing pad,
+# padding, and the frame setup of builds that keep the frame pointer.
+_FRAME_DUMMY_PROLOGUE = frozenset(
+    {"endbr64", "endbr32", "bti", "hint", "lpad", "auipc", "nop", "push", "mov", "pop"}
+)
+
+
+def _sections_named(
+    parsed_obj: lief.ELF.Binary, names: tuple[str, ...]
+) -> list[tuple[int, int]]:
+    """The address ranges of the sections with these names, ``.plt.sec`` for ``.plt``
+    included."""
+    prefixes = tuple(f"{name}." for name in names)
+    return [
+        (int(section.virtual_address), int(section.virtual_address) + int(section.size))
+        for section in parsed_obj.sections
+        if section.virtual_address
+        and (str(section.name) in names or str(section.name).startswith(prefixes))
+    ]
+
+
+def linker_stubs(parsed_obj: lief.ELF.Binary, starts: Iterable[int]) -> frozenset[int]:
+    """Those of ``starts`` that lie in a PLT section, which the linker writes."""
+    spans = _sections_named(parsed_obj, (".plt", ".iplt"))
+    return frozenset(s for s in starts if any(low <= s < high for low, high in spans))
+
+
+def _pointer_slots(parsed_obj: lief.ELF.Binary, slots: list[int]) -> dict[int, int]:
+    """The addresses that the pointer-sized words at ``slots`` hold once loaded."""
+    width = 8 if parsed_obj.header.identity_class == lief.ELF.Header.CLASS.ELF64 else 4
+    found: dict[int, int] = {}
+    for slot in slots:
+        with contextlib.suppress(Exception):
+            word = bytes(parsed_obj.get_content_from_virtual_address(slot, width))
+            if len(word) == width and (value := int.from_bytes(word, "little")):
+                found[slot] = value
+    wanted = set(slots)
+    with contextlib.suppress(Exception):
+        for relocation in parsed_obj.dynamic_relocations:
+            slot = int(relocation.address)
+            if slot not in wanted:
+                continue
+            value = int(relocation.addend) + (
+                int(relocation.symbol.value) if relocation.has_symbol else 0
+            )
+            if value:
+                found[slot] = value
+    return found
+
+
+# How _start hands __libc_start_main the constructor and destructor walkers:
+# in rcx and r8, position-independent or not.
+_START_ARGUMENT_RE = re.compile(rf"^(?:lea (?:rcx|r8), \[rip ([+-]) ({_IMM})\]|mov (?:rcx|r8), ({_IMM}))$")
+
+
+def _startup_arguments(entry: int, record: Mapping) -> set[int]:
+    """The addresses an x86-64 ``_start`` passes in ``rcx`` and ``r8``."""
+    lines = str(record.get("assembly") or "").split("\n")
+    lengths = record.get("instruction_lengths") or []
+    found = set()
+    end = entry
+    for line, length in zip(lines, lengths, strict=False):
+        end += length
+        if match := _START_ARGUMENT_RE.match(line):
+            sign, distance, absolute = match.groups()
+            if absolute is not None:
+                found.add(int(absolute, 0))
+            else:
+                found.add(end + int(f"{sign}{distance}", 0))
+    return found
+
+
+def toolchain_functions(
+    parsed_obj: lief.ELF.Binary, records: Mapping[int, Mapping]
+) -> frozenset[int]:
+    """The functions that the linker and the C runtime start files add, by address.
+
+    A stripped file does not name them, so they are read from their place:
+    the PLT, ``.init`` and ``.fini`` sections, the entry point, and the first
+    entries of ``.init_array`` and ``.fini_array``. crtbegin.o is linked before
+    the program's own objects, which makes ``frame_dummy`` and
+    ``__do_global_dtors_aux`` those first entries. A program linked without
+    crtbegin.o has a constructor of its own there, so the entries count only
+    when the first one is ``frame_dummy``, which does nothing but jump to
+    ``register_tm_clones``. Programs linked with a glibc older than 2.34 also
+    contain ``__libc_csu_init`` and ``__libc_csu_fini``, which an x86-64
+    ``_start`` passes on in registers.
+
+    ``records`` maps the start of each disassembled function to its record.
+    """
+    entry = int(parsed_obj.entrypoint)
+    found = {entry, *linker_stubs(parsed_obj, records)}
+    if parsed_obj.header.machine_type == lief.ELF.ARCH.X86_64 and entry in records:
+        found |= _startup_arguments(entry, records[entry])
+    spans = _sections_named(parsed_obj, (".init", ".fini"))
+    found.update(s for s in records if any(low <= s < high for low, high in spans))
+    arrays = {
+        str(section.name): int(section.virtual_address)
+        for section in parsed_obj.sections
+        if section.virtual_address and str(section.name) in (".init_array", ".fini_array")
+    }
+    pointers = _pointer_slots(parsed_obj, list(arrays.values()))
+    constructor = pointers.get(arrays.get(".init_array", 0))
+    if constructor is not None:
+        # In a stripped file the listing can run on into the next function.
+        assembly = str(records.get(constructor, {}).get("assembly") or "")
+        first = next(
+            (
+                mnemonic
+                for mnemonic, _operands in _instruction_lines(assembly)
+                if mnemonic not in _FRAME_DUMMY_PROLOGUE
+            ),
+            "",
+        )
+        if first in ("jmp", "b", "j"):
+            found.add(constructor)
+            if destructor := pointers.get(arrays.get(".fini_array", 0)):
+                found.add(destructor)
+    return frozenset(found)
+
+
+def _x86_branch_targets(start: int, record: dict) -> set[int]:
+    """The addresses outside the function that its direct calls and jumps name.
+
+    nyxstone prints a branch operand as the distance from the end of the
+    instruction, so the target follows from the instruction lengths.
+    """
+    lines = str(record["assembly"]).split("\n")
+    lengths = record.get("instruction_lengths") or []
+    if len(lines) != len(lengths):
+        return set()
+    targets = set()
+    end = start
+    for line, length in zip(lines, lengths, strict=True):
+        end += length
+        if line.startswith(("j", "call")):
+            with contextlib.suppress(ValueError, IndexError):
+                targets.add(end + int(line.split(" ", 1)[1], 0))
+    return {target for target in targets if not start <= target < end}
+
+
+def parse_x86_cet_instructions(metadata: dict, parsed_obj: lief.ELF.Binary | None = None) -> dict:
+    """Landing pads over the disassembled x86 functions.
+
+    ``landing_pad_function_count`` counts the functions that start with
+    ``endbr64`` or ``endbr32``, and ``function_count`` all of them. The PLT is
+    in neither, because it follows a linker option. One of them says little about the build: the C
+    runtime start files and the static part of glibc carry landing pads in a
+    program built with ``-fcf-protection=none`` as well. A compiler that emits
+    landing pads leaves them out of functions whose address is never taken,
+    so their share of all functions says little either.
+
+    ``code_has_landing_pads`` therefore looks at the functions that no direct
+    call or jump reaches, without those of the start files. Such a function is
+    entered through a pointer or not at all, and a build with landing pads
+    gives it one. More than half of these must start with a landing pad. In
+    ``-fcf-protection=none`` code the functions with landing pads come from
+    ``libc_nonshared.a`` and are called directly, so they are not among them.
+    """
+    from blint.lib.memsafe.coverage import is_crt_glue
+
+    records: dict[int, dict] = {}
+    for record in (metadata.get("disassembled_functions") or {}).values():
+        if isinstance(record, dict) and record.get("assembly"):
+            with contextlib.suppress(TypeError, ValueError):
+                records[int(str(record.get("address")), 16)] = record
+    reached: set[int] = set()
+    for start, record in records.items():
+        reached |= _x86_branch_targets(start, record)
+    if parsed_obj is not None:
+        for start in linker_stubs(parsed_obj, records):
+            del records[start]
+    if not records:
+        return _undetermined_x86_cet_instructions()
+    marked = {
+        start
+        for start, record in records.items()
+        if str(record["assembly"]).split(maxsplit=1)[0] in _X86_LANDING_PAD_MNEMONICS
+    }
+    excluded = {start for start, r in records.items() if is_crt_glue(str(r.get("name") or ""))}
+    if parsed_obj is not None:
+        excluded |= toolchain_functions(parsed_obj, records)
+    pointer_only = records.keys() - reached - excluded
+    return {
+        "status": "measured",
+        "function_count": len(records),
+        "landing_pad_function_count": len(marked),
+        "pointer_only_function_count": len(pointer_only),
+        "pointer_only_landing_pad_count": len(pointer_only & marked),
+        "code_has_landing_pads": 2 * len(pointer_only & marked) > len(pointer_only),
+    }
+
+
+def _undetermined_x86_cet_instructions() -> dict:
+    """The instruction half of the x86 CET fact before disassembly."""
+    return {
+        "status": "not determined",
+        "function_count": None,
+        "landing_pad_function_count": None,
+        "pointer_only_function_count": None,
+        "pointer_only_landing_pad_count": None,
+        "code_has_landing_pads": None,
+    }
+
+
 def _undetermined_branch_protection_instructions() -> dict:
     """The instruction half of the branch-protection fact before disassembly."""
     return {
@@ -1445,7 +1663,9 @@ def _undetermined_riscv_cfi_instructions() -> dict:
     }
 
 
-def attach_cfi_instruction_evidence(metadata: dict) -> None:
+def attach_cfi_instruction_evidence(
+    metadata: dict, parsed_obj: lief.ELF.Binary | None = None
+) -> None:
     """Fills the instruction half of the CFI facts after --disassemble.
 
     The note and the instruction stream are separate evidence: one object
@@ -1453,7 +1673,8 @@ def attach_cfi_instruction_evidence(metadata: dict) -> None:
     whose note was ANDed away, and a forced note says nothing about the
     code. This only ever runs where disassembly produced functions, so the
     "not determined" placeholder set by parse_memory_safety is replaced
-    with measured counts.
+    with measured counts. ``parsed_obj`` locates the start files' functions
+    in a stripped x86 file.
     """
     facts = metadata.get("memory_safety")
     if not isinstance(facts, dict) or not metadata.get("disassembled_functions"):
@@ -1463,6 +1684,8 @@ def attach_cfi_instruction_evidence(metadata: dict) -> None:
         facts["branch_protection"]["instructions"] = parse_branch_protection_instructions(metadata)
     elif machine == "RISCV" and "riscv_cfi" in facts:
         facts["riscv_cfi"]["instructions"] = parse_riscv_cfi_instructions(metadata)
+    elif machine in _X86_MACHINE_TYPES and "cet" in facts:
+        facts["cet"]["instructions"] = parse_x86_cet_instructions(metadata, parsed_obj)
     if machine in _KCFI_MACHINE_TYPES and "kcfi" in facts:
         facts["kcfi"] = parse_kcfi_checks(metadata)
 

@@ -126,7 +126,9 @@ from blint.logger import LOG
 #     files, call_site_arguments with the operand of an absolute lea. On x86-64,
 #     call_site_arguments with the operand of a movabs. On every format,
 #     decode_limit_reached for functions that are too long.
-CACHE_SCHEMA_VERSION = 21
+#
+# 22: memory_safety.cet.instructions on x86 ELF files.
+CACHE_SCHEMA_VERSION = 22
 DEFAULT_MAX_CACHE_BYTES = 1024 * 1024 * 1024
 # Parse results without a recognized binary_type are not stored: an
 # unrecognized file parses to near-nothing in microseconds, and caching that

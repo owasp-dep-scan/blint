@@ -233,15 +233,31 @@
     # native code inside managed images was never checked either (their
     # exe_type was PE32/PE64), so no file that existed before loses a check.
 - id: CHECK_X86_CET
-  title: x86 binary without CET control-flow protection
+  title: x86 binary without the CET compatibility marking
   description: |
-    Intel CET (Control-flow Enforcement Technology) has two parts the loader
-    only enables when the binary asks for them in `.note.gnu.property`:
-    IBT (indirect branch tracking, `endbr64` at every indirect target) and
-    SHSTK (the return-address shadow stack). A binary without the
-    GNU_PROPERTY_X86_FEATURE_1_AND marking gets neither, and when it is
-    loaded into a process it also forces the loader to disable CET for the
-    whole process. Rebuild with `-fcf-protection=full` (both GCC and Clang).
+    Intel CET (Control-flow Enforcement Technology) has two parts, and a binary
+    states in `.note.gnu.property` (GNU_PROPERTY_X86_FEATURE_1_AND) which of
+    them all of its code is compatible with. The marking enables nothing by
+    itself.
+    SHSTK is the shadow stack, a second copy of the return addresses that the
+    processor checks on return. Linux supports it for 64-bit programs since
+    6.6. glibc turns it on when the processor and kernel support it, the
+    `glibc.cpu.hwcaps=SHSTK` tunable is set (it is off by default) and the
+    program is marked. By default an unmarked library loaded at startup then
+    turns the shadow stack off for the process, and loading one with dlopen
+    fails.
+    IBT is indirect branch tracking, which requires `endbr64` or `endbr32` at
+    every target of an indirect call or jump. The mainline kernel uses it for
+    its own code only and glibc never enables it, so no user-space program is
+    protected by it today. The marking and the landing pads keep a program
+    ready for a system that does.
+    32-bit x86 code gets neither feature from Linux or glibc.
+    Both GCC and Clang mark objects built with `-fcf-protection=full`. The
+    linker keeps a bit only when every input object carries it, so a single
+    object, often hand-written assembly or an old static library, removes it
+    from the whole binary. `-Wl,-z,cet-report=error` (GNU ld and lld) names
+    such objects. With `--disassemble` the finding tells whether the code
+    carries landing pads although the marking is absent.
     AArch64 branch protection is CHECK_ANDROID_BTI_PAC's subject; this rule
     never runs outside x86, skips Android (bionic has no CET support) and
     relocatable objects, and an ELF whose CET facts could not be read (no
