@@ -1,0 +1,39 @@
+.gitattributes
+  s_69ed22fbfa7b93::t_d2a06840858a09 14
+blint/lib/cache.py
+  s_69ed22fbfa7b93::t_b82dd80ffbd0d8 129-133
+blint/lib/cfg.py
+  s_69ed22fbfa7b93::t_807e65d619caef 30-37,232-235,350-357,396-413,416-422,425-428,431-432,508,512,516-559,587-589,605,609-621,629,674,888-891,902-903,915-921,949,976,978-979,1006-1020,1022-1027,1045-1062
+docs/DISASSEMBLE.md
+  s_69ed22fbfa7b93::t_ea082def0dbb82 71,73
+tests/data/cfg-jump-tables/Dockerfile
+  s_69ed22fbfa7b93::t_6f9073d653cc0f 1-3
+tests/data/cfg-jump-tables/README.md
+  s_69ed22fbfa7b93::t_464c8f74ce08b0 1-31
+tests/data/cfg-jump-tables/build.sh
+  s_69ed22fbfa7b93::t_0dd5105e95ccfe 1-43
+tests/data/cfg-jump-tables/narrow.c
+  s_69ed22fbfa7b93::t_0a16a1ff877e7b 1-103
+tests/data/cfg-jump-tables/truth.json
+  s_69ed22fbfa7b93::t_3c4136b0335a2c 1-108
+tests/data/cfg-jump-tables/truth.py
+  s_69ed22fbfa7b93::t_a1cdb27c7d9374 1-152
+tests/test_cfg_indirect_jumps.py
+  s_69ed22fbfa7b93::t_8e11509af5aeca 10,12,16,375-635
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8c4d8ad6304e5410909e6e0fd1883c14eeede584",
+  "prompts": {},
+  "sessions": {
+    "s_69ed22fbfa7b93": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a695b614-37c6-4f68-8bb4-fb8b6f2cabf8",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
