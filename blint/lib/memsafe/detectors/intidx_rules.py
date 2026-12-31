@@ -15,6 +15,7 @@ import contextlib
 from bisect import bisect_left, bisect_right
 from itertools import accumulate
 
+from blint.lib.memsafe import domain
 from blint.lib.memsafe.detectors import common
 from blint.lib.memsafe.detectors.copy_rules import _backward_chain, _frame_piece, _plain_entry
 from blint.lib.memsafe.detectors.nullfmt_rules import _dominators
@@ -28,7 +29,7 @@ from blint.lib.memsafe.model import Confidence, Severity, TraceRole
 from blint.lib.memsafe.negative import reaches_while_negative
 from blint.lib.memsafe.registry import FunctionContext
 from blint.lib.memsafe.replay import state_before
-from blint.lib.memsafe.state import Pointer, RegionKind
+from blint.lib.memsafe.state import Pointer, Region, RegionKind
 from blint.lib.memsafe.transfer import (
     AARCH64_OPERAND_EXTENDS,
     _index_value,
@@ -777,9 +778,62 @@ def _pair_of_locals(ctx, ins, ptr, end: int) -> bool:
         ins.mnemonic in ("stp", "ldp")
         and ptr.region.kind is RegionKind.FRAME
         and ptr.offset.as_constant() is not None
+        and ptr.offset.signed_constant() < end
         and ctx.frame is not None
         and ctx.frame.object_at_offset(end) is not None
     )
+
+
+def _spans_two_locals(ctx, ptr, end: int, width: int) -> bool:
+    """Whether one store fills two neighbouring locals exactly, as a merged initialisation does."""
+    offset = ptr.offset.signed_constant()
+    if ptr.region.kind is not RegionKind.FRAME or offset is None or offset >= end or ctx.frame is None:
+        return False
+    following = ctx.frame.object_at_offset(end)
+    return (
+        width <= ctx.frame.pointer_bytes
+        and following is not None
+        and following.extent is not None
+        and offset + width == following.start + following.extent
+    )
+
+
+def _from_object_start(ctx, ins, ptr):
+    """An address counted from the object it was formed from, None when that is not known.
+
+    On AArch64 ``adrp`` names a page and an ``add`` names the object in it.
+    The offset of an indexed address counts from the page, so the constant
+    part goes back into the address.
+    """
+    if (
+        ctx.analysis.arch != "aarch64"
+        or ptr.region.kind is not RegionKind.DATA
+        or not isinstance(ptr.region.key, int)
+        or ptr.region.key % 4096
+        or ptr.offset.as_constant() is not None
+    ):
+        return ptr
+    fx = ctx.analysis.fixed_point
+    families = [mem.base.family for mem in ins.memory if mem.base is not None]
+    address = ins.address
+    for _step in range(4):
+        state = state_before(fx, address)
+        if state is None:
+            return None
+        for family in families:
+            held = state.registers.get(family)
+            if isinstance(held, Pointer) and held.region == ptr.region:
+                start = held.offset.signed_constant()
+                if start is not None:
+                    offset = domain.sub(ptr.offset, domain.constant(start % (1 << ptr.offset.width), ptr.offset.width))
+                    return Pointer(Region(RegionKind.DATA, ptr.region.key + start), offset)
+        writer = common.last_writer(ctx, address, families[0]) if families else None
+        made = common.instruction_at(ctx, writer) if writer is not None else None
+        if made is None or made.memory or not made.mnemonic.startswith(("add", "mov")):
+            return None
+        address = writer
+        families = [reg.family for reg in made.regs_read if not reg.implicit]
+    return None
 
 
 def _computed_frame_pointer(ins, ctx) -> bool:
@@ -842,9 +896,6 @@ def _object_span(ctx, ptr, low, *, computed: bool = False, width: int | None = N
             return None
         if verified is not None and verified.extent is not None:
             return verified.start, verified.extent, True
-        from blint.lib.memsafe import domain
-        from blint.lib.memsafe.state import Region
-
         bits = ctx.analysis.fixed_point.ctx.ptr_width  # type: ignore[union-attr]
         probe = Pointer(
             Region(RegionKind.FRAME),
@@ -883,7 +934,8 @@ def detect_idx_001(ctx: FunctionContext):
     for ins, _block, ptr, width, is_write in _walk_accesses(ctx):
         if ptr.region.kind not in (RegionKind.FRAME, RegionKind.DATA):
             continue
-        span = _access_range(ptr)
+        ptr = _from_object_start(ctx, ins, ptr)
+        span = _access_range(ptr) if ptr is not None else None
         if span is None:
             continue
         low, high = span
@@ -899,7 +951,9 @@ def detect_idx_001(ctx: FunctionContext):
             continue
         before = _low_proven_negative(ptr, low, start)
         past = _high_proven_past(ptr, high, width, start + total, start)
-        if not before and (not past or _pair_of_locals(ctx, ins, ptr, start + total)):
+        end = start + total
+        neighbours = _pair_of_locals(ctx, ins, ptr, end) or (is_write and _spans_two_locals(ctx, ptr, end, width))
+        if not before and (not past or neighbours):
             continue
         if ins.address in seen:
             continue
@@ -985,7 +1039,8 @@ def _string_length_accesses(ctx: FunctionContext):
             call = _derived_from_call(ctx, ins.address, reg.family)
             if call is None or not calls.get(call) or _guarded(ctx, call, ins.address, _accept_bound):
                 continue
-            span = _object_span(ctx, ptr, high[0])
+            formed = _from_object_start(ctx, ins, ptr)
+            span = _object_span(ctx, formed, high[0]) if formed is not None else None
             if span is not None and (span[2] or ptr.region.kind is RegionKind.FRAME):
                 yield ins, call, mem.direction is not MemoryDirection.READ
             break
@@ -1015,7 +1070,8 @@ def detect_idx_002(ctx: FunctionContext):
             continue
         if ptr.region.kind not in (RegionKind.FRAME, RegionKind.DATA):
             continue
-        span = _access_range(ptr)
+        ptr = _from_object_start(ctx, ins, ptr)
+        span = _access_range(ptr) if ptr is not None else None
         if span is None:
             continue
         low, high = span

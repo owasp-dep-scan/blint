@@ -2560,6 +2560,10 @@ def _aarch64_alu(state: AbstractState, ins: Instruction, ctx: TransferContext, o
     else:
         if operation == "and":
             left = _masked_operand(state, first.family, left, right_content)
+        if isinstance(left, Pointer) and left.region.kind is RegionKind.PARAM:
+            # A parameter with a constant added reads as an address in its
+            # object. Rounded up to an alignment it is still that parameter's number.
+            left = _data_value(state, first, ctx)
         result = _bitwise(state, operation, left, right_content, width)
     left_value = _read_value(state, first, ctx)
     left_loc = None if _is_sp(first.family, ctx) else Location.register(first.family)

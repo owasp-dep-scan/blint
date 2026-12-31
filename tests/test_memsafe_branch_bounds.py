@@ -144,6 +144,43 @@ def test_a_test_with_a_shifted_copy_says_nothing(check, expected):
 @pytest.mark.parametrize(
     ("check", "expected"),
     [
+        # The sum is zero for one number only.
+        ("adds w8, w0, #1; b.eq in; b out; in:", (-1, -1)),
+        ("adds w8, w0, #0; b.eq in; b out; in:", (0, 0)),
+        ("adds w8, w0, #4095, lsl #12; b.eq in; b out; in:", (-16773120, -16773120)),
+        ("adds x8, x0, #1; b.eq in; b out; in:", (-1, -1)),
+        ("mov w0, #0x80000000; adds w8, w0, #1; b.eq out", (-(2**31), -(2**31))),
+        ("cmn w0, #1; b.lt out; adds w8, w0, #1; b.eq out", (0, 2**31 - 1)),
+        ("ldr w0, [sp]; adds w8, w0, #1; b.eq in; b out; in: ldr w0, [sp]", (-1, -1)),
+        # The order of the sum says nothing about the number: it may have wrapped.
+        ("adds w8, w0, #1; b.lt out", WHOLE),
+        ("adds w8, w0, #1; b.ge out", WHOLE),
+        ("adds w8, w0, #1; b.hi out", WHOLE),
+        ("adds w8, w0, #1; b.lo out", WHOLE),
+        ("adds w8, w0, #1; b.mi out", WHOLE),
+        # w0 is the sum afterwards, not the number that was compared.
+        ("adds w0, w0, #1; b.eq in; b out; in:", WHOLE),
+        # The flags belong to another number, or to a sum of two registers.
+        ("adds w8, w1, #1; b.eq in; b out; in:", WHOLE),
+        ("adds w8, w0, w1; b.eq in; b out; in:", WHOLE),
+        ("adds w8, w0, #1; mov w0, w1; b.eq in; b out; in:", WHOLE),
+    ],
+)
+def test_a_sum_is_zero_for_the_negated_constant(check, expected):
+    assert _range("aarch64", check) == expected
+
+
+def test_a_32_bit_sum_leaves_the_upper_half_open():
+    state = _state_at_call("aarch64", "adds w8, w0, #1; b.eq in; b out; in:")
+    assert state.register_reading("x0", 32).signed_constant() == -1
+    assert state.register_reading("x0", 64).as_constant() is None
+
+
+@pytest.mark.parametrize(
+    ("check", "expected"),
+    [
+        ("adds r2, r0, #1; beq in; b out; in:", (-1, -1)),
+        ("adds r2, r0, #1; blt out", WHOLE),
         ("cmp r0, #9; bhi out", (0, 9)),
         ("tst r0, #0xf0000000; bne out", (0, 2**28 - 1)),
         # bics keeps the bits its mask does not name: r0 & 0x0fffffff is zero.

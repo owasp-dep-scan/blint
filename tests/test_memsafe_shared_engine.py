@@ -289,6 +289,9 @@ ret
         ("sbfiz x0, x0, #3, #32", ["f"]),
         ("cmp x0, #100; b.hi small; lsl x0, x0, #3; b go; small: mov x0, #8; go:", []),
         ("umulh x8, x0, x1; cbz x8, fits; mov x0, #0; mov x1, #0; fits: mul x0, x0, x1", []),
+        # A mask bounds the number, whatever was added to it before.
+        ("add x8, x0, #1; and x8, x8, #0xff; lsl x0, x8, #4", []),
+        ("and x8, x0, #0xff; lsl x0, x8, #4", []),
     ],
 )
 def test_a_size_shifted_out_of_a_parameter_can_wrap(scan, size, expected):
@@ -945,11 +948,83 @@ def test_a_copy_of_the_stack_pointer_is_a_frame_pointer(scan, monkeypatch, base,
 
 
 @pytest.mark.parametrize(
-    ("mnemonic", "neighbour", "paired"),
-    [("stp", -104, True), ("ldp", -104, True), ("stp", -100, False), ("str", -104, False)],
+    ("mnemonic", "offset", "neighbour", "paired"),
+    [
+        ("stp", -112, -104, True),
+        ("ldp", -112, -104, True),
+        ("stp", -112, -100, False),
+        ("str", -112, -104, False),
+        # The pair starts where the object ends: one past an array.
+        ("stp", -104, -104, False),
+    ],
 )
-def test_a_pair_store_covers_two_neighbouring_locals(mnemonic, neighbour, paired):
+def test_a_pair_store_covers_two_neighbouring_locals(mnemonic, offset, neighbour, paired):
     frame = SimpleNamespace(object_at_offset=lambda offset: "next" if offset == neighbour else None)
-    ptr = Pointer(Region(RegionKind.FRAME), domain.constant(-112 % 2**64, 64))
+    ptr = Pointer(Region(RegionKind.FRAME), domain.constant(offset % 2**64, 64))
     ins = SimpleNamespace(mnemonic=mnemonic)
     assert intidx_rules._pair_of_locals(SimpleNamespace(frame=frame), ins, ptr, -104) is paired
+
+
+def fixture_findings(path, rule):
+    report = analyze_binary(str(path), parse(str(path), True), rules=f"BLINT-MS-{rule}", min_confidence="low")
+    return {finding.function.name.lstrip("_") for finding in report.findings}
+
+
+@pytest.mark.parametrize(
+    ("limit", "expected"),
+    [(8, set()), (32, set()), (33, {"strncat_appends_after_the_string"})],
+)
+def test_a_loop_over_a_global_is_measured_against_that_global(tmp_path, limit, expected):
+    # for (i = 0; i < 8; i++) g_cat[i] = 'a'; with char g_cat[32] at offset
+    # 0x18 of its page, behind three smaller objects. The limit is the
+    # immediate of subs w8, w8, #8.
+    source = FIXTURES / "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin14_api_summaries.so"
+    compare = (0x71000108 | 8 << 10).to_bytes(4, "little") + bytes.fromhex("aa010054")
+    code = bytearray(source.read_bytes())
+    # adrp x8, 0x32000 and add x8, x8, #0x18 follow the comparison.
+    (at,) = [at for at in range(0, len(code), 4) if code.startswith(compare, at) and code[at + 20 : at + 24].hex() == "08610091"]
+    code[at : at + 4] = (0x71000108 | limit << 10).to_bytes(4, "little")
+    path = tmp_path / "patched.so"
+    path.write_bytes(code)
+    assert fixture_findings(path, "IDX-001") == expected
+
+
+def test_a_check_for_minus_one_by_adding_one_bounds_the_index():
+    # n = readlink(path, buf, 255); if (n == -1) return 0; buf[n] = 0;
+    path = FIXTURES / "bin/zig/linux-aarch64-gnu/plain-O0/binary__bin22_return_traps.so"
+    assert fixture_findings(path, "IDX-001") == set()
+
+
+@pytest.mark.parametrize(
+    ("offset", "neighbour", "width", "filled"),
+    [
+        (-112, (-108, 4), 8, True),
+        (-112, (-108, 8), 8, False),
+        (-112, (-104, 4), 8, False),
+        (-112, (-108, 12), 16, False),
+        (-112, None, 8, False),
+        # The store starts where the object ends: a[4] of an array of four.
+        (-108, (-108, 4), 4, False),
+    ],
+)
+def test_one_store_can_fill_two_neighbouring_locals(offset, neighbour, width, filled):
+    # int x = 0, y = 0; is one 8-byte store of zero.
+    def object_at_offset(offset):
+        if neighbour is None or neighbour[0] != offset:
+            return None
+        return SimpleNamespace(start=neighbour[0], extent=neighbour[1])
+
+    ctx = SimpleNamespace(frame=SimpleNamespace(object_at_offset=object_at_offset, pointer_bytes=8))
+    ptr = Pointer(Region(RegionKind.FRAME), domain.constant(offset % 2**64, 64))
+    assert intidx_rules._spans_two_locals(ctx, ptr, -108, width) is filled
+
+
+def test_a_merged_initialisation_of_two_locals_stays_inside():
+    path = FIXTURES / "bin/apple/macos-arm64/plain-O2/binary__bin22_return_traps.dylib"
+    assert fixture_findings(path, "IDX-001") == set()
+
+
+def test_a_variable_array_probed_by_chkstk_is_sized_by_its_parameter():
+    # char tmp[n + 1] without a check of n, and the same with n checked.
+    path = FIXTURES / "bin/apple/macos-arm64/plain-O0/binary__bin06_wrappers_alloca.dylib"
+    assert fixture_findings(path, "STACK-001") == {"bad_alloca_unbounded", "bad_vla_unbounded"}

@@ -373,10 +373,16 @@ def _relation_of(
         return facts_against_zero(facts), op, signed
     if facts.operation == COMPARE_AND:
         return _mask_relation(facts, op)
+    addend = facts.right.as_constant()
+    if facts.operation == COMPARE_ADD and op in ("==", "!=") and addend is not None:
+        # The sum is zero exactly where the operand is the negated constant:
+        # ``adds x8, x8, #1`` is how unoptimised code compares with -1.
+        negated = domain.constant(-addend % (1 << facts.left.width), facts.left.width)
+        return replace(facts, right=negated, right_loc=None, operation=COMPARE_SUBTRACT), op, signed
     if facts.operation != COMPARE_SUBTRACT:
         # An add's flags describe the sum, not a relation between the
         # operands: ``adds x0, x1, #5`` sets ge for x1 = -2, and its
-        # carry for x1 near the top of the range. No condition narrows.
+        # carry for x1 near the top of the range. No order narrows.
         return None
     return facts, op, signed
 
