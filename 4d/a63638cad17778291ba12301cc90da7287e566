@@ -1,0 +1,28 @@
+blint/lib/sbom.py
+  s_e2efdd49f2b559::t_9e16af95d52349 172-213,220-222,224,229,334-336,354,477-478,480,483,491,583-597,646-649,1376-1378,1389-1447,1453,1520-1522,1525
+  s_e2efdd49f2b559::t_f8544af30fe997 1205-1207
+docs/CUSTOM_PROPERTIES.md
+  s_e2efdd49f2b559::t_1d8d4e03a51eef 212-217,272
+tests/test_sbom_rust.py
+  s_e2efdd49f2b559::t_689a2ccf444d57 10-11,318-382
+tests/test_memsafe_safe_language.py
+  s_e2efdd49f2b559::t_8ea1ad2a937a4e 431-432,437-438
+tests/test_embedded_ident.py
+  s_e2efdd49f2b559::t_9fb2bb09987193 442-443,450-474
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4da63638cad17778291ba12301cc90da7287e566",
+  "prompts": {},
+  "sessions": {
+    "s_e2efdd49f2b559": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "37b9288b-9568-4149-9642-87554adec5cf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
