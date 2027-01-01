@@ -1,0 +1,25 @@
+README.md
+  s_e2efdd49f2b559::t_e5cae4974db798 45,223,225
+docs/API.md
+  s_e2efdd49f2b559::t_498b41fc767f0c 119-120
+docs/CUSTOM_PROPERTIES.md
+  s_e2efdd49f2b559::t_db1ff671230c35 142,151-168,173-174,177-178,180,186
+docs/METADATA.md
+  s_e2efdd49f2b559::t_7078f3075f11cf 725,1073-1075
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6bb2b24c403e35e70bcd8f1062c1d31d5be1153e",
+  "prompts": {},
+  "sessions": {
+    "s_e2efdd49f2b559": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "37b9288b-9568-4149-9642-87554adec5cf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
