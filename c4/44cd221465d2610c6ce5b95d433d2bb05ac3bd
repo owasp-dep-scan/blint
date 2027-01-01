@@ -1,0 +1,47 @@
+blint/api.py
+  s_0cb376f166bfad::t_6671a30d37a167 720,748-750,765-766
+blint/lib/binary.py
+  s_e2efdd49f2b559::t_7c7a508b8c239f 755
+blint/lib/binary_common.py
+  s_e2efdd49f2b559::t_0dea5302a9bd28 16,27-33,35,1298-1314,1316,1319-1320,1323-1324,1326,1328,1331-1333,1346
+blint/lib/binary_elf.py
+  s_0cb376f166bfad::t_a443164f244b71 39,1963
+blint/lib/binary_macho.py
+  s_0cb376f166bfad::t_8d072371de0209 39,596,610,625-626,682-683
+blint/lib/binary_pe.py
+  s_0cb376f166bfad::t_db272f08f704c2 33,1720
+blint/lib/binary_wasm.py
+  s_0cb376f166bfad::t_25f4014e72f31b 8,10,23,182-245,518
+blint/lib/cache.py
+  s_e2efdd49f2b559::t_4577a82fa6af6b 140-142
+blint/lib/rust_audit.py
+  s_e2efdd49f2b559::t_b52bdc01fa08b2 1-337
+blint/lib/rust_crates.py
+  s_0cb376f166bfad::t_75a55cf1311e74 22-26,28-29,40,42,44,47-52,120-125,131,141,144-148,154,170-173
+tests/test_sbom_rust.py
+  s_e2efdd49f2b559::t_9763b64729c116 212,296,298
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c444cd221465d2610c6ce5b95d433d2bb05ac3bd",
+  "prompts": {},
+  "sessions": {
+    "s_0cb376f166bfad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fe27f5f6-4694-4b85-b55d-421de68e0181",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    },
+    "s_e2efdd49f2b559": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "37b9288b-9568-4149-9642-87554adec5cf",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
