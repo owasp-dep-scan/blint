@@ -7,6 +7,8 @@ import zlib
 import orjson
 import pytest
 
+import blint.lib.sbom as sbom_module
+from blint.config import BlintOptions
 from blint.cyclonedx.spec import Scope
 from blint.lib.binary_common import parse_rust_buildinfo
 from blint.lib.crypto_cbom import link_crypto_crates
@@ -313,3 +315,68 @@ def test_symbol_evidence_joins_the_versioned_crate():
     }
     assert "component_refs" not in link_crypto_crates(versioned, crates)
     assert "component_refs" not in link_crypto_crates(block, [])
+
+
+def _scan(monkeypatch, tmp_path, programs, src=None):
+    """The BOM of a run over files whose parse result is given."""
+    parsed = {}
+    for relative, rust_dependencies in programs.items():
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"\x7fELF")
+        parsed[str(path)] = {"binary_type": "ELF", "rust_dependencies": rust_dependencies}
+    monkeypatch.setattr(sbom_module, "parse", lambda exe, **_: dict(parsed[exe]))
+    options = BlintOptions(
+        src_dir_image=src or list(parsed), quiet_mode=True, sbom_mode=True, sbom_output=None
+    )
+    bom = sbom_module.generate(options, list(parsed), [])
+    return orjson.loads(bom.model_dump_json(exclude_none=True, by_alias=True, warnings=False))
+
+
+def _edges_of(bom):
+    refs = [entry["ref"] for entry in bom["dependencies"]]
+    assert len(refs) == len(set(refs))
+    return {entry["ref"]: entry["dependsOn"] for entry in bom["dependencies"]}
+
+
+def _dep(name):
+    return {"name": name, "version": "1.0.0", "evidence": ["source-path"], "source_path": name}
+
+
+def test_first_program_of_a_shared_run_keeps_its_crates(monkeypatch, tmp_path):
+    bom = _scan(monkeypatch, tmp_path, {"uv": [_dep("a")], "uvx": [_dep("b")]})
+    edges = _edges_of(bom)
+    assert edges["pkg:generic/uv"] == ["pkg:cargo/a@1.0.0", "pkg:generic/uvx"]
+    assert edges["pkg:generic/uvx"] == ["pkg:cargo/b@1.0.0"]
+
+
+@pytest.mark.parametrize("as_directory", [True, False])
+def test_programs_with_the_same_file_name_stay_apart(monkeypatch, tmp_path, as_directory):
+    programs = {
+        "bin/tool": [_dep("a")],
+        "sbin/tool": [_dep("b"), _dep("c")],
+        "bin/one": [_dep("c")],
+    }
+    src = [str(tmp_path)] if as_directory else None
+    bom = _scan(monkeypatch, tmp_path, programs, src)
+    edges = _edges_of(bom)
+    assert "pkg:cargo/a@1.0.0" in edges["pkg:generic/tool"]
+    assert "pkg:cargo/b@1.0.0" not in edges["pkg:generic/tool"]
+    assert edges["pkg:generic/tool#sbin/tool"] == ["pkg:cargo/b@1.0.0", "pkg:cargo/c@1.0.0"]
+
+    listed = {entry["bom-ref"]: entry for entry in bom["metadata"]["component"]["components"]}
+    assert set(listed) == {"pkg:generic/tool", "pkg:generic/tool#sbin/tool", "pkg:generic/one"}
+    assert {entry["purl"] for entry in listed.values()} == {"pkg:generic/tool", "pkg:generic/one"}
+    sources = {
+        ref: [p["value"] for p in entry["properties"] if p["name"] == "internal:srcFile"]
+        for ref, entry in listed.items()
+    }
+    assert sources == {
+        "pkg:generic/tool": ["bin/tool"],
+        "pkg:generic/tool#sbin/tool": ["sbin/tool"],
+        "pkg:generic/one": [],
+    }
+    crate = next(entry for entry in bom["components"] if entry["name"] == "c")
+    assert [entry["location"] for entry in crate["evidence"]["occurrences"]] == (
+        ["sbin/tool", "bin/one"] if as_directory else ["sbin/tool", "one"]
+    )

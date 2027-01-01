@@ -169,29 +169,64 @@ def _is_file_record(symbol: dict) -> bool:
     return bool(symbol.get("debug_map_path")) or str(symbol.get("type", "")).upper() == "FILE"
 
 
+class ScanPaths:
+    """Names the scanned files by their paths below the scan root.
+
+    A file given directly is named by its file name. When several files given
+    directly have the same name, each is named by its path below the directory
+    they have in common.
+    """
+
+    def __init__(self, roots: list[str]) -> None:
+        bases: dict[str, None] = {}
+        files: dict[str, set[str]] = {}
+        for root in roots:
+            absolute = os.path.abspath(root)
+            if os.path.isfile(absolute):
+                bases[os.path.dirname(absolute)] = None
+                files.setdefault(os.path.basename(absolute), set()).add(absolute)
+            else:
+                bases[absolute] = None
+        self._bases = list(bases)
+        self._files: dict[str, str] = {}
+        for paths in files.values():
+            if len(paths) < 2:
+                continue
+            try:
+                common = os.path.commonpath(paths)
+            except ValueError:
+                # Different drives: the paths have no directory in common.
+                continue
+            for path in paths:
+                self._files[path] = relative_posix(path, common) or path
+
+    def relative(self, path: str) -> str | None:
+        """The forward-slash path below a scan root, or None outside of them."""
+        absolute = os.path.abspath(path)
+        if known := self._files.get(absolute):
+            return known
+        for base in self._bases:
+            if relative := relative_posix(absolute, base):
+                return relative
+        return None
+
+
 def relativize_scan_paths(components: list[Component], roots: list[str]) -> None:
     """Rewrite the scanned files' absolute paths as paths below the scan root.
 
     ``internal:srcFile`` properties, identity-evidence method values and
     occurrence locations name the file blint read. They become forward-slash paths relative to the scan
     root that holds the file, so a BOM does not carry the layout of the
-    machine that built it. A file given directly is named by its file name,
-    and a path outside every root (an extracted temporary copy, say) is left
-    as it is.
+    machine that built it. :class:`ScanPaths` describes the names of files
+    given directly. A path outside every root (an extracted temporary copy,
+    say) is left as it is.
     """
-    bases = []
-    for root in roots:
-        absolute = os.path.abspath(root)
-        bases.append(os.path.dirname(absolute) if os.path.isfile(absolute) else absolute)
+    scan_paths = ScanPaths(roots)
 
     def rel(value: str) -> str:
         if not isinstance(value, str) or not os.path.isabs(value):
             return value
-        for base in bases:
-            relative = relative_posix(os.path.abspath(value), base)
-            if relative:
-                return relative
-        return value
+        return scan_paths.relative(value) or value
 
     def visit(component: Component) -> None:
         for prop in component.properties or []:
@@ -296,6 +331,9 @@ def generate(
         serialNumber=f"urn:uuid:{uuid.uuid4()}",
     )
     sbom.metadata = default_metadata(blint_options.src_dir_image)
+    programs = ProgramMerger(
+        sbom, dependencies_dict, ScanPaths(list(blint_options.src_dir_image or []))
+    )
     jobs = max(1, int(getattr(blint_options, "jobs", 1) or 1))
     with Progress(
         transient=True,
@@ -313,7 +351,7 @@ def generate(
                     exe_files,
                     sbom,
                     components,
-                    dependencies_dict,
+                    programs,
                     symbols_purl_map,
                     progress,
                     deps_json_index,
@@ -436,11 +474,13 @@ def generate(
                     description=f"Processing [bold]{_rich_escape(os.path.basename(exe))}[/bold]",
                     advance=1,
                 )
+                scratch = _scratch_sbom()
+                deps_updates: dict[str, set] = {}
                 components += process_exe_file(
-                    dependencies_dict,
+                    deps_updates,
                     blint_options.deep_mode,
                     exe,
-                    sbom,
+                    scratch,
                     blint_options.exports_prefix,
                     symbols_purl_map,
                     blint_options.use_blintdb,
@@ -448,6 +488,7 @@ def generate(
                     blint_options.sdk_path,
                     deps_json_index,
                 )
+                programs.add(exe, _drain_parent_components(scratch), deps_updates)
         if skipped_wasm:
             LOG.info(
                 f"Skipped {skipped_wasm} wasm file(s) during SBOM generation; "
@@ -539,6 +580,21 @@ def generate(
     )
 
 
+def _add_dependency_entry(dependencies: list[dict], ref: str, depends_on: list[str]) -> None:
+    """Add the edges of ``ref``, to its entry if there is one.
+
+    The BOM's root is named after the first input, so in a run over several
+    files it has the bom-ref of the first program and shares its entry. Readers
+    take one entry for each ref, and a second one would hide the first.
+    """
+    for entry in dependencies:
+        if entry.get("ref") == ref and "dependsOn" in entry:
+            merged = {*entry["dependsOn"], *depends_on} - {ref}
+            entry["dependsOn"] = sorted(merged)
+            return
+    dependencies.append({"ref": ref, "dependsOn": depends_on})
+
+
 def create_sbom(
     components: list[Component],
     dependencies: list[dict],
@@ -587,11 +643,10 @@ def create_sbom(
             root_depends_on = sorted(
                 ac.bom_ref.model_dump(mode="python") for ac in sbom.metadata.component.components
             )
-            dependencies.append(
-                {
-                    "ref": sbom.metadata.component.bom_ref.model_dump(mode="python"),
-                    "dependsOn": root_depends_on,
-                }
+            _add_dependency_entry(
+                dependencies,
+                sbom.metadata.component.bom_ref.model_dump(mode="python"),
+                root_depends_on,
             )
     # Populate the dependencies
     sbom.dependencies = dependencies
@@ -1147,9 +1202,9 @@ def components_from_recovered_dependencies(recovered: list[dict]) -> list[Compon
     return lib_components
 
 
-# File-level states a merged component keeps at their weakest. Files are
-# named by their basename, so two node binaries in different directories are
-# one component; a patched copy must not hide an unpatched one.
+# File-level states a merged component keeps at their weakest. Files without a
+# place below a scan root, such as archive members, are one component for each
+# file name; a patched copy must not hide an unpatched one.
 WEAKEST_STATE_PROPERTIES = {
     "internal:brotli_block_switch_fix": BROTLI_FIX_STATE_RANK,
 }
@@ -1318,7 +1373,9 @@ def analyze_unit_sbom(file_path: str, state: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _merge_dependency_updates(dependencies_dict: dict[str, set], updates: dict[str, list]) -> None:
+def _merge_dependency_updates(
+    dependencies_dict: dict[str, set], updates: dict[str, set] | dict[str, list]
+) -> None:
     """Fold one unit's dependency-graph updates into the run's dict.
 
     Order is irrelevant here: ``generate()`` sorts every ``dependsOn`` list
@@ -1329,12 +1386,71 @@ def _merge_dependency_updates(dependencies_dict: dict[str, set], updates: dict[s
         dependencies_dict.setdefault(ref, set()).update(deps)
 
 
+class ProgramMerger:
+    """Adds the programs of a run to its BOM, one file after the other.
+
+    Programs are named by their file name, so ``bin/tool`` and ``sbin/tool``
+    would be one component with the dependencies of both. The first keeps the
+    plain bom-ref. Each further one gets its path below the scan root as a
+    fragment (``pkg:generic/tool#sbin/tool``), and ``internal:srcFile`` tells
+    the path of all of them. The purl is the same for all.
+
+    Only generic identities are kept apart. Files that share a package
+    identity are copies of one artifact and stay one component. So do files
+    from outside the scan roots, such as archive members, whose temporary
+    paths mean nothing to a reader.
+    """
+
+    def __init__(
+        self, sbom: CycloneDX, dependencies_dict: dict[str, set], scan_paths: ScanPaths
+    ) -> None:
+        self._parent = sbom.metadata.component
+        self._dependencies = dependencies_dict
+        self._scan_paths = scan_paths
+        self._owners: dict[str, tuple[str, Component]] = {}
+
+    def add(
+        self, exe: str, programs: list[Component], updates: dict[str, set] | dict[str, list]
+    ) -> None:
+        """Add the program components and the dependency updates of one file."""
+        if self._parent.components is None:
+            self._parent.components = []
+        updates = dict(updates)
+        for program in programs:
+            ref = program.bom_ref.root
+            own_ref = self._own_ref(ref, exe, program)
+            if own_ref != ref:
+                program.bom_ref = RefType(own_ref)
+                updates[own_ref] = updates.pop(ref, set())
+            _add_to_parent_component(self._parent.components, program)
+        _merge_dependency_updates(self._dependencies, updates)
+
+    def _own_ref(self, ref: str, exe: str, program: Component) -> str:
+        first_exe, first = self._owners.setdefault(ref, (exe, program))
+        relative = self._scan_paths.relative(exe)
+        if first_exe == exe or not ref.startswith("pkg:generic/") or not relative:
+            return ref
+        for file, component in ((first_exe, first), (exe, program)):
+            present = {item.name for item in component.properties or []}
+            if "internal:srcFile" not in present:
+                component.properties = (component.properties or []) + [
+                    Property(name="internal:srcFile", value=file)
+                ]
+        own_ref = f"{ref}#{relative}"
+        number = 2
+        while self._owners.setdefault(own_ref, (exe, program))[0] != exe:
+            # Two scan roots that hold the same relative path.
+            own_ref = f"{ref}#{relative}~{number}"
+            number += 1
+        return own_ref
+
+
 def _generate_exes_parallel(
     blint_options: BlintOptions,
     exe_files: list[str],
     sbom: CycloneDX,
     components: list[Component],
-    dependencies_dict: dict[str, set],
+    programs: "ProgramMerger",
     symbols_purl_map: dict,
     progress: Progress,
     deps_json_index: dict | None = None,
@@ -1401,14 +1517,12 @@ def _generate_exes_parallel(
                 skipped_wasm += 1
             else:
                 components += envelope["components"]
-                for parent_component in envelope["parent_components"]:
-                    _add_to_parent_component(sbom.metadata.component.components, parent_component)
-                _merge_dependency_updates(dependencies_dict, envelope["deps_updates"])
+                programs.add(
+                    exe_files[idx], envelope["parent_components"], envelope["deps_updates"]
+                )
         else:
             components += envelope["components"]
-            for parent_component in envelope["parent_components"]:
-                _add_to_parent_component(sbom.metadata.component.components, parent_component)
-            _merge_dependency_updates(dependencies_dict, envelope["deps_updates"])
+            programs.add(exe_files[idx], envelope["parent_components"], envelope["deps_updates"])
             # The worker's crypto registrations die with its process, so
             # they travel in the envelope and land in the parent's
             # registry, where the run-level assembly reads them.
