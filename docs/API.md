@@ -116,7 +116,8 @@ Keyword arguments: `deep` (deep analysis, `--deep`), `use_blintdb`
 (`--use-blintdb`), `blintdb_image_url` (download location for the blintdb
 image; blint's built-in URL by default), `src_dir_boms` (source BOMs for
 purl enrichment), `wasm_sbom` (emit wasm Component Model components;
-wasm files are skipped otherwise and reported), `exclude` (globs to skip, as for `analyze_many()`), `android_abis` (restrict
+otherwise wasm files are skipped and reported,
+unless they hold the crate list of cargo auditable), `exclude` (globs to skip, as for `analyze_many()`), `android_abis` (restrict
 Android analysis to these ABIs), `output_file` (write the document here),
 `jobs` (parallel workers), `quiet`.
 

@@ -139,7 +139,7 @@ A Go module that was replaced in the build appears as its replacement, with the 
 
 ## Rust crate properties
 
-A Rust program names its crates in two ways. `cargo auditable` embeds the list of crates Cargo resolved for the build, in the `.dep-v0` section. rustc leaves the paths of source files in panic messages, and the sources of a published crate lie in a directory named after the crate and its version. blint reads both, and the evidence of each crate component says which one named it:
+A Rust program names its crates in two ways. `cargo auditable` embeds the list of crates Cargo resolved for the build, in the `.dep-v0` section. blint reads the list itself, so no other tool is needed. rustc leaves the paths of source files in panic messages, and the sources of a published crate lie in a directory named after the crate and its version. blint reads both, and the evidence of each crate component says which one named it:
 
 | Found by                        | `technique`         | `value`                                                                | Confidence |
 | ------------------------------- | ------------------- | ---------------------------------------------------------------------- | ---------- |
@@ -148,22 +148,42 @@ A Rust program names its crates in two ways. `cargo auditable` embeds the list o
 
 The list is a statement of the build. It gets less than the `1.0` of a Go module because the linker may have dropped a crate that Cargo resolved. A source path is a string that names the crate by a convention, so it gets the `0.6` blint gives the best of its other inferred names. A crate found both ways is one component with both methods and the higher confidence. `evidence.occurrences` has every program of the run that holds the crate, each with `evidence=cargo-auditable`, `evidence=source-path` or both as the `additionalContext`.
 
+The list is read from ELF, PE and Mach-O files and from WebAssembly modules and components. In a universal Mach-O file each slice has a list of its own, and the program gets the crates of all. A list that is damaged or cut off gives a debug message, and the crates of the source paths stay.
+
+The program depends on the direct dependencies of the package it was built from, and the other crates depend on each other as the list says. Crates known from source paths alone hang off the program, and so does everything when the list does not name one root package. The program keeps the name of its file, because one package can build several programs. It takes the version of the package when blint found no other.
+
+Only a crate of crates.io has a purl. For a crate from a git repository, another registry or a directory, the list tells no address, and a `pkg:cargo` purl would match advisories for an unrelated crate with the same name. Such a crate keeps its name and version, `internal:rust_crate_source` tells the kind of source, and its `bom-ref` is `cargo-git/<name>@<version>`, `cargo-registry/...` or `cargo-local/...`. A source path that names the directory of another registry gives `registry` as well. That includes mirrors of crates.io, since a path does not tell a mirror from a registry with its own crates.
+
+What is left of the list depends on how a program was treated after the build:
+
+| Treatment                                                     | Crate list                                                                                            |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `strip` of GNU binutils and macOS, `llvm-strip` on PE and Mach-O | Stays.                                                                                                |
+| `llvm-strip` and `llvm-objcopy --strip-all` on ELF            | Removed, because the section is not loaded at run time. blint then has the source paths.              |
+| `llvm-objcopy --strip-sections` on ELF                        | Removed. blint looks for source paths in the segments.                                                |
+| `llvm-strip` on WebAssembly                                   | Removed with the other custom sections, and the file is skipped like any other module.                |
+| UPX                                                           | Compressed with the program. blint does not unpack it, so neither the list nor source paths are seen. |
+
+The programs in `.a` archives, `.ipa` files and macOS bundles are read. For the native libraries of an Android package and the members of `.msi`, `.cab` and `.msix` files, blint lists the files and not their crates; unpack those and scan the files.
+
 Source paths never give the whole list: a crate leaves one only when code of it that can panic is in the program, and the build can remap or remove the paths. Crates from git checkouts are not read from paths, because such a path holds a commit and no version.
 
 | Property name                   | Applies to      | Format       | When present                                      | Value                                                                                                                                |
 | ------------------------------- | --------------- | ------------ | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `internal:rust_crate_list`      | program         | single value | The program names at least one crate              | `embedded` when the program has the list of `cargo auditable`, `partial` when blint knows its crates from source paths alone.         |
+| `internal:rust_package`         | program         | single value | `cargo auditable` names one root package          | The Cargo package the program was built from, e.g. `ripgrep@14.1.1`.                                                                 |
+| `internal:rust_crate_list`      | program         | single value | The program names a crate or has the list         | `embedded` when the program has the list of `cargo auditable`, `partial` when blint knows its crates from source paths alone, in one slice of a universal file at least. |
 | `internal:rust_crate_list`      | crate component | single value | No program of the run lists the crate             | `partial`: the crate comes from source paths, and more crates may be in the program.                                                 |
 | `internal:rust_crate_source`    | crate component | single value | Only the standard library uses the crate          | `standard-library`: the program got the crate through the toolchain. A newer Rust version updates it, and a change of `Cargo.toml` does not. |
-| `internal:rust_dependency_kind` | crate component | single value | `cargo auditable` lists the crate as a build crate | `build`: a build script, a procedural macro, or a crate one of them uses. The component has the scope `excluded`.                     |
+| `internal:rust_crate_source`    | crate component | single value | The crate is not from crates.io                  | `git`, `registry` or `local`, or another value as the list has it. The component has no purl.                                        |
+| `internal:rust_dependency_kind` | crate component | single value | `cargo auditable` lists the crate as another kind than `runtime` | `build`: a build script, a procedural macro, or a crate one of them uses. The component has the scope `excluded`. A kind blint does not know is kept as it is, and the crate stays `required`. |
 
-When several programs of a run hold a crate, the last three stay only if they are true for each of them, and a crate that one program needs at run time has the scope `required`.
+When several programs of a run hold a crate, the properties of the crate stay only if they are true for each of them, and a crate that one program needs at run time has the scope `required`.
 
 The crates of the standard library are recognised by their `/rust/deps/` path. Newer toolchains give them the path that the crates of cargo and rustc have as well (`/cargo/registry/<hash>/`), so there blint goes by the names of the crates the standard library uses, and leaves the property out for programs that have other crates from such a path.
 
 ## WebAssembly Component Model properties
 
-These properties appear when `blint sbom --wasm-sbom` is run over a WebAssembly Component Model binary. `blint sbom` skips `.wasm` inputs unless the opt-in is passed, and core modules (non-component wasm) are always skipped because their imports carry no version evidence. The binary itself becomes the parent application component, and each imported WIT package becomes a required library component with a `pkg:generic/<namespace>/<package>@<version>?type=wasm` purl.
+These properties appear when `blint sbom --wasm-sbom` is run over a WebAssembly Component Model binary. Without the opt-in, `blint sbom` lists a `.wasm` file only when it holds the crate list of `cargo auditable`, see [Rust crate properties](#rust-crate-properties). The imports of core modules (non-component wasm) are never listed because they carry no version evidence. The binary itself becomes the parent application component, and each imported WIT package becomes a required library component with a `pkg:generic/<namespace>/<package>@<version>?type=wasm` purl.
 
 Imports are dependencies and become components. Exports are capabilities the binary provides rather than things it depends on, so they stay a property on the parent.
 
