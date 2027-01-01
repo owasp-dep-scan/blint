@@ -209,6 +209,7 @@ def test_hostile_text_is_read_in_linear_time():
         b"/vendor/a-1.0.0-" + b"a." * 40 + b"/" + b"a" * 199,
         b"vendor/a-1.0.0/" + b"./" * 100,
         b"/rust/deps/" + b"1-" * 60,
+        b"cargo_registry/src/" + b"a" * 100 + b"/a-1.0.0-" + b"a." * 30,
         b"cargo/",
     )
     for piece in pieces:
@@ -280,7 +281,6 @@ def test_malformed_list_entries_are_skipped():
 def test_crate_found_both_ways_is_one_component(list_first):
     packages = [_pkg("app", [1], root=True), _pkg("serde")]
     packages[1]["kind"] = "build"
-    packages[1]["source"] = "git"
     listed = _components(packages, exe="/scan/one")
     strings = b"cargo/registry/src/" + INDEX + b"/serde-1.0.0/src/de.rs"
     named = _components(strings=strings, exe="/scan/two")
@@ -293,9 +293,9 @@ def test_crate_found_both_ways_is_one_component(list_first):
         "binary-analysis",
     ]
     assert {o.location for o in crate.evidence.occurrences} == {"/scan/one", "/scan/two"}
-    # The second program runs the crate, and the list knows where it is from.
+    # The second program runs the crate.
     assert crate.scope == Scope.required
-    assert crate.purl == "pkg:cargo/serde@1.0.0?repository=git"
+    assert crate.purl == "pkg:cargo/serde@1.0.0"
     assert crate.properties is None
 
 

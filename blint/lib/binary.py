@@ -752,7 +752,7 @@ def add_derived_attributes(metadata: dict, parsed_obj: lief.Binary | None) -> di
         # Absent, not null, when the toolchain version could not be recovered.
         if go_version := go_formulation.get("go_version"):
             build_info["go_version"] = go_version
-    elif metadata.get("rust_dependencies"):
+    elif metadata.get("rust_dependencies") or metadata.get("rust_package"):
         build_info["language"] = "Rust"
     elif metadata.get("is_dotnet"):
         build_info["language"] = ".NET"

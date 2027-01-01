@@ -19,22 +19,14 @@ from typing import NamedTuple
 # semantic version. A name has no dot, so the version starts at the first dash
 # that three numbers follow. Every repetition has an upper bound, because the
 # bytes come from a program nobody vouches for.
-_NUMBER = rb"(?:0|[1-9][0-9]{0,18})"
-_IDENTIFIERS = rb"[0-9A-Za-z-]{1,64}(?:\.[0-9A-Za-z-]{1,64}){0,8}"
-_CRATE_DIR = (
-    rb"(?P<crate>[A-Za-z_][0-9A-Za-z_-]{0,63}?)"
-    rb"-(?P<version>"
-    + _NUMBER
-    + rb"\."
-    + _NUMBER
-    + rb"\."
-    + _NUMBER
-    + rb"(?:-"
-    + _IDENTIFIERS
-    + rb")?(?:\+"
-    + _IDENTIFIERS
-    + rb")?)[/\\]"
+_NUMBER = r"(?:0|[1-9][0-9]{0,18})"
+_IDENTIFIERS = r"[0-9A-Za-z-]{1,64}(?:\.[0-9A-Za-z-]{1,64}){0,8}"
+_CRATE = (
+    r"(?P<crate>[A-Za-z_][0-9A-Za-z_-]{0,63}?)"
+    rf"-(?P<version>{_NUMBER}\.{_NUMBER}\.{_NUMBER}(?:-{_IDENTIFIERS})?(?:\+{_IDENTIFIERS})?)"
 )
+CRATE_NAME_AND_VERSION_RE = re.compile(_CRATE, re.ASCII)
+_CRATE_DIR = _CRATE.encode() + rb"[/\\]"
 _DIRECTORY = rb"[^/\\\x00-\x1f]{1,128}[/\\]"
 # Other ecosystems keep versioned directories below vendor/ as well, so there
 # the path has to lead to a Rust source file.
@@ -45,12 +37,18 @@ _TO_RUST_SOURCE = rb"(?=[0-9A-Za-z_./\\+-]{1,200}?\.rs)"
 # (registry/<hash>/), and the one of Debian and Fedora (cargo/registry/ or
 # cargo_registry/ with the crates directly below).
 CARGO_REGISTRY_RE = re.compile(
-    rb"cargo[/\\_]registry[/\\](?:src[/\\]"
+    rb"cargo[/\\_]registry[/\\](?:src[/\\](?P<index>"
     + _DIRECTORY
-    + rb"|(?P<project_build>[0-9a-f]{16}[/\\])|"
+    + rb")|(?P<project_build>[0-9a-f]{16}[/\\])|(?P<other>"
     + _DIRECTORY
-    + rb")?"
+    + rb"))?"
     + _CRATE_DIR
+)
+# The directories Cargo gives the two indexes of crates.io: the sparse one, and
+# the git one, which is on GitHub like the indexes of other registries. Its
+# hash is the one of every 64-bit build machine.
+_CRATES_IO_INDEX_RE = re.compile(
+    rb"(?:index\.crates\.io-[0-9a-f]{16}|github\.com-1ecc6299db9ec823)[/\\]"
 )
 # The name Cargo gives the directory of crates.io, which is still there when
 # only the part of the path before it was remapped.
@@ -119,12 +117,18 @@ class CrateOrigin(Enum):
 
 
 class CratePath(NamedTuple):
-    """A crate, the path that names it, and the build the path belongs to."""
+    """A crate, the path that names it, and the build the path belongs to.
+
+    ``crates_io`` is false when the path names another registry. That can be a
+    mirror of crates.io or a registry with crates of its own, and the path
+    does not tell which.
+    """
 
     name: str
     version: str
     path: str
     origin: CrateOrigin
+    crates_io: bool
 
 
 def find_crate_paths(content: bytes) -> Iterator[CratePath]:
@@ -134,15 +138,20 @@ def find_crate_paths(content: bytes) -> Iterator[CratePath]:
             continue
         for match in pattern.finditer(content):
             origin = CrateOrigin.PROGRAM
+            crates_io = True
             if pattern is STANDARD_LIBRARY_RE:
                 origin = CrateOrigin.STANDARD_LIBRARY
-            elif pattern is CARGO_REGISTRY_RE and match["project_build"]:
-                origin = CrateOrigin.RUST_PROJECT
+            elif pattern is CARGO_REGISTRY_RE:
+                if match["project_build"]:
+                    origin = CrateOrigin.RUST_PROJECT
+                elif registry := match["index"] or match["other"]:
+                    crates_io = bool(_CRATES_IO_INDEX_RE.fullmatch(registry))
             yield CratePath(
                 match["crate"].decode("ascii"),
                 match["version"].decode("ascii"),
                 match[0][:-1].decode("utf-8", errors="replace").replace("\\", "/"),
                 origin,
+                crates_io,
             )
 
 
@@ -158,7 +167,10 @@ def merge_crate_paths(found: Iterable[CratePath]) -> list[CratePath]:
     merged: dict[tuple[str, str], CratePath] = {}
     for crate in found:
         known = merged.get((crate.name, crate.version))
-        if known is None or (crate.origin == CrateOrigin.PROGRAM != known.origin):
+        if known is None or (crate.origin == CrateOrigin.PROGRAM, crate.crates_io) > (
+            known.origin == CrateOrigin.PROGRAM,
+            known.crates_io,
+        ):
             merged[(crate.name, crate.version)] = crate
     is_project_tool = any(
         crate.origin == CrateOrigin.RUST_PROJECT and crate.name not in STANDARD_LIBRARY_CRATES

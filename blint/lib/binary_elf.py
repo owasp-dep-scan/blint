@@ -34,9 +34,9 @@ from blint.lib.binary_common import (
     parse_notes,
     parse_overlay,
     parse_relro,
-    parse_rust_buildinfo,
     parse_strings,
     parse_symbols,
+    rust_metadata,
 )
 from blint.lib.binary_macho import (  # noqa: F401
     _macho_address_to_virtual,
@@ -1960,7 +1960,7 @@ def add_elf_metadata(exe_file: str, metadata: dict, parsed_obj: lief.ELF.Binary)
         metadata["dotnet_dependencies"] = {}
         attach_bundle_deps_json(metadata, bundle_deps)
     metadata["go_dependencies"], metadata["go_formulation"] = parse_go_buildinfo(parsed_obj)
-    metadata["rust_dependencies"] = parse_rust_buildinfo(parsed_obj)
+    metadata.update(rust_metadata(parsed_obj, name=exe_file))
     metadata["graalvm_sbom"] = parse_graalvm_sbom(parsed_obj)
     # The ABI, runtime-loading and link-closure passes all read the symbol and
     # dynamic-entry buckets populated above, so they have to run last.

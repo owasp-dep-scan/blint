@@ -137,7 +137,9 @@ from blint.logger import LOG
 #
 # 23: rust_dependencies with evidence, source_path and standard_library, and
 #     the crates that more forms of source paths name.
-CACHE_SCHEMA_VERSION = 23
+# 24: rust_package, rust_crate_list and transitive crates, the crates of every
+#     slice of a universal binary, and the crates of WebAssembly files.
+CACHE_SCHEMA_VERSION = 24
 DEFAULT_MAX_CACHE_BYTES = 1024 * 1024 * 1024
 # Parse results without a recognized binary_type are not stored: an
 # unrecognized file parses to near-nothing in microseconds, and caching that

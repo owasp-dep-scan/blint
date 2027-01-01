@@ -30,7 +30,7 @@ from blint.lib.binary_common import (
     parse_go_buildinfo,
     parse_graalvm_sbom,
     parse_overlay,
-    parse_rust_buildinfo,
+    rust_metadata,
 )
 from blint.lib.binary_wasm import (  # noqa: F401
     build_wasm_callgraph,
@@ -1717,7 +1717,7 @@ def add_pe_metadata(exe_file: str, metadata: dict, parsed_obj: lief.PE.Binary) -
         else:
             metadata["dotnet_dependencies"] = parse_overlay(parsed_obj)
         metadata["go_dependencies"], metadata["go_formulation"] = parse_go_buildinfo(parsed_obj)
-        metadata["rust_dependencies"] = parse_rust_buildinfo(parsed_obj)
+        metadata.update(rust_metadata(parsed_obj, name=exe_file))
         metadata["graalvm_sbom"] = parse_graalvm_sbom(parsed_obj)
         metadata.update(
             _read_table(unreadable, "tls", lambda: _parse_pe_tls(parsed_obj), {})

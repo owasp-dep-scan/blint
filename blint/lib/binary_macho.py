@@ -36,7 +36,7 @@ from blint.lib.binary_common import (
     parse_functions,
     parse_go_buildinfo,
     parse_graalvm_sbom,
-    parse_rust_buildinfo,
+    rust_metadata,
 )
 from blint.lib.binary_pe import (  # noqa: F401
     _get_unwind_reg_name,
@@ -593,6 +593,7 @@ def _parse_macho(exe_file: str, metadata: dict) -> lief.MachO.Binary | None:
     if len(fat) <= 1:
         return primary
     metadata["is_universal"] = True
+    slices: list[lief.MachO.Binary] = []
     slice_summaries: list[dict] = []
     slice_errors: list[dict] = []
     for index in range(len(fat)):
@@ -606,6 +607,7 @@ def _parse_macho(exe_file: str, metadata: dict) -> lief.MachO.Binary | None:
                 }
             )
             continue
+        slices.append(slice_obj)
         try:
             slice_summaries.append(
                 _macho_slice_summary(exe_file, slice_obj, index, slice_obj is primary)
@@ -620,6 +622,8 @@ def _parse_macho(exe_file: str, metadata: dict) -> lief.MachO.Binary | None:
                 }
             )
     metadata["slices"] = slice_summaries
+    # Each slice was built on its own and can have other crates.
+    metadata.update(rust_metadata(*slices, name=exe_file))
     if slice_errors:
         metadata["slice_errors"] = slice_errors
     return primary
@@ -675,7 +679,8 @@ def add_mach0_metadata(exe_file: str, metadata: dict, parsed_obj: lief.MachO.Bin
     metadata = add_mach0_signature(exe_file, metadata, parsed_obj)
     attach_bundle_deps_json(metadata, read_native_bundle_deps(parsed_obj, exe_file) or {})
     metadata["go_dependencies"], metadata["go_formulation"] = parse_go_buildinfo(parsed_obj)
-    metadata["rust_dependencies"] = parse_rust_buildinfo(parsed_obj)
+    if not metadata.get("is_universal"):
+        metadata.update(rust_metadata(parsed_obj, name=exe_file))
     metadata["graalvm_sbom"] = parse_graalvm_sbom(parsed_obj)
     return metadata
 

@@ -13,6 +13,7 @@ import re
 import warnings
 import zlib
 from collections import defaultdict
+from collections.abc import Iterable, Iterator
 from typing import Any
 
 import lief
@@ -23,13 +24,15 @@ from blint.config import (
     get_int_from_env,
 )
 from blint.lib.banners import is_probable_banner_string
-from blint.lib.rust_crates import (
-    CARGO_REGISTRY_RE,
-    CrateOrigin,
-    CratePath,
-    find_crate_paths,
-    merge_crate_paths,
+from blint.lib.rust_audit import (
+    AUDIT_SECTION,
+    MAX_AUDIT_DECOMPRESSED,
+    RustParts,
+    _decompress_capped,  # noqa: F401
+    crates_from_source_paths,
+    read_rust_metadata,
 )
+from blint.lib.rust_crates import CARGO_REGISTRY_RE
 from blint.lib.utils import (
     calculate_entropy,
     check_secret,
@@ -1292,129 +1295,47 @@ def parse_go_buildinfo(
     return deps, formulation
 
 
-# The two ways a crate of a Rust program is known: the list cargo auditable
-# embeds, and the source paths rustc leaves behind.
-RUST_EVIDENCE_AUDITABLE = "cargo-auditable"
-RUST_EVIDENCE_SOURCE_PATH = "source-path"
+def _rust_parts(parsed_obj: Any) -> RustParts:
+    """The sections of a program that say something about its crates."""
+    try:
+        # A program without section headers still has its segments.
+        parts = list(parsed_obj.sections) or list(getattr(parsed_obj, "segments", ()))
+    except Exception:
+        parts = []
+    audit_parts = [part for part in parts if getattr(part, "name", None) == AUDIT_SECTION]
+    return RustParts(
+        list(_contents_of(audit_parts)),
+        _contents_of(part for part in parts if getattr(part, "name", None) != AUDIT_SECTION),
+    )
+
+
+def _contents_of(parts: Iterable[Any]) -> Iterator[bytes]:
+    """The bytes of each part, one at a time; unreadable parts are left out."""
+    for part in parts:
+        try:
+            content = bytes(part.content)
+        except Exception:
+            continue
+        if content:
+            yield content
+
+
+def rust_metadata(*parsed_objs: Any, name: str = "") -> dict[str, Any]:
+    """The crates of a program, or of all slices of a universal binary.
+
+    See :func:`blint.lib.rust_audit.read_rust_metadata` for the keys.
+    """
+    return read_rust_metadata([_rust_parts(parsed_obj) for parsed_obj in parsed_objs], name)
 
 
 def recover_rust_deps_from_panic(parsed_obj: lief.Binary) -> list[dict]:
-    """
-    Recover Rust dependencies from the source paths in the sections of the binary.
-
-    The list is never complete: a crate leaves a path only when code of it that
-    can panic is part of the program.
-
-    Args:
-        parsed_obj (lief.Binary): The parsed binary object.
-
-    Returns:
-        list: A dictionary for each crate and version with ``name``, ``version``,
-            ``purl``, ``evidence`` and the ``source_path`` of the crate's
-            directory. ``standard_library`` is set when only the standard
-            library uses the crate.
-    """
-    found: dict[CratePath, None] = {}
-    for section in parsed_obj.sections:
-        try:
-            if section.size == 0:
-                continue
-            content = section.content.tobytes()
-        except Exception:
-            continue
-        found.update(dict.fromkeys(find_crate_paths(content)))
-    detected_deps = []
-    for crate in merge_crate_paths(found):
-        dep = {
-            "name": crate.name,
-            "version": crate.version,
-            "purl": f"pkg:cargo/{crate.name}@{crate.version}",
-            "evidence": [RUST_EVIDENCE_SOURCE_PATH],
-            "source_path": crate.path,
-        }
-        if crate.origin == CrateOrigin.STANDARD_LIBRARY:
-            dep["standard_library"] = True
-        detected_deps.append(dep)
-    return detected_deps
-
-
-# Upper bound on the decompressed cargo-auditable dependency manifest (ground
-# rule 30). The ``.dep-v0`` section is attacker-controlled binary content; a
-# real manifest is a few hundred KB at most, so 32 MiB is generous while a
-# crafted zlib bomb in that section is refused instead of expanding without
-# limit on every ELF/PE/Mach-O parse (CWE-409).
-MAX_AUDIT_DECOMPRESSED = 32 * 1024 * 1024
-
-
-def _decompress_capped(data: bytes, cap: int) -> bytes:
-    """zlib-inflate ``data`` but never produce more than ``cap`` bytes.
-
-    Raises ``zlib.error`` when the stream would exceed the cap, so the caller's
-    existing ``zlib.error`` handling turns a bomb into the panic-message
-    fallback rather than an out-of-memory kill.
-    """
-    decompressor = zlib.decompressobj()
-    out = decompressor.decompress(data, cap)
-    if decompressor.unconsumed_tail:
-        raise zlib.error("decompressed size exceeds cap")
-    return out
-
-
-def _drop_root_package(packages: list[dict]) -> list[dict]:
-    """
-    Remove the root crate from cargo-auditable packages.
-
-    Each package's ``dependencies`` are positions in the full list, so they are
-    remapped to positions in the returned list. References to the root crate
-    are dropped.
-    """
-    kept = [
-        idx
-        for idx, pkg in enumerate(packages)
-        if isinstance(pkg, dict)
-        and "root" not in pkg
-        and all(isinstance(pkg.get(key), str) and pkg[key] for key in ("name", "version"))
-    ]
-    new_index = {old: new for new, old in enumerate(kept)}
-    deps = []
-    for idx in kept:
-        pkg = dict(packages[idx])
-        if isinstance(pkg.get("dependencies"), list):
-            pkg["dependencies"] = [
-                new_index[d] for d in pkg["dependencies"] if isinstance(d, int) and d in new_index
-            ]
-        deps.append(pkg)
-    return deps
-
-
-def _read_audit_list(parsed_obj: lief.Binary) -> list[dict]:
-    """The crates of the list cargo auditable embeds, without the root crate."""
-    try:
-        audit_data_section = next(
-            filter(lambda section: section.name == ".dep-v0", parsed_obj.sections), None
-        )
-        if audit_data_section is not None and audit_data_section.content:
-            json_string = _decompress_capped(
-                bytes(audit_data_section.content), MAX_AUDIT_DECOMPRESSED
-            )
-            audit_data = orjson.loads(json_string)
-
-            if audit_data and audit_data["packages"]:
-                return _drop_root_package(audit_data["packages"])
-    except (orjson.JSONDecodeError, zlib.error, Exception) as e:
-        LOG.debug(f"Failed to parse .dep-v0 section: {e}")
-    return []
+    """The Rust crates that the source paths in the binary name."""
+    return crates_from_source_paths(_rust_parts(parsed_obj).contents)
 
 
 def parse_rust_buildinfo(parsed_obj: lief.Binary) -> list[dict]:
     """
     Collect the crates of a Rust program.
-
-    The list cargo auditable embeds comes first, so that the positions in its
-    ``dependencies`` stay valid. The crates that only the source paths name
-    follow: that list leaves out the crates of the standard library, and most
-    programs have no list at all. ``evidence`` says for each crate how it is
-    known.
 
     Args:
         parsed_obj (lief.Binary): The parsed object representing the binary.
@@ -1422,21 +1343,7 @@ def parse_rust_buildinfo(parsed_obj: lief.Binary) -> list[dict]:
     Returns:
         list: List representing the dependencies.
     """
-    deps = _read_audit_list(parsed_obj)
-    for dep in deps:
-        dep["evidence"] = [RUST_EVIDENCE_AUDITABLE]
-    listed: dict[tuple[str, str], list[dict]] = {}
-    for dep in deps:
-        listed.setdefault((dep["name"], dep["version"]), []).append(dep)
-    for found in recover_rust_deps_from_panic(parsed_obj):
-        known = listed.get((found["name"], found["version"]))
-        if not known:
-            deps.append(found)
-            continue
-        for dep in known:
-            dep["evidence"].append(RUST_EVIDENCE_SOURCE_PATH)
-            dep["source_path"] = found["source_path"]
-    return deps
+    return rust_metadata(parsed_obj)["rust_dependencies"]
 
 
 # Upper bound on the stored SBOM a GraalVM native image embeds behind the
