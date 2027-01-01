@@ -23,6 +23,13 @@ from blint.config import (
     get_int_from_env,
 )
 from blint.lib.banners import is_probable_banner_string
+from blint.lib.rust_crates import (
+    CARGO_REGISTRY_RE,
+    CrateOrigin,
+    CratePath,
+    find_crate_paths,
+    merge_crate_paths,
+)
 from blint.lib.utils import (
     calculate_entropy,
     check_secret,
@@ -123,14 +130,10 @@ if LOG.level != DEBUG:
 
 ADDRESS_FMT = "0x{:<10x}"
 
-# Regex to extract crate name and version from Rust panic messages
-# Based on https://github.com/rustsec/rustsec/blob/main/quitters/src/lib.rs
-RUST_PANIC_REGEX_UNIX = re.compile(
-    rb"cargo/registry/src/[^/]+/(?P<crate>[0-9A-Za-z_-]+)-(?P<version>[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z+.-]*)/"
-)
-RUST_PANIC_REGEX_WIN = re.compile(
-    rb"cargo\\registry\\src\\[^\\]+\\(?P<crate>[0-9A-Za-z_-]+)-(?P<version>[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z+.-]*)\\"
-)
+# The former names of the pattern for crates in Cargo's registry, which reads
+# both kinds of path separator.
+RUST_PANIC_REGEX_UNIX = CARGO_REGISTRY_RE
+RUST_PANIC_REGEX_WIN = CARGO_REGISTRY_RE
 
 # ELF dlopen specification - https://github.com/uapi-group/specifications/blob/main/specs/elf_dlopen_metadata.md
 DLOPEN_NOTE_TYPE = 0x407C0C0A
@@ -1289,47 +1292,50 @@ def parse_go_buildinfo(
     return deps, formulation
 
 
+# The two ways a crate of a Rust program is known: the list cargo auditable
+# embeds, and the source paths rustc leaves behind.
+RUST_EVIDENCE_AUDITABLE = "cargo-auditable"
+RUST_EVIDENCE_SOURCE_PATH = "source-path"
+
+
 def recover_rust_deps_from_panic(parsed_obj: lief.Binary) -> list[dict]:
     """
-    Heuristically recover Rust dependencies by scanning for panic messages in the binary sections.
-    This is useful when cargo-auditable data is stripped or missing.
+    Recover Rust dependencies from the source paths in the sections of the binary.
+
+    The list is never complete: a crate leaves a path only when code of it that
+    can panic is part of the program.
 
     Args:
         parsed_obj (lief.Binary): The parsed binary object.
 
     Returns:
-        list: A list of dictionaries containing 'name' and 'version'.
+        list: A dictionary for each crate and version with ``name``, ``version``,
+            ``purl``, ``evidence`` and the ``source_path`` of the crate's
+            directory. ``standard_library`` is set when only the standard
+            library uses the crate.
     """
-    detected_deps = {}
+    found: dict[CratePath, None] = {}
     for section in parsed_obj.sections:
-        if section.size == 0:
-            continue
         try:
+            if section.size == 0:
+                continue
             content = section.content.tobytes()
         except Exception:
             continue
-        for match in RUST_PANIC_REGEX_UNIX.finditer(content):
-            try:
-                crate = match.group("crate").decode("utf-8", errors="ignore")
-                version = match.group("version").decode("utf-8", errors="ignore")
-                detected_deps[(crate, version)] = True
-            except (UnicodeDecodeError, AttributeError):
-                continue
-        for match in RUST_PANIC_REGEX_WIN.finditer(content):
-            try:
-                crate = match.group("crate").decode("utf-8", errors="ignore")
-                version = match.group("version").decode("utf-8", errors="ignore")
-                detected_deps[(crate, version)] = True
-            except (UnicodeDecodeError, AttributeError):
-                continue
-    return [
-        {
-            "name": name,
-            "version": version,
-            "purl": f"pkg:cargo/{name}@{version}" if version else f"pkg:cargo/{name}",
+        found.update(dict.fromkeys(find_crate_paths(content)))
+    detected_deps = []
+    for crate in merge_crate_paths(found):
+        dep = {
+            "name": crate.name,
+            "version": crate.version,
+            "purl": f"pkg:cargo/{crate.name}@{crate.version}",
+            "evidence": [RUST_EVIDENCE_SOURCE_PATH],
+            "source_path": crate.path,
         }
-        for name, version in detected_deps
-    ]
+        if crate.origin == CrateOrigin.STANDARD_LIBRARY:
+            dep["standard_library"] = True
+        detected_deps.append(dep)
+    return detected_deps
 
 
 # Upper bound on the decompressed cargo-auditable dependency manifest (ground
@@ -1363,7 +1369,11 @@ def _drop_root_package(packages: list[dict]) -> list[dict]:
     are dropped.
     """
     kept = [
-        idx for idx, pkg in enumerate(packages) if isinstance(pkg, dict) and "root" not in pkg
+        idx
+        for idx, pkg in enumerate(packages)
+        if isinstance(pkg, dict)
+        and "root" not in pkg
+        and all(isinstance(pkg.get(key), str) and pkg[key] for key in ("name", "version"))
     ]
     new_index = {old: new for new, old in enumerate(kept)}
     deps = []
@@ -1377,18 +1387,8 @@ def _drop_root_package(packages: list[dict]) -> list[dict]:
     return deps
 
 
-def parse_rust_buildinfo(parsed_obj: lief.Binary) -> list[dict]:
-    """
-    Parse the rust build info section that are cargo-auditable to extract rust dependencies.
-    Falls back to panic message parsing if auditable data is not present.
-
-    Args:
-        parsed_obj (lief.Binary): The parsed object representing the binary.
-
-    Returns:
-        list: List representing the dependencies.
-    """
-    deps = []
+def _read_audit_list(parsed_obj: lief.Binary) -> list[dict]:
+    """The crates of the list cargo auditable embeds, without the root crate."""
     try:
         audit_data_section = next(
             filter(lambda section: section.name == ".dep-v0", parsed_obj.sections), None
@@ -1403,8 +1403,39 @@ def parse_rust_buildinfo(parsed_obj: lief.Binary) -> list[dict]:
                 return _drop_root_package(audit_data["packages"])
     except (orjson.JSONDecodeError, zlib.error, Exception) as e:
         LOG.debug(f"Failed to parse .dep-v0 section: {e}")
-    if not deps:
-        deps = recover_rust_deps_from_panic(parsed_obj)
+    return []
+
+
+def parse_rust_buildinfo(parsed_obj: lief.Binary) -> list[dict]:
+    """
+    Collect the crates of a Rust program.
+
+    The list cargo auditable embeds comes first, so that the positions in its
+    ``dependencies`` stay valid. The crates that only the source paths name
+    follow: that list leaves out the crates of the standard library, and most
+    programs have no list at all. ``evidence`` says for each crate how it is
+    known.
+
+    Args:
+        parsed_obj (lief.Binary): The parsed object representing the binary.
+
+    Returns:
+        list: List representing the dependencies.
+    """
+    deps = _read_audit_list(parsed_obj)
+    for dep in deps:
+        dep["evidence"] = [RUST_EVIDENCE_AUDITABLE]
+    listed: dict[tuple[str, str], list[dict]] = {}
+    for dep in deps:
+        listed.setdefault((dep["name"], dep["version"]), []).append(dep)
+    for found in recover_rust_deps_from_panic(parsed_obj):
+        known = listed.get((found["name"], found["version"]))
+        if not known:
+            deps.append(found)
+            continue
+        for dep in known:
+            dep["evidence"].append(RUST_EVIDENCE_SOURCE_PATH)
+            dep["source_path"] = found["source_path"]
     return deps
 
 
