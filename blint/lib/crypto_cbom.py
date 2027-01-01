@@ -357,6 +357,38 @@ def link_crypto_libraries(block: dict, component: Component) -> dict:
     return {**block, "component_refs": refs} if refs else block
 
 
+def link_crypto_crates(block: dict, crates: list[Component]) -> dict:
+    """Point a crypto block at the crate components of the same program.
+
+    A symbol names a crypto crate without its version, while the crate list of
+    the program has the version. The crate of the list stands for both then,
+    as in :func:`link_crypto_libraries`. A record stays on its own when the
+    list does not have the crate, when it has several versions of it and the
+    record does not say which, and when the versions differ.
+    """
+    by_name: dict[str, list[Component]] = {}
+    for crate in crates:
+        by_name.setdefault(crate.name, []).append(crate)
+    refs: dict[str, str] = {}
+    for record in block.get("libraries") or []:
+        if not str(record.get("purl") or "").startswith("pkg:cargo/"):
+            continue
+        version = record.get("version")
+        candidates = [
+            crate
+            for crate in by_name.get(record.get("name") or "", [])
+            if not version or str(crate.version.root if crate.version else "") == version
+        ]
+        if len({crate.bom_ref.root for crate in candidates}) != 1:
+            continue
+        crate = candidates[0]
+        crate.properties = (crate.properties or []) + _library_properties(record)
+        refs[record["name"]] = crate.bom_ref.root
+    if not refs:
+        return block
+    return {**block, "component_refs": {**(block.get("component_refs") or {}), **refs}}
+
+
 def _package_name(purl: str | None) -> str | None:
     try:
         return PackageURL.from_string(purl or "").name

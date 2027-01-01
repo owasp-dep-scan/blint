@@ -1,4 +1,4 @@
-"""The crates of Rust programs: the embedded list and the source paths."""
+"""The crates of Rust programs: the embedded list, source paths, and evidence."""
 
 import time
 import types
@@ -7,9 +7,11 @@ import zlib
 import orjson
 import pytest
 
+from blint.cyclonedx.spec import Scope
 from blint.lib.binary_common import parse_rust_buildinfo
+from blint.lib.crypto_cbom import link_crypto_crates
 from blint.lib.rust_crates import find_crate_paths
-from blint.lib.sbom import process_rust_dependencies
+from blint.lib.sbom import process_rust_dependencies, trim_components
 
 
 def _binary(packages):
@@ -212,3 +214,102 @@ def test_hostile_text_is_read_in_linear_time():
         start = time.process_time()
         assert list(find_crate_paths(text)) == []
         assert time.process_time() - start < 10
+
+
+def _components(packages=None, strings=b"", exe="/scan/bin/app"):
+    deps = parse_rust_buildinfo(_program(strings, packages))
+    return process_rust_dependencies(deps, {}, exe)
+
+
+def _properties(component):
+    return {item.name: item.value for item in component.properties or []}
+
+
+def test_evidence_tells_a_list_from_a_source_path():
+    strings = b"cargo/registry/src/" + INDEX + b"/b-1.0.0/src/b.rs\0/rust/deps/c-1.0.0/src/c.rs"
+    a, b, c = _components([_pkg("app", [1, 2], root=True), _pkg("a"), _pkg("b")], strings)
+
+    assert a.evidence.identity.confidence == 0.9
+    assert [(m.technique.value, m.value) for m in a.evidence.identity.methods] == [
+        ("manifest-analysis", ".dep-v0")
+    ]
+    assert a.evidence.occurrences[0].location == "/scan/bin/app"
+    assert a.properties is None
+
+    assert b.evidence.identity.confidence == 0.9
+    assert [(m.technique.value, m.confidence) for m in b.evidence.identity.methods] == [
+        ("manifest-analysis", 0.9),
+        ("binary-analysis", 0.6),
+    ]
+    assert b.properties is None
+
+    assert c.evidence.identity.confidence == 0.6
+    assert [(m.technique.value, m.value) for m in c.evidence.identity.methods] == [
+        ("binary-analysis", "/rust/deps/c-1.0.0")
+    ]
+    assert _properties(c) == {
+        "internal:rust_crate_list": "partial",
+        "internal:rust_crate_source": "standard-library",
+    }
+
+
+def test_build_crates_are_excluded():
+    packages = [_pkg("app", [1, 2], root=True), _pkg("cc"), _pkg("libc")]
+    packages[1]["kind"] = "build"
+    cc, libc = _components(packages)
+    assert cc.scope == Scope.excluded
+    assert _properties(cc) == {"internal:rust_dependency_kind": "build"}
+    assert libc.scope == Scope.required
+
+
+def test_malformed_list_entries_are_skipped():
+    packages = [
+        {"name": "a"},
+        {"name": 3, "version": "1.0.0"},
+        "b",
+        _pkg("c", [4]),
+        _pkg("d"),
+    ]
+    parsed = parse_rust_buildinfo(_program(packages=packages))
+    assert [(dep["name"], dep["dependencies"]) for dep in parsed] == [("c", [1]), ("d", [])]
+
+
+@pytest.mark.parametrize("list_first", [True, False])
+def test_crate_found_both_ways_is_one_component(list_first):
+    packages = [_pkg("app", [1], root=True), _pkg("serde")]
+    packages[1]["kind"] = "build"
+    packages[1]["source"] = "git"
+    listed = _components(packages, exe="/scan/one")
+    strings = b"cargo/registry/src/" + INDEX + b"/serde-1.0.0/src/de.rs"
+    named = _components(strings=strings, exe="/scan/two")
+    found = [*listed, *named] if list_first else [*named, *listed]
+
+    (crate,) = trim_components(found)
+    assert crate.evidence.identity.confidence == 0.9
+    assert [m.technique.value for m in crate.evidence.identity.methods] == [
+        "manifest-analysis",
+        "binary-analysis",
+    ]
+    assert {o.location for o in crate.evidence.occurrences} == {"/scan/one", "/scan/two"}
+    # The second program runs the crate, and the list knows where it is from.
+    assert crate.scope == Scope.required
+    assert crate.purl == "pkg:cargo/serde@1.0.0?repository=git"
+    assert crate.properties is None
+
+
+def test_symbol_evidence_joins_the_versioned_crate():
+    crates = _components([_pkg("app", [1], root=True), _pkg("sha2")])
+    block = {"libraries": [{"name": "sha2", "version": None, "purl": "pkg:cargo/sha2"}]}
+    linked = link_crypto_crates(block, crates)
+    assert linked["component_refs"] == {"sha2": "pkg:cargo/sha2@1.0.0"}
+    assert _properties(crates[0]) == {"blint:crypto-library": "sha2"}
+
+    # Two versions, another version, or no such crate: nothing tells which.
+    newer = {**_pkg("sha2"), "version": "2.0.0"}
+    two = _components([_pkg("app", [1, 2], root=True), _pkg("sha2"), newer])
+    assert "component_refs" not in link_crypto_crates(block, two)
+    versioned = {
+        "libraries": [{"name": "sha2", "version": "9.9.9", "purl": "pkg:cargo/sha2@9.9.9"}]
+    }
+    assert "component_refs" not in link_crypto_crates(versioned, crates)
+    assert "component_refs" not in link_crypto_crates(block, [])

@@ -20,15 +20,21 @@ from blint.config import SYMBOL_DELIMITER, BlintOptions
 from blint.cyclonedx.spec import (
     BomFormat,
     Component,
+    ComponentEvidence,
+    ComponentIdentityEvidence,
     CycloneDX,
+    FieldModel,
     Hash,
     HashAlg,
     Lifecycles,
     Metadata,
+    Method,
+    Occurrence,
     Phase,
     Property,
     RefType,
     Scope,
+    Technique,
     Tools,
     Type,
     Version,
@@ -51,7 +57,12 @@ from blint.lib.android_blintdb import screen_standalone_matches
 from blint.lib.android_services import detect_services
 from blint.lib.banners import detect_vendored_banners
 from blint.lib.binary import is_wasm_file, parse
-from blint.lib.binary_common import DEPS_SOURCE_BUNDLE, GO_DEVEL_VERSION
+from blint.lib.binary_common import (
+    DEPS_SOURCE_BUNDLE,
+    GO_DEVEL_VERSION,
+    RUST_EVIDENCE_AUDITABLE,
+    RUST_EVIDENCE_SOURCE_PATH,
+)
 from blint.lib.cab import is_cab_file, parse_cab
 from blint.lib.clickonce import parse_clickonce
 from blint.lib.embedded_ident import (
@@ -80,6 +91,7 @@ from blint.lib.utils import (
     calculate_hashes,
     camel_to_snake,
     create_component_evidence,
+    display_path,
     find_bom_files,
     get_version,
 )
@@ -1447,6 +1459,7 @@ def process_exe_file(
     if is_wasm_file(exe):
         return []
     from blint.lib.crypto_cbom import (
+        link_crypto_crates,
         link_crypto_libraries,
         register_crypto_block,
         signature_components,
@@ -2050,9 +2063,14 @@ def process_exe_file(
     # Convert rust dependencies
     if metadata.get("rust_dependencies"):
         rust_components = process_rust_dependencies(
-            metadata.get("rust_dependencies"), dependencies_dict
+            metadata["rust_dependencies"], dependencies_dict, exe
         )
         lib_components += rust_components
+        parent_component.properties.append(
+            Property(name=RUST_CRATE_LIST, value=_rust_crate_list(metadata["rust_dependencies"]))
+        )
+        if crypto_block:
+            crypto_block = link_crypto_crates(crypto_block, rust_components)
     # Convert the SBOM a GraalVM native image embeds behind its sbom symbol
     if metadata.get("graalvm_sbom"):
         graalvm_components = process_graalvm_sbom_dependencies(
@@ -3850,14 +3868,70 @@ def _published_go_component(module: dict) -> Component:
     return comp
 
 
+# How sure the identity of a crate is. cargo auditable writes what Cargo
+# resolved for the build, so name and version are as good as stated by the
+# build itself. The number is below the 1.0 of Go's build information, because
+# the linker may have left a listed crate out. A source path is a string in the
+# program that names the crate by a convention; 0.6 is the number blint gives
+# the best of its other inferred names (``components_from_recovered_dependencies``).
+RUST_CONFIDENCE = {RUST_EVIDENCE_AUDITABLE: 0.9, RUST_EVIDENCE_SOURCE_PATH: 0.6}
+RUST_CRATE_LIST = "internal:rust_crate_list"
+RUST_CRATE_SOURCE = "internal:rust_crate_source"
+RUST_DEPENDENCY_KIND = "internal:rust_dependency_kind"
+
+
+def _rust_evidence_of(dependency: dict) -> list[str]:
+    """How a crate is known. An entry that does not say comes from a list."""
+    return dependency.get("evidence") or [RUST_EVIDENCE_AUDITABLE]
+
+
+def _rust_crate_list(rust_deps: list[dict]) -> str:
+    """Whether the program embeds its crate list or was searched for paths."""
+    embedded = any(RUST_EVIDENCE_AUDITABLE in _rust_evidence_of(dep) for dep in rust_deps)
+    return "embedded" if embedded else "partial"
+
+
+def _rust_component_evidence(dependency: dict, exe: str | None) -> ComponentEvidence:
+    """The identity methods of a crate and the program it was found in."""
+    methods = []
+    context = []
+    for kind in _rust_evidence_of(dependency):
+        if kind == RUST_EVIDENCE_AUDITABLE:
+            technique, value = Technique.manifest_analysis, ".dep-v0"
+        else:
+            technique, value = Technique.binary_analysis, dependency.get("source_path")
+        methods.append(Method(technique=technique, value=value, confidence=RUST_CONFIDENCE[kind]))
+        context.append(kind)
+    return ComponentEvidence(
+        identity=ComponentIdentityEvidence(
+            field=FieldModel.purl,
+            confidence=max(method.confidence for method in methods),
+            methods=methods,
+        ),
+        occurrences=[
+            Occurrence(
+                location=display_path(exe), additionalContext=f"evidence={','.join(context)}"
+            )
+        ]
+        if exe
+        else None,
+    )
+
+
 def process_rust_dependencies(
-    rust_deps: list, dependencies_dict: dict[str, set]
+    rust_deps: list, dependencies_dict: dict[str, set], exe: str | None = None
 ) -> list[Component]:
     """
     Process the rust dependencies metadata extracted for binary overlays
 
+    A crate that only ran while the program was built has the scope
+    ``excluded``. Crates known only from source paths are marked as part of a
+    partial list, and the ones of the standard library by their source.
+
     Args:
         rust_deps (list): dependencies metadata
+        dependencies_dict (dict[str, set]): receives the edges between crates
+        exe (str): path of the program, for the occurrences
 
     Returns:
         list: New component list
@@ -3875,13 +3949,22 @@ def process_rust_dependencies(
                 if dependency.get("source", "") != "crates.io"
                 else ""
             )
+        is_build_crate = dependency.get("kind") == "build"
+        properties = []
+        if RUST_EVIDENCE_AUDITABLE not in _rust_evidence_of(dependency):
+            properties.append(Property(name=RUST_CRATE_LIST, value="partial"))
+        if dependency.get("standard_library"):
+            properties.append(Property(name=RUST_CRATE_SOURCE, value="standard-library"))
+        if is_build_crate:
+            properties.append(Property(name=RUST_DEPENDENCY_KIND, value="build"))
         comp = Component(
             type=Type.library,
             name=dependency["name"],
             version=dependency["version"],
             purl=f"{purl}{purl_qualifer}",
-            scope=Scope.required,
-            evidence=create_component_evidence(dependency["name"], 0.8),
+            scope=Scope.excluded if is_build_crate else Scope.required,
+            evidence=_rust_component_evidence(dependency, exe),
+            properties=properties or None,
         )
         comp.bom_ref = RefType(purl)
         components.append(comp)
@@ -3893,6 +3976,48 @@ def process_rust_dependencies(
                 if adep in idx_to_purl:
                     dependencies_dict[purl].add(idx_to_purl[adep])
     return components
+
+
+def _merge_duplicate_crate(existing: Component, duplicate: Component) -> None:
+    """Fold a crate found in another program into the component kept for both.
+
+    Every way the crate was found is kept, with the highest confidence. What
+    was said of one program only (a build-time crate, a crate of the standard
+    library, a partial list) stays when it holds for both.
+    """
+    known, new = existing.evidence.identity, duplicate.evidence.identity
+    had_list = any(m.technique == Technique.manifest_analysis for m in known.methods)
+    techniques = {method.technique for method in known.methods}
+    known.methods += [method for method in new.methods if method.technique not in techniques]
+    known.methods.sort(key=lambda method: -method.confidence)
+    known.confidence = max(known.confidence, new.confidence)
+    if not had_list and len(known.methods) > len(techniques):
+        # Only the embedded list tells where Cargo took the crate from.
+        existing.purl = duplicate.purl or existing.purl
+    occurrences = existing.evidence.occurrences or []
+    locations = {occurrence.location for occurrence in occurrences}
+    occurrences += [
+        occurrence
+        for occurrence in duplicate.evidence.occurrences or []
+        if occurrence.location not in locations
+    ]
+    existing.evidence.occurrences = occurrences or None
+    if duplicate.scope == Scope.required:
+        existing.scope = Scope.required
+    of_duplicate = {(item.name, item.value) for item in duplicate.properties or []}
+    own = {RUST_CRATE_LIST, RUST_CRATE_SOURCE, RUST_DEPENDENCY_KIND}
+    kept = [
+        item
+        for item in existing.properties or []
+        if item.name not in own or (item.name, item.value) in of_duplicate
+    ]
+    names = {item.name for item in kept}
+    kept += [
+        item
+        for item in duplicate.properties or []
+        if item.name not in own and item.name not in names
+    ]
+    existing.properties = kept or None
 
 
 def _embedded_licenses(entry: dict) -> list[dict]:
@@ -4115,6 +4240,8 @@ def trim_components(components: list[Component]) -> list[Component]:
         ref = comp.bom_ref.model_dump(mode="python")
         if existing := added_dict.get(ref):
             merge_duplicate_file_state(existing, comp)
+            if ref.startswith("pkg:cargo/") and existing.scope and comp.scope:
+                _merge_duplicate_crate(existing, comp)
         else:
             added_dict[ref] = comp
     return [added_dict[k] for k in sorted(added_dict.keys())]

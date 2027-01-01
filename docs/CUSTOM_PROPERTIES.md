@@ -137,6 +137,30 @@ A Go module that was replaced in the build appears as its replacement, with the 
 | `internal:go_replacement_path` | Go library component            | single value            | When the directory is relative to the main module           | The directory, e.g. `./shim`. An absolute path is never written, because it describes the machine that built the program.                                |
 | `internal:module_replacement`  | application component           | single value            | When the main module of the program was replaced            | `<module>@<version>`, or `local` for a directory. `internal:module` keeps the original name.                                                             |
 
+## Rust crate properties
+
+A Rust program names its crates in two ways. `cargo auditable` embeds the list of crates Cargo resolved for the build, in the `.dep-v0` section. rustc leaves the paths of source files in panic messages, and the sources of a published crate lie in a directory named after the crate and its version. blint reads both, and the evidence of each crate component says which one named it:
+
+| Found by                        | `technique`         | `value`                                                                | Confidence |
+| ------------------------------- | ------------------- | ---------------------------------------------------------------------- | ---------- |
+| The list of `cargo auditable`   | `manifest-analysis` | `.dep-v0`                                                              | `0.9`      |
+| A source path                   | `binary-analysis`   | the path, e.g. `cargo/registry/src/index.crates.io-.../serde-1.0.228`  | `0.6`      |
+
+The list is a statement of the build. It gets less than the `1.0` of a Go module because the linker may have dropped a crate that Cargo resolved. A source path is a string that names the crate by a convention, so it gets the `0.6` blint gives the best of its other inferred names. A crate found both ways is one component with both methods and the higher confidence. `evidence.occurrences` has every program of the run that holds the crate, each with `evidence=cargo-auditable`, `evidence=source-path` or both as the `additionalContext`.
+
+Source paths never give the whole list: a crate leaves one only when code of it that can panic is in the program, and the build can remap or remove the paths. Crates from git checkouts are not read from paths, because such a path holds a commit and no version.
+
+| Property name                   | Applies to      | Format       | When present                                      | Value                                                                                                                                |
+| ------------------------------- | --------------- | ------------ | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `internal:rust_crate_list`      | program         | single value | The program names at least one crate              | `embedded` when the program has the list of `cargo auditable`, `partial` when blint knows its crates from source paths alone.         |
+| `internal:rust_crate_list`      | crate component | single value | No program of the run lists the crate             | `partial`: the crate comes from source paths, and more crates may be in the program.                                                 |
+| `internal:rust_crate_source`    | crate component | single value | Only the standard library uses the crate          | `standard-library`: the program got the crate through the toolchain. A newer Rust version updates it, and a change of `Cargo.toml` does not. |
+| `internal:rust_dependency_kind` | crate component | single value | `cargo auditable` lists the crate as a build crate | `build`: a build script, a procedural macro, or a crate one of them uses. The component has the scope `excluded`.                     |
+
+When several programs of a run hold a crate, the last three stay only if they are true for each of them, and a crate that one program needs at run time has the scope `required`.
+
+The crates of the standard library are recognised by their `/rust/deps/` path. Newer toolchains give them the path that the crates of cargo and rustc have as well (`/cargo/registry/<hash>/`), so there blint goes by the names of the crates the standard library uses, and leaves the property out for programs that have other crates from such a path.
+
 ## WebAssembly Component Model properties
 
 These properties appear when `blint sbom --wasm-sbom` is run over a WebAssembly Component Model binary. `blint sbom` skips `.wasm` inputs unless the opt-in is passed, and core modules (non-component wasm) are always skipped because their imports carry no version evidence. The binary itself becomes the parent application component, and each imported WIT package becomes a required library component with a `pkg:generic/<namespace>/<package>@<version>?type=wasm` purl.
