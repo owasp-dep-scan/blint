@@ -2783,26 +2783,39 @@ def _register_package_crypto(path: str) -> list[Component]:
     return []
 
 
-def _register_bundle_binary_crypto(path: str) -> list[Component]:
-    """Register one bundle Mach-O's crypto block and return its signature assets.
+def _bundle_binary_contents(
+    component: Component, path: str, dependencies_dict: dict[str, set]
+) -> list[Component]:
+    """The signature assets and the Rust crates of one Mach-O of an app.
 
     The app loops (iOS archives and macOS bundles) read embedded Mach-Os
-    the loose-file path never sees, so each binary's block joins the
-    run-level assembly here and its own signatures ride its component.
-    A reader failure leaves the binary out rather than failing the app.
+    the loose-file path never sees, so each binary's crypto block joins the
+    run-level assembly here, and its own signatures and crates ride its
+    component. A reader failure leaves the binary out rather than failing the
+    app.
     """
+    contents: list[Component] = []
     try:
-        from blint.lib.binary import parse
-        from blint.lib.crypto_cbom import register_crypto_block, signature_components
+        from blint.lib.crypto_cbom import (
+            link_crypto_crates,
+            register_crypto_block,
+            signature_components,
+        )
 
         metadata = parse(path)
-        block = metadata.get("crypto")
-        if block:
+        contents, indirect_crates = add_rust_crates(
+            metadata, component, dependencies_dict, os.path.basename(path)
+        )
+        if direct := [crate for crate in contents if id(crate) not in indirect_crates]:
+            track_dependency(dependencies_dict, component, direct)
+        if block := metadata.get("crypto"):
+            if contents:
+                block = link_crypto_crates(block, contents)
             register_crypto_block(path, block)
-            return signature_components(block, path)
+            contents += signature_components(block, path)
     except Exception as e:
-        LOG.exception(f"Caught {type(e)}: {e} while building the crypto block for {path}.")
-    return []
+        LOG.exception(f"Caught {type(e)}: {e} while reading the contents of {path}.")
+    return contents
 
 
 def process_ios_file(
@@ -2842,7 +2855,7 @@ def process_ios_file(
             comp = ios_binary_component(entry, app["bundle_info"])
             binary_components.append(comp)
             components.append(comp)
-            components += _register_bundle_binary_crypto(entry["path"])
+            components += _bundle_binary_contents(comp, entry["path"], dependencies_dict)
             if deep_mode:
                 lib_components = ios_binary_libraries(entry["path"])
                 components += lib_components
@@ -2895,7 +2908,7 @@ def process_macos_bundle_file(
         comp = ios_binary_component(entry, bundle_info, purl_type="macos")
         binary_components.append(comp)
         components.append(comp)
-        components += _register_bundle_binary_crypto(entry["path"])
+        components += _bundle_binary_contents(comp, entry["path"], dependencies_dict)
         if deep_mode:
             lib_components = ios_binary_libraries(entry["path"])
             components += lib_components

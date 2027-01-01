@@ -1,7 +1,9 @@
 """The list of crates that cargo auditable embeds, in every format it supports."""
 
 import logging
+import plistlib
 import struct
+import types
 import zlib
 
 import orjson
@@ -437,3 +439,26 @@ def test_same_crate_from_two_sources():
         "git",
         "crates.io",
     ]
+
+
+def test_programs_of_an_app_bundle(tmp_path):
+    from blint.lib.sbom import process_macos_bundle_file
+
+    contents = tmp_path / "Tool.app" / "Contents"
+    (contents / "MacOS").mkdir(parents=True)
+    (contents / "MacOS" / "tool").write_bytes(FORMATS["universal"])
+    info = {"CFBundleIdentifier": "org.example.tool", "CFBundleExecutable": "tool"}
+    info["CFBundleShortVersionString"] = "4.0"
+    (contents / "Info.plist").write_bytes(plistlib.dumps(info))
+    component = types.SimpleNamespace(components=[])
+    sbom = types.SimpleNamespace(metadata=types.SimpleNamespace(component=component))
+    edges = {}
+    found = process_macos_bundle_file(edges, False, str(tmp_path / "Tool.app"), sbom)
+    program = found[0]
+    assert str(program.version.root) == "4.0"
+    assert edges[program.bom_ref.root] == {
+        "cargo-local/helper@9.9.0",
+        "pkg:cargo/anyhow@1.0.98",
+        "pkg:cargo/cc@1.2.0",
+    }
+    assert "pkg:cargo/libc@0.2.170" in {c.bom_ref.root for c in found}
