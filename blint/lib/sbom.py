@@ -20,15 +20,21 @@ from blint.config import SYMBOL_DELIMITER, BlintOptions
 from blint.cyclonedx.spec import (
     BomFormat,
     Component,
+    ComponentEvidence,
+    ComponentIdentityEvidence,
     CycloneDX,
+    FieldModel,
     Hash,
     HashAlg,
     Lifecycles,
     Metadata,
+    Method,
+    Occurrence,
     Phase,
     Property,
     RefType,
     Scope,
+    Technique,
     Tools,
     Type,
     Version,
@@ -52,6 +58,7 @@ from blint.lib.android_services import detect_services
 from blint.lib.banners import detect_vendored_banners
 from blint.lib.binary import is_wasm_file, parse
 from blint.lib.binary_common import DEPS_SOURCE_BUNDLE, GO_DEVEL_VERSION
+from blint.lib.binary_wasm import has_rust_crate_list, wasm_rust_metadata
 from blint.lib.cab import is_cab_file, parse_cab
 from blint.lib.clickonce import parse_clickonce
 from blint.lib.embedded_ident import (
@@ -76,10 +83,17 @@ from blint.lib.parallel import (
     run_pool,
     take_worker_logs,
 )
+from blint.lib.rust_audit import (
+    AUDIT_SECTION,
+    CRATES_IO,
+    RUST_EVIDENCE_AUDITABLE,
+    RUST_EVIDENCE_SOURCE_PATH,
+)
 from blint.lib.utils import (
     calculate_hashes,
     camel_to_snake,
     create_component_evidence,
+    display_path,
     find_bom_files,
     get_version,
 )
@@ -157,29 +171,64 @@ def _is_file_record(symbol: dict) -> bool:
     return bool(symbol.get("debug_map_path")) or str(symbol.get("type", "")).upper() == "FILE"
 
 
+class ScanPaths:
+    """Names the scanned files by their paths below the scan root.
+
+    A file given directly is named by its file name. When several files given
+    directly have the same name, each is named by its path below the directory
+    they have in common.
+    """
+
+    def __init__(self, roots: list[str]) -> None:
+        bases: dict[str, None] = {}
+        files: dict[str, set[str]] = {}
+        for root in roots:
+            absolute = os.path.abspath(root)
+            if os.path.isfile(absolute):
+                bases[os.path.dirname(absolute)] = None
+                files.setdefault(os.path.basename(absolute), set()).add(absolute)
+            else:
+                bases[absolute] = None
+        self._bases = list(bases)
+        self._files: dict[str, str] = {}
+        for paths in files.values():
+            if len(paths) < 2:
+                continue
+            try:
+                common = os.path.commonpath(paths)
+            except ValueError:
+                # Different drives: the paths have no directory in common.
+                continue
+            for path in paths:
+                self._files[path] = relative_posix(path, common) or path
+
+    def relative(self, path: str) -> str | None:
+        """The forward-slash path below a scan root, or None outside of them."""
+        absolute = os.path.abspath(path)
+        if known := self._files.get(absolute):
+            return known
+        for base in self._bases:
+            if relative := relative_posix(absolute, base):
+                return relative
+        return None
+
+
 def relativize_scan_paths(components: list[Component], roots: list[str]) -> None:
     """Rewrite the scanned files' absolute paths as paths below the scan root.
 
     ``internal:srcFile`` properties, identity-evidence method values and
     occurrence locations name the file blint read. They become forward-slash paths relative to the scan
     root that holds the file, so a BOM does not carry the layout of the
-    machine that built it. A file given directly is named by its file name,
-    and a path outside every root (an extracted temporary copy, say) is left
-    as it is.
+    machine that built it. :class:`ScanPaths` describes the names of files
+    given directly. A path outside every root (an extracted temporary copy,
+    say) is left as it is.
     """
-    bases = []
-    for root in roots:
-        absolute = os.path.abspath(root)
-        bases.append(os.path.dirname(absolute) if os.path.isfile(absolute) else absolute)
+    scan_paths = ScanPaths(roots)
 
     def rel(value: str) -> str:
         if not isinstance(value, str) or not os.path.isabs(value):
             return value
-        for base in bases:
-            relative = relative_posix(os.path.abspath(value), base)
-            if relative:
-                return relative
-        return value
+        return scan_paths.relative(value) or value
 
     def visit(component: Component) -> None:
         for prop in component.properties or []:
@@ -284,6 +333,9 @@ def generate(
         serialNumber=f"urn:uuid:{uuid.uuid4()}",
     )
     sbom.metadata = default_metadata(blint_options.src_dir_image)
+    programs = ProgramMerger(
+        sbom, dependencies_dict, ScanPaths(list(blint_options.src_dir_image or []))
+    )
     jobs = max(1, int(getattr(blint_options, "jobs", 1) or 1))
     with Progress(
         transient=True,
@@ -301,7 +353,7 @@ def generate(
                     exe_files,
                     sbom,
                     components,
-                    dependencies_dict,
+                    programs,
                     symbols_purl_map,
                     progress,
                     deps_json_index,
@@ -323,10 +375,15 @@ def generate(
             )
             for exe in exe_files:
                 if is_wasm_file(exe):
-                    if blint_options.wasm_sbom:
-                        components += process_wasm_file(dependencies_dict, exe, sbom)
-                    else:
+                    if is_skipped_wasm_file(exe, blint_options.wasm_sbom):
                         skipped_wasm += 1
+                        continue
+                    scratch = _scratch_sbom()
+                    deps_updates: dict[str, set] = {}
+                    components += process_wasm_file(
+                        deps_updates, exe, scratch, blint_options.wasm_sbom
+                    )
+                    programs.add(exe, _drain_parent_components(scratch), deps_updates)
                     continue
                 if exe.lower().endswith(".nupkg"):
                     # W3.5: a .nupkg is a package archive, not a binary —
@@ -424,11 +481,13 @@ def generate(
                     description=f"Processing [bold]{_rich_escape(os.path.basename(exe))}[/bold]",
                     advance=1,
                 )
+                scratch = _scratch_sbom()
+                deps_updates = {}
                 components += process_exe_file(
-                    dependencies_dict,
+                    deps_updates,
                     blint_options.deep_mode,
                     exe,
-                    sbom,
+                    scratch,
                     blint_options.exports_prefix,
                     symbols_purl_map,
                     blint_options.use_blintdb,
@@ -436,6 +495,7 @@ def generate(
                     blint_options.sdk_path,
                     deps_json_index,
                 )
+                programs.add(exe, _drain_parent_components(scratch), deps_updates)
         if skipped_wasm:
             LOG.info(
                 f"Skipped {skipped_wasm} wasm file(s) during SBOM generation; "
@@ -527,6 +587,21 @@ def generate(
     )
 
 
+def _add_dependency_entry(dependencies: list[dict], ref: str, depends_on: list[str]) -> None:
+    """Add the edges of ``ref``, to its entry if there is one.
+
+    The BOM's root is named after the first input, so in a run over several
+    files it has the bom-ref of the first program and shares its entry. Readers
+    take one entry for each ref, and a second one would hide the first.
+    """
+    for entry in dependencies:
+        if entry.get("ref") == ref and "dependsOn" in entry:
+            merged = {*entry["dependsOn"], *depends_on} - {ref}
+            entry["dependsOn"] = sorted(merged)
+            return
+    dependencies.append({"ref": ref, "dependsOn": depends_on})
+
+
 def create_sbom(
     components: list[Component],
     dependencies: list[dict],
@@ -575,11 +650,10 @@ def create_sbom(
             root_depends_on = sorted(
                 ac.bom_ref.model_dump(mode="python") for ac in sbom.metadata.component.components
             )
-            dependencies.append(
-                {
-                    "ref": sbom.metadata.component.bom_ref.model_dump(mode="python"),
-                    "dependsOn": root_depends_on,
-                }
+            _add_dependency_entry(
+                dependencies,
+                sbom.metadata.component.bom_ref.model_dump(mode="python"),
+                root_depends_on,
             )
     # Populate the dependencies
     sbom.dependencies = dependencies
@@ -1135,9 +1209,9 @@ def components_from_recovered_dependencies(recovered: list[dict]) -> list[Compon
     return lib_components
 
 
-# File-level states a merged component keeps at their weakest. Files are
-# named by their basename, so two node binaries in different directories are
-# one component; a patched copy must not hide an unpatched one.
+# File-level states a merged component keeps at their weakest. Files without a
+# place below a scan root, such as archive members, are one component for each
+# file name; a patched copy must not hide an unpatched one.
 WEAKEST_STATE_PROPERTIES = {
     "internal:brotli_block_switch_fix": BROTLI_FIX_STATE_RANK,
 }
@@ -1246,7 +1320,7 @@ def analyze_unit_sbom(file_path: str, state: dict[str, Any]) -> dict[str, Any]:
     at this unit's merge position.
     """
     if is_wasm_file(file_path):
-        if not state["wasm_sbom"]:
+        if is_skipped_wasm_file(file_path, state["wasm_sbom"]):
             return {
                 "wasm": True,
                 "skipped": True,
@@ -1258,7 +1332,7 @@ def analyze_unit_sbom(file_path: str, state: dict[str, Any]) -> dict[str, Any]:
             }
         scratch = _scratch_sbom()
         deps_updates: dict[str, set] = {}
-        components = process_wasm_file(deps_updates, file_path, scratch)
+        components = process_wasm_file(deps_updates, file_path, scratch, state["wasm_sbom"])
         return {
             "wasm": True,
             "skipped": False,
@@ -1306,7 +1380,9 @@ def analyze_unit_sbom(file_path: str, state: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _merge_dependency_updates(dependencies_dict: dict[str, set], updates: dict[str, list]) -> None:
+def _merge_dependency_updates(
+    dependencies_dict: dict[str, set], updates: dict[str, set] | dict[str, list]
+) -> None:
     """Fold one unit's dependency-graph updates into the run's dict.
 
     Order is irrelevant here: ``generate()`` sorts every ``dependsOn`` list
@@ -1317,12 +1393,71 @@ def _merge_dependency_updates(dependencies_dict: dict[str, set], updates: dict[s
         dependencies_dict.setdefault(ref, set()).update(deps)
 
 
+class ProgramMerger:
+    """Adds the programs of a run to its BOM, one file after the other.
+
+    Programs are named by their file name, so ``bin/tool`` and ``sbin/tool``
+    would be one component with the dependencies of both. The first keeps the
+    plain bom-ref. Each further one gets its path below the scan root as a
+    fragment (``pkg:generic/tool#sbin/tool``), and ``internal:srcFile`` tells
+    the path of all of them. The purl is the same for all.
+
+    Only generic identities are kept apart. Files that share a package
+    identity are copies of one artifact and stay one component. So do files
+    from outside the scan roots, such as archive members, whose temporary
+    paths mean nothing to a reader.
+    """
+
+    def __init__(
+        self, sbom: CycloneDX, dependencies_dict: dict[str, set], scan_paths: ScanPaths
+    ) -> None:
+        self._parent = sbom.metadata.component
+        self._dependencies = dependencies_dict
+        self._scan_paths = scan_paths
+        self._owners: dict[str, tuple[str, Component]] = {}
+
+    def add(
+        self, exe: str, programs: list[Component], updates: dict[str, set] | dict[str, list]
+    ) -> None:
+        """Add the program components and the dependency updates of one file."""
+        if self._parent.components is None:
+            self._parent.components = []
+        updates = dict(updates)
+        for program in programs:
+            ref = program.bom_ref.root
+            own_ref = self._own_ref(ref, exe, program)
+            if own_ref != ref:
+                program.bom_ref = RefType(own_ref)
+                updates[own_ref] = updates.pop(ref, set())
+            _add_to_parent_component(self._parent.components, program)
+        _merge_dependency_updates(self._dependencies, updates)
+
+    def _own_ref(self, ref: str, exe: str, program: Component) -> str:
+        first_exe, first = self._owners.setdefault(ref, (exe, program))
+        relative = self._scan_paths.relative(exe)
+        if first_exe == exe or not ref.startswith("pkg:generic/") or not relative:
+            return ref
+        for file, component in ((first_exe, first), (exe, program)):
+            present = {item.name for item in component.properties or []}
+            if "internal:srcFile" not in present:
+                component.properties = (component.properties or []) + [
+                    Property(name="internal:srcFile", value=file)
+                ]
+        own_ref = f"{ref}#{relative}"
+        number = 2
+        while self._owners.setdefault(own_ref, (exe, program))[0] != exe:
+            # Two scan roots that hold the same relative path.
+            own_ref = f"{ref}#{relative}~{number}"
+            number += 1
+        return own_ref
+
+
 def _generate_exes_parallel(
     blint_options: BlintOptions,
     exe_files: list[str],
     sbom: CycloneDX,
     components: list[Component],
-    dependencies_dict: dict[str, set],
+    programs: "ProgramMerger",
     symbols_purl_map: dict,
     progress: Progress,
     deps_json_index: dict | None = None,
@@ -1389,14 +1524,12 @@ def _generate_exes_parallel(
                 skipped_wasm += 1
             else:
                 components += envelope["components"]
-                for parent_component in envelope["parent_components"]:
-                    _add_to_parent_component(sbom.metadata.component.components, parent_component)
-                _merge_dependency_updates(dependencies_dict, envelope["deps_updates"])
+                programs.add(
+                    exe_files[idx], envelope["parent_components"], envelope["deps_updates"]
+                )
         else:
             components += envelope["components"]
-            for parent_component in envelope["parent_components"]:
-                _add_to_parent_component(sbom.metadata.component.components, parent_component)
-            _merge_dependency_updates(dependencies_dict, envelope["deps_updates"])
+            programs.add(exe_files[idx], envelope["parent_components"], envelope["deps_updates"])
             # The worker's crypto registrations die with its process, so
             # they travel in the envelope and land in the parent's
             # registry, where the run-level assembly reads them.
@@ -1447,6 +1580,7 @@ def process_exe_file(
     if is_wasm_file(exe):
         return []
     from blint.lib.crypto_cbom import (
+        link_crypto_crates,
         link_crypto_libraries,
         register_crypto_block,
         signature_components,
@@ -2048,11 +2182,12 @@ def process_exe_file(
             )
         )
     # Convert rust dependencies
-    if metadata.get("rust_dependencies"):
-        rust_components = process_rust_dependencies(
-            metadata.get("rust_dependencies"), dependencies_dict
-        )
-        lib_components += rust_components
+    rust_components, indirect_crates = add_rust_crates(
+        metadata, parent_component, dependencies_dict, exe
+    )
+    lib_components += rust_components
+    if crypto_block and rust_components:
+        crypto_block = link_crypto_crates(crypto_block, rust_components)
     # Convert the SBOM a GraalVM native image embeds behind its sbom symbol
     if metadata.get("graalvm_sbom"):
         graalvm_components = process_graalvm_sbom_dependencies(
@@ -2069,7 +2204,11 @@ def process_exe_file(
         register_crypto_block(exe, crypto_block)
         lib_components += signature_components(crypto_block, exe)
     if lib_components:
-        track_dependency(dependencies_dict, parent_component, lib_components)
+        track_dependency(
+            dependencies_dict,
+            parent_component,
+            [comp for comp in lib_components if id(comp) not in indirect_crates],
+        )
     return lib_components
 
 
@@ -2106,33 +2245,57 @@ def group_wasm_interface_imports(
     return grouped
 
 
+def is_skipped_wasm_file(exe: str, wasm_sbom: bool) -> bool:
+    """Whether SBOM generation leaves a WebAssembly file out.
+
+    The interfaces of a component are listed on request only. The crates of a
+    file that holds the list of cargo auditable are always listed, like the
+    ones of any other program.
+    """
+    return not wasm_sbom and not has_rust_crate_list(exe)
+
+
 def process_wasm_file(
     dependencies_dict: dict[str, set],
     exe: str,
     sbom: CycloneDX,
+    wit_interfaces: bool = True,
 ) -> list[Component]:
     """
     Processes a WebAssembly binary for SBOM generation.
 
-    Core modules are skipped: their imports are low-information symbols with
-    no version evidence. Component Model binaries carry exact dependency
-    evidence in their imported WIT interface packages (e.g. ``wasi:cli`` at
-    ``0.2.0``), which are emitted as required library components when the
-    ``--wasm-sbom`` opt-in is enabled. Exported interfaces are capabilities
-    the binary provides, not dependencies, so they stay a parent property.
+    Two kinds of evidence name what such a file is made of. The list of cargo
+    auditable names the crates of a Rust program, in a core module as well as
+    in a Component Model binary. Component Model binaries also carry exact
+    dependency evidence in their imported WIT interface packages (e.g.
+    ``wasi:cli`` at ``0.2.0``), which are emitted as required library
+    components when the ``--wasm-sbom`` opt-in is enabled. Exported interfaces
+    are capabilities the binary provides, not dependencies, so they stay a
+    parent property. A core module without a crate list is skipped: its
+    imports are low-information symbols with no version evidence.
 
     Args:
         dependencies_dict (dict[str, set]): A dictionary of dependencies.
         exe: The path to the WebAssembly binary.
         sbom: The CycloneDX SBOM object.
+        wit_interfaces: Read the imported interfaces as well, which needs a full
+            analysis of the file.
 
     Returns:
         list[Component]: The created library components.
     """
     # Interface extraction only needs the component block and build info;
     # strings and the call graph would be dead weight for large components.
-    metadata: dict[str, Any] = parse(exe, wasm_strings=False, wasm_call_graph=False)
-    if not metadata.get("is_component"):
+    metadata: dict[str, Any] = (
+        parse(exe, wasm_strings=False, wasm_call_graph=False)
+        if wit_interfaces
+        else {"binary_type": "WASM", **wasm_rust_metadata(exe)}
+    )
+    has_crate_list = any(
+        RUST_EVIDENCE_AUDITABLE in _rust_evidence_of(dep)
+        for dep in metadata.get("rust_dependencies") or []
+    ) or bool(metadata.get("rust_package"))
+    if not metadata.get("is_component") and not has_crate_list:
         return []
     component_info = (metadata.get("wasm_report") or {}).get("component") or {}
     parent_component: Component = default_parent([exe])
@@ -2201,12 +2364,22 @@ def process_wasm_file(
         )
         comp.bom_ref = RefType(purl)
         lib_components.append(comp)
+    indirect_crates: set[int] = set()
+    if has_crate_list:
+        rust_components, indirect_crates = add_rust_crates(
+            metadata, parent_component, dependencies_dict, exe
+        )
+        lib_components += rust_components
     if parent_component.type == Type.application and len(parent_component.properties):
         if not sbom.metadata.component.components:
             sbom.metadata.component.components = []
         _add_to_parent_component(sbom.metadata.component.components, parent_component)
     if lib_components:
-        track_dependency(dependencies_dict, parent_component, lib_components)
+        track_dependency(
+            dependencies_dict,
+            parent_component,
+            [comp for comp in lib_components if id(comp) not in indirect_crates],
+        )
     return lib_components
 
 
@@ -2610,26 +2783,39 @@ def _register_package_crypto(path: str) -> list[Component]:
     return []
 
 
-def _register_bundle_binary_crypto(path: str) -> list[Component]:
-    """Register one bundle Mach-O's crypto block and return its signature assets.
+def _bundle_binary_contents(
+    component: Component, path: str, dependencies_dict: dict[str, set]
+) -> list[Component]:
+    """The signature assets and the Rust crates of one Mach-O of an app.
 
     The app loops (iOS archives and macOS bundles) read embedded Mach-Os
-    the loose-file path never sees, so each binary's block joins the
-    run-level assembly here and its own signatures ride its component.
-    A reader failure leaves the binary out rather than failing the app.
+    the loose-file path never sees, so each binary's crypto block joins the
+    run-level assembly here, and its own signatures and crates ride its
+    component. A reader failure leaves the binary out rather than failing the
+    app.
     """
+    contents: list[Component] = []
     try:
-        from blint.lib.binary import parse
-        from blint.lib.crypto_cbom import register_crypto_block, signature_components
+        from blint.lib.crypto_cbom import (
+            link_crypto_crates,
+            register_crypto_block,
+            signature_components,
+        )
 
         metadata = parse(path)
-        block = metadata.get("crypto")
-        if block:
+        contents, indirect_crates = add_rust_crates(
+            metadata, component, dependencies_dict, os.path.basename(path)
+        )
+        if direct := [crate for crate in contents if id(crate) not in indirect_crates]:
+            track_dependency(dependencies_dict, component, direct)
+        if block := metadata.get("crypto"):
+            if contents:
+                block = link_crypto_crates(block, contents)
             register_crypto_block(path, block)
-            return signature_components(block, path)
+            contents += signature_components(block, path)
     except Exception as e:
-        LOG.exception(f"Caught {type(e)}: {e} while building the crypto block for {path}.")
-    return []
+        LOG.exception(f"Caught {type(e)}: {e} while reading the contents of {path}.")
+    return contents
 
 
 def process_ios_file(
@@ -2669,7 +2855,7 @@ def process_ios_file(
             comp = ios_binary_component(entry, app["bundle_info"])
             binary_components.append(comp)
             components.append(comp)
-            components += _register_bundle_binary_crypto(entry["path"])
+            components += _bundle_binary_contents(comp, entry["path"], dependencies_dict)
             if deep_mode:
                 lib_components = ios_binary_libraries(entry["path"])
                 components += lib_components
@@ -2722,7 +2908,7 @@ def process_macos_bundle_file(
         comp = ios_binary_component(entry, bundle_info, purl_type="macos")
         binary_components.append(comp)
         components.append(comp)
-        components += _register_bundle_binary_crypto(entry["path"])
+        components += _bundle_binary_contents(comp, entry["path"], dependencies_dict)
         if deep_mode:
             lib_components = ios_binary_libraries(entry["path"])
             components += lib_components
@@ -3850,49 +4036,193 @@ def _published_go_component(module: dict) -> Component:
     return comp
 
 
+# How sure the identity of a crate is. cargo auditable writes what Cargo
+# resolved for the build, so name and version are as good as stated by the
+# build itself. The number is below the 1.0 of Go's build information, because
+# the linker may have left a listed crate out. A source path is a string in the
+# program that names the crate by a convention; 0.6 is the number blint gives
+# the best of its other inferred names (``components_from_recovered_dependencies``).
+RUST_CONFIDENCE = {RUST_EVIDENCE_AUDITABLE: 0.9, RUST_EVIDENCE_SOURCE_PATH: 0.6}
+RUST_CRATE_LIST = "internal:rust_crate_list"
+RUST_CRATE_SOURCE = "internal:rust_crate_source"
+RUST_DEPENDENCY_KIND = "internal:rust_dependency_kind"
+RUST_PACKAGE = "internal:rust_package"
+
+
+def _rust_evidence_of(dependency: dict) -> list[str]:
+    """How a crate is known. An entry that does not say comes from a list."""
+    return dependency.get("evidence") or [RUST_EVIDENCE_AUDITABLE]
+
+
+def _rust_source_of(dependency: dict) -> str:
+    """Where Cargo took a crate from. An entry that does not say is from crates.io."""
+    return dependency.get("source") or CRATES_IO
+
+
+def _rust_crate_ref(dependency: dict) -> str:
+    """The bom-ref of a crate.
+
+    A crate that is not from crates.io has no purl, and its name and version
+    can be those of an unrelated crate there. It gets a ref of its own, in the
+    way of the ``go-local/`` modules.
+    """
+    identity = f"{dependency['name']}@{dependency['version']}"
+    source = _rust_source_of(dependency)
+    if source == CRATES_IO:
+        return f"pkg:cargo/{identity}"
+    return f"cargo-{re.sub(r'[^0-9A-Za-z._-]', '-', source)}/{identity}"
+
+
+def add_rust_crates(
+    metadata: dict[str, Any],
+    parent: Component,
+    dependencies_dict: dict[str, set],
+    exe: str,
+) -> tuple[list[Component], set[int]]:
+    """The crate components of a program; what the embedded list says of it goes to ``parent``.
+
+    Returns the components and the ``id`` of each one that the program has
+    only through another crate, so that the caller links it there alone.
+    """
+    rust_deps = metadata.get("rust_dependencies") or []
+    components = process_rust_dependencies(rust_deps, dependencies_dict, exe)
+    if crate_list := metadata.get("rust_crate_list") or (rust_deps and "partial"):
+        parent.properties.append(Property(name=RUST_CRATE_LIST, value=crate_list))
+    if package := metadata.get("rust_package"):
+        # One package can build several programs, so the program keeps the name
+        # of its file. It gets no purl of the package either: Cargo builds even
+        # a published program from a directory, and the list calls it local.
+        identity = f"{package['name']}@{package['version']}"
+        parent.properties.append(Property(name=RUST_PACKAGE, value=identity))
+        if not parent.version:
+            parent.version = Version(package["version"])
+    indirect = {
+        id(component)
+        for component, dependency in zip(components, rust_deps, strict=True)
+        if dependency.get("transitive")
+    }
+    return components, indirect
+
+
+def _rust_component_evidence(
+    dependency: dict, exe: str | None, has_purl: bool
+) -> ComponentEvidence:
+    """The identity methods of a crate and the program it was found in."""
+    methods = []
+    context = []
+    for kind in _rust_evidence_of(dependency):
+        if kind == RUST_EVIDENCE_AUDITABLE:
+            technique, value = Technique.manifest_analysis, AUDIT_SECTION
+        else:
+            technique, value = Technique.binary_analysis, dependency.get("source_path")
+        methods.append(Method(technique=technique, value=value, confidence=RUST_CONFIDENCE[kind]))
+        context.append(kind)
+    return ComponentEvidence(
+        identity=ComponentIdentityEvidence(
+            field=FieldModel.purl if has_purl else FieldModel.name,
+            confidence=max(method.confidence for method in methods),
+            methods=methods,
+        ),
+        occurrences=[
+            Occurrence(
+                location=display_path(exe), additionalContext=f"evidence={','.join(context)}"
+            )
+        ]
+        if exe
+        else None,
+    )
+
+
 def process_rust_dependencies(
-    rust_deps: list, dependencies_dict: dict[str, set]
+    rust_deps: list, dependencies_dict: dict[str, set], exe: str | None = None
 ) -> list[Component]:
     """
     Process the rust dependencies metadata extracted for binary overlays
 
+    A crate that only ran while the program was built has the scope
+    ``excluded``. Crates known only from source paths are marked as part of a
+    partial list. Only crates of crates.io have a purl: for any other one, and
+    for the crates of the standard library, a property names the source.
+
     Args:
         rust_deps (list): dependencies metadata
+        dependencies_dict (dict[str, set]): receives the edges between crates
+        exe (str): path of the program, for the occurrences
 
     Returns:
         list: New component list
     """
     components = []
-    idx_to_purl = {}
-    for idx, dep in enumerate(rust_deps):
-        idx_to_purl[idx] = f"""pkg:cargo/{dep["name"]}@{dep["version"]}"""
-    for dependency in rust_deps:
-        purl = f"""pkg:cargo/{dependency["name"]}@{dependency["version"]}"""
-        purl_qualifer = ""
-        if dependency.get("source"):
-            purl_qualifer = (
-                f"""?repository={dependency.get("source")}"""
-                if dependency.get("source", "") != "crates.io"
-                else ""
-            )
+    refs = [_rust_crate_ref(dep) for dep in rust_deps]
+    for dependency, ref in zip(rust_deps, refs, strict=True):
+        kind = dependency.get("kind") or "runtime"
+        source = _rust_source_of(dependency)
+        properties = []
+        if RUST_EVIDENCE_AUDITABLE not in _rust_evidence_of(dependency):
+            properties.append(Property(name=RUST_CRATE_LIST, value="partial"))
+        if dependency.get("standard_library"):
+            properties.append(Property(name=RUST_CRATE_SOURCE, value="standard-library"))
+        elif source != CRATES_IO:
+            properties.append(Property(name=RUST_CRATE_SOURCE, value=source))
+        if kind != "runtime":
+            properties.append(Property(name=RUST_DEPENDENCY_KIND, value=kind))
         comp = Component(
             type=Type.library,
             name=dependency["name"],
             version=dependency["version"],
-            purl=f"{purl}{purl_qualifer}",
-            scope=Scope.required,
-            evidence=create_component_evidence(dependency["name"], 0.8),
+            purl=ref if source == CRATES_IO else None,
+            # A kind that is not known says nothing against the crate being in
+            # the program, so only build-time crates are left out of it.
+            scope=Scope.excluded if kind == "build" else Scope.required,
+            evidence=_rust_component_evidence(dependency, exe, source == CRATES_IO),
+            properties=properties or None,
         )
-        comp.bom_ref = RefType(purl)
+        comp.bom_ref = RefType(ref)
         components.append(comp)
-        if not dependencies_dict.get(purl):
-            dependencies_dict[purl] = set()
         # Recover the dependency tree
-        if dependency.get("dependencies"):
-            for adep in dependency.get("dependencies"):
-                if adep in idx_to_purl:
-                    dependencies_dict[purl].add(idx_to_purl[adep])
+        edges = dependencies_dict.setdefault(ref, set())
+        for position in dependency.get("dependencies") or []:
+            if position < len(refs) and refs[position] != ref:
+                edges.add(refs[position])
     return components
+
+
+def _merge_duplicate_crate(existing: Component, duplicate: Component) -> None:
+    """Fold a crate found in another program into the component kept for both.
+
+    Every way the crate was found is kept, with the highest confidence. What
+    was said of one program only (a build-time crate, a crate of the standard
+    library, a partial list) stays when it holds for both.
+    """
+    known, new = existing.evidence.identity, duplicate.evidence.identity
+    techniques = {method.technique for method in known.methods}
+    known.methods += [method for method in new.methods if method.technique not in techniques]
+    known.methods.sort(key=lambda method: -method.confidence)
+    known.confidence = max(known.confidence, new.confidence)
+    occurrences = existing.evidence.occurrences or []
+    locations = {occurrence.location for occurrence in occurrences}
+    occurrences += [
+        occurrence
+        for occurrence in duplicate.evidence.occurrences or []
+        if occurrence.location not in locations
+    ]
+    existing.evidence.occurrences = occurrences or None
+    if duplicate.scope == Scope.required:
+        existing.scope = Scope.required
+    of_duplicate = {(item.name, item.value) for item in duplicate.properties or []}
+    own = {RUST_CRATE_LIST, RUST_CRATE_SOURCE, RUST_DEPENDENCY_KIND}
+    kept = [
+        item
+        for item in existing.properties or []
+        if item.name not in own or (item.name, item.value) in of_duplicate
+    ]
+    names = {item.name for item in kept}
+    kept += [
+        item
+        for item in duplicate.properties or []
+        if item.name not in own and item.name not in names
+    ]
+    existing.properties = kept or None
 
 
 def _embedded_licenses(entry: dict) -> list[dict]:
@@ -4115,6 +4445,8 @@ def trim_components(components: list[Component]) -> list[Component]:
         ref = comp.bom_ref.model_dump(mode="python")
         if existing := added_dict.get(ref):
             merge_duplicate_file_state(existing, comp)
+            if ref.startswith(("pkg:cargo/", "cargo-")) and existing.scope and comp.scope:
+                _merge_duplicate_crate(existing, comp)
         else:
             added_dict[ref] = comp
     return [added_dict[k] for k in sorted(added_dict.keys())]

@@ -428,12 +428,14 @@ def test_bundled_allocators_are_reported_with_their_evidence():
     assert weak["evidence"] == "strings"
     assert weak["symbols"] == []
     assert any("hardened_malloc" in value for value in weak["strings"])
-    # The fact block keeps the legacy build_info.language values of each build.
+    # build_info.language names both builds. The crates of the standard library
+    # are all the Rust one has.
     go_metadata = metadata_of(GO_DEFAULT)
     assert go_metadata["build_info"]["language"] == "Go"
     assert go_metadata["languages"]["functions"][GO] >= 1500
     rust_metadata = metadata_of(RUST_RELEASE)
-    assert "language" not in rust_metadata.get("build_info", {})
+    assert rust_metadata["build_info"]["language"] == "Rust"
+    assert all(dep["standard_library"] for dep in rust_metadata["rust_dependencies"])
     assert rust_metadata["languages"]["functions"][RUST] >= 300
 
 def test_go_abi0_stack_layout_and_arm64_conventions():

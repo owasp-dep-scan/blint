@@ -137,9 +137,53 @@ A Go module that was replaced in the build appears as its replacement, with the 
 | `internal:go_replacement_path` | Go library component            | single value            | When the directory is relative to the main module           | The directory, e.g. `./shim`. An absolute path is never written, because it describes the machine that built the program.                                |
 | `internal:module_replacement`  | application component           | single value            | When the main module of the program was replaced            | `<module>@<version>`, or `local` for a directory. `internal:module` keeps the original name.                                                             |
 
+## Rust crate properties
+
+A Rust program names its crates in two ways. `cargo auditable` embeds the list of crates Cargo resolved for the build, in the `.dep-v0` section. blint reads the list itself, so no other tool is needed. rustc leaves the paths of source files in panic messages, and the sources of a published crate lie in a directory named after the crate and its version. blint reads both, and the evidence of each crate component says which one named it:
+
+| Found by                        | `technique`         | `value`                                                                | Confidence |
+| ------------------------------- | ------------------- | ---------------------------------------------------------------------- | ---------- |
+| The list of `cargo auditable`   | `manifest-analysis` | `.dep-v0`                                                              | `0.9`      |
+| A source path                   | `binary-analysis`   | the path, e.g. `cargo/registry/src/index.crates.io-.../serde-1.0.228`  | `0.6`      |
+
+The list is a statement of the build. It gets less than the `1.0` of a Go module because the linker may have dropped a crate that Cargo resolved. A source path is a string that names the crate by a convention, so it gets the `0.6` blint gives the best of its other inferred names. A crate found both ways is one component with both methods and the higher confidence. `evidence.occurrences` has every program of the run that holds the crate, each with `evidence=cargo-auditable`, `evidence=source-path` or both as the `additionalContext`.
+
+The list is read from ELF, PE and Mach-O files and from WebAssembly modules and components. In a universal Mach-O file each slice has a list of its own, and the program gets the crates of all. A list that is damaged or cut off gives a debug message, and the crates of the source paths stay.
+
+The program depends on the direct dependencies of the package it was built from, and the other crates depend on each other as the list says. Crates known from source paths alone hang off the program, and so does everything when the list does not name one root package. The program keeps the name of its file, because one package can build several programs. It takes the version of the package when blint found no other.
+
+Only a crate of crates.io has a purl. For a crate from a git repository, another registry or a directory, the list tells no address, and a `pkg:cargo` purl would match advisories for an unrelated crate with the same name. Such a crate keeps its name and version, `internal:rust_crate_source` tells the kind of source, and its `bom-ref` is `cargo-git/<name>@<version>`, `cargo-registry/...` or `cargo-local/...`. A source path that names the directory of another registry gives `registry` as well. That includes mirrors of crates.io, since a path does not tell a mirror from a registry with its own crates.
+
+What is left of the list depends on how a program was treated after the build:
+
+| Treatment                                                     | Crate list                                                                                            |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `strip` of GNU binutils and macOS, `llvm-strip` on PE and Mach-O | Stays.                                                                                                |
+| `llvm-strip` and `llvm-objcopy --strip-all` on ELF            | Removed, because the section is not loaded at run time. blint then has the source paths.              |
+| `llvm-objcopy --strip-sections` on ELF                        | Removed. blint looks for source paths in the segments.                                                |
+| `llvm-strip` on WebAssembly                                   | Removed with the other custom sections, and the file is skipped like any other module.                |
+| UPX                                                           | Compressed with the program. blint does not unpack it, so neither the list nor source paths are seen. |
+
+The programs in `.a` archives, `.ipa` files and macOS bundles are read. For the native libraries of an Android package and the members of `.msi`, `.cab` and `.msix` files, blint lists the files and not their crates; unpack those and scan the files.
+
+Source paths never give the whole list: a crate leaves one only when code of it that can panic is in the program, and the build can remap or remove the paths. Crates from git checkouts are not read from paths, because such a path holds a commit and no version.
+
+| Property name                   | Applies to      | Format       | When present                                      | Value                                                                                                                                |
+| ------------------------------- | --------------- | ------------ | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `internal:rust_package`         | program         | single value | `cargo auditable` names one root package          | The Cargo package the program was built from, e.g. `ripgrep@14.1.1`.                                                                 |
+| `internal:rust_crate_list`      | program         | single value | The program names a crate or has the list         | `embedded` when the program has the list of `cargo auditable`, `partial` when blint knows its crates from source paths alone, in one slice of a universal file at least. |
+| `internal:rust_crate_list`      | crate component | single value | No program of the run lists the crate             | `partial`: the crate comes from source paths, and more crates may be in the program.                                                 |
+| `internal:rust_crate_source`    | crate component | single value | Only the standard library uses the crate          | `standard-library`: the program got the crate through the toolchain. A newer Rust version updates it, and a change of `Cargo.toml` does not. |
+| `internal:rust_crate_source`    | crate component | single value | The crate is not from crates.io                  | `git`, `registry` or `local`, or another value as the list has it. The component has no purl.                                        |
+| `internal:rust_dependency_kind` | crate component | single value | `cargo auditable` lists the crate as another kind than `runtime` | `build`: a build script, a procedural macro, or a crate one of them uses. The component has the scope `excluded`. A kind blint does not know is kept as it is, and the crate stays `required`. |
+
+When several programs of a run hold a crate, the properties of the crate stay only if they are true for each of them, and a crate that one program needs at run time has the scope `required`.
+
+The crates of the standard library are recognised by their `/rust/deps/` path. Newer toolchains give them the path that the crates of cargo and rustc have as well (`/cargo/registry/<hash>/`), so there blint goes by the names of the crates the standard library uses, and leaves the property out for programs that have other crates from such a path.
+
 ## WebAssembly Component Model properties
 
-These properties appear when `blint sbom --wasm-sbom` is run over a WebAssembly Component Model binary. `blint sbom` skips `.wasm` inputs unless the opt-in is passed, and core modules (non-component wasm) are always skipped because their imports carry no version evidence. The binary itself becomes the parent application component, and each imported WIT package becomes a required library component with a `pkg:generic/<namespace>/<package>@<version>?type=wasm` purl.
+These properties appear when `blint sbom --wasm-sbom` is run over a WebAssembly Component Model binary. Without the opt-in, `blint sbom` lists a `.wasm` file only when it holds the crate list of `cargo auditable`, see [Rust crate properties](#rust-crate-properties). The imports of core modules (non-component wasm) are never listed because they carry no version evidence. The binary itself becomes the parent application component, and each imported WIT package becomes a required library component with a `pkg:generic/<namespace>/<package>@<version>?type=wasm` purl.
 
 Imports are dependencies and become components. Exports are capabilities the binary provides rather than things it depends on, so they stay a property on the parent.
 
@@ -184,6 +228,12 @@ These properties appear when blint generates a BOM for an iOS or macOS applicati
 | `internal:provenance`                   | library component     | single value | On linked-dylib components in deep mode                         | `apple-platform` for OS-provided frameworks (`/System`, `/usr/lib`, ...) or `bundled` for `@rpath`/`@executable_path` third-party libraries. Apple platform libraries are also scoped `excluded` so consumers can filter the OS noise. |
 
 The main executable also carries the binary symbol and import properties documented in the next section, and (in deep mode) its linked dylibs become library components depending on it.
+
+## Programs with the same file name
+
+The component of a program has its file name as the name, and `pkg:generic/<name>` as purl and bom-ref. When a run reads `bin/tool` and `sbin/tool`, both are components with the purl `pkg:generic/tool`. The first keeps the plain bom-ref, and each further one gets its path below the scan root added to the bom-ref, as in `pkg:generic/tool#sbin/tool`. All of them carry `internal:srcFile` with that path. When the files are given one by one and not as a directory, the paths of the files that share a name start at the directory they have in common.
+
+Nothing changes for a name that occurs once. Files with a package identity (`pkg:nuget`, or a purl from `--src-dir-boms`), DLL files, and members of static archives are still one component for each bom-ref.
 
 ## Native binary symbol properties
 
@@ -239,7 +289,7 @@ Node.js is identified the same way: its release URLs (`https://nodejs.org/downlo
 
 ## Embedded library properties
 
-These properties come from `blint.lib.embedded_ident`, which identifies embedded code that leaves no version banner (see [`embedded_libraries`](METADATA.md#embedded-library-identification-embedded_libraries)). What an identification says about the copy in one file (its fix state, its build stamp, its evidence) is recorded on that file's own component. The library the file embeds is a separate component that the file depends on, shared by every file that embeds it and carrying `internal:vendored_attribution` set to `embedded_identification`. So a directory or image scan with one patched and one unpatched copy keeps both states, each on its own file. Files are named by their basename, so two files of one name in different directories are one component; that component keeps the weaker `internal:brotli_block_switch_fix` of the two (`absent`, then `unknown`, then `present`), so a patched copy never hides an unpatched one. When blintdb matched the same library (a `brotli` or `google-brotli` project), the file depends on that match and no second library component is emitted.
+These properties come from `blint.lib.embedded_ident`, which identifies embedded code that leaves no version banner (see [`embedded_libraries`](METADATA.md#embedded-library-identification-embedded_libraries)). What an identification says about the copy in one file (its fix state, its build stamp, its evidence) is recorded on that file's own component. The library the file embeds is a separate component that the file depends on, shared by every file that embeds it and carrying `internal:vendored_attribution` set to `embedded_identification`. So a directory or image scan with one patched and one unpatched copy keeps both states, each on its own file. Two files of one name in different directories are [two components](#programs-with-the-same-file-name). Only files without a place below a scan root, such as the members of static archives, are still one component; it keeps the weaker `internal:brotli_block_switch_fix` of the two (`absent`, then `unknown`, then `present`), so a patched copy never hides an unpatched one. When blintdb matched the same library (a `brotli` or `google-brotli` project), the file depends on that match and no second library component is emitted.
 
 - **The google/brotli C decoder** (`pkg:generic/brotli?vcs_url=git%2Bhttps:%2F%2Fgithub.com%2Fgoogle%2Fbrotli`, bom-ref `pkg:generic/brotli?vcs_url=git+https://github.com/google/brotli`, never versioned). This is the identity cdxgen gives the same decoder; the `vcs_url` keeps it apart from an executable named `brotli`. The decoder is identified by its error-name table, which survives stripping; by Node.js's `BROTLI_DECODER_ERROR_FORMAT_*` constants when they sit beside the decoder's own API or tables (lld `-O2` and `lld-link /OPT:ICF` merge the decoder's names into those constants' tails); or, when a linker dropped the names (`--gc-sections`, LTO, `-dead_strip`), by at least two of its own defined API functions (`BrotliDecoderCreateInstance`, `BrotliDecoderDecompressStream`, ...) or by its decoding tables (`kCodeLengthCodeOrder` and `kCodeLengthPrefixValue`). A program that only links `libbrotlidec` imports that API and is not a copy. The Rust port (the `brotli-decompressor` crate, which Deno ships) defines the same C API in its FFI shim and has the same tables, but it is not affected, so neither counts when its crate name is in the file; nor do the tables in a Go binary, where they belong to the Go port. The table also shows whether the CVE-2026-111497 fix (google/brotli 0ed4268) is in: the fix added the `BLOCK_SWITCH` error name, and every fixed build measured carries it, including Debian's 1.0.9 backport and Node.js 24.22.1, whose `process.versions.brotli` still says 1.2.0. Every slice of a universal Mach-O is read.
 - **The .NET runtime pack** (`pkg:github/dotnet/runtime`, with `cpe:2.3:a:microsoft:.net:<version>` when versioned). Its native libraries are identified by their own export families (`coreclr_initialize`, `hostfxr_*`, `corehost_*`, `SystemNative_*`, `CompressionNative_*`, the JIT's `jitStartup` and `getJit`, ...) together with the native build stamp or a PE version resource.

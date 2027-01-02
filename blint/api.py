@@ -717,7 +717,7 @@ def sbom(
     if missing:
         raise FileNotFoundError(f"no such file or directory: {missing[0]}")
     from blint.lib.binary_wasm import is_wasm_file
-    from blint.lib.sbom import generate
+    from blint.lib.sbom import generate, is_skipped_wasm_file
 
     output_path = os.fspath(output_file) if output_file is not None else None
     options = BlintOptions(
@@ -745,7 +745,9 @@ def sbom(
             )
         inputs = discover_sbom_inputs(options.src_dir_image, options.exclude)
         exe_files = inputs.exe_files
-        skipped_wasm = [] if wasm_sbom else [f for f in exe_files if is_wasm_file(f)]
+        skipped_wasm = [
+            f for f in exe_files if is_wasm_file(f) and is_skipped_wasm_file(f, wasm_sbom)
+        ]
         coverage["units"] = {
             "executables": len(exe_files),
             "android_apps": len(inputs.android_files),
@@ -760,7 +762,8 @@ def sbom(
             "wasm": skipped_wasm,
             "reason": (
                 "wasm modules are skipped unless wasm_sbom=True "
-                "(Component Model interface imports only)"
+                "(Component Model interface imports only) or they hold the crate "
+                "list of cargo auditable"
             ),
         }
         if not (exe_files or inputs.android_files or inputs.ios_files or inputs.macos_bundles):

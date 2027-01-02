@@ -439,17 +439,39 @@ def test_directory_scan_keeps_each_copy_fix_state_apart(tmp_path):
         assert BROTLI_BOM_REF in depends[f"pkg:generic/{name}"]
 
 
-def test_same_named_copies_keep_the_weakest_state(tmp_path):
-    """Two files of one name are one component; the unpatched copy wins."""
+def test_same_named_copies_keep_their_own_state(tmp_path):
+    """Two files of one name are two components, so neither copy hides the other."""
     for order in (("a", "b"), ("b", "a")):
         scan_dir = tmp_path / "".join(order)
         _copy("brotli-1.2.1-patched.so", scan_dir / order[0] / "libbrotlidec.so.1")
         _copy("brotli-1.2.0-unpatched.so", scan_dir / order[1] / "libbrotlidec.so.1")
         bom = _scan(tmp_path, [scan_dir])
-        # Merged into one file component, the document's own when it is the only one.
         components = _flatten([bom["metadata"]["component"], *bom["components"]])
-        (copy,) = [c for c in components if c["name"] == "libbrotlidec.so.1"]
-        assert _properties(copy)["internal:brotli_block_switch_fix"] == "absent"
+        copies = [_properties(c) for c in components if c["name"] == "libbrotlidec.so.1"]
+        assert {
+            copy["internal:srcFile"]: copy["internal:brotli_block_switch_fix"] for copy in copies
+        } == {
+            f"{order[0]}/libbrotlidec.so.1": "present",
+            f"{order[1]}/libbrotlidec.so.1": "absent",
+        }
+
+
+def test_merged_copies_keep_the_weakest_state():
+    """Archive members of one name are still one component; the unpatched copy wins."""
+    from blint.cyclonedx.spec import Component, Property, Type
+    from blint.lib.sbom import merge_duplicate_file_state
+
+    for states in (("present", "absent"), ("absent", "present")):
+        kept, duplicate = (
+            Component(
+                type=Type.library,
+                name="libbrotlidec.so.1",
+                properties=[Property(name="internal:brotli_block_switch_fix", value=state)],
+            )
+            for state in states
+        )
+        merge_duplicate_file_state(kept, duplicate)
+        assert [item.value for item in kept.properties] == ["absent"]
 
 
 def test_dotnet_sbom_component_carries_stamp_properties(tmp_path):

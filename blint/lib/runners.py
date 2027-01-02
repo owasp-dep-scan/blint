@@ -328,9 +328,6 @@ def run_sbom_mode(blint_options: BlintOptions) -> CycloneDX | Literal[False]:
         if blint_options.sbom_output_dir and not os.path.exists(blint_options.sbom_output_dir):
             os.makedirs(blint_options.sbom_output_dir)
     inputs = discover_sbom_inputs(blint_options.src_dir_image, blint_options.exclude)
-    wasm_files = [f for f in inputs.exe_files if is_wasm_file(f)]
-    if wasm_files:
-        LOG.info(f"Found {len(wasm_files)} wasm file(s); these will be skipped in SBOM processing")
     sbom = generate(
         blint_options,
         inputs.exe_files,

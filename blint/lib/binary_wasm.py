@@ -5,7 +5,9 @@ orchestrator that imports it.
 """
 
 # pylint: disable=too-many-lines,consider-using-f-string
+import contextlib
 import importlib.metadata
+import os
 from collections import Counter
 from typing import Any
 
@@ -18,6 +20,7 @@ from blint.lib.binary_common import (
     ADDRESS_FMT,
     _default_confidence_for_kind,
 )
+from blint.lib.rust_audit import AUDIT_SECTION, RustParts, read_rust_metadata
 from blint.lib.utils import (
     demangle_symbolic_name,
 )
@@ -174,6 +177,70 @@ def _read_leb(data: bytes, pos: int) -> tuple[int, int]:
         if shift > 63:
             break
     raise ValueError("bad LEB128")
+
+
+# Bounds of the reader for custom sections. A component holds its core modules
+# as sections, and can hold further components.
+MAX_WASM_CUSTOM_BYTES = 512 * 1024 * 1024
+MAX_WASM_SECTIONS = 100_000
+MAX_WASM_NESTING = 8
+
+
+def _wasm_custom_sections(data: bytes, wanted: bytes) -> list[bytes]:
+    """The custom sections named ``wanted`` of a module, and of the modules in a component.
+
+    Only the section headers are read, and a malformed section ends the
+    module it is in.
+    """
+    found: list[bytes] = []
+    pending = [(0, len(data), 0)]
+    sections = 0
+    while pending:
+        start, stop, depth = pending.pop()
+        if data[start : start + 4] != b"\x00asm":
+            continue
+        # The second half of the version field is the layer: 1 is a component.
+        is_component = data[start + 6 : start + 8] == b"\x01\x00"
+        pos = start + 8
+        with contextlib.suppress(ValueError):
+            while pos < stop and sections < MAX_WASM_SECTIONS:
+                sections += 1
+                section_id = data[pos]
+                size, pos = _read_leb(data, pos + 1)
+                end = pos + size
+                if end > stop:
+                    break
+                if section_id == 0:
+                    length, body = _read_leb(data, pos)
+                    if length == len(wanted) and data[body : body + length] == wanted:
+                        found.append(data[body + length : end])
+                elif is_component and section_id in (1, 4) and depth < MAX_WASM_NESTING:
+                    pending.append((pos, end, depth + 1))
+                pos = end
+    return found
+
+
+def _read_wasm(exe_file: str) -> bytes:
+    try:
+        if os.path.getsize(exe_file) > MAX_WASM_CUSTOM_BYTES:
+            LOG.debug(f"{exe_file} is too large to look for Rust crates.")
+            return b""
+        with open(exe_file, "rb") as handle:
+            return handle.read()
+    except OSError:
+        return b""
+
+
+def has_rust_crate_list(exe_file: str) -> bool:
+    """Whether a WebAssembly file holds the package list of cargo auditable."""
+    return bool(_wasm_custom_sections(_read_wasm(exe_file), AUDIT_SECTION.encode()))
+
+
+def wasm_rust_metadata(exe_file: str) -> dict:
+    """The crates of a WebAssembly file, as for the other formats."""
+    data = _read_wasm(exe_file)
+    audit_sections = _wasm_custom_sections(data, AUDIT_SECTION.encode())
+    return read_rust_metadata([RustParts(audit_sections, [data])], exe_file)
 
 
 def wasm_global_names(exe_file: str) -> dict[int, str]:
@@ -448,6 +515,7 @@ def parse_wasm_metadata(
             "to disable truncation)."
         )
 
+    metadata.update(wasm_rust_metadata(exe_file))
     imports = report.get("imports") or []
     exports = report.get("exports") or []
     functions = report.get("functions") or []
